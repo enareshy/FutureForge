@@ -1,8 +1,25 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from ai_api.infrastructure.db import PostgresDatabase
+
+
+def parse_occurred_at(value: str | None) -> datetime | None:
+    """ISO-8601 text -> aware datetime (asyncpg requires a datetime for timestamptz).
+
+    A missing or unparseable value returns ``None`` so the column default (now) applies; the
+    enterprise sender always emits UTC (`...Z`), and a naive value is treated as UTC.
+    """
+
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 class PostgresSyncInbox:
@@ -19,7 +36,7 @@ class PostgresSyncInbox:
                  object_type, object_id, object_revision, sequence_number,
                  occurred_at, correlation_id, payload)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                    COALESCE($10::timestamptz, now()), $11, $12)
+                    COALESCE($10, now()), $11, $12)
             ON CONFLICT (tenant_id, event_ref) DO NOTHING
             RETURNING id
             """,
@@ -32,7 +49,7 @@ class PostgresSyncInbox:
             event.get("object_id"),
             event.get("object_revision"),
             event.get("sequence_number"),
-            event.get("occurred_at"),
+            parse_occurred_at(event.get("occurred_at")),
             event.get("correlation_id"),
             event.get("payload") or {},
         )

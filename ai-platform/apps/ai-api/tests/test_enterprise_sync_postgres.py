@@ -103,7 +103,8 @@ async def test_row_level_security_hides_other_tenants(inbox) -> None:
 
 async def test_tenant_cannot_write_a_row_for_another_tenant(inbox) -> None:
     store, _db = inbox
-    with tenant_scope(TENANT_B), pytest.raises(Exception):  # noqa: B017 - RLS WITH CHECK violation
+    # Must be the RLS WITH CHECK violation itself, not an unrelated error (e.g. bad input).
+    with tenant_scope(TENANT_B), pytest.raises(Exception, match="row-level security"):  # noqa: B017
         await store.record(TENANT_A, _event("FORGED"))
 
 
