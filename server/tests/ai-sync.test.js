@@ -42,7 +42,7 @@ test("signature matches the AI platform's Python implementation (golden vector)"
 test("config is opt-in and reads the environment", () => {
   assert.equal(readAiSyncConfig({}).enabled, false);
   const config = readAiSyncConfig({ AI_SYNC_ENABLED: "true", AI_SYNC_URL: " http://x/y ", AI_SYNC_SECRET: "s", AI_SYNC_TIMEOUT_MS: "9000" });
-  assert.deepEqual(config, { enabled: true, url: "http://x/y", secret: "s", timeoutMs: 9000 });
+  assert.deepEqual(config, { enabled: true, url: "http://x/y", secret: "s", driftUrl: "", timeoutMs: 9000 });
   assert.equal(readAiSyncConfig({ AI_SYNC_TIMEOUT_MS: "5" }).timeoutMs, 500);
 });
 
@@ -150,7 +150,7 @@ test("handler forwards when enabled", async () => {
   const seen = [];
   const out = await aiForwardHandler(
     { event: EVENT, payload: { a: 1 } },
-    { config: CONFIG, forward: async (event, payload) => (seen.push([event.event_ref, payload]), { forwarded: true }) }
+    { config: CONFIG, snapshot: () => null, forward: async (event, payload) => (seen.push([event.event_ref, payload]), { forwarded: true }) }
   );
   assert.deepEqual(out, { forwarded: true });
   assert.deepEqual(seen, [["EVT-1", { a: 1 }]]);
@@ -199,7 +199,7 @@ test("snapshotFor builds the delete snapshot from the event payload and ignores 
     deleted: true, item_ref: "ITM-11", item_number: "PT-100", item_type: "PART",
   });
   assert.equal(snapshotFor(null, event, { item_ref: "ITM-11" }), null, "old-style delete payload has nothing to archive by");
-  assert.equal(snapshotFor(null, { event_type_code: "ChangeOrderApproved", tenant_id: 7 }, {}), null);
+  assert.equal(snapshotFor(null, { event_type_code: "RequirementCreated", tenant_id: 7 }, {}), null);
 });
 
 test("the handler attaches the snapshot to the forwarded event", async () => {

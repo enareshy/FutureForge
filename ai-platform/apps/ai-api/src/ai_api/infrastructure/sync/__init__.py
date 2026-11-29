@@ -28,6 +28,11 @@ class SyncInbox(Protocol):
 
     async def status_counts(self, tenant_id: int) -> dict[str, int]: ...
 
+    async def reason_counts(
+        self, tenant_id: int, status: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        """Most common ``last_error`` reasons among rows with ``status`` (for the drift report)."""
+
 
 def build_sync_inbox(settings: Settings) -> SyncInbox:
     if settings.ai_repository == "memory":

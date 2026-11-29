@@ -22,7 +22,9 @@ from ai_api.application.services.audit_service import AuditService
 from ai_api.application.services.event_service import EventPublisher
 from ai_api.application.services.governance_service import GovernanceService
 from ai_api.application.services.graph_service import GraphService
+from ai_api.application.services.manufacturing_service import ManufacturingService
 from ai_api.application.services.product_service import ProductService
+from ai_api.application.services.quality_service import QualityService
 from ai_api.application.services.sync_projector import SyncProjector
 from ai_api.config.settings import get_settings
 from ai_api.infrastructure.db import PostgresDatabase, system_scope, tenant_scope
@@ -55,6 +57,7 @@ async def _cleanup(db: PostgresDatabase) -> None:
         for tenant in (TENANT, OTHER_TENANT):
             for table in (
                 "sync_inbox",
+                "quality_issues",
                 "bom_lines",
                 "bom_headers",
                 "product_revisions",
@@ -148,7 +151,28 @@ def _run(scenario) -> None:
                 graph=graph,
                 events=EventPublisher(sinks=()),
             )
-            projector = SyncProjector(inbox, products, repository, max_attempts=3)
+            manufacturing = ManufacturingService(
+                repository=repository,
+                products=products,
+                audit=audit,
+                access=AccessControl(),
+                governance=governance,
+                graph=graph,
+                events=EventPublisher(sinks=()),
+            )
+            quality = QualityService(
+                repository=repository,
+                products=products,
+                manufacturing=manufacturing,
+                audit=audit,
+                access=AccessControl(),
+                governance=governance,
+                graph=graph,
+                events=EventPublisher(sinks=()),
+            )
+            projector = SyncProjector(
+                inbox, products, repository, max_attempts=3, graph=graph, quality=quality
+            )
             await scenario(projector, inbox, repository, db)
         finally:
             await _cleanup(db)

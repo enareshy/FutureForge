@@ -4,10 +4,12 @@
 //
 // Safe to re-run: each synthetic event has a deterministic `event_ref` (tenant, object, version), so the
 // AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
-// Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, BOM substitutes, so the AI projects
-// parents first.
+// Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, BOM substitutes, change requests, change
+// orders, affected items, quality issues, so the AI projects parents first.
 import { queryAll } from "../../db.js";
-import { forwardEvent } from "./forward.js";
+import { AFFECTED_ITEM_OBJECT_TYPE, affectedItemObjectId, forwardEvent } from "./forward.js";
+import { resolveAffectedTarget, resolveBomRef } from "./resolve.js";
+import { affectedItemSnapshot, changeOrderSnapshot, changeRequestSnapshot, qualityIssueSnapshot } from "./snapshots-change.js";
 import {
   bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, bomSubstituteSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot,
 } from "./snapshots.js";
@@ -42,11 +44,12 @@ function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "
 export async function backfillTenant(
   db,
   tenantId,
-  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, onProgress = () => {} } = {}
+  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, resolveBom, onProgress = () => {} } = {}
 ) {
   const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
   const summary = {
     items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
+    change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -55,6 +58,12 @@ export async function backfillTenant(
     const key = String(ref);
     if (!refCache.has(key)) refCache.set(key, (resolveItem || ((r) => resolveItemRef(db, tenantId, r)))(ref));
     return refCache.get(key);
+  };
+  const bomCache = new Map();
+  const resolveBomCached = (ref) => {
+    const key = String(ref ?? "");
+    if (!bomCache.has(key)) bomCache.set(key, (resolveBom || ((r) => resolveBomRef(db, tenantId, r)))(ref));
+    return bomCache.get(key);
   };
   let consecutiveFailures = 0;
 
@@ -183,6 +192,71 @@ export async function backfillTenant(
       });
       const event = syntheticEvent({ tenantId, kind: "bomsub", row, eventType: "BomSubstituteAdded", objectType: "bom_substitute", module: "bom" });
       if (!(await push(event, snapshot, "bom_substitutes"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  // Change requests -> change orders -> affected items.
+  const requests = new Map();
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "change_requests", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      requests.set(row.id, row);
+      const event = syntheticEvent({ tenantId, kind: "chreq", row, eventType: "ChangeRequestCreated", objectType: "change_request", module: "change" });
+      if (!(await push(event, changeRequestSnapshot(row), "change_requests"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  const orders = new Map();
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "change_orders", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      orders.set(row.id, row);
+      const event = syntheticEvent({ tenantId, kind: "chord", row, eventType: "ChangeOrderCreated", objectType: "change_order", module: "change" });
+      if (!(await push(event, changeOrderSnapshot(row, requests.get(row.change_request_id) || null), "change_orders"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "change_affected_items", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const order = orders.get(row.change_order_id);
+      if (!order) continue;
+      const target = resolveAffectedTarget(db, tenantId, row.object_type, row.object_id, {
+        item: (d, t, ref) => resolve(ref),
+        bom: (d, t, ref) => resolveBomCached(ref),
+      });
+      const event = syntheticEvent({ tenantId, kind: "chaff", row, eventType: "ChangeAffectedItemAdded", objectType: AFFECTED_ITEM_OBJECT_TYPE, module: "change" });
+      event.source_object_id = affectedItemObjectId(order.id, row.object_type, row.object_id);
+      if (!(await push(event, affectedItemSnapshot(order, row, target), "change_affected"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  // Quality issues (after PDM items, so product/component references can be resolved).
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "quality_issues", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const snapshot = qualityIssueSnapshot(row, {
+        product: row.product_object_id == null ? null : resolve(row.product_object_id),
+        component: row.component_object_id == null ? null : resolve(row.component_object_id),
+      });
+      const event = syntheticEvent({ tenantId, kind: "qissue", row, eventType: "QualityIssueStatusChanged", objectType: "quality_issue", module: "manufacturing-quality" });
+      if (!(await push(event, snapshot, "quality_issues"))) return summary;
     }
     onProgress({ ...summary });
   }

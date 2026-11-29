@@ -19,20 +19,29 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ai_api.application.ports import AiRepository
+from ai_api.application.services.graph_service import GraphService
 from ai_api.application.services.product_service import ProductService
+from ai_api.application.services.quality_service import QualityService
 from ai_api.domain.product import normalise_item_key, normalise_key
 from ai_api.domain.sync_projection import (
+    AFFECTS,
     BOM_EVENTS,
     BOM_LINE_EVENTS,
     BOM_LINE_REMOVED,
     BOM_REVISION_EVENTS,
     BOM_SUBSTITUTE_ADDED,
     BOM_SUBSTITUTE_REMOVED,
+    CHANGE_AFFECTED_EVENTS,
+    CHANGE_ORDER_EVENTS,
+    CHANGE_REQUEST_EVENTS,
     ITEM_DELETED,
     ITEM_EVENTS,
     NOT_APPLICABLE,
+    ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
+    QUALITY_ISSUE_EVENTS,
     REVISION_EVENTS,
+    SOURCE_SYSTEM,
     Deferred,
     Unprojectable,
     bom_header_fields,
@@ -41,19 +50,25 @@ from ai_api.domain.sync_projection import (
     bom_revision_fields,
     bom_substitute_fields,
     bom_type_of,
+    change_affected_fields,
+    change_order_fields,
+    change_request_fields,
     item_fields,
     item_ref_of,
     item_type_of,
+    quality_issue_fields,
     revision_fields,
 )
 from ai_api.infrastructure.db.tenant_context import system_scope, tenant_scope
 from ai_api.infrastructure.sync import SyncInbox
+from ai_api.schemas.graph import GraphEntityCreate, GraphRelationshipCreate
 from ai_api.schemas.product import (
     BomHeaderCreate,
     BomLineCreate,
     ProductItemCreate,
     ProductRevisionCreate,
 )
+from ai_api.schemas.quality import QualityIssueCreate
 from ai_api.security.policies import Principal
 from ai_api.telemetry.logging import get_logger
 
@@ -67,6 +82,8 @@ SYNC_PERMISSIONS = frozenset(
         "iam.pdm.items:update",
         "iam.bom.boms:read",
         "iam.bom.boms:update",
+        "iam.manufacturing-quality.quality:read",
+        "iam.manufacturing-quality.quality:update",
         "iam.graph.entities:read",
         "iam.graph.entities:update",
     }
@@ -102,7 +119,11 @@ class SyncProjector:
         *,
         max_attempts: int = 5,
         lease_seconds: float = 600.0,
+        graph: GraphService | None = None,
+        quality: QualityService | None = None,
     ) -> None:
+        self._graph = graph
+        self._quality = quality
         self._inbox = inbox
         self._products = products
         self._repository = repository
@@ -186,6 +207,18 @@ class SyncProjector:
             await self._upsert_bom_revision(tenant_id, principal, snapshot)
         elif event_type in BOM_LINE_EVENTS:
             await self._upsert_bom_line(tenant_id, principal, snapshot)
+        elif event_type in CHANGE_REQUEST_EVENTS:
+            await self._require_graph().create_or_update_entity(
+                principal, GraphEntityCreate(**change_request_fields(snapshot))
+            )
+        elif event_type in CHANGE_ORDER_EVENTS:
+            await self._require_graph().create_or_update_entity(
+                principal, GraphEntityCreate(**change_order_fields(snapshot))
+            )
+        elif event_type in CHANGE_AFFECTED_EVENTS:
+            await self._affect(tenant_id, principal, snapshot)
+        elif event_type in QUALITY_ISSUE_EVENTS:
+            await self._upsert_quality_issue(tenant_id, principal, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
             await self._upsert_bom_substitute(tenant_id, principal, snapshot)
         elif event_type in (BOM_LINE_REMOVED, BOM_SUBSTITUTE_REMOVED):
@@ -329,3 +362,83 @@ class SyncProjector:
                 **mapped["line"],
             ),
         )
+
+    # --- Change management and quality ---------------------------------------------------------
+    def _require_graph(self) -> GraphService:
+        if self._graph is None:
+            raise RuntimeError("graph service is not configured for the sync projector")
+        return self._graph
+
+    async def _affect(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        """Link (or unlink) a change order to the item / BOM it affects (an ``affects`` edge)."""
+
+        graph = self._require_graph()
+        mapped = change_affected_fields(snapshot)
+        order = await self._repository.get_graph_entity_by_key(
+            tenant_id, ORDER_ENTITY_TYPE, normalise_key(mapped["order_number"])
+        )
+        if order is None:
+            raise Deferred(f"change order {mapped['order_number']} is not projected yet")
+        target_id = await self._affect_target_entity(tenant_id, mapped["target"])
+        if mapped["removed"]:
+            await self._unlink_affected(tenant_id, principal, int(order["id"]), target_id)
+            return
+        await graph.create_relationship(
+            principal,
+            GraphRelationshipCreate(
+                relationship_type=AFFECTS,
+                source_entity_id=int(order["id"]),
+                target_entity_id=target_id,
+                properties={k: v for k, v in mapped["properties"].items() if v is not None},
+                source_system=SOURCE_SYSTEM,
+                source_ref=mapped["source_ref"],
+            ),
+        )
+
+    async def _affect_target_entity(self, tenant_id: int, target: tuple[str, str, str]) -> int:
+        kind, kind_type, number = target
+        if kind == "bom":
+            header = await self._repository.get_bom_header_by_key(
+                tenant_id, kind_type, normalise_key(number)
+            )
+            if header is None or not header.get("graph_entity_id"):
+                raise Deferred(f"BOM {number} is not projected yet")
+            return int(header["graph_entity_id"])
+        item = await self._repository.get_product_item_by_key(
+            tenant_id, kind_type, normalise_item_key(number)
+        )
+        if item is None or not item.get("graph_entity_id"):
+            raise Deferred(f"item {normalise_item_key(number)} is not projected yet")
+        return int(item["graph_entity_id"])
+
+    async def _unlink_affected(
+        self, tenant_id: int, principal: Principal, order_id: int, target_id: int
+    ) -> None:
+        edges, _ = await self._repository.list_graph_relationships(
+            tenant_id,
+            entity_ids=[order_id],
+            relationship_types=[AFFECTS],
+            direction="outgoing",
+            include_inactive=True,
+            limit=1000,
+            offset=0,
+        )
+        match = next((e for e in edges if int(e["target_entity_id"]) == target_id), None)
+        if match is None:
+            raise Unprojectable("affected-item link was never projected")
+        await self._require_graph().delete_relationship(principal, int(match["id"]))
+
+    async def _upsert_quality_issue(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        if self._quality is None:
+            raise RuntimeError("quality service is not configured for the sync projector")
+        mapped = quality_issue_fields(snapshot)
+        fields = dict(mapped["issue"])
+        for role, key in (("product", "product_item_id"), ("component", "component_item_id")):
+            ref = mapped[role]
+            if ref is not None:
+                fields[key] = await self._item_id(tenant_id, *ref)
+        await self._quality.upsert_issue(principal, QualityIssueCreate(**fields))

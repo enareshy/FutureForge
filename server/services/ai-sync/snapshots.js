@@ -3,13 +3,14 @@
 // only what the AI product model needs leaves the enterprise (see ai_api/domain/sync_projection.py).
 //
 // `itemSnapshot` / `revisionSnapshot` take raw table rows and are shared with the backfill.
-import { queryOne } from "../../db.js";
 import { getItemRow } from "../pdm/items.js";
 import { getRevisionRow } from "../pdm/revisions.js";
 import { getBomRow } from "../bom/definitions.js";
 import { getRevisionRow as getBomRevisionRow } from "../bom/revisions.js";
 import { getLineRow } from "../bom/lines.js";
 import { getSubstituteRow } from "../bom/substitutes.js";
+import { resolveItemRef } from "./resolve.js";
+import { changeQualitySnapshotFor } from "./snapshots-change.js";
 
 const ITEM_EVENTS = new Set(["PdmItemCreated", "PdmItemUpdated", "PdmItemStatusChanged"]);
 const REVISION_EVENTS = new Set([
@@ -72,24 +73,13 @@ export function snapshotFor(db, event, payload = {}) {
     const item = getItemRow(db, tenantId, revision.item_id);
     return item ? revisionSnapshot(revision, item) : null;
   }
-  return bomSnapshotFor(db, event, payload);
+  return bomSnapshotFor(db, event, payload) ?? changeQualitySnapshotFor(db, event, payload);
 }
 
 // ── BOM ─────────────────────────────────────────────────────────────────────────────────────────
-// BOM lines name parts by `parent_object_id` / `child_object_id`: an objects.id linked from
-// pdm_items.object_id, or the item number itself. The AI model is item-based, so the references are
-// resolved here (on the enterprise side) to {item_number, item_type}; unresolvable references are
-// sent as null and the AI side skips the line with a reason instead of inventing an item.
-export function resolveItemRef(db, tenantId, ref) {
-  const text = String(ref ?? "").trim();
-  if (!text) return null;
-  let row = null;
-  if (/^\d+$/.test(text)) {
-    row = queryOne(db, "SELECT item_number, item_type FROM pdm_items WHERE tenant_id = ? AND object_id = ?", [Number(tenantId), Number(text)]);
-  }
-  row ||= queryOne(db, "SELECT item_number, item_type FROM pdm_items WHERE tenant_id = ? AND lower(item_number) = lower(?)", [Number(tenantId), text]);
-  return row ? { item_number: row.item_number, item_type: row.item_type } : null;
-}
+// BOM lines name parts by `parent_object_id` / `child_object_id`; the references are resolved on the
+// enterprise side (see resolve.js) and unresolvable ones are sent as null.
+export { resolveItemRef };
 
 export function bomSnapshot(header) {
   return {

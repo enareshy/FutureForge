@@ -202,7 +202,7 @@ async def test_document_item_is_skipped_with_reason(stack) -> None:
 
 async def test_event_types_not_projected_yet_are_skipped_not_failed(stack) -> None:
     projector, inbox, _ = stack
-    await _put(inbox, _event("E1", "ChangeOrderApproved", {"id": 1}, object_type="change_order"))
+    await _put(inbox, _event("E1", "RequirementCreated", {"id": 1}, object_type="requirement"))
     result = await projector.run_once()
     assert (result.skipped, result.failed) == (1, 0)
     assert "not projected yet" in (await _state(inbox, "E1"))["last_error"]
