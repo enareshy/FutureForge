@@ -36,6 +36,7 @@ TENANT = 990821
 OTHER_TENANT = 990822
 ASM = {"item_number": "pg-asm", "item_type": "ASSEMBLY"}
 PART = {"item_number": "pg-part", "item_type": "PART"}
+ALT = {"item_number": "pg-alt", "item_type": "PART"}
 
 
 def _requires_postgres() -> None:
@@ -189,7 +190,7 @@ def test_pdm_and_bom_structure_is_projected_on_postgres() -> None:
         assert line["child_item_id"] == part["id"]
         assert line["quantity"] == 4
         assert revision["item_id"] == asm["id"]
-        assert revision["revision"] == "A1"
+        assert revision["revision"] == "PG-EBOM/A1"
 
         # Update then remove: upsert on the line key, then soft delete.
         updated = {**LINE, "quantity": 9}
@@ -242,5 +243,100 @@ def test_unmappable_line_is_skipped_with_a_reason_on_postgres() -> None:
             )
         assert row["status"] == "skipped"
         assert "child is not a PDM item" in row["last_error"]
+
+    _run(scenario)
+
+
+SUBSTITUTE = {
+    "id": 9,
+    "bom_number": "PG-EBOM",
+    "bom_type": "EBOM",
+    "revision_number": "a1",
+    "revision_status": "RELEASED",
+    "root_item": ASM,
+    "parent_item": None,
+    "primary_item": PART,
+    "primary_line_ref": "PG-LN-1",
+    "primary_ref": "pg-part",
+    "substitute_item": ALT,
+    "substitute_ref": "pg-alt",
+    "substitute_group": "G1",
+    "priority": 1,
+    "ratio": 1.0,
+    "status": "ACTIVE",
+}
+
+
+def test_substitute_is_projected_as_an_alternate_line_and_removed_on_postgres() -> None:
+    async def scenario(projector, inbox, repository, db) -> None:
+        for number, spec in enumerate((ASM, PART, ALT), start=1):
+            await _record(
+                inbox, TENANT, _event(f"A{number}", "PdmItemCreated", _item(spec, number))
+            )
+        await _record(inbox, TENANT, _event("AB", "BomCreated", BOM, source_module="bom"))
+        await _record(inbox, TENANT, _event("AL", "BomLineAdded", LINE, source_module="bom"))
+        await _record(
+            inbox,
+            TENANT,
+            _event("AS", "BomSubstituteAdded", SUBSTITUTE, source_module="bom", object_id="9"),
+        )
+
+        result = await projector.run_once(limit=200)
+        assert result.failed == 0, result.errors
+        with tenant_scope(TENANT):
+            header = await repository.get_bom_header_by_key(TENANT, "EBOM", "pg-ebom")
+            primary = await repository.get_bom_line_by_key(TENANT, header["id"], "pg-ln-1")
+            alternate = await repository.get_bom_line_by_key(TENANT, header["id"], "sub-9")
+            part = await repository.get_product_item_by_key(TENANT, "part", "PG-PART")
+            alt = await repository.get_product_item_by_key(TENANT, "part", "PG-ALT")
+        assert alternate is not None
+        assert alternate["child_item_id"] == alt["id"]
+        assert alternate["substitute_for_item_id"] == part["id"]
+        assert alternate["alternate_of_line_id"] == primary["id"]
+        assert alternate["attributes"]["substitute_group"] == "G1"
+
+        removal = {
+            "removed": True,
+            "line_ref": "SUB-9",
+            "bom_number": "PG-EBOM",
+            "bom_type": "EBOM",
+        }
+        await _record(
+            inbox,
+            TENANT,
+            _event("AR", "BomSubstituteRemoved", removal, source_module="bom", object_id="9"),
+        )
+        await projector.run_once(limit=200)
+        with tenant_scope(TENANT):
+            gone = await repository.get_bom_line_by_key(TENANT, header["id"], "sub-9")
+            kept = await repository.get_bom_line_by_key(TENANT, header["id"], "pg-ln-1")
+        assert gone is None
+        assert kept is not None
+
+    _run(scenario)
+
+
+def test_removal_is_mirrored_for_an_obsolete_bom_on_postgres() -> None:
+    async def scenario(projector, inbox, repository, db) -> None:
+        obsolete = {**BOM, "status": "OBSOLETE"}
+        await _record(inbox, TENANT, _event("OI1", "PdmItemCreated", _item(ASM, 1)))
+        await _record(inbox, TENANT, _event("OI2", "PdmItemCreated", _item(PART, 2)))
+        await _record(inbox, TENANT, _event("OB", "BomCreated", obsolete, source_module="bom"))
+        await _record(inbox, TENANT, _event("OL", "BomLineAdded", LINE, source_module="bom"))
+        await projector.run_once(limit=200)
+        removal = {
+            "removed": True,
+            "line_ref": "PG-LN-1",
+            "bom_number": "PG-EBOM",
+            "bom_type": "EBOM",
+        }
+        await _record(inbox, TENANT, _event("OX", "BomLineRemoved", removal, source_module="bom"))
+        result = await projector.run_once(limit=200)
+        assert result.failed == 0, result.errors
+        with tenant_scope(TENANT):
+            header = await repository.get_bom_header_by_key(TENANT, "EBOM", "pg-ebom")
+            line = await repository.get_bom_line_by_key(TENANT, header["id"], "pg-ln-1")
+        assert header["lifecycle_status"] == "obsolete"
+        assert line is None
 
     _run(scenario)

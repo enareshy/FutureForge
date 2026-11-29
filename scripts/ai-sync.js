@@ -57,12 +57,12 @@ if (options.command === "subscribe") {
       config,
       pageSize: options.pageSize,
       dryRun: options.dryRun,
-      onProgress: (s) => process.stdout.write(`\r tenant ${tenantId}: ${s.items} items, ${s.revisions} revisions, ${s.boms} boms, ${s.bom_revisions} bom revisions, ${s.bom_lines} bom lines, ${s.failed} failed`),
+      onProgress: (s) => process.stdout.write(`\r tenant ${tenantId}: ${s.items} items, ${s.revisions} revisions, ${s.boms} boms, ${s.bom_revisions} bom revisions, ${s.bom_lines} bom lines, ${s.bom_substitutes} substitutes, ${s.failed} failed`),
     });
     process.stdout.write("\n");
     console.log(
       `tenant ${tenantId}${options.dryRun ? " (dry run)" : ""}: ${summary.items} items, ${summary.revisions} revisions, ` +
-        `${summary.boms} boms, ${summary.bom_revisions} bom revisions, ${summary.bom_lines} bom lines; ` +
+        `${summary.boms} boms, ${summary.bom_revisions} bom revisions, ${summary.bom_lines} bom lines, ${summary.bom_substitutes} substitutes; ` +
         `sent ${summary.sent} (${summary.duplicates} already known), failed ${summary.failed}${summary.aborted ? " — ABORTED after repeated failures" : ""}`
     );
     for (const error of summary.errors) console.log(`  ${error}`);

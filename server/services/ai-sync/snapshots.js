@@ -9,6 +9,7 @@ import { getRevisionRow } from "../pdm/revisions.js";
 import { getBomRow } from "../bom/definitions.js";
 import { getRevisionRow as getBomRevisionRow } from "../bom/revisions.js";
 import { getLineRow } from "../bom/lines.js";
+import { getSubstituteRow } from "../bom/substitutes.js";
 
 const ITEM_EVENTS = new Set(["PdmItemCreated", "PdmItemUpdated", "PdmItemStatusChanged"]);
 const REVISION_EVENTS = new Set([
@@ -151,6 +152,56 @@ export function bomLineSnapshot(line, revision, header, { rootItem, parent, chil
   };
 }
 
+// The AI platform keys an enterprise substitute as the alternate line `SUB-<id>`.
+export function substituteLineKey(substituteId) {
+  return `SUB-${substituteId}`;
+}
+
+export function bomSubstituteSnapshot(sub, revision, header, { rootItem, parent, primary, primaryLineRef, primaryRef, substitute }) {
+  return {
+    id: sub.id,
+    bom_number: header.bom_number,
+    bom_type: header.bom_type,
+    revision_number: revision.revision_number,
+    revision_status: revision.status,
+    root_item: rootItem,
+    parent_item: parent, // null => the substitute sits under the BOM revision's root item
+    primary_item: primary,
+    primary_line_ref: primaryLineRef || null, // set when the substitute is attached to a specific line
+    primary_ref: primaryRef ?? null,
+    substitute_item: substitute,
+    substitute_ref: sub.substitute_object_id ?? null,
+    substitute_group: sub.substitute_group || "",
+    priority: sub.priority,
+    ratio: sub.ratio,
+    status: sub.status,
+  };
+}
+
+// Substitute attached to a line => primary is that line's child; otherwise `primary_object_id` names it.
+function substitutePrimary(db, tenantId, sub) {
+  const line = sub.line_id == null ? null : getLineRow(db, tenantId, sub.line_id);
+  if (line) {
+    return {
+      primary: resolveItemRef(db, tenantId, line.child_object_id),
+      primaryRef: line.child_object_id,
+      primaryLineRef: line.line_ref,
+      parent: line.parent_object_id ? resolveItemRef(db, tenantId, line.parent_object_id) : null,
+    };
+  }
+  return { primary: resolveItemRef(db, tenantId, sub.primary_object_id), primaryRef: sub.primary_object_id, primaryLineRef: null, parent: null };
+}
+
+export function bomSubstituteSnapshotFor(db, tenantId, sub) {
+  const context = bomContext(db, tenantId, sub.bom_revision_id);
+  if (!context) return null;
+  return bomSubstituteSnapshot(sub, context.revision, context.header, {
+    rootItem: context.rootItem,
+    ...substitutePrimary(db, tenantId, sub),
+    substitute: resolveItemRef(db, tenantId, sub.substitute_object_id),
+  });
+}
+
 function bomContext(db, tenantId, revisionId) {
   const revision = getBomRevisionRow(db, tenantId, revisionId);
   const header = revision ? getBomRow(db, tenantId, revision.bom_id) : null;
@@ -179,6 +230,16 @@ export function bomSnapshotFor(db, event, payload = {}) {
       parent: line.parent_object_id ? resolveItemRef(db, tenantId, line.parent_object_id) : null,
       child: resolveItemRef(db, tenantId, line.child_object_id),
     });
+  }
+  if (type === "BomSubstituteAdded") {
+    const sub = getSubstituteRow(db, tenantId, event.source_object_id);
+    return sub ? bomSubstituteSnapshotFor(db, tenantId, sub) : null;
+  }
+  if (type === "BomSubstituteRemoved") {
+    // The substitute row is gone; the event names its revision and the substitute id is the object id.
+    const context = payload.revision_id == null ? null : bomContext(db, tenantId, payload.revision_id);
+    if (!context || event.source_object_id == null) return null;
+    return { removed: true, line_ref: substituteLineKey(event.source_object_id), bom_number: context.header.bom_number, bom_type: context.header.bom_type, revision_number: context.revision.revision_number };
   }
   if (type === "BomLineRemoved") {
     // The line may already be deleted; the event names its revision and line_ref.

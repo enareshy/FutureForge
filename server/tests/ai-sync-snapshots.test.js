@@ -4,7 +4,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrate, openTestDatabase } from "../db.js";
 import { ensurePdmFoundation, Configuration as PdmConfiguration, Items, Revisions as PdmRevisions } from "../services/pdm/index.js";
-import { ensureBomFoundation, Configuration as BomConfiguration, Definitions, Revisions as BomRevisions, Lines } from "../services/bom/index.js";
+import { ensureBomFoundation, Configuration as BomConfiguration, Definitions, Revisions as BomRevisions, Lines, Substitutes } from "../services/bom/index.js";
 import { resolveItemRef, snapshotFor } from "../services/ai-sync/snapshots.js";
 import { aiForwardHandler } from "../services/ai-sync/index.js";
 
@@ -17,6 +17,8 @@ describe("AI sync snapshots against the real PDM/BOM tables", () => {
   let bomRevision;
   let childLine;
   let orphanLine;
+  let lineSubstitute;
+  let revisionSubstitute;
   const tenant = 1;
 
   before(() => {
@@ -35,6 +37,10 @@ describe("AI sync snapshots against the real PDM/BOM tables", () => {
     bomRevision = BomRevisions.createRevision(db, tenant, bom.id, { revision_number: "A1" });
     childLine = Lines.addLine(db, tenant, bomRevision.id, { child_object_id: "SNAP-PART-1", quantity: 3, uom: "EA", find_number: "10" });
     orphanLine = Lines.addLine(db, tenant, bomRevision.id, { child_object_id: "NOT-A-PDM-ITEM", quantity: 1, uom: "EA", find_number: "20" });
+    Items.createItem(db, tenant, { item_number: "SNAP-PART-2", name: "Snapshot alternate", item_type: "PART" });
+    Items.createItem(db, tenant, { item_number: "SNAP-PART-3", name: "Snapshot alternate 2", item_type: "PART" });
+    lineSubstitute = Substitutes.addSubstitute(db, tenant, bomRevision.id, { line_id: childLine.id, substitute_object_id: "SNAP-PART-2", substitute_group: "G1", priority: 2, ratio: 1.5 });
+    revisionSubstitute = Substitutes.addSubstitute(db, tenant, bomRevision.id, { primary_object_id: "SNAP-PART-1", substitute_object_id: "SNAP-PART-3" });
   });
 
   after(() => {
@@ -97,7 +103,36 @@ describe("AI sync snapshots against the real PDM/BOM tables", () => {
     assert.equal(snapshotFor(db, event("BomLineRemoved", childLine.id), {}), null);
   });
 
+  test("a substitute attached to a line names its primary line and resolved items", () => {
+    const snap = snapshotFor(db, event("BomSubstituteAdded", lineSubstitute.id));
+    assert.equal(snap.id, lineSubstitute.id);
+    assert.equal(snap.primary_line_ref, childLine.line_ref);
+    assert.deepEqual(snap.primary_item, { item_number: part.item_number, item_type: "PART" });
+    assert.equal(snap.substitute_item.item_number, "SNAP-PART-2");
+    assert.equal(snap.substitute_group, "G1");
+    assert.equal(snap.ratio, 1.5);
+    assert.equal(snap.revision_number, "A1");
+    assert.equal(snap.bom_number, "SNAP-EBOM");
+    assert.ok(!("notes" in snap) && !("metadata_json" in snap));
+  });
+
+  test("a revision-level substitute has no primary: the enterprise does not persist one without a line", () => {
+    // Substitutes.addSubstitute stores primary_object_id only when the substitute is attached to a line, so
+    // there is nothing to resolve; the AI side skips such a substitute with a reason (no invented primary).
+    const snap = snapshotFor(db, event("BomSubstituteAdded", revisionSubstitute.id));
+    assert.equal(snap.primary_line_ref, null);
+    assert.equal(snap.primary_item, null);
+    assert.equal(snap.substitute_item.item_number, "SNAP-PART-3");
+  });
+
+  test("a removed substitute is described by its AI line key and revision", () => {
+    const snap = snapshotFor(db, event("BomSubstituteRemoved", lineSubstitute.id), { revision_id: bomRevision.id });
+    assert.deepEqual(snap, { removed: true, line_ref: `SUB-${lineSubstitute.id}`, bom_number: "SNAP-EBOM", bom_type: "EBOM", revision_number: "A1" });
+    assert.equal(snapshotFor(db, event("BomSubstituteRemoved", lineSubstitute.id), {}), null);
+  });
+
   test("snapshots never cross tenants", () => {
+    assert.equal(snapshotFor(db, { event_type_code: "BomSubstituteAdded", tenant_id: 2, source_object_id: lineSubstitute.id }), null);
     const other = { event_type_code: "BomLineAdded", tenant_id: 2, source_object_id: childLine.id };
     assert.equal(snapshotFor(db, other), null);
     assert.equal(snapshotFor(db, { ...other, event_type_code: "PdmItemCreated", source_object_id: assembly.id }), null);

@@ -148,14 +148,33 @@ are not projected yet are retried (items first, then the header, then lines), so
 
 Backfill now sends, in order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines.
 
-Known limits (by design, for this slice):
-- BOM substitutes, baselines, transformations, validations and roll-ups are recorded but skipped ("not projected yet").
-- Lines whose parts are not PDM items (for example free-text part numbers, or the seeded `DEMO-*` parts) are skipped
-  and visible in the inbox with their reason; create the PDM items (or fix the reference) and re-run the backfill.
-- A BOM revision label shares the AI revision of its root item with any PDM revision of the same label; both map to the
-  same lifecycle vocabulary, but the last event applied wins.
-- `delete_line` follows the AI service rule that lines of a superseded/obsolete BOM header cannot be edited; such a
-  removal ends `failed` with that message.
+### BOM completion (follow-up to PR 3)
+
+Every enterprise BOM event now ends in an explicit outcome; nothing is left as "not yet":
+
+| Enterprise event | Outcome |
+|---|---|
+| `BomCreated`, `BomUpdated` | projected: BOM header |
+| `BomRevisionCreated/Revised/Released/StatusChanged` | projected: structure revision of the root item |
+| `BomLineAdded/Updated`, `BomLineRemoved` | projected: BOM line (removal soft-deletes it) |
+| `BomSubstituteAdded`, `BomSubstituteRemoved` | projected: **alternate line** `SUB-<id>` under the same parent, `substitute_for_item_id` = the primary item, `alternate_of_line_id` = the primary line when the substitute is attached to a line (deferred until that line is projected) |
+| `BomBaselineCreated/Frozen` | **not applicable**: the AI model has no baselines. Not forwarded by the enterprise |
+| `BomTransformed`, `BomValidationCompleted`, `BomCompared`, `BomRollupCompleted`, `BomBulkCompleted` | **not applicable**: derived results the AI platform computes itself from the synced structure. Not forwarded; if one arrives anyway it is skipped as `not applicable: <reason>` |
+
+Changes made while closing the gaps:
+- **Structure revision label** is now `<BOM number>/<revision>` (for example `EBOM-PUMP/A1`), so a BOM revision can no longer
+  collide with a PDM revision of the same item or share a revision with the same item in another BOM. Labels over 64
+  characters are cut and carry a short digest, so they stay unique. (No environment had sync enabled, so no data was relabelled.)
+- **Removals mirror the enterprise even when the AI header is obsolete/superseded.** The sync passes
+  `enforce_immutable=False`; the API's own `DELETE` keeps the guard.
+- Backfill also sends substitutes (versioned by `updated_at`, since the table has no version column).
+
+Remaining by design:
+- Lines whose parts are not PDM items (free-text part numbers, the seeded `DEMO-*` parts) are skipped with a reason
+  and visible in the inbox; create the PDM items (or fix the reference) and re-run the backfill.
+- Substitutes inherit those rules: an unresolvable substitute or primary item is skipped with a reason. The
+  enterprise only persists a primary for substitutes attached to a **line**; a revision-level substitute has none, so
+  it is skipped ("no resolvable primary item") rather than guessed.
 
 ## Out of scope for PR 1
 

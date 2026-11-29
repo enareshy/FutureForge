@@ -26,8 +26,11 @@ from ai_api.domain.sync_projection import (
     BOM_LINE_EVENTS,
     BOM_LINE_REMOVED,
     BOM_REVISION_EVENTS,
+    BOM_SUBSTITUTE_ADDED,
+    BOM_SUBSTITUTE_REMOVED,
     ITEM_DELETED,
     ITEM_EVENTS,
+    NOT_APPLICABLE,
     PROJECTED_EVENTS,
     REVISION_EVENTS,
     Deferred,
@@ -36,6 +39,7 @@ from ai_api.domain.sync_projection import (
     bom_line_fields,
     bom_number_of,
     bom_revision_fields,
+    bom_substitute_fields,
     bom_type_of,
     item_fields,
     item_ref_of,
@@ -119,6 +123,8 @@ class SyncProjector:
     async def _process(self, tenant_id: int, row: dict[str, Any], result: ProjectionResult) -> None:
         row_id = int(row["id"])
         try:
+            if row["event_type"] in NOT_APPLICABLE:
+                raise Unprojectable(f"not applicable: {NOT_APPLICABLE[row['event_type']]}")
             if row["event_type"] not in PROJECTED_EVENTS:
                 raise Unprojectable(f"event type {row['event_type']} is not projected yet")
             if (
@@ -180,7 +186,9 @@ class SyncProjector:
             await self._upsert_bom_revision(tenant_id, principal, snapshot)
         elif event_type in BOM_LINE_EVENTS:
             await self._upsert_bom_line(tenant_id, principal, snapshot)
-        elif event_type == BOM_LINE_REMOVED:
+        elif event_type == BOM_SUBSTITUTE_ADDED:
+            await self._upsert_bom_substitute(tenant_id, principal, snapshot)
+        elif event_type in (BOM_LINE_REMOVED, BOM_SUBSTITUTE_REMOVED):
             await self._remove_bom_line(tenant_id, principal, snapshot)
 
     async def _archive_item(
@@ -284,4 +292,40 @@ class SyncProjector:
         )
         if line is None:
             raise Unprojectable("line was never projected")
-        await self._products.delete_line(principal, int(line["id"]))
+        # The enterprise already removed it, so the AI immutability guard must not block the mirror.
+        await self._products.delete_line(principal, int(line["id"]), enforce_immutable=False)
+
+    async def _upsert_bom_substitute(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = bom_substitute_fields(snapshot)
+        header_id = await self._bom_header_id(tenant_id, snapshot)
+        parent_id = await self._item_id(tenant_id, *mapped["parent"])
+        child_id = await self._item_id(tenant_id, *mapped["child"])
+        primary_id = await self._item_id(tenant_id, *mapped["primary"])
+        alternate_of = None
+        if mapped["primary_line_ref"]:
+            primary_line = await self._repository.get_bom_line_by_key(
+                tenant_id, header_id, normalise_key(mapped["primary_line_ref"])
+            )
+            if primary_line is None:
+                raise Deferred(f"primary line {mapped['primary_line_ref']} is not projected yet")
+            alternate_of = int(primary_line["id"])
+        parent_revision = await self._products.create_or_update_revision(
+            principal,
+            parent_id,
+            ProductRevisionCreate(
+                revision=mapped["revision"], lifecycle_status=mapped["revision_lifecycle"]
+            ),
+        )
+        await self._products.create_line(
+            principal,
+            header_id,
+            BomLineCreate(
+                parent_revision_id=int(parent_revision["id"]),
+                child_item_id=child_id,
+                substitute_for_item_id=primary_id,
+                alternate_of_line_id=alternate_of,
+                **mapped["line"],
+            ),
+        )

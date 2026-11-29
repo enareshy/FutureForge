@@ -8,6 +8,7 @@ projectable at all (``Unprojectable`` -> inbox status ``skipped`` with the reaso
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,6 +32,21 @@ BOM_REVISION_EVENTS = frozenset(
 )
 BOM_LINE_EVENTS = frozenset({"BomLineAdded", "BomLineUpdated"})
 BOM_LINE_REMOVED = "BomLineRemoved"
+BOM_SUBSTITUTE_ADDED = "BomSubstituteAdded"
+BOM_SUBSTITUTE_REMOVED = "BomSubstituteRemoved"
+
+# Events that are valid but deliberately never projected, with the reason recorded on the inbox row.
+# Every enterprise PDM/BOM event is therefore either projected or explicitly out of scope.
+NOT_APPLICABLE: dict[str, str] = {
+    "BomBaselineCreated": "the AI model has no baselines",
+    "BomBaselineFrozen": "the AI model has no baselines",
+    "BomTransformed": "derived result: the AI platform runs its own EBOM->MBOM transformation",
+    "BomValidationCompleted": "derived result: the AI platform runs its own BOM quality checks",
+    "BomCompared": "derived result: the AI platform computes BOM comparisons itself",
+    "BomRollupCompleted": "derived result: the AI platform computes roll-ups itself",
+    "BomBulkCompleted": "derived result: a bulk-operation summary, not an object change",
+}
+
 PROJECTED_EVENTS = (
     ITEM_EVENTS
     | {ITEM_DELETED}
@@ -38,7 +54,7 @@ PROJECTED_EVENTS = (
     | BOM_EVENTS
     | BOM_REVISION_EVENTS
     | BOM_LINE_EVENTS
-    | {BOM_LINE_REMOVED}
+    | {BOM_LINE_REMOVED, BOM_SUBSTITUTE_ADDED, BOM_SUBSTITUTE_REMOVED}
 )
 
 # Enterprise PDM item types -> AI product item types. DOCUMENT items are not physical product
@@ -162,6 +178,25 @@ LINE_STATUS_MAP: dict[str, str] = {
 }
 
 
+MAX_REVISION_LENGTH = 64
+
+
+def structure_revision_label(bom_number: str, revision_number: str) -> str:
+    """Label of the product revision that represents a BOM revision: ``<bom number>/<revision>``.
+
+    Namespacing by BOM keeps BOM structure revisions apart from PDM revisions of the same item
+    (both may be called "A") and keeps the same item in two BOMs from sharing one structure
+    revision. Labels over 64 characters are cut and gain a short digest of the full label, so they
+    stay unique.
+    """
+
+    label = f"{bom_number.strip()}/{revision_number.strip()}"
+    if len(label) <= MAX_REVISION_LENGTH:
+        return label
+    digest = hashlib.sha1(label.encode("utf-8")).hexdigest()[:8]  # noqa: S324 - not security
+    return f"{label[: MAX_REVISION_LENGTH - 9]}~{digest}"
+
+
 def bom_type_of(snapshot: dict[str, Any]) -> str:
     bom_type = _text(snapshot, "bom_type").upper()
     if bom_type not in BOM_TYPES:
@@ -212,7 +247,7 @@ def bom_revision_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
         raise Unprojectable("BOM revision snapshot has no revision_number")
     status = BOM_REVISION_STATUS_MAP.get(_text(snapshot, "status").upper(), "draft")
     return {
-        "revision": revision,
+        "revision": structure_revision_label(bom_number_of(snapshot), revision),
         "lifecycle_status": status,
         "effectivity_from": parse_timestamp(snapshot.get("valid_from")),
         "effectivity_to": parse_timestamp(snapshot.get("valid_to")),
@@ -251,7 +286,7 @@ def bom_line_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {
         "parent": (parent_type, parent_number),
         "child": (child_type, child_number),
-        "revision": revision,
+        "revision": structure_revision_label(bom_number_of(snapshot), revision),
         "revision_lifecycle": BOM_REVISION_STATUS_MAP.get(
             _text(snapshot, "revision_status").upper(), "draft"
         ),
@@ -269,3 +304,72 @@ def bom_line_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
             "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
         },
     }
+
+
+def bom_substitute_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Resolved identities and ``BomLineCreate`` arguments for a BOM substitute snapshot.
+
+    An enterprise substitute becomes an AI *alternate line*: a line under the same parent whose
+    child is the substitute item, with ``substitute_for_item_id`` = the primary item and, when the
+    substitute is attached to a specific line, ``alternate_of_line_id`` = that (projected) line.
+    """
+
+    substitute_id = snapshot.get("id")
+    if substitute_id is None:
+        raise Unprojectable("substitute snapshot has no id")
+    revision = _text(snapshot, "revision_number")
+    if not revision:
+        raise Unprojectable("substitute snapshot has no revision_number")
+    substitute_type, substitute_number = item_ref_of(
+        snapshot.get("substitute_item"),
+        role="substitute",
+        reference=snapshot.get("substitute_ref"),
+    )
+    primary = snapshot.get("primary_item")
+    if not primary:
+        raise Unprojectable("substitute has no resolvable primary item")
+    primary_type, primary_number = item_ref_of(
+        primary, role="primary item", reference=snapshot.get("primary_ref")
+    )
+    parent_ref = snapshot.get("parent_item") or snapshot.get("root_item")
+    if not parent_ref:
+        raise Unprojectable(
+            "substitute has no resolvable parent: the BOM revision has no root item"
+        )
+    parent_type, parent_number = item_ref_of(parent_ref, role="parent")
+    status = _text(snapshot, "status").upper()
+    try:
+        ratio = float(snapshot.get("ratio"))
+    except (TypeError, ValueError):
+        ratio = 1.0
+    return {
+        "parent": (parent_type, parent_number),
+        "child": (substitute_type, substitute_number),
+        "primary": (primary_type, primary_number),
+        "primary_line_ref": _text(snapshot, "primary_line_ref") or None,
+        "revision": structure_revision_label(bom_number_of(snapshot), revision),
+        "revision_lifecycle": BOM_REVISION_STATUS_MAP.get(
+            _text(snapshot, "revision_status").upper(), "draft"
+        ),
+        "line": {
+            "line_key": substitute_line_key(substitute_id),
+            "quantity": ratio if ratio > 0 else 1.0,
+            "unit_of_measure": "EA",
+            "usage": "DESIGN",
+            "line_status": "active" if status in ("", "ACTIVE") else "inactive",
+            "attributes": {
+                "substitute_group": _text(snapshot, "substitute_group"),
+                "priority": snapshot.get("priority"),
+                "ratio": ratio,
+            },
+            "source_system": SOURCE_SYSTEM,
+            "source_ref": substitute_line_key(substitute_id),
+            "external_id": str(substitute_id),
+        },
+    }
+
+
+def substitute_line_key(substitute_id: Any) -> str:
+    """The AI line key that represents an enterprise substitute (distinct from ``line_ref``s)."""
+
+    return f"SUB-{substitute_id}"
