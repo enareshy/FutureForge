@@ -116,10 +116,12 @@ describe("AI sync snapshots against the real PDM/BOM tables", () => {
     assert.ok(!("notes" in snap) && !("metadata_json" in snap));
   });
 
-  test("a revision-level substitute resolves its primary from primary_object_id", () => {
+  test("a revision-level substitute has no primary: the enterprise does not persist one without a line", () => {
+    // Substitutes.addSubstitute stores primary_object_id only when the substitute is attached to a line, so
+    // there is nothing to resolve; the AI side skips such a substitute with a reason (no invented primary).
     const snap = snapshotFor(db, event("BomSubstituteAdded", revisionSubstitute.id));
     assert.equal(snap.primary_line_ref, null);
-    assert.deepEqual(snap.primary_item, { item_number: part.item_number, item_type: "PART" });
+    assert.equal(snap.primary_item, null);
     assert.equal(snap.substitute_item.item_number, "SNAP-PART-3");
   });
 

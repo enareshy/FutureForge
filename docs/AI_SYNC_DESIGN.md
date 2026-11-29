@@ -172,7 +172,9 @@ Changes made while closing the gaps:
 Remaining by design:
 - Lines whose parts are not PDM items (free-text part numbers, the seeded `DEMO-*` parts) are skipped with a reason
   and visible in the inbox; create the PDM items (or fix the reference) and re-run the backfill.
-- Substitutes inherit those rules: an unresolvable substitute or primary item is skipped with a reason.
+- Substitutes inherit those rules: an unresolvable substitute or primary item is skipped with a reason. The
+  enterprise only persists a primary for substitutes attached to a **line**; a revision-level substitute has none, so
+  it is skipped ("no resolvable primary item") rather than guessed.
 
 ## Out of scope for PR 1
 
