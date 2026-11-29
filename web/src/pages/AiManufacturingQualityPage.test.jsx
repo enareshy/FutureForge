@@ -359,6 +359,6 @@ describe("AiManufacturingQualityPage", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(screen.getByRole("button", { name: "Plants" }));
-    expect(await screen.findByText("nope")).toBeInTheDocument();
+    expect(await screen.findByText(/nope/)).toBeInTheDocument();
   });
 });

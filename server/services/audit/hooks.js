@@ -25,7 +25,8 @@ export function requestContext(req) {
 // stitched together in the audit trail.
 export function auditContext() {
   return (req, _res, next) => {
-    req.auditRequestId = String(req.headers["x-request-id"] || randomUuid());
+    // The id is normally assigned earlier (and returned to the caller) by the app.
+    req.auditRequestId = req.auditRequestId || String(req.headers["x-request-id"] || randomUuid());
     req.auditCorrelationId = String(req.headers["x-correlation-id"] || req.auditRequestId);
     req.auditStart = Date.now();
     next();

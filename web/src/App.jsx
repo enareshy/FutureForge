@@ -3,6 +3,9 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "reac
 import { getToken, iam, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import LoginForm from "./components/LoginForm.jsx";
+import EntitlementNotice from "./components/EntitlementNotice.jsx";
+import { featureForPath, featureRoutes } from "./entitlements/model.js";
 // Route-level code splitting: each page is loaded on demand so the initial
 // bundle only contains the shell and the landing route instead of all 60+ admin
 // modules.
@@ -101,96 +104,11 @@ const AiUsagePage = React.lazy(() => import("./pages/AiUsagePage.jsx"));
 const AiEventsPage = React.lazy(() => import("./pages/AiEventsPage.jsx"));
 const AiAuditPage = React.lazy(() => import("./pages/AiAuditPage.jsx"));
 const AiSearchPage = React.lazy(() => import("./pages/AiSearchPage.jsx"));
-
-function Login({ onLogin }) {
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("HelixAdmin!42");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [mfaToken, setMfaToken] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [resetOpen, setResetOpen] = useState(false);
-  const [resetId, setResetId] = useState("");
-  const [resetMsg, setResetMsg] = useState("");
-
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      if (mfaToken) {
-        const res = await iam.mfaChallenge({ mfaToken, code: mfaCode });
-        setToken(res.token);
-        onLogin(res.user);
-        return;
-      }
-      const res = await iam.login(username, password);
-      if (res.mfaRequired) {
-        setMfaToken(res.mfaToken);
-        return;
-      }
-      setToken(res.token);
-      onLogin(res.user);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function requestReset(e) {
-    e.preventDefault();
-    setResetMsg("");
-    try {
-      await iam.requestPasswordReset({ username: resetId || username });
-      setResetMsg("If the account exists, a reset token was issued. Ask an operator to complete it, or use /api/authentication/password-reset/complete.");
-    } catch (err) {
-      setResetMsg(err.message);
-    }
-  }
-
-  return (
-    <div className="login-wrap">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand">Helix Identity Fabric</div>
-        <h1>IAM Console</h1>
-        <p className="sub">Central authentication for the enterprise platform.</p>
-        {mfaToken ? (
-          <label className="field">
-            <span>Authenticator code</span>
-            <input value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} autoComplete="one-time-code" />
-          </label>
-        ) : (
-          <>
-            <label className="field">
-              <span>Username</span>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-            </label>
-            <label className="field">
-              <span>Password</span>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-            </label>
-          </>
-        )}
-        {error ? <div className="error">{error}</div> : null}
-        <button className="btn" disabled={busy}>{busy ? "Signing in…" : mfaToken ? "Verify" : "Sign in"}</button>
-        {!mfaToken ? (
-          <button type="button" className="btn ghost" style={{ marginTop: 10 }} onClick={() => setResetOpen(!resetOpen)}>Forgot password</button>
-        ) : null}
-        {resetOpen ? (
-          <div style={{ marginTop: 16 }}>
-            <label className="field">
-              <span>Username or email</span>
-              <input value={resetId} onChange={(e) => setResetId(e.target.value)} />
-            </label>
-            <button type="button" className="btn secondary" onClick={requestReset}>Request reset</button>
-            {resetMsg ? <p className="sub">{resetMsg}</p> : null}
-          </div>
-        ) : null}
-      </form>
-    </div>
-  );
-}
+const OnboardingPage = React.lazy(() => import("./pages/OnboardingPage.jsx"));
+const MyWorkPage = React.lazy(() => import("./pages/MyWorkPage.jsx"));
+const EditionPage = React.lazy(() => import("./pages/EditionPage.jsx"));
+const ManufacturingWorkspacePage = React.lazy(() => import("./pages/ManufacturingWorkspacePage.jsx"));
+const QualityWorkspacePage = React.lazy(() => import("./pages/QualityWorkspacePage.jsx"));
 
 // Left navigation, organized by role rather than as one flat "Platform" wall:
 //
@@ -210,6 +128,7 @@ const NAV_SECTIONS = [
   {
     key: "platform-admin",
     label: "Platform administration",
+    scope: "Whole deployment - applies to every tenant",
     items: [
       { to: "/tenants", label: "Tenants", platform: true },
       { to: "/platform", label: "Platform properties", platform: true },
@@ -221,10 +140,13 @@ const NAV_SECTIONS = [
     label: "My workspace",
     items: [
       { to: "/", label: "Overview", end: true },
+      { to: "/my-work", label: "My work", end: true },
+      { to: "/onboarding", label: "Getting started", platformOrAdmin: true },
       { to: "/explorer", label: "Data explorer" },
       { to: "/objects", label: "Business objects" },
       { to: "/workflows", label: "My tasks & approvals", end: true },
       { to: "/notifications", label: "Inbox", end: true },
+      { to: "/edition", label: "Edition & features", end: true },
     ],
   },
   {
@@ -236,6 +158,8 @@ const NAV_SECTIONS = [
       { to: "/requirement-pdm", label: "Requirement / PDM" },
       { to: "/requirement-manufacturing", label: "Requirement / Manufacturing" },
       { to: "/verification-validation", label: "Verification & validation" },
+      { to: "/manufacturing", label: "Manufacturing workspace", capabilities: ["requirement_manufacturing"] },
+      { to: "/quality", label: "Quality workspace", capabilities: ["mfq", "mfq_metrics", "mfq_issues", "mfq_inspections", "mfq_actions"] },
       { to: "/manufacturing-quality", label: "Manufacturing & quality" },
       { to: "/predictive-intelligence", label: "Predictive intelligence" },
       { to: "/bom", label: "Bill of materials", feature: "bom" },
@@ -303,7 +227,8 @@ const NAV_SECTIONS = [
   // grouping changed, not who can see it.
   {
     key: "admin",
-    label: "Admin",
+    label: "Organization administration",
+    scope: "The current tenant only",
     groups: [
       {
         key: "admin-identity",
@@ -388,14 +313,37 @@ const NAV_SECTIONS = [
   },
 ];
 
+// Explains a module the deployment is not entitled to when someone reaches it directly (a bookmark or
+// a typed address). It only decides what to *say*: the module's API enforces the entitlement itself.
+// The rule matches the navigation's: only an explicit "false" counts, so missing data shows the page
+// and lets the API answer.
+const FEATURE_ROUTES = featureRoutes(NAV_SECTIONS);
+function EntitlementGate({ deployment, children }) {
+  const { pathname } = useLocation();
+  const feature = featureForPath(pathname, FEATURE_ROUTES);
+  if (feature && deployment?.features?.[feature] === false) return <EntitlementNotice feature={feature} />;
+  return children;
+}
+
 function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, children }) {
   const location = useLocation();
   const roles = access?.roles || [];
   const canPlatform = roles.some((r) => r.code === "platform.admin");
   const canMetadata = canPlatform || roles.some((r) => r.code === "iam.admin");
   const features = deployment?.features || null;
+  // What the server says this user can open (GET /api/workspace). Used only to decide which menu entries
+  // to offer; unknown (not loaded or failed) offers them, and each page and API still enforces access.
+  const [caps, setCaps] = useState(null);
+  useEffect(() => {
+    let live = true;
+    iam.workspace().then((res) => live && setCaps(res?.capabilities || null)).catch(() => live && setCaps(null));
+    return () => {
+      live = false;
+    };
+  }, [me?.id]);
 
   const visible = (item) => {
+    if (item.capabilities && caps && !item.capabilities.some((c) => caps[c])) return false;
     if (item.platform && !canPlatform) return false;
     if (item.platformOrAdmin && !canMetadata) return false;
     if (item.feature && features && features[item.feature] === false) return false;
@@ -469,6 +417,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, ch
                 </button>
                 {expanded ? (
                   <div className="nav-section-body">
+                    {section.scope ? <p className="nav-scope">{section.scope}</p> : null}
                     {items.map((item) => (
                       <NavLink key={item.to} to={item.to} end={item.end}>
                         {item.label}
@@ -545,6 +494,29 @@ export default function App() {
       .finally(() => setReady(true));
   }, []);
 
+  // First sign-in of an administrator whose tenant has not finished setup lands
+  // on the Getting started guide. Checked once per sign-in, and only when the
+  // administrator arrives at the home page, so it never traps navigation.
+  const onboardingChecked = useRef(false);
+  const location = useLocation();
+  useEffect(() => {
+    if (!me) {
+      onboardingChecked.current = false;
+      return;
+    }
+    if (!access || !tenant || onboardingChecked.current) return;
+    const isAdmin = (access.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
+    if (!isAdmin) return;
+    onboardingChecked.current = true;
+    if (location.pathname !== "/") return;
+    iam
+      .onboarding()
+      .then((o) => {
+        if (!o.completed && !o.state?.dismissed_at) navigate("/onboarding", { replace: true });
+      })
+      .catch(() => {});
+  }, [me, access, tenant]);
+
   async function switchTenant(id) {
     if (!id || id === tenant?.id) return;
     try {
@@ -571,7 +543,7 @@ export default function App() {
   if (!ready) return <p className="mono" style={{ padding: 24 }}>Loading console…</p>;
   if (!me) {
     return (
-      <Login
+      <LoginForm
         onLogin={(user) => {
           setMe(user);
           iam.me().then(applyMe).catch(() => {});
@@ -584,8 +556,17 @@ export default function App() {
     <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout}>
       <ErrorBoundary>
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
+      <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/" element={<DashboardPage me={me} />} />
+        <Route path="/my-work" element={<MyWorkPage me={me} />} />
+        <Route path="/edition" element={<EditionPage access={access} />} />
+        <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
+        <Route path="/quality" element={<QualityWorkspacePage />} />
+        <Route
+          path="/onboarding"
+          element={<OnboardingPage me={me} access={access} tenant={tenant} deployment={deployment} />}
+        />
         <Route path="/explorer" element={<ExplorerPage />} />
         <Route path="/organizations" element={<OrganizationsPage />} />
         <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
@@ -630,7 +611,7 @@ export default function App() {
         <Route path="/objects/:id" element={<ObjectDetailPage />} />
         <Route path="/relationship-types" element={<RelationshipTypesPage />} />
         <Route path="/lifecycles" element={<LifecyclePage />} />
-        <Route path="/workflows" element={<WorkflowPage mode="user" />} />
+        <Route path="/workflows" element={<WorkflowPage mode="user" me={me} />} />
         <Route path="/workflows/templates" element={<WorkflowPage mode="config" />} />
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/deployment" element={<DeploymentPage />} />
@@ -685,6 +666,7 @@ export default function App() {
         <Route path="/jobs/:id" element={<JobDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </EntitlementGate>
       </React.Suspense>
       </ErrorBoundary>
     </Shell>

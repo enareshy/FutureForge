@@ -63,7 +63,7 @@ export function createChangeRouter({ express, db, auth, can, authAsync, canAsync
     "/requests/:ref/screen",
     authAsync,
     canCcbAsync("execute"),
-    wrap(async (req, res) => res.json(await Requests.screenRequestAsync(db, tenantOf(req), req.params.ref, req.body?.decision, req.body?.notes, req.actor, req.ip)))
+    wrap(async (req, res) => res.json(await Requests.screenRequestAsync(db, tenantOf(req), req.params.ref, req.body?.decision, req.body?.reason ?? req.body?.comment ?? req.body?.notes, req.actor, req.ip)))
   );
   router.post(
     "/requests/:ref/promote",
@@ -84,7 +84,7 @@ export function createChangeRouter({ express, db, auth, can, authAsync, canAsync
     "/orders/:ref/decide",
     authAsync,
     canCcbAsync("execute"),
-    wrap(async (req, res) => res.json(await Orders.decideOrderAsync(db, tenantOf(req), req.params.ref, req.body?.decision, req.actor, req.ip)))
+    wrap(async (req, res) => res.json(await Orders.decideOrderAsync(db, tenantOf(req), req.params.ref, req.body?.decision, req.actor, req.ip, req.body?.reason ?? req.body?.comment ?? req.body?.notes)))
   );
   router.post("/orders/:ref/release", authAsync, canOrdersAsync("execute"), wrap(async (req, res) => res.json(await Orders.releaseOrderAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
   router.post("/orders/:ref/cancel", authAsync, canOrdersAsync("update"), wrap(async (req, res) => res.json(await Orders.cancelOrderAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));

@@ -480,7 +480,7 @@ export async function updateRoleAsync(db, id, body, actor, ip) {
   return role;
 }
 
-export async function deleteRoleAsync(db, id, actor, ip) {
+export async function deleteRoleAsync(db, id, actor, ip, auditExtra = {}) {
   const role = await getRoleAsync(db, id);
   const children = (await queryOneAsync(db, "SELECT COUNT(*) AS c FROM roles WHERE parent_id = ?", [id])).c;
   if (children > 0) {
@@ -492,7 +492,7 @@ export async function deleteRoleAsync(db, id, actor, ip) {
     action: "role.delete",
     resourceType: "role",
     resourceId: id,
-    details: { code: role.code },
+    details: { code: role.code, ...auditExtra },
     ip,
   });
   return { deleted: true, id: Number(id) };

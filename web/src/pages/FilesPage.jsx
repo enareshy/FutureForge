@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiDownload, files } from "../api.js";
 import { useDebouncedValue } from "../hooks.js";
+import { EmptyState, LoadingState } from "../components/states/States.jsx";
 
 function StatusBadge({ status, label }) {
   const tone = ["available", "processing", "checked_out"].includes(status)
@@ -31,6 +32,8 @@ export default function FilesPage() {
   const [pageSize] = useState(25);
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [list, setList] = useState({ items: [], total: 0, page: 1, pageSize: 25 });
+  // True until the first answer (or failure) arrives, so an empty folder is never announced before we know.
+  const [loadingList, setLoadingList] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [draft, setDraft] = useState({ folderId: "", security_classification: "internal", description: "" });
   const [progress, setProgress] = useState(null);
@@ -53,9 +56,11 @@ export default function FilesPage() {
   }, [loadTree]);
 
   const appliedFilters = useDebouncedValue(filters, 300);
+  const filesFiltered = Boolean(filters.q || filters.status || filters.file_category || filters.security_classification);
 
   const load = useCallback(async () => {
     setError("");
+    setLoadingList(true);
     try {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(appliedFilters)) if (value) params.set(key, value);
@@ -70,6 +75,8 @@ export default function FilesPage() {
       setList(res);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoadingList(false);
     }
   }, [appliedFilters, currentFolder, includeDeleted, page, pageSize, sort]);
 
@@ -324,7 +331,30 @@ export default function FilesPage() {
                   </td>
                 </tr>
               ))}
-              {!list.items.length ? <tr><td colSpan={8} className="muted">No files in this folder.</td></tr> : null}
+              {!list.items.length && loadingList ? (
+                <tr><td colSpan={8}><LoadingState what="files" /></td></tr>
+              ) : null}
+              {!list.items.length && !loadingList && !error ? (
+                <tr>
+                  <td colSpan={8}>
+                    {filesFiltered ? (
+                      <EmptyState
+                        kind="no-results"
+                        live
+                        message="No files match the current filters."
+                        action={<button type="button" className="btn ghost" onClick={() => { setFilters({ q: "", status: "", file_category: "", security_classification: "" }); setPage(1); }}>Clear filters</button>}
+                      />
+                    ) : (
+                      <EmptyState
+                        kind="empty"
+                        title="No files in this folder"
+                        message={currentFolder ? "Files added to this folder will appear here." : "Files you upload will appear here."}
+                        action={<button type="button" className="btn ghost" onClick={() => setUploadOpen(true)}>Upload files</button>}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
 

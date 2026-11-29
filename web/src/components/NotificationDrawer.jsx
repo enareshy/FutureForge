@@ -1,4 +1,6 @@
 import React from "react";
+import { Link } from "react-router-dom";
+import { externalUrl, internalPath } from "./notificationLinks.js";
 
 const FORBIDDEN = ["script", "style", "iframe", "object", "embed", "link", "meta", "form"];
 
@@ -35,7 +37,7 @@ export default function NotificationDrawer({ notification, onClose, onRead, onUn
   const links = notification.action_links || [];
   return (
     <div className="audit-drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className="audit-drawer notif-drawer" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <aside className="audit-drawer notif-drawer" role="dialog" aria-modal="true" aria-label={notification.subject || "Notification"} onClick={(e) => e.stopPropagation()}>
         <div className="audit-drawer-head">
           <div>
             <div className="brand">{notification.event_type || notification.channel}</div>
@@ -62,9 +64,13 @@ export default function NotificationDrawer({ notification, onClose, onRead, onUn
           </>
         ) : null}
 
-        {notification.deep_link ? (
+        {internalPath(notification.deep_link) ? (
           <p style={{ marginTop: 16 }}>
-            <a href={notification.deep_link}>Open related item →</a>
+            <Link to={internalPath(notification.deep_link)} onClick={onClose}>Open related item →</Link>
+          </p>
+        ) : externalUrl(notification.deep_link) ? (
+          <p style={{ marginTop: 16 }}>
+            <a href={externalUrl(notification.deep_link)} target="_blank" rel="noopener noreferrer">Open related item →</a>
           </p>
         ) : null}
 

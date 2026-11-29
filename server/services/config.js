@@ -654,6 +654,15 @@ export const DEFAULT_DEFINITIONS = [
     description: "Flag readiness evaluations stale when a linked source revision changes",
   },
   {
+    key: "manufacturing_quality.separation_of_duties",
+    value_type: "boolean",
+    default_value: "1",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "manufacturing-quality",
+    description: "Require a different person to verify a corrective action than implemented it, and to close an issue than resolved it",
+  },
+  {
     key: "manufacturing_quality.recurrence_window_days",
     value_type: "number",
     default_value: "90",
@@ -738,6 +747,15 @@ export const DEFAULT_DEFINITIONS = [
     system_only: 0,
     feature: "predictive-intelligence",
     description: "Mismatch ratio of observed vs predicted risk above which drift is alerted",
+  },
+  {
+    key: "onboarding.state",
+    value_type: "json",
+    default_value: "{}",
+    scopes: ["tenant"],
+    system_only: 0,
+    feature: "onboarding",
+    description: "Customer onboarding progress for the tenant (managed by the Getting started guide)",
   },
 ];
 

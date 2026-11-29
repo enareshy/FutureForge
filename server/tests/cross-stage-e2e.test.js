@@ -93,6 +93,7 @@ describe("Cross-stage E2E: Thread -> BOM -> Change -> Quality -> Prediction", ()
   let failingEvaluation;
   let readyEvaluation;
   let changePrediction;
+  let ccb;
 
   before(() => {
     db = openTestDatabase();
@@ -104,6 +105,11 @@ describe("Cross-stage E2E: Thread -> BOM -> Change -> Quality -> Prediction", ()
     PiFoundation.ensurePredictiveFoundation(db);
     tenant = queryOne(db, "SELECT id FROM organizations WHERE code = 'helix'").id;
     actor = queryOne(db, "SELECT id, username FROM users WHERE username = 'admin'");
+    // The change board member who decides: not the person who raised the change (INC-18B.2).
+    db.prepare(
+      "INSERT INTO users (username, email, employee_id, display_name, organization_id, tenant_id, password_hash, password_salt) VALUES ('xs-ccb','xs-ccb@example.com','EMPXSCCB','XS CCB',?,?,?,?)"
+    ).run(tenant, tenant, "x", "y");
+    ccb = { id: db.prepare("SELECT id FROM users WHERE username = 'xs-ccb'").get().id, tenant_id: tenant };
     UseCases.ensureBuiltInUseCases(db, tenant, actor);
 
     ensureType(db, "part", "Part", "plm");
@@ -132,12 +138,12 @@ describe("Cross-stage E2E: Thread -> BOM -> Change -> Quality -> Prediction", ()
     // Change lifecycle: ECR -> CCB approval -> ECO -> affected item -> release.
     changeRequest = Change.createRequest(db, tenant, { title: "XS engineering change", category: "DESIGN", priority: "URGENT", reason: "stack-up revision" }, actor, IP);
     Change.submitRequest(db, tenant, changeRequest.id, actor, IP);
-    Change.screenRequest(db, tenant, changeRequest.id, "APPROVED", "CCB approved", actor, IP);
+    Change.screenRequest(db, tenant, changeRequest.id, "APPROVED", "CCB approved", ccb, IP);
     changeOrder = Change.promoteRequest(db, tenant, changeRequest.id, {}, actor, IP).order;
     Change.addAffectedItem(db, tenant, changeOrder.id, { object_type: "object", object_id: String(product.id), object_label: "XS-PROD-1", disposition: "NEW_REVISION" }, actor, IP);
     Change.addAffectedItem(db, tenant, changeOrder.id, { object_type: "object", object_id: String(component.id), object_label: "XS-COMP-1", disposition: "NEW_REVISION" }, actor, IP);
     Change.submitOrder(db, tenant, changeOrder.id, actor, IP);
-    Change.decideOrder(db, tenant, changeOrder.id, "APPROVED", actor, IP);
+    Change.decideOrder(db, tenant, changeOrder.id, "APPROVED", ccb, IP);
     changeOrder = Change.releaseOrder(db, tenant, changeOrder.id, actor, IP).order;
 
     // Stage 9: an open critical issue plus a completed inspection.
@@ -148,13 +154,16 @@ describe("Cross-stage E2E: Thread -> BOM -> Change -> Quality -> Prediction", ()
       actor,
       IP
     );
-    Quality.createInspection(
+    // INC-21: creation is always PLANNED; this fixture needs a finished inspection, so the governed status is set
+    // directly (there is no transition API until stage 4).
+    const finished = Quality.createInspection(
       db,
       tenant,
-      { title: "Final inspection", code: "XS-IN-1", inspection_type: "FINAL", status: "PASSED", product_object_id: product.id, sample_size: 10, passed_count: 10, failed_count: 0 },
+      { title: "Final inspection", code: "XS-IN-1", inspection_type: "FINAL", product_object_id: product.id, sample_size: 10, passed_count: 10, failed_count: 0 },
       actor,
       IP
     );
+    run(db, "UPDATE quality_inspections SET status = 'PASSED' WHERE id = ?", [finished.id]);
 
     const first = Readiness.evaluateReadiness(db, tenant, { subject_type: "PRODUCT_REVISION", subject_ref: product.id }, actor, IP);
     failingEvaluation = first.evaluation;
@@ -212,7 +221,9 @@ describe("Cross-stage E2E: Thread -> BOM -> Change -> Quality -> Prediction", ()
   });
 
   test("stage 9 — resolving the issue clears the blocker and raises the score", () => {
-    Quality.updateQualityIssue(db, tenant, criticalIssue.issue_ref, { status: "RESOLVED", disposition: "REWORK", version: 1 }, actor, IP);
+    // INC-20: a CRITICAL issue is investigated before it is resolved.
+    Quality.updateQualityIssue(db, tenant, criticalIssue.issue_ref, { status: "INVESTIGATING", version: 1 }, actor, IP);
+    Quality.updateQualityIssue(db, tenant, criticalIssue.issue_ref, { status: "RESOLVED", disposition: "REWORK", version: 2 }, actor, IP);
     const second = Readiness.evaluateReadiness(db, tenant, { subject_type: "PRODUCT_REVISION", subject_ref: product.id }, actor, IP);
     readyEvaluation = second.evaluation;
     const checks = Object.fromEntries(readyEvaluation.checks.map((check) => [check.code, check.result]));

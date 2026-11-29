@@ -139,6 +139,11 @@ export const FEATURE_CATALOG = Object.freeze([
 
 export const FEATURE_CODES = Object.freeze(FEATURE_CATALOG.map((f) => f.feature_code));
 
+// Modules whose API routes enforce the edition entitlement on the server, strictly:
+// a missing or unreadable entitlement denies. The workspace endpoint reads this same
+// list, so what the home page offers always matches what the API will allow.
+export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management"]);
+
 // ── Validation bounds ────────────────────────────────────────────────────────
 
 export const CONFIG_BOUNDS = Object.freeze({

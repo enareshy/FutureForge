@@ -7,6 +7,7 @@
 // and parameter binding — happens here with `pg`.
 import { parentPort, workerData } from "node:worker_threads";
 import pg from "pg";
+import { assertTestDatabase, assertTestServer, createDatabaseIfMissing, dropAndCloneDatabase, truncateTestDatabase } from "./db-guard.js";
 
 // bigint (identity ids, COUNT(*)) and numeric must round-trip as JS numbers to
 // preserve the value semantics the application was written against.
@@ -65,44 +66,42 @@ function maintenanceClient() {
 // drops any lingering sessions, which is much faster than terminating them by
 // hand and waiting for the lock.
 async function refreshFromTemplate(database, template) {
+  // Checked before the pool is closed or any maintenance connection is opened; dropAndCloneDatabase checks again.
+  const maintenanceDatabase = (maintenanceConfig || {}).database || "postgres";
+  assertTestDatabase(database, { role: "target database", maintenanceDatabase });
+  assertTestDatabase(template, { role: "template database", maintenanceDatabase });
   if (!validDatabaseName(database)) throw new Error(`Invalid database name: ${database}`);
   if (!validDatabaseName(template)) throw new Error(`Invalid template name: ${template}`);
   if (database === template) throw new Error("Cannot refresh a template from itself");
-  if (tx) {
-    try {
-      await tx.query("ROLLBACK");
-    } catch {
-      /* the connection is about to be discarded */
-    }
-    tx.release();
-    tx = null;
-  }
+  // The server must declare itself a FutureForge test server BEFORE the open transaction is touched or the pool is
+  // closed, so a refused refresh leaves the current connection exactly as it was.
   const t0 = Date.now();
-  await pool.end();
-  const t1 = Date.now();
   const admin = maintenanceClient();
   await admin.connect();
+  try {
+    await assertTestServer(admin);
+  } catch (err) {
+    await admin.end().catch(() => {});
+    throw err;
+  }
   const t2 = Date.now();
   try {
-    // `WITH (FORCE)` normally severs lingering sessions in one shot. Very rarely
-    // a session that is still shutting down can make it raise 42501 ("must be a
-    // member of the role ..."); retry briefly rather than failing the whole test.
-    let dropError = null;
-    let dropStarted = Date.now();
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (tx) {
       try {
-        await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
-        dropError = null;
-        break;
-      } catch (err) {
-        dropError = err;
-        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+        await tx.query("ROLLBACK");
+      } catch {
+        /* the connection is about to be discarded */
       }
+      tx.release();
+      tx = null;
     }
-    if (dropError) throw dropError;
+    await pool.end();
+    const t1 = t2;
+    // Drop (with retry on the rare 42501) and re-create from the template; the guard validates both names again.
+    const dropStarted = Date.now();
+    await dropAndCloneDatabase(admin, { database, template, maintenanceDatabase });
     const t3 = Date.now();
-    await admin.query(`CREATE DATABASE "${database}" TEMPLATE "${template}"`);
-    const t4 = Date.now();
+    const t4 = t3;
     if (process.env.HELIX_DB_DEBUG) {
       console.error(`[db-worker] refresh ${database} pool.end=${t1 - t0} connect=${t2 - t1} drop=${t3 - dropStarted} create=${t4 - t3}`);
     }
@@ -157,32 +156,29 @@ async function ensureSchema() {
 }
 
 async function truncateAll() {
-  const r = await pool.query(
-    "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
-  );
-  const tables = r.rows
-    .map((row) => row.tablename)
-    .filter((name) => name !== bootstrap.migrationsTable);
-  if (!tables.length) return;
-  const list = tables.map((name) => `"${name}"`).join(", ");
-  await pool.query(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+  // Refused unless the database the pool is actually connected to is inside the test namespace.
+  assertTestDatabase(config.database, { role: "configured database" }); // before any connection is opened
+  const admin = maintenanceClient();
+  await admin.connect();
+  try {
+    await truncateTestDatabase(pool, { configuredDatabase: config.database, migrationsTable: bootstrap.migrationsTable, identityClient: admin });
+  } finally {
+    await admin.end();
+  }
 }
 
 async function ensureDatabase() {
+  const maintenanceDatabase = (maintenanceConfig || {}).database || "postgres";
+  // Validated before the maintenance connection is opened.
+  assertTestDatabase(config.database, { role: "database to create", maintenanceDatabase });
+  if (bootstrap && bootstrap.cloneFrom) assertTestDatabase(bootstrap.cloneFrom, { role: "template database", maintenanceDatabase });
   if (!validDatabaseName(config.database)) {
     throw new Error(`Invalid database name: ${config.database}`);
   }
   const admin = maintenanceClient();
   await admin.connect();
   try {
-    const exists = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [config.database]);
-    if (!exists.rowCount) {
-      if (bootstrap && bootstrap.cloneFrom) {
-        await admin.query(`CREATE DATABASE "${config.database}" TEMPLATE "${bootstrap.cloneFrom}"`);
-      } else {
-        await admin.query(`CREATE DATABASE "${config.database}"`);
-      }
-    }
+    await createDatabaseIfMissing(admin, { database: config.database, cloneFrom: bootstrap && bootstrap.cloneFrom, maintenanceDatabase });
   } finally {
     await admin.end();
   }

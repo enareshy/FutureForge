@@ -233,6 +233,8 @@ export {
   resolveApprovalRuleAsync,
   createApprovalsForNodeAsync,
   decideApprovalAsync,
+  reassignApproval,
+  reassignApprovalAsync,
 } from "./workflow/approvals.js";
 
 export {

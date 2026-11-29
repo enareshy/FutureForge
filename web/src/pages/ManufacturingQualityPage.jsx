@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { manufacturingQuality as mq, objects } from "../api.js";
+import { DataState } from "../components/states/States.jsx";
+import QualityTransitionDialog from "../components/QualityTransitionDialog.jsx";
+import InspectionsPanel from "./InspectionsPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -12,10 +16,22 @@ const TABS = [
 ];
 
 const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+// What each governed action is called on screen. The server decides which are available (allowed_transitions).
+const TRANSITION_LABEL = {
+  start_investigation: "Start investigation",
+  contain: "Mark contained",
+  resume_investigation: "Resume investigation",
+  resolve: "Resolve",
+  close: "Close",
+  reopen: "Reopen",
+  cancel: "Cancel this record",
+  start: "Start work",
+  implement: "Mark implemented",
+  return_to_work: "Return to work",
+  verify: "Verify",
+};
 const ISSUE_STATUSES = ["OPEN", "INVESTIGATING", "CONTAINED", "RESOLVED", "CLOSED", "CANCELLED"];
 const ISSUE_DISPOSITIONS = ["USE_AS_IS", "REWORK", "REPAIR", "SCRAP", "RETURN_TO_SUPPLIER", "SORT"];
-const INSPECTION_TYPES = ["INCOMING", "IN_PROCESS", "FINAL", "AUDIT", "SUPPLIER", "PERIODIC"];
-const INSPECTION_STATUSES = ["PLANNED", "IN_PROGRESS", "PASSED", "FAILED", "WAIVED", "CANCELLED"];
 const ACTION_STATUSES = ["OPEN", "IN_PROGRESS", "IMPLEMENTED", "VERIFIED", "CLOSED", "CANCELLED"];
 
 function Badge({ children, tone }) {
@@ -43,9 +59,14 @@ function fmt(value) {
 }
 
 export default function ManufacturingQualityPage() {
-  const [tab, setTab] = useState("overview");
+  // ?tab=issues (etc.) opens that tab, so workspaces can deep-link; anything unknown falls back to the overview.
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const [tab, setTab] = useState(TABS.some((t) => t.key === requestedTab) ? requestedTab : "overview");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Per-list load status: { loading, error, loaded }. A list is "empty" only after it loaded without error.
+  const [listState, setListState] = useState({});
   const [busy, setBusy] = useState(false);
 
   const [meta, setMeta] = useState(null);
@@ -60,22 +81,11 @@ export default function ManufacturingQualityPage() {
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [issueUpdate, setIssueUpdate] = useState({ status: "", disposition: "" });
 
-  const [inspections, setInspections] = useState([]);
-  const [inspectionForm, setInspectionForm] = useState({
-    code: "",
-    title: "",
-    inspection_type: "FINAL",
-    status: "PLANNED",
-    product_object_id: "",
-    sample_size: "",
-    passed_count: "",
-    failed_count: "",
-  });
-
   const [actions, setActions] = useState([]);
   const [actionForm, setActionForm] = useState({ code: "", title: "", quality_issue_id: "", action_type: "CORRECTIVE" });
   const [actionUpdate, setActionUpdate] = useState({});
   const [selectedAction, setSelectedAction] = useState(null);
+  const [pendingTransition, setPendingTransition] = useState(null);
 
   const [readinessList, setReadinessList] = useState([]);
   const [readinessForm, setReadinessForm] = useState({ subject_type: "PRODUCT_REVISION", subject_ref: "" });
@@ -124,17 +134,21 @@ export default function ManufacturingQualityPage() {
     }
   }
 
-  async function loadIssues() {
+  // Runs a list loader and records whether it is loading, failed or done, keeping earlier rows meanwhile.
+  function track(key, loader) {
+    setListState((prev) => ({ ...prev, [key]: { loading: true, error: null, loaded: prev[key]?.loaded } }));
+    return loader()
+      .then(() => setListState((prev) => ({ ...prev, [key]: { loading: false, error: null, loaded: true } })))
+      .catch((error) => setListState((prev) => ({ ...prev, [key]: { loading: false, error, loaded: prev[key]?.loaded } })));
+  }
+  const stateOf = (key) => listState[key] || { loading: true, error: null, loaded: false };
+
+  async function loadIssues(filter = issueFilter) {
     const params = new URLSearchParams({ pageSize: "200" });
-    if (issueFilter.status) params.set("status", issueFilter.status);
-    if (issueFilter.severity) params.set("severity", issueFilter.severity);
+    if (filter.status) params.set("status", filter.status);
+    if (filter.severity) params.set("severity", filter.severity);
     const res = await mq.issues(`?${params.toString()}`);
     setIssues(res.items || []);
-  }
-
-  async function loadInspections() {
-    const res = await mq.inspections("?pageSize=200");
-    setInspections(res.items || []);
   }
 
   async function loadActions() {
@@ -159,10 +173,9 @@ export default function ManufacturingQualityPage() {
   }, []);
 
   useEffect(() => {
-    if (tab === "issues") loadIssues().catch((err) => setError(err.message));
-    if (tab === "inspections") loadInspections().catch((err) => setError(err.message));
-    if (tab === "actions") loadActions().catch((err) => setError(err.message));
-    if (tab === "readiness") loadReadiness().catch((err) => setError(err.message));
+    if (tab === "issues") track("issues", loadIssues);
+    if (tab === "actions") track("actions", loadActions);
+    if (tab === "readiness") track("readiness", loadReadiness);
     if (tab === "summaries") loadSummaries().catch((err) => setError(err.message));
   }, [tab]);
 
@@ -189,31 +202,12 @@ export default function ManufacturingQualityPage() {
   async function saveIssue() {
     if (!selectedIssue) return;
     const body = { version: selectedIssue.version };
-    if (issueUpdate.status) body.status = issueUpdate.status;
     if (issueUpdate.disposition) body.disposition = issueUpdate.disposition;
     const updated = await run(() => mq.updateIssue(selectedIssue.issue_ref, body), "Quality issue updated.");
     if (updated) {
       setSelectedIssue(updated);
       setIssueUpdate({ status: updated.status, disposition: updated.disposition || "" });
       await loadIssues();
-    }
-  }
-
-  async function createInspection() {
-    const body = {
-      code: inspectionForm.code.trim(),
-      title: inspectionForm.title.trim(),
-      inspection_type: inspectionForm.inspection_type,
-      status: inspectionForm.status,
-    };
-    if (inspectionForm.product_object_id) body.product_object_id = Number(inspectionForm.product_object_id);
-    if (inspectionForm.sample_size) body.sample_size = Number(inspectionForm.sample_size);
-    if (inspectionForm.passed_count) body.passed_count = Number(inspectionForm.passed_count);
-    if (inspectionForm.failed_count) body.failed_count = Number(inspectionForm.failed_count);
-    const created = await run(() => mq.createInspection(body), "Inspection recorded.");
-    if (created) {
-      setInspectionForm({ code: "", title: "", inspection_type: "FINAL", status: "PLANNED", product_object_id: "", sample_size: "", passed_count: "", failed_count: "" });
-      await Promise.all([loadInspections(), loadBase()]);
     }
   }
 
@@ -231,9 +225,32 @@ export default function ManufacturingQualityPage() {
     }
   }
 
+  // Sends a governed status change. A refusal or a version conflict is shown in the dialog, which stays open.
+  async function performTransition(values) {
+    const { kind, transition } = pendingTransition;
+    const record = kind === "issue" ? selectedIssue : selectedAction;
+    const ref = kind === "issue" ? record.issue_ref : record.code;
+    const body = { action: transition.action, version: record.version, ...values };
+    const updated = kind === "issue" ? await mq.transitionIssue(ref, body) : await mq.transitionCorrectiveAction(ref, body);
+    setPendingTransition(null);
+    if (kind === "issue") {
+      setSelectedIssue(updated);
+      setIssueUpdate({ status: updated.status, disposition: updated.disposition || "" });
+      setNotice(`Issue ${updated.code} is now ${updated.status}.`);
+      await loadIssues();
+    } else {
+      setSelectedAction(updated);
+      setActionUpdate({});
+      setNotice(`Action ${updated.code} is now ${updated.status}.`);
+      await loadActions();
+    }
+    await loadBase();
+  }
+
   async function saveAction() {
     if (!selectedAction) return;
-    const body = { version: selectedAction.version, ...actionUpdate };
+    const body = { version: selectedAction.version };
+    if (actionUpdate.owner_user_id !== undefined && actionUpdate.owner_user_id !== "") body.owner_user_id = Number(actionUpdate.owner_user_id);
     const updated = await run(() => mq.updateCorrectiveAction(selectedAction.code, body), "Corrective action updated.");
     if (updated) {
       setSelectedAction(updated);
@@ -297,7 +314,7 @@ export default function ManufacturingQualityPage() {
         <>
           <div className="stack-row" style={{ flexWrap: "wrap" }}>
             <div className="panel grow"><h3>Quality issues</h3><div className="mono">{counts.issues ?? issues.length}</div></div>
-            <div className="panel grow"><h3>Inspections</h3><div className="mono">{counts.inspections ?? inspections.length}</div></div>
+            <div className="panel grow"><h3>Inspections</h3><div className="mono">{counts.inspections ?? 0}</div></div>
             <div className="panel grow"><h3>Corrective actions</h3><div className="mono">{counts.corrective_actions ?? actions.length}</div></div>
             <div className="panel grow"><h3>Readiness evaluations</h3><div className="mono">{counts.readiness_evaluations ?? readinessList.length}</div></div>
           </div>
@@ -381,35 +398,40 @@ export default function ManufacturingQualityPage() {
                   {(meta?.issue_severities || ISSUE_SEVERITIES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
                 </select>
               </label>
-              <button className="btn ghost" disabled={busy} onClick={() => loadIssues()}>Apply</button>
+              <button className="btn ghost" disabled={busy} onClick={() => track("issues", () => loadIssues())}>Apply</button>
             </div>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th>Disposition</th><th></th></tr></thead>
-              <tbody>
-                {issues.map((entry) => (
-                  <tr key={entry.issue_ref} className={selectedIssue?.issue_ref === entry.issue_ref ? "selected" : ""}>
-                    <td className="mono">{entry.code}</td>
-                    <td>{entry.title}</td>
-                    <td><Badge tone={statusTone(entry.severity)}>{entry.severity}</Badge></td>
-                    <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{fmt(entry.disposition)}</td>
-                    <td><button className="btn ghost" onClick={() => openIssue(entry)}>Edit</button></td>
-                  </tr>
-                ))}
-                {!issues.length ? <tr><td colSpan={6} className="subtle">No quality issues recorded.</td></tr> : null}
-              </tbody>
-            </table>
+            <DataState loading={stateOf("issues").loading} error={stateOf("issues").error} onRetry={() => track("issues", () => loadIssues())} hasData={issues.length > 0} isFiltered={Boolean(issueFilter.status || issueFilter.severity)} onClearFilters={() => { const cleared = { status: "", severity: "" }; setIssueFilter(cleared); track("issues", () => loadIssues(cleared)); }} noun="quality issues" emptyTitle="No quality issues recorded" emptyMessage="Issues you create with the form above will be listed here.">
+              <table className="table">
+                <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th>Disposition</th><th></th></tr></thead>
+                <tbody>
+                  {issues.map((entry) => (
+                    <tr key={entry.issue_ref} className={selectedIssue?.issue_ref === entry.issue_ref ? "selected" : ""}>
+                      <td className="mono">{entry.code}</td>
+                      <td>{entry.title}</td>
+                      <td><Badge tone={statusTone(entry.severity)}>{entry.severity}</Badge></td>
+                      <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
+                      <td className="mono">{fmt(entry.disposition)}</td>
+                      <td><button className="btn ghost" onClick={() => openIssue(entry)}>Edit</button></td>
+                    </tr>
+                  ))}
+                  </tbody>
+              </table>
+            </DataState>
           </div>
 
           {selectedIssue ? (
             <div className="panel">
               <h3>Update — {selectedIssue.code}</h3>
+              <p>Status: <Badge tone={statusTone(selectedIssue.status)}>{selectedIssue.status}</Badge></p>
+              <div className="inline" role="group" aria-label="Status actions">
+                {(selectedIssue.allowed_transitions || []).map((t) => (
+                  <button key={t.action} className={`btn ${t.permission === "execute" ? "danger" : "ghost"}`} disabled={busy || Boolean(t.blocked_reason)} title={t.blocked_reason || ""} onClick={() => setPendingTransition({ kind: "issue", transition: t })}>
+                    {TRANSITION_LABEL[t.action] || t.action}
+                  </button>
+                ))}
+                {(selectedIssue.allowed_transitions || []).length === 0 ? <span className="subtle">No status changes are available to you for this issue.</span> : null}
+              </div>
               <div className="grid">
-                <label className="field"><span>Status</span>
-                  <select value={issueUpdate.status} onChange={(event) => setIssueUpdate({ ...issueUpdate, status: event.target.value })}>
-                    {(meta?.issue_statuses || ISSUE_STATUSES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                  </select>
-                </label>
                 <label className="field"><span>Disposition</span>
                   <select value={issueUpdate.disposition} onChange={(event) => setIssueUpdate({ ...issueUpdate, disposition: event.target.value })}>
                     <option value="">None</option>
@@ -417,74 +439,14 @@ export default function ManufacturingQualityPage() {
                   </select>
                 </label>
               </div>
-              <p className="subtle">A disposition is required before an issue can be resolved or closed.</p>
-              <button className="btn" disabled={busy} onClick={saveIssue}>Save</button>
+              <p className="subtle">A disposition is required to resolve an issue. Status changes are made with the buttons above and are recorded in the history.</p>
+              <button className="btn" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedIssue.status)} onClick={saveIssue}>Save disposition</button>
             </div>
           ) : null}
         </>
       ) : null}
 
-      {tab === "inspections" ? (
-        <>
-          <div className="panel">
-            <h3>Record an inspection</h3>
-            <div className="grid">
-              <label className="field"><span>Code</span>
-                <input name="code" value={inspectionForm.code} onChange={set(setInspectionForm, inspectionForm)} placeholder="IN-0001" />
-              </label>
-              <label className="field"><span>Type</span>
-                <select name="inspection_type" value={inspectionForm.inspection_type} onChange={set(setInspectionForm, inspectionForm)}>
-                  {(meta?.inspection_types || INSPECTION_TYPES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Status</span>
-                <select name="status" value={inspectionForm.status} onChange={set(setInspectionForm, inspectionForm)}>
-                  {(meta?.inspection_statuses || INSPECTION_STATUSES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Title</span>
-                <input name="title" value={inspectionForm.title} onChange={set(setInspectionForm, inspectionForm)} placeholder="Final dimensional check" />
-              </label>
-              <label className="field grow"><span>Product</span>
-                <select name="product_object_id" value={inspectionForm.product_object_id} onChange={set(setInspectionForm, inspectionForm)}>
-                  <option value="">Select a product…</option>
-                  {productOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Sample size</span>
-                <input name="sample_size" type="number" min="0" value={inspectionForm.sample_size} onChange={set(setInspectionForm, inspectionForm)} />
-              </label>
-              <label className="field"><span>Passed</span>
-                <input name="passed_count" type="number" min="0" value={inspectionForm.passed_count} onChange={set(setInspectionForm, inspectionForm)} />
-              </label>
-              <label className="field"><span>Failed</span>
-                <input name="failed_count" type="number" min="0" value={inspectionForm.failed_count} onChange={set(setInspectionForm, inspectionForm)} />
-              </label>
-            </div>
-            <button className="btn" disabled={busy || !inspectionForm.code || !inspectionForm.title} onClick={createInspection}>Record inspection</button>
-          </div>
-
-          <div className="panel">
-            <h3>Inspections ({inspections.length})</h3>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Type</th><th>Status</th><th>Sample</th><th>Passed</th><th>Failed</th></tr></thead>
-              <tbody>
-                {inspections.map((entry) => (
-                  <tr key={entry.inspection_ref}>
-                    <td className="mono">{entry.code}</td>
-                    <td className="mono">{entry.inspection_type}</td>
-                    <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{fmt(entry.sample_size)}</td>
-                    <td className="mono">{fmt(entry.passed_count)}</td>
-                    <td className="mono">{fmt(entry.failed_count)}</td>
-                  </tr>
-                ))}
-                {!inspections.length ? <tr><td colSpan={6} className="subtle">No inspections recorded.</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : null}
+      {tab === "inspections" ? <InspectionsPanel meta={meta} productOptions={productOptions} onChanged={loadBase} /> : null}
 
       {tab === "actions" ? (
         <>
@@ -515,42 +477,44 @@ export default function ManufacturingQualityPage() {
 
           <div className="panel">
             <h3>Corrective actions ({actions.length})</h3>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Title</th><th>Type</th><th>Status</th><th>Effectiveness</th><th></th></tr></thead>
-              <tbody>
-                {actions.map((entry) => (
-                  <tr key={entry.action_ref} className={selectedAction?.action_ref === entry.action_ref ? "selected" : ""}>
-                    <td className="mono">{entry.code}</td>
-                    <td>{entry.title}</td>
-                    <td className="mono">{entry.action_type}</td>
-                    <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{fmt(entry.effectiveness)}</td>
-                    <td><button className="btn ghost" onClick={() => { setSelectedAction(entry); setActionUpdate({ status: entry.status, effectiveness: entry.effectiveness || "" }); }}>Edit</button></td>
-                  </tr>
-                ))}
-                {!actions.length ? <tr><td colSpan={6} className="subtle">No corrective actions recorded.</td></tr> : null}
-              </tbody>
-            </table>
+            <DataState loading={stateOf("actions").loading} error={stateOf("actions").error} onRetry={() => track("actions", loadActions)} hasData={actions.length > 0} noun="corrective actions" emptyTitle="No corrective actions recorded" emptyMessage="Corrective actions you create with the form above will be listed here.">
+              <table className="table">
+                <thead><tr><th>Code</th><th>Title</th><th>Type</th><th>Status</th><th>Effectiveness</th><th></th></tr></thead>
+                <tbody>
+                  {actions.map((entry) => (
+                    <tr key={entry.action_ref} className={selectedAction?.action_ref === entry.action_ref ? "selected" : ""}>
+                      <td className="mono">{entry.code}</td>
+                      <td>{entry.title}</td>
+                      <td className="mono">{entry.action_type}</td>
+                      <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
+                      <td className="mono">{fmt(entry.effectiveness)}</td>
+                      <td><button className="btn ghost" onClick={() => { setSelectedAction(entry); setActionUpdate({}); }}>Edit</button></td>
+                    </tr>
+                  ))}
+                  </tbody>
+              </table>
+            </DataState>
           </div>
 
           {selectedAction ? (
             <div className="panel">
               <h3>Update — {selectedAction.code}</h3>
+              <p>Status: <Badge tone={statusTone(selectedAction.status)}>{selectedAction.status}</Badge> · Effectiveness: <span className="mono">{fmt(selectedAction.effectiveness)}</span></p>
+              <div className="inline" role="group" aria-label="Status actions">
+                {(selectedAction.allowed_transitions || []).map((t) => (
+                  <button key={t.action} className={`btn ${t.permission === "execute" ? "danger" : "ghost"}`} disabled={busy || Boolean(t.blocked_reason)} title={t.blocked_reason || ""} onClick={() => setPendingTransition({ kind: "action", transition: t })}>
+                    {TRANSITION_LABEL[t.action] || t.action}
+                  </button>
+                ))}
+                {(selectedAction.allowed_transitions || []).length === 0 ? <span className="subtle">No status changes are available to you for this action.</span> : null}
+              </div>
               <div className="grid">
-                <label className="field"><span>Status</span>
-                  <select value={actionUpdate.status || ""} onChange={(event) => setActionUpdate({ ...actionUpdate, status: event.target.value })}>
-                    {(meta?.action_statuses || ACTION_STATUSES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                  </select>
-                </label>
-                <label className="field"><span>Effectiveness</span>
-                  <select value={actionUpdate.effectiveness || ""} onChange={(event) => setActionUpdate({ ...actionUpdate, effectiveness: event.target.value })}>
-                    <option value="">None</option>
-                    {(meta?.action_effectiveness || ["EFFECTIVE", "NOT_EFFECTIVE"]).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                  </select>
+                <label className="field"><span>Owner (user id)</span>
+                  <input type="number" min="1" value={actionUpdate.owner_user_id ?? selectedAction.owner_user_id ?? ""} onChange={(event) => setActionUpdate({ ...actionUpdate, owner_user_id: event.target.value })} />
                 </label>
               </div>
-              <p className="subtle">Verifying an action requires an effectiveness of EFFECTIVE or NOT_EFFECTIVE.</p>
-              <button className="btn" disabled={busy} onClick={saveAction}>Save</button>
+              <p className="subtle">An owner is needed before the work can start. Status changes are made with the buttons above and are recorded in the history.</p>
+              <button className="btn" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedAction.status) || actionUpdate.owner_user_id === undefined} onClick={saveAction}>Save owner</button>
             </div>
           ) : null}
         </>
@@ -611,22 +575,23 @@ export default function ManufacturingQualityPage() {
 
           <div className="panel">
             <h3>Recent evaluations ({readinessList.length})</h3>
-            <table className="table">
-              <thead><tr><th>Ref</th><th>Subject</th><th>Result</th><th>Score</th><th>Stale</th><th></th></tr></thead>
-              <tbody>
-                {readinessList.map((entry) => (
-                  <tr key={entry.evaluation_ref}>
-                    <td className="mono">{entry.evaluation_ref}</td>
-                    <td className="mono">{entry.subject_type}:{entry.subject_ref}</td>
-                    <td><Badge tone={resultTone(entry.overall_result)}>{entry.overall_result}</Badge></td>
-                    <td className="mono">{fmt(entry.score)}</td>
-                    <td className="mono">{entry.stale ? "yes" : "no"}</td>
-                    <td><button className="btn ghost" onClick={() => refreshReadiness(entry.evaluation_ref)}>View</button></td>
-                  </tr>
-                ))}
-                {!readinessList.length ? <tr><td colSpan={6} className="subtle">No readiness evaluations yet.</td></tr> : null}
-              </tbody>
-            </table>
+            <DataState loading={stateOf("readiness").loading} error={stateOf("readiness").error} onRetry={() => track("readiness", loadReadiness)} hasData={readinessList.length > 0} noun="readiness evaluations" emptyTitle="No evaluations yet" emptyMessage="Run an evaluation above. Results will be listed here.">
+              <table className="table">
+                <thead><tr><th>Ref</th><th>Subject</th><th>Result</th><th>Score</th><th>Stale</th><th></th></tr></thead>
+                <tbody>
+                  {readinessList.map((entry) => (
+                    <tr key={entry.evaluation_ref}>
+                      <td className="mono">{entry.evaluation_ref}</td>
+                      <td className="mono">{entry.subject_type}:{entry.subject_ref}</td>
+                      <td><Badge tone={resultTone(entry.overall_result)}>{entry.overall_result}</Badge></td>
+                      <td className="mono">{fmt(entry.score)}</td>
+                      <td className="mono">{entry.stale ? "yes" : "no"}</td>
+                      <td><button className="btn ghost" onClick={() => refreshReadiness(entry.evaluation_ref)}>View</button></td>
+                    </tr>
+                  ))}
+                  </tbody>
+              </table>
+            </DataState>
           </div>
         </>
       ) : null}
@@ -716,6 +681,19 @@ export default function ManufacturingQualityPage() {
             </tbody>
           </table>
         </div>
+      ) : null}
+      {pendingTransition ? (
+        <QualityTransitionDialog
+          title={`${TRANSITION_LABEL[pendingTransition.transition.action] || pendingTransition.transition.action}${pendingTransition.kind === "issue" ? " this issue?" : " this action?"}`}
+          subject={pendingTransition.kind === "issue" ? `${selectedIssue.code} - ${selectedIssue.title}` : `${selectedAction.code} - ${selectedAction.title}`}
+          transition={pendingTransition.transition}
+          dispositions={meta?.issue_dispositions || ISSUE_DISPOSITIONS}
+          defaultDisposition={pendingTransition.kind === "issue" ? selectedIssue.disposition : ""}
+          help={pendingTransition.transition.requires_reason ? "The reason is kept in the status history." : "You can add a comment; it is kept in the status history."}
+          confirmLabel={TRANSITION_LABEL[pendingTransition.transition.action] || "Confirm"}
+          onSubmit={performTransition}
+          onCancel={() => setPendingTransition(null)}
+        />
       ) : null}
     </div>
   );

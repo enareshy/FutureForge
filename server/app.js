@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -28,10 +29,21 @@ import * as providers from "./services/providers.js";
 import * as mfa from "./services/mfa.js";
 import * as tenants from "./services/tenants.js";
 import * as config from "./services/config.js";
+import * as onboarding from "./services/onboarding.js";
+import * as deletion from "./services/deletion.js";
+import * as workspace from "./services/workspace.js";
+import * as myWork from "./services/mywork.js";
 import * as metadata from "./services/metadata.js";
 import * as objects from "./services/objects.js";
 import * as lifecycle from "./services/lifecycle.js";
 import * as workflow from "./services/workflow.js";
+import { checkPermissionAsync } from "./services/authorization.js";
+import {
+  SELF_APPROVAL_PERMISSION,
+  assessSelfApprovalRequest,
+  scanSelfApprovalRequest,
+  toHttpError as toSelfApprovalError,
+} from "./services/workflow/self-approval-guard.js";
 import * as files from "./services/files.js";
 import * as search from "./services/search.js";
 import * as security from "./services/security/admin.js";
@@ -102,6 +114,12 @@ import { runWithRequestContext } from "./request-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+// Organization named by the request (body or query), as the permission middleware reads it; 0 = global.
+function contextOrgOf(req) {
+  const raw = req.body?.organization_id ?? req.body?.organizationId ?? req.query?.organizationId ?? 0;
+  return raw === "" || raw === "global" ? 0 : Number(raw) || 0;
+}
+
 function clientIp(req) {
   return req.headers["x-forwarded-for"]?.toString().split(",")[0].trim() || req.ip;
 }
@@ -141,6 +159,7 @@ function trustProxySetting() {
 
 function requireAuth(db) {
   return (req, res, next) => {
+    if (req.authenticated) return next();
     const header = req.headers.authorization || "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : req.headers["x-session-token"];
     if (!token) return next(new HttpError(401, "Authentication required"));
@@ -161,6 +180,7 @@ function requireAuth(db) {
     } catch (err) {
       return next(err);
     }
+    req.authenticated = true;
     next();
   };
 }
@@ -193,6 +213,7 @@ function resolveRequestTenant(db, req) {
 // platform-admin check all run without blocking the event loop.
 function requireAuthAsync(db) {
   return async (req, res, next) => {
+    if (req.authenticated) return next();
     try {
       const header = req.headers.authorization || "";
       const token = header.startsWith("Bearer ") ? header.slice(7) : req.headers["x-session-token"];
@@ -210,6 +231,7 @@ function requireAuthAsync(db) {
       req.sessionToken = token;
       req.sessionRow = session;
       req.tenantId = await resolveRequestTenantAsync(db, req);
+      req.authenticated = true;
       next();
     } catch (err) {
       next(err);
@@ -259,6 +281,15 @@ function wrap(fn) {
 export function createApp(db) {
   const app = express();
   app.disable("x-powered-by");
+  // Every request gets a reference that is returned in the X-Request-Id header and in
+  // error bodies, so a customer can quote it to support. A caller-supplied id is only
+  // honoured when it is a short, plain token; anything else is replaced.
+  app.use((req, res, next) => {
+    const incoming = String(req.headers["x-request-id"] || "");
+    req.auditRequestId = /^[A-Za-z0-9._-]{1,64}$/.test(incoming) ? incoming : randomUUID();
+    res.setHeader("X-Request-Id", req.auditRequestId);
+    next();
+  });
   // Everything downstream runs inside this request's memoization context, so
   // repeated authorization/access resolution is computed once per request.
   app.use((_req, _res, next) => runWithRequestContext(() => next()));
@@ -268,6 +299,7 @@ export function createApp(db) {
     cors({
       origin: corsOrigins(),
       allowedHeaders: ["Content-Type", "Authorization", "X-Session-Token", "X-Tenant-Id"],
+      exposedHeaders: ["X-Request-Id", "Retry-After"],
     })
   );
 
@@ -285,6 +317,15 @@ export function createApp(db) {
     limit: 300,
     standardHeaders: true,
     legacyHeaders: false,
+    // A JSON body (not plain text) so clients can show a proper message; the
+    // Retry-After header is still set by the limiter.
+    handler: (req, res, _next, options) => {
+      res.status(options.statusCode).json({
+        error: "Too many requests. Please wait a moment and try again.",
+        code: "rate_limited",
+        request_id: req.auditRequestId || null,
+      });
+    },
   });
   app.use("/api", apiLimiter);
 
@@ -813,6 +854,68 @@ export function createApp(db) {
           clientIp(req)
         )
       );
+    })
+  );
+
+  // Role-aware home: which capabilities the signed-in user has. Self only, no
+  // parameters, no data - the home page loads data from the module APIs, which
+  // authorize and tenant-scope each request themselves.
+  app.get(
+    "/api/workspace",
+    authAsync,
+    wrap(async (req, res) => {
+      const [capabilities, tenant] = await Promise.all([
+        workspace.resolveCapabilities(db, req.actor),
+        req.tenantId ? tenants.getTenantAsync(db, req.tenantId) : null,
+      ]);
+      res.json({
+        user: { id: req.actor.id, username: req.actor.username, display_name: req.actor.display_name },
+        tenant: tenant ? { id: tenant.id, code: tenant.code, name: tenant.name } : null,
+        capabilities,
+      });
+    })
+  );
+
+  // Unified "My work": a read-only view over work that lives in the workflow engine,
+  // lifecycle, change, reference-data and quality modules. It performs nothing: each
+  // item carries the actions its original API supports, and those APIs authorize again.
+  app.get(
+    "/api/my-work",
+    authAsync,
+    wrap(async (req, res) => {
+      res.json(
+        await myWork.getMyWork(db, {
+          tenantId: req.tenantId,
+          actor: req.actor,
+          query: req.query,
+          requestId: req.auditRequestId || null,
+        })
+      );
+    })
+  );
+
+  // Customer onboarding. Always operates on the caller's own tenant; the client
+  // cannot name a tenant. Reads need iam.config:read, writes iam.config:update.
+  function onboardingTenant(req) {
+    if (!req.tenantId) throw new HttpError(409, "Select a tenant before using the setup guide");
+    return req.tenantId;
+  }
+
+  app.get(
+    "/api/onboarding",
+    authAsync,
+    canAsync("iam.config", "read"),
+    wrap(async (req, res) => {
+      res.json(await onboarding.getOnboarding(db, onboardingTenant(req)));
+    })
+  );
+
+  app.put(
+    "/api/onboarding",
+    authAsync,
+    canAsync("iam.config", "update"),
+    wrap(async (req, res) => {
+      res.json(await onboarding.applyAction(db, onboardingTenant(req), req.body || {}, req.actor, clientIp(req)));
     })
   );
 
@@ -2304,6 +2407,35 @@ export function createApp(db) {
   const canWorkflowApprovalsAsync = (action) => canAsync("iam.workflow.approvals", action);
   const canWorkflowConfigAsync = (action) => canAsync("iam.workflow.config", action);
   const canWorkflowAsync = (action) => canAsync("iam.workflow", action);
+  // Enabling the per-workflow self-approval switch needs `iam.workflow.config:update` as well as the designer
+  // permission (D-B). Every template mutation passes through this check, whichever route carries the graph.
+  app.use("/api/workflow-templates", (req, res, next) => {
+    if (!["POST", "PUT", "PATCH"].includes(req.method)) return next();
+    authAsync(req, res, (authErr) => {
+      if (authErr) return next(authErr);
+      (async () => {
+        const nodeEndpoint = /\/designer\/nodes(\/|$)/.test(req.path);
+        const nodeIdMatch = /\/designer\/nodes\/(\d+)/.exec(req.path);
+        const target = nodeIdMatch ? await queryOneAsync(db, "SELECT type FROM workflow_nodes WHERE id = ?", [Number(nodeIdMatch[1])]) : null;
+        const scan = scanSelfApprovalRequest(req.body || {}, { nodeEndpoint, targetNodeType: target?.type || null });
+        if (!scan.values.length && !scan.problems.length) return next();
+        const canConfigure = scan.values.some((v) => v === true)
+          ? (await checkPermissionAsync(db, req.actor.id, SELF_APPROVAL_PERMISSION.resource, SELF_APPROVAL_PERMISSION.action, { organizationId: contextOrgOf(req) })).allowed
+          : true;
+        const verdict = assessSelfApprovalRequest(scan, canConfigure);
+        const ip = clientIp(req);
+        if (!verdict.ok) {
+          await writeAuditAsync(db, { actor: req.actor, action: "workflow.template.self_approval.denied", resourceType: "workflow_definition", resourceId: req.params?.id ?? (/\/workflow-templates\/(\d+)/.exec(req.originalUrl)?.[1] ?? ""), details: { code: verdict.code }, ip });
+          return next(toSelfApprovalError(verdict));
+        }
+        if (verdict.enabling) {
+          await writeAuditAsync(db, { actor: req.actor, action: "workflow.template.self_approval.changed", resourceType: "workflow_definition", resourceId: /\/workflow-templates\/(\d+)/.exec(req.originalUrl)?.[1] ?? "", details: { enabled: true }, ip });
+        }
+        return next();
+      })().catch(next);
+    });
+  });
+
   const wfReadAsync = (req, source) => metaReadTenantAsync(db, req.actor, source || req.query, req.tenantId);
   const wfWriteAsync = (req, body) => metaWriteTenantAsync(db, req.actor, body ?? req.body, req.tenantId);
 
@@ -2753,6 +2885,16 @@ export function createApp(db) {
         await workflow.decideApprovalAsync(db, req.params.id, { ...(req.body || {}), decision }, req.actor, req.tenantId, clientIp(req))
       );
     });
+  // Reassignment is authorised inside the service against the dedicated reassignment permission in the
+  // approval's own organization (not an organization named by the request), so no route-level grant is used.
+  app.post(
+    "/api/workflow-approvals/:id/reassign",
+    authAsync,
+    wrap(async (req, res) => {
+      res.json(await workflow.reassignApprovalAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
+    })
+  );
+
   app.post("/api/workflow-approvals/:id/approve", authAsync, canWorkflowApprovalsAsync("execute"), approvalDecision("approve"));
   app.post("/api/workflow-approvals/:id/reject", authAsync, canWorkflowApprovalsAsync("execute"), approvalDecision("reject"));
   app.post(
@@ -2965,6 +3107,57 @@ export function createApp(db) {
     })
   );
 
+  // ── Destructive-action safeguards ─────────────────────────────────────────
+  // Business-rule refusals are audited too, so an attempted destructive action
+  // leaves a record whether or not it succeeded.
+  async function auditBlocked(req, action, resourceType, id, reason, details = {}) {
+    await writeAuditAsync(db, {
+      actor: req.actor,
+      action,
+      resourceType,
+      resourceId: id,
+      details: { reason, ...details },
+      ip: clientIp(req),
+    });
+  }
+
+  async function refuseIfBlocked(req, action, resourceType, impact) {
+    if (impact.can_delete) return;
+    const message = `Cannot delete ${impact.target.name || impact.target.code}: ${impact.blockers.join("; ")}`;
+    await auditBlocked(req, action, resourceType, impact.target.id, message, {
+      code: impact.target.code,
+      counts: impact.counts,
+    });
+    throw new HttpError(409, message, { blockers: impact.blockers, counts: impact.counts });
+  }
+
+  async function requirePlatformForRoleDelete(req) {
+    if (await tenants.isPlatformAdminAsync(db, req.actor.id)) return;
+    await auditBlocked(req, "role.delete.blocked", "role", req.params.id, "platform administrator required");
+    throw new HttpError(403, "Roles are shared by every tenant; only a platform administrator can delete one");
+  }
+
+  async function refuseSelfLockout(req, word) {
+    if (Number(req.params.id) !== Number(req.actor.id)) return;
+    await auditBlocked(req, `user.${word}.blocked`, "user", req.params.id, "cannot act on own account");
+    throw new HttpError(409, `You cannot ${word} your own account`);
+  }
+
+  // What a delete would affect, from the same code that guards and audits it.
+  app.get(
+    "/api/deletion-impact/:kind/:id",
+    authAsync,
+    (req, res, next) => {
+      const resource = deletion.DELETE_RESOURCE[req.params.kind];
+      if (!resource) return next(new HttpError(404, "Unknown deletion target"));
+      return canAsync(resource, "delete")(req, res, next);
+    },
+    wrap(async (req, res) => {
+      if (req.params.kind === "role") await requirePlatformForRoleDelete(req);
+      res.json(await deletion.deletionImpact(db, req.params.kind, req.params.id, tenantFilter(req)));
+    })
+  );
+
   app.get(
     "/api/organizations",
     authAsync,
@@ -3020,8 +3213,12 @@ export function createApp(db) {
     authAsync,
     canAsync("iam.organizations", "delete"),
     wrap(async (req, res) => {
-      await scopedOrgAsync(db, req, req.params.id);
-      res.json(await orgs.deleteOrganizationAsync(db, req.params.id, req.actor, clientIp(req)));
+      // Tenant-scoped read first: another tenant's organization is a 404, never a delete.
+      const impact = await deletion.organizationImpact(db, req.params.id, tenantFilter(req));
+      await refuseIfBlocked(req, "org.delete.blocked", "organization", impact);
+      res.json(
+        await orgs.deleteOrganizationAsync(db, req.params.id, req.actor, clientIp(req), deletion.auditDetails(impact))
+      );
     })
   );
 
@@ -3335,6 +3532,7 @@ export function createApp(db) {
     canAsync("iam.users", "update"),
     wrap(async (req, res) => {
       await users.getUserAsync(db, req.params.id, tenantFilter(req));
+      await refuseSelfLockout(req, "deactivate");
       res.json(await users.setUserStatusAsync(db, req.params.id, "inactive", req.actor, clientIp(req)));
     })
   );
@@ -3345,6 +3543,7 @@ export function createApp(db) {
     canAsync("iam.users", "update"),
     wrap(async (req, res) => {
       await users.getUserAsync(db, req.params.id, tenantFilter(req));
+      await refuseSelfLockout(req, "lock");
       res.json(await users.setUserStatusAsync(db, req.params.id, "locked", req.actor, clientIp(req)));
     })
   );
@@ -3523,8 +3722,9 @@ export function createApp(db) {
     authAsync,
     canAsync("iam.groups", "delete"),
     wrap(async (req, res) => {
-      await groups.getGroupAsync(db, req.params.id, tenantFilter(req));
-      res.json(await groups.deleteGroupAsync(db, req.params.id, req.actor, clientIp(req)));
+      const impact = await deletion.groupImpact(db, req.params.id, tenantFilter(req));
+      await refuseIfBlocked(req, "group.delete.blocked", "group", impact);
+      res.json(await groups.deleteGroupAsync(db, req.params.id, req.actor, clientIp(req), deletion.auditDetails(impact)));
     })
   );
 
@@ -3641,7 +3841,11 @@ export function createApp(db) {
     authAsync,
     canAsync("iam.roles", "delete"),
     wrap(async (req, res) => {
-      res.json(await roles.deleteRoleAsync(db, req.params.id, req.actor, clientIp(req)));
+      // Roles are one catalog shared by every tenant, so removing one is a platform-level act.
+      await requirePlatformForRoleDelete(req);
+      const impact = await deletion.roleImpact(db, req.params.id);
+      await refuseIfBlocked(req, "role.delete.blocked", "role", impact);
+      res.json(await roles.deleteRoleAsync(db, req.params.id, req.actor, clientIp(req), deletion.auditDetails(impact)));
     })
   );
 
@@ -10461,20 +10665,31 @@ export function createApp(db) {
   app.use("/api/classification", classificationRouter);
   app.use("/api/v1/classification", classificationRouter);
 
+  const entitled = (code) => {
+    if (!deployment.Constants.ENFORCED_MODULE_FEATURES.includes(code)) {
+      throw new Error(`'${code}' is not in ENFORCED_MODULE_FEATURES`);
+    }
+    return [authAsync, requireFeature(db, code, { strict: true })];
+  };
+
   // ── P1 BOM Engine ─────────────────────────────────────────────────────────
   const bomRouter = createBomRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/bom", bomRouter);
-  app.use("/api/v1/bom", bomRouter);
+  // Edition entitlement is enforced here, in front of the whole router, so no route
+  // inside it (read, write, metrics, health, meta) can be reached without it. Order:
+  // authenticate and resolve the tenant -> entitlement (strict, fail closed) -> the
+  // router's own IAM permission checks. Platform administrators are not exempt.
+  app.use("/api/bom", ...entitled("bom"), bomRouter);
+  app.use("/api/v1/bom", ...entitled("bom"), bomRouter);
 
   // ── P1 PDM domain ─────────────────────────────────────────────────────────
   const pdmRouter = createPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/pdm", pdmRouter);
-  app.use("/api/v1/pdm", pdmRouter);
+  app.use("/api/pdm", ...entitled("pdm"), pdmRouter);
+  app.use("/api/v1/pdm", ...entitled("pdm"), pdmRouter);
 
   // ── Change Management (ECR/ECO/ECN) ──────────────────────────────────────
   const changeRouter = createChangeRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/change", changeRouter);
-  app.use("/api/v1/change", changeRouter);
+  app.use("/api/change", ...entitled("change_management"), changeRouter);
+  app.use("/api/v1/change", ...entitled("change_management"), changeRouter);
 
   // ── Requirements Manager ────────────────────────────────────────────────────
   const requirementsRouter = createRequirementsRouter({ express, db, auth, can, authAsync, canAsync, wrap });
@@ -10546,17 +10761,23 @@ export function createApp(db) {
     });
   }
 
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
+    const request_id = req.auditRequestId || null;
     if (err instanceof HttpError) {
-      const payload = { error: err.message, details: err.details };
+      const payload = { error: err.message, details: err.details, request_id };
       if (err.code) payload.code = err.code;
       return res.status(err.status).json(payload);
     }
     if (err.type === "entity.parse.failed") {
-      return res.status(400).json({ error: "Invalid JSON" });
+      return res.status(400).json({ error: "Invalid JSON", request_id });
     }
-    console.error(err);
-    res.status(500).json({ error: "Internal server error" });
+    if (err.type === "entity.too.large") {
+      return res.status(413).json({ error: "The request is too large", code: "payload_too_large", request_id });
+    }
+    // Anything else is unexpected. The detail goes to the server log with the
+    // reference; the caller only gets a generic message and that reference.
+    console.error(`[request ${request_id}]`, err);
+    res.status(500).json({ error: "Internal server error", code: "internal_error", request_id });
   });
 
   return app;

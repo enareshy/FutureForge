@@ -13,6 +13,7 @@
 // and `/foundation/ensure` (idempotent bootstrap, by convention) stay on the
 // synchronous layer.
 import { Constants, Features, Foundation, History, Profile } from "./index.js";
+import { checkPermissionAsync } from "../authorization.js";
 
 const R = Constants.DEPLOYMENT_RESOURCES;
 
@@ -42,7 +43,20 @@ export function createDeploymentRouter({ express, db, auth, authAsync, can, canA
   router.get(
     "/capabilities",
     authAsync,
-    wrap(async (_req, res) => res.json(await Features.resolveCapabilitiesAsync(db)))
+    wrap(async (req, res) => {
+      const capabilities = await Features.resolveCapabilitiesAsync(db);
+      // Administrative fields (profile contact details, operator notes) only for those who may manage the
+      // deployment's features - the same permission that guards GET /features. Everyone else gets the
+      // availability picture without them. Failing to check means the minimal view.
+      let privileged = false;
+      try {
+        const decision = await checkPermissionAsync(db, req.actor.id, R.features, "read", { organizationId: 0 });
+        privileged = Boolean(decision?.allowed);
+      } catch {
+        privileged = false;
+      }
+      res.json(privileged ? capabilities : Features.minimizeCapabilities(capabilities));
+    })
   );
 
   router.get(

@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { iam } from "../api.js";
+import DataTable from "../components/DataTable.jsx";
+
+const columns = [
+  { key: "name", header: "Name", sortable: true, render: (r) => <Link to={`/roles/${r.id}`}>{r.name}</Link> },
+  { key: "code", header: "Code", sortable: true, mono: true },
+  {
+    key: "assignments",
+    header: "Assignments",
+    sortable: true,
+    sortValue: (r) => r.user_assignment_count + r.group_assignment_count,
+    render: (r) => r.user_assignment_count + r.group_assignment_count,
+  },
+];
 
 const empty = { name: "", code: "", description: "", parent_id: "" };
 
@@ -9,10 +22,14 @@ export default function RolesPage() {
   const [q, setQ] = useState("");
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   function load() {
     const qs = q ? `?q=${encodeURIComponent(q)}&pageSize=100` : "?pageSize=100";
-    iam.roles(qs).then(setData).catch((e) => setError(e.message));
+    setLoading(true);
+    setLoadError(null);
+    iam.roles(qs).then(setData).catch(setLoadError).finally(() => setLoading(false));
   }
   useEffect(() => { load(); }, []);
 
@@ -36,18 +53,17 @@ export default function RolesPage() {
       <div className="split">
         <div className="panel">
           {error ? <div className="error">{error}</div> : null}
-          <table>
-            <thead><tr><th>Name</th><th>Code</th><th>Assignments</th></tr></thead>
-            <tbody>
-              {data.items.map((r) => (
-                <tr key={r.id}>
-                  <td><Link to={`/roles/${r.id}`}>{r.name}</Link></td>
-                  <td className="mono">{r.code}</td>
-                  <td>{r.user_assignment_count + r.group_assignment_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            label="Roles"
+            noun="roles"
+            columns={columns}
+            rows={data.items}
+            loading={loading}
+            error={loadError}
+            onRetry={load}
+            isFiltered={Boolean(q)}
+            defaultSort={{ key: "name", order: "asc" }}
+          />
         </div>
         <form className="panel" onSubmit={create}>
           <h3>Create role</h3>

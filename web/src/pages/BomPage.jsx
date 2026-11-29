@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { bom } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { DataState } from "../components/states/States.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -59,6 +61,9 @@ function TreeNode({ node }) {
 export default function BomPage() {
   const [tab, setTab] = useState("overview");
   const [error, setError] = useState("");
+  // loading: the first load has not finished. loadError: it failed (shown once, with retry).
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -96,6 +101,8 @@ export default function BomPage() {
 
   async function refresh() {
     setError("");
+    setLoadError(null);
+    setLoading(true);
     try {
       const [met, m, h, bs, cfg, un, rl, tr, bl, hs] = await Promise.all([
         bom.meta(),
@@ -122,7 +129,9 @@ export default function BomPage() {
       setHistory(hs.items || []);
       if (!selectedBom && bomItems[0]) setSelectedBom(bomItems[0].bom_number || String(bomItems[0].id));
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -351,6 +360,7 @@ export default function BomPage() {
         ))}
       </div>
 
+      {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
@@ -394,20 +404,22 @@ export default function BomPage() {
 
           <div className="panel">
             <h3>BOM headers ({boms.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {boms.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.bom_number}</td>
-                    <td>{entry.name}</td>
-                    <td className="mono">{entry.bom_type}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td><button className="btn ghost" onClick={() => { setSelectedBom(entry.bom_number); setTab("revisions"); }}>Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={boms.length > 0} noun="BOMs" emptyTitle="No BOMs yet" emptyMessage="Create the first BOM with the form above. BOM headers you create will be listed here.">
+              <table className="table">
+                <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {boms.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="mono">{entry.bom_number}</td>
+                      <td>{entry.name}</td>
+                      <td className="mono">{entry.bom_type}</td>
+                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td><button className="btn ghost" onClick={() => { setSelectedBom(entry.bom_number); setTab("revisions"); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
         </>
       ) : null}

@@ -19,6 +19,7 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
   let db;
   let tenant;
   let actor;
+  let ccb;
   let productItem;
   let ebomRevision;
   let counter = 0;
@@ -62,7 +63,7 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     const initiated = RPDM.initiateChangeRequest(db, tenant, requirement.id, { force: true, impact: report() }, actor, null);
     assert.equal(initiated.status, "CREATED");
     Change.submitRequest(db, tenant, initiated.change.id, actor, null);
-    const approved = Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "CCB approved", actor, null);
+    const approved = Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "CCB approved", ccb, null);
     assert.equal(approved.status, "APPROVED");
     return initiated.change;
   }
@@ -81,6 +82,11 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     ).run(tenant, tenant, "x", "y");
     const owner = db.prepare("SELECT id FROM users WHERE username = 'rplm-fail-owner'").get();
     actor = { id: owner.id, tenant_id: tenant };
+    // The change board member who decides: not the person who raised the change.
+    db.prepare(
+      "INSERT INTO users (username, email, employee_id, display_name, organization_id, tenant_id, password_hash, password_salt) VALUES ('rplm-fail-ccb','rplm-fail-ccb@example.com','EMP-RPLMFAILC','RPLM Fail CCB',?,?,?,?)"
+    ).run(tenant, tenant, "x", "y");
+    ccb = { id: db.prepare("SELECT id FROM users WHERE username = 'rplm-fail-ccb'").get().id, tenant_id: tenant };
 
     ensureNumberingFoundation(db);
     ensureRequirementsFoundation(db);
@@ -166,13 +172,13 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     assert.equal(initiated.status, "CREATED");
 
     assert.throws(
-      () => Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "skip submit", actor, null),
+      () => Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "skip submit", ccb, null),
       /transition|state|status|invalid/i,
       "screening a DRAFT request must be rejected by the existing workflow"
     );
 
     Change.submitRequest(db, tenant, initiated.change.id, actor, null);
-    const approved = Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "now valid", actor, null);
+    const approved = Change.screenRequest(db, tenant, initiated.change.id, "APPROVED", "now valid", ccb, null);
     assert.equal(approved.status, "APPROVED");
     assert.equal(RPDM.listRequirementChanges(db, tenant, requirement.id).total, 1);
   });
@@ -182,7 +188,7 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     const request = approvedRequestFor(requirement);
     const order = Change.promoteRequest(db, tenant, request.id, {}, actor, null).order;
     Change.submitOrder(db, tenant, order.id, actor, null);
-    const rejected = Change.decideOrder(db, tenant, order.id, "REJECTED", actor, null);
+    const rejected = Change.decideOrder(db, tenant, order.id, "REJECTED", ccb, null, "Does not meet the release criteria");
     assert.equal(rejected.status, "REJECTED");
     assert.throws(() => Change.releaseOrder(db, tenant, order.id, actor, null), /release|approved|state|status/i);
 
@@ -191,7 +197,7 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     const order2 = Change.promoteRequest(db, tenant, request2.id, {}, actor, null).order;
     Change.addAffectedItem(db, tenant, order2.id, { object_type: "pdm_item", object_id: String(productItem.id), disposition: "NEW_REVISION" }, actor, null);
     Change.submitOrder(db, tenant, order2.id, actor, null);
-    Change.decideOrder(db, tenant, order2.id, "APPROVED", actor, null);
+    Change.decideOrder(db, tenant, order2.id, "APPROVED", ccb, null);
     const released = Change.releaseOrder(db, tenant, order2.id, actor, null);
     assert.equal(released.order.status, "RELEASED");
   });
@@ -202,7 +208,7 @@ describe("Requirement -> PLM failure and recovery coverage", () => {
     const order = Change.promoteRequest(db, tenant, request.id, {}, actor, null).order;
     Change.addAffectedItem(db, tenant, order.id, { object_type: "pdm_item", object_id: String(productItem.id), disposition: "NEW_REVISION" }, actor, null);
     Change.submitOrder(db, tenant, order.id, actor, null);
-    Change.decideOrder(db, tenant, order.id, "APPROVED", actor, null);
+    Change.decideOrder(db, tenant, order.id, "APPROVED", ccb, null);
 
     assert.throws(
       () => Change.createNotice(db, tenant, { notice_number: nextNumber("ECN"), title: "early notice", change_order_id: order.id }, actor, null),

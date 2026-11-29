@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiDownload, files } from "../api.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 
 const TABS = ["overview", "versions", "access", "associations", "processing"];
 
@@ -15,10 +16,10 @@ function formatBytes(bytes) {
 export default function FileDetailPage() {
   const { ref } = useParams();
   const navigate = useNavigate();
+  const feedback = useFeedback();
   const [tab, setTab] = useState("overview");
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const [edit, setEdit] = useState({ name: "", description: "", file_category: "", security_classification: "" });
   const [versions, setVersions] = useState([]);
@@ -71,11 +72,14 @@ export default function FileDetailPage() {
   useEffect(() => { if (detail) loadTab(); }, [detail, loadTab]);
 
   async function run(fn, success) {
-    setError("");
-    setNotice("");
     try {
       await fn();
-      if (success) setNotice(success);
+    } catch (err) {
+      feedback.failure(err, { method: "POST" });
+      return;
+    }
+    if (success) feedback.success(success);
+    try {
       await load();
       await loadTab();
     } catch (err) {
@@ -104,7 +108,6 @@ export default function FileDetailPage() {
     const file = fileList?.[0];
     if (!file) return;
     setBusy(true);
-    setError("");
     try {
       const initiated = await files.initiateUpload({
         file_id: ref,
@@ -123,11 +126,11 @@ export default function FileDetailPage() {
         }
         await files.completeUpload(id, {});
       }
-      setNotice("New version uploaded.");
+      feedback.success("New version uploaded.");
       await load();
       await loadTab();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
     } finally {
       setBusy(false);
     }
@@ -160,7 +163,6 @@ export default function FileDetailPage() {
       </div>
 
       {error ? <div className="error">{error}</div> : null}
-      {notice ? <div className="valid">{notice}</div> : null}
 
       <div className="tabs">
         {TABS.map((value) => (

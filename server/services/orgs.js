@@ -1103,7 +1103,7 @@ export async function setOrganizationStatusAsync(db, id, status, actor, ip) {
   return org;
 }
 
-export async function deleteOrganizationAsync(db, id, actor, ip) {
+export async function deleteOrganizationAsync(db, id, actor, ip, auditExtra = {}) {
   const org = await getOrganizationAsync(db, id);
   const children = (await queryOneAsync(db, "SELECT COUNT(*) AS c FROM organizations WHERE parent_id = ?", [id])).c;
   if (children > 0) throw new HttpError(409, "Cannot delete an organization that has children");
@@ -1119,7 +1119,7 @@ export async function deleteOrganizationAsync(db, id, actor, ip) {
     action: "org.delete",
     resourceType: "organization",
     resourceId: id,
-    details: { code: org.code },
+    details: { code: org.code, ...auditExtra },
     ip,
   });
   return { deleted: true, id: Number(id) };

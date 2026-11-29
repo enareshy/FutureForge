@@ -486,7 +486,7 @@ export async function updateGroupAsync(db, id, body, actor, ip) {
   return group;
 }
 
-export async function deleteGroupAsync(db, id, actor, ip) {
+export async function deleteGroupAsync(db, id, actor, ip, auditExtra = {}) {
   const group = await getGroupAsync(db, id);
   const children = (await queryOneAsync(db, "SELECT COUNT(*) AS c FROM groups WHERE parent_id = ?", [id])).c;
   if (children > 0) {
@@ -498,7 +498,7 @@ export async function deleteGroupAsync(db, id, actor, ip) {
     action: "group.delete",
     resourceType: "group",
     resourceId: id,
-    details: { code: group.code },
+    details: { code: group.code, ...auditExtra },
     ip,
   });
   return { deleted: true, id: Number(id) };

@@ -99,6 +99,7 @@ export const CHANGE_EVENT_TYPES = [
   { code: "ChangeOrderSubmitted", description: "A change order was submitted for CCB approval." },
   { code: "ChangeOrderApproved", description: "A change order was approved by the CCB." },
   { code: "ChangeOrderRejected", description: "A change order was rejected by the CCB." },
+  { code: "ChangeOrderReturned", description: "A change order was returned to draft by the CCB for rework." },
   { code: "ChangeOrderReleased", description: "A change order was released; affected items became effective." },
   { code: "ChangeOrderCancelled", description: "A change order was cancelled." },
   { code: "ChangeAffectedItemAdded", description: "An affected item was added to a change order." },

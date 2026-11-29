@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { AiApiError, ai } from "../aiApi.js";
+import { formatError } from "../errors.js";
+import { ApprovalStatus, ExecutionTransparency } from "../ai-trust/AiTrust.jsx";
 
 function describe(err) {
-  if (err instanceof AiApiError) {
-    const rid = err.requestId ? ` (request ${err.requestId})` : "";
-    return `${err.code}: ${err.message}${rid}`;
-  }
-  return err?.message || "Request failed";
+  return formatError(err);
 }
 
 function formatTime(value) {
@@ -841,6 +839,7 @@ export default function AiAgentAdminPage() {
                   <span className="badge">{execution.status}</span>{" "}
                   agent {execution.agent_id} · version {execution.agent_version_id}
                 </p>
+                <ExecutionTransparency execution={execution} />
                 <table>
                   <thead><tr><th>Step</th><th>Tool</th><th>Status</th><th>Attempts</th></tr></thead>
                   <tbody>
@@ -861,9 +860,12 @@ export default function AiAgentAdminPage() {
                   <button className="btn ghost" onClick={() => openExecution(execution)}>Refresh</button>
                 </div>
                 {execution.output ? (
-                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
-                    {JSON.stringify(execution.output, null, 2)}
-                  </pre>
+                  <details>
+                    <summary>Raw output (as recorded)</summary>
+                    <pre style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
+                      {JSON.stringify(execution.output, null, 2)}
+                    </pre>
+                  </details>
                 ) : null}
                 {execution.error ? (
                   <div className="error">{execution.error.message}</div>
@@ -1166,7 +1168,10 @@ export default function AiAgentAdminPage() {
                   <td>{approval.tool_code}</td>
                   <td><span className="badge">{approval.risk_class}</span></td>
                   <td className="muted">{approval.requested_by_name || "-"}</td>
-                  <td>{approval.status}</td>
+                  <td>
+                    {approval.status}
+                    <div className="muted"><ApprovalStatus status={approval.status} /></div>
+                  </td>
                   <td>
                     {approval.status === "pending" ? (
                       <div className="row" style={{ gap: 6 }}>

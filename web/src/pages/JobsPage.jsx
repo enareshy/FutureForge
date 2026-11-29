@@ -1,11 +1,42 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { jobs } from "../api.js";
 import { useDebouncedValue } from "../hooks.js";
+import DataTable from "../components/DataTable.jsx";
 import { JobStatusBadge, JobProgress } from "../components/JobStatusBadge.jsx";
 
 const ACTIVE = ["created", "queued", "waiting_for_dependency", "scheduled", "running", "paused", "retrying", "cancel_requested"];
 const RETRYABLE = ["failed", "timed_out", "cancelled", "skipped"];
+
+const columns = [
+  {
+    key: "name",
+    header: "Job",
+    render: (job) => (
+      <>
+        <Link to={`/jobs/${job.id}`}>{job.name}</Link>
+        <div className="mono">{job.job_ref}</div>
+      </>
+    ),
+  },
+  { key: "job_type_code", header: "Type", mono: true },
+  { key: "status", header: "Status", sortable: true, render: (job) => <JobStatusBadge status={job.status} label={job.status_label} /> },
+  {
+    key: "progress",
+    header: "Progress",
+    sortable: true,
+    render: (job) => (
+      <div className="job-progress-cell">
+        <JobProgress value={job.progress} status={job.status} />
+        <span className="mono">{job.progress}%</span>
+      </div>
+    ),
+  },
+  { key: "priority", header: "Priority", sortable: true },
+  { key: "queue", header: "Queue", mono: true },
+  { key: "retries", header: "Retries", render: (job) => `${job.retry_count}/${job.max_retries}` },
+  { key: "created_at", header: "Created", mono: true, sortable: true },
+];
 
 export default function JobsPage() {
   const navigate = useNavigate();
@@ -19,6 +50,8 @@ export default function JobsPage() {
   const [allTenants, setAllTenants] = useState(false);
   const [draft, setDraft] = useState({ job_type_code: "", name: "" });
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -38,6 +71,8 @@ export default function JobsPage() {
 
   const load = useCallback(async () => {
     setError("");
+    setLoadError(null);
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(appliedFilters)) if (value) params.set(key, value);
@@ -48,7 +83,9 @@ export default function JobsPage() {
       const res = await jobs.list(`?${scope}${params.toString()}`);
       setList(res);
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
     }
   }, [appliedFilters, page, pageSize, sort, scope]);
 
@@ -84,7 +121,6 @@ export default function JobsPage() {
   const statuses = meta?.statuses || [];
   const priorities = meta?.priorities || [];
   const modules = [...new Set(list.items.map((job) => job.source_module))];
-  const totalPages = Math.max(1, Math.ceil((list.total || 0) / pageSize));
 
   return (
     <>
@@ -167,55 +203,29 @@ export default function JobsPage() {
         <button className="btn" type="button" onClick={load}>Apply</button>
       </div>
 
-      <table>
-        <thead>
-          <tr><th>Job</th><th>Type</th><th>Status</th><th>Progress</th><th>Priority</th><th>Queue</th><th>Retries</th><th>Created</th><th /></tr>
-        </thead>
-        <tbody>
-          {list.items.map((job) => (
-            <tr key={job.id}>
-              <td style={{ cursor: "pointer" }} onClick={() => navigate(`/jobs/${job.id}`)}>
-                <div>{job.name}</div>
-                <div className="mono">{job.job_ref}</div>
-              </td>
-              <td className="mono">{job.job_type_code}</td>
-              <td><JobStatusBadge status={job.status} label={job.status_label} /></td>
-              <td>
-                <div className="job-progress-cell">
-                  <JobProgress value={job.progress} status={job.status} />
-                  <span className="mono">{job.progress}%</span>
-                </div>
-              </td>
-              <td>{job.priority}</td>
-              <td className="mono">{job.queue}</td>
-              <td>{job.retry_count}/{job.max_retries}</td>
-              <td className="mono">{job.created_at}</td>
-              <td className="inline">
-                <button className="btn ghost" type="button" onClick={() => navigate(`/jobs/${job.id}`)}>View</button>
-                {RETRYABLE.includes(job.status) ? (
-                  <button className="btn ghost" type="button" onClick={() => act(() => jobs.retry(job.id), `Retried ${job.job_ref}.`)}>Retry</button>
-                ) : null}
-                {["queued", "running", "retrying", "scheduled"].includes(job.status) ? (
-                  <button className="btn ghost" type="button" onClick={() => act(() => jobs.pause(job.id), `Paused ${job.job_ref}.`)}>Pause</button>
-                ) : null}
-                {job.status === "paused" ? (
-                  <button className="btn ghost" type="button" onClick={() => act(() => jobs.resume(job.id), `Resumed ${job.job_ref}.`)}>Resume</button>
-                ) : null}
-                {ACTIVE.includes(job.status) && job.status !== "cancel_requested" ? (
-                  <button className="btn ghost" type="button" onClick={() => act(() => jobs.cancel(job.id, "Cancelled from job list"), `Requested cancellation for ${job.job_ref}.`)}>Cancel</button>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-          {!list.items.length ? <tr><td colSpan={9} className="muted">No jobs match the current filters.</td></tr> : null}
-        </tbody>
-      </table>
-
-      <div className="pager">
-        <span>{(list.total || 0)} jobs · page {list.page || page} of {totalPages}</span>
-        <button className="btn ghost" type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
-        <button className="btn ghost" type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</button>
-      </div>
+      <DataTable
+        label="Jobs"
+        noun="jobs"
+        columns={columns}
+        rows={list.items}
+        loading={loading}
+        error={loadError}
+        onRetry={load}
+        isFiltered={Object.values(appliedFilters).some(Boolean)}
+        emptyFilteredMessage="No jobs match the current filters."
+        emptyMessage="No jobs have been submitted yet."
+        sort={{ key: sort.sort, order: sort.order }}
+        onSortChange={(next) => { setSort({ sort: next.key, order: next.order }); setPage(1); }}
+        pagination={{ page, pageSize, total: list.total || 0, onPageChange: setPage }}
+        rowLabel={(job) => job.job_ref}
+        rowActions={(job) => [
+          { id: "view", label: "View", onSelect: () => navigate(`/jobs/${job.id}`) },
+          { id: "retry", label: "Retry", hidden: !RETRYABLE.includes(job.status), onSelect: () => act(() => jobs.retry(job.id), `Retried ${job.job_ref}.`) },
+          { id: "pause", label: "Pause", hidden: !["queued", "running", "retrying", "scheduled"].includes(job.status), onSelect: () => act(() => jobs.pause(job.id), `Paused ${job.job_ref}.`) },
+          { id: "resume", label: "Resume", hidden: job.status !== "paused", onSelect: () => act(() => jobs.resume(job.id), `Resumed ${job.job_ref}.`) },
+          { id: "cancel", label: "Cancel", hidden: !ACTIVE.includes(job.status) || job.status === "cancel_requested", onSelect: () => act(() => jobs.cancel(job.id, "Cancelled from job list"), `Requested cancellation for ${job.job_ref}.`) },
+        ]}
+      />
 
       {modules.length ? <div className="mono" style={{ marginTop: 8 }}>Modules: {modules.join(", ")}</div> : null}
     </>

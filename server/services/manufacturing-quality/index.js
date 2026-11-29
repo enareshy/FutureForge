@@ -13,9 +13,13 @@ import * as Security from "./security.js";
 import * as Subjects from "./subjects.js";
 import * as Quality from "./quality.js";
 import * as Readiness from "./readiness.js";
+import * as Governance from "./governance.js";
+import * as Transitions from "./transitions.js";
+import * as InspectionTransitions from "./inspection-transitions.js";
+import * as InspectionRead from "./inspection-read.js";
 import * as Foundation from "./foundation.js";
 
-export { Constants, Errors, Refs, Configuration, Events, Security, Subjects, Quality, Readiness, Foundation };
+export { Constants, Errors, Refs, Configuration, Events, Security, Subjects, Quality, Readiness, Foundation, Governance, Transitions, InspectionTransitions, InspectionRead };
 
 export {
   SOURCE_MODULE,

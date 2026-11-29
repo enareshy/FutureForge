@@ -1,14 +1,13 @@
+import { EmptyState } from "../components/states/States.jsx";
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { AiApiError, ai } from "../aiApi.js";
+import { formatError } from "../errors.js";
+import { InsufficientEvidenceNotice } from "../components/ErrorNotice.jsx";
+import { EvidenceSummary, SourceList } from "../ai-trust/AiTrust.jsx";
 import AiMarkdown from "../aiMarkdown.jsx";
 
 function describe(err) {
-  if (err instanceof AiApiError) {
-    const rid = err.requestId ? ` (request ${err.requestId})` : "";
-    return `${err.code}: ${err.message}${rid}`;
-  }
-  return err?.message || "Request failed";
+  return formatError(err);
 }
 
 function formatTime(value) {
@@ -145,7 +144,7 @@ export default function AiAgentsPage() {
                 </tr>
               ))}
               {executions.length === 0 ? (
-                <tr><td colSpan={5} className="muted">No executions yet.</td></tr>
+                <tr><td colSpan={5}><EmptyState kind="no-activity" title="No runs yet" message="No executions yet. Runs of this agent will be listed here." /></td></tr>
               ) : null}
             </tbody>
           </table>
@@ -192,31 +191,14 @@ export default function AiAgentsPage() {
               {result ? (
                 <div className="notice">
                   <div className="result-sub">answer</div>
-                  <AiMarkdown text={result.answer} />
-                  <div className="result-sub">
-                    {result.insufficient_evidence
-                      ? "insufficient evidence — no citations"
-                      : `${result.citations?.length || 0} citation(s)`}
-                    {typeof result.confidence === "number"
-                      ? ` · confidence ${result.confidence.toFixed(3)}`
-                      : ""}
-                    {result.usage?.total_tokens ? ` · ${result.usage.total_tokens} tokens` : ""}
-                  </div>
-                  {result.citations?.length ? (
-                    <ul>
-                      {result.citations.map((c) => (
-                        <li key={c.chunk_id}>
-                          [{c.rank}]{" "}
-                          <Link
-                            to={`/ai/knowledge?source=${c.source_id}&document=${c.document_id}`}
-                          >
-                            {c.source_code}#{c.chunk_index}
-                          </Link>{" "}
-                          — {c.snippet}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
+                  {result.insufficient_evidence ? (
+                    <InsufficientEvidenceNotice confidence={result.confidence} />
+                  ) : (
+                    <AiMarkdown text={result.answer} />
+                  )}
+                  <EvidenceSummary response={{ ...result, sources: result.citations }} />
+                  {result.usage?.total_tokens ? <div className="result-sub">{result.usage.total_tokens} tokens</div> : null}
+                  <SourceList sources={result.citations} />
                   {result.trace?.length ? (
                     <>
                       <div className="result-sub">trace</div>

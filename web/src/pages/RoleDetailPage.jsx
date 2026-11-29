@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
+import DeleteConfirm from "../components/DeleteConfirm.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
 
 export default function RoleDetailPage() {
   const { id } = useParams();
@@ -9,6 +11,8 @@ export default function RoleDetailPage() {
   const [roles, setRoles] = useState([]);
   const [form, setForm] = useState({});
   const [error, setError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [revoking, setRevoking] = useState(null);
 
   async function load() {
     const [r, all] = await Promise.all([iam.role(id), iam.roles("?pageSize=100")]);
@@ -33,9 +37,20 @@ export default function RoleDetailPage() {
     <>
       <div className="topbar">
         <div><Link to="/roles">Roles</Link><h1>{role.name}</h1><div className="mono">{role.code}</div></div>
-        <button className="btn danger" onClick={async () => { try { await iam.deleteRole(id); nav("/roles"); } catch (e) { setError(e.message); } }}>Delete</button>
+        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
       </div>
       {error ? <div className="error">{error}</div> : null}
+      {confirmingDelete ? (
+        <DeleteConfirm
+          kind="role"
+          id={id}
+          title="Delete this role?"
+          typedConfirm={(impact) => impact.target.code}
+          run={() => iam.deleteRole(id)}
+          onDone={() => nav("/roles")}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      ) : null}
       <div className="split">
         <form className="panel" onSubmit={save}>
           <h3>Edit role</h3>
@@ -75,12 +90,7 @@ export default function RoleDetailPage() {
                 <button
                   className="btn ghost"
                   type="button"
-                  onClick={async () => {
-                    try {
-                      await iam.revokeRolePermission(id, p.permission_id, p.organization_id);
-                      await load();
-                    } catch (e) { setError(e.message); }
-                  }}
+                  onClick={() => setRevoking(p)}
                 >
                   Revoke
                 </button>
@@ -90,6 +100,24 @@ export default function RoleDetailPage() {
           </div>
         </div>
       </div>
+      {revoking ? (
+        <ConfirmDialog
+          title="Revoke this permission?"
+          target={{ name: revoking.permission_code, code: revoking.organization_id ? `org ${revoking.organization_id}` : "global", type: `permission of role ${role.name}` }}
+          severity="high"
+          reversible
+          undoHint="Grant it to the role again."
+          consequences={["Everyone with this role loses what this permission allows, immediately.", "Other grants to the role are not affected."]}
+          confirmLabel="Revoke permission"
+          busyLabel="Revoking…"
+          onConfirm={async () => {
+            await iam.revokeRolePermission(id, revoking.permission_id, revoking.organization_id);
+            await load();
+            setRevoking(null);
+          }}
+          onCancel={() => setRevoking(null)}
+        />
+      ) : null}
     </>
   );
 }

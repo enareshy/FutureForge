@@ -175,23 +175,41 @@ describe("Manufacturing & Quality REST API (Stage 9)", () => {
     assert.equal(listed.status, 200);
     assert.ok(listed.body.items.some((item) => item.code === "MQAPI-QI-1"));
 
-    const updated = await request(port, "PUT", "/api/v1/manufacturing-quality/issues/MQAPI-QI-1", {
+    // INC-20: a HIGH issue is investigated before it is resolved, and a status change is a governed transition.
+    const tooSoon = await request(port, "PUT", "/api/v1/manufacturing-quality/issues/MQAPI-QI-1", {
       token: adminToken,
       body: { status: "RESOLVED", disposition: "REWORK", version: created.body.version },
     });
+    assert.equal(tooSoon.status, 409);
+    const investigating = await request(port, "PUT", "/api/v1/manufacturing-quality/issues/MQAPI-QI-1", {
+      token: adminToken,
+      body: { status: "INVESTIGATING", version: created.body.version },
+    });
+    assert.equal(investigating.status, 200);
+    assert.ok(investigating.body.allowed_transitions.some((t) => t.action === "resolve"));
+    const updated = await request(port, "PUT", "/api/v1/manufacturing-quality/issues/MQAPI-QI-1", {
+      token: adminToken,
+      body: { status: "RESOLVED", disposition: "REWORK", version: investigating.body.version },
+    });
     assert.equal(updated.status, 200);
     assert.equal(updated.body.status, "RESOLVED");
-    assert.equal(updated.body.version, created.body.version + 1);
+    assert.equal(updated.body.version, created.body.version + 2);
+  });
+
+  test("a missing issue is a 404, not a 200 with an empty body", async () => {
+    const res = await request(port, "GET", "/api/v1/manufacturing-quality/issues/NO-SUCH-ISSUE", { token: adminToken });
+    assert.equal(res.status, 404);
   });
 
   test("creates an inspection and a corrective action over HTTP", async () => {
     const issue = await request(port, "GET", "/api/v1/manufacturing-quality/issues/MQAPI-QI-1", { token: adminToken });
     const inspection = await request(port, "POST", "/api/v1/manufacturing-quality/inspections", {
       token: adminToken,
-      body: { title: "API final inspection", code: "MQAPI-IN-1", inspection_type: "FINAL", status: "PASSED", product_object_id: product.id, quality_issue_id: issue.body.id, sample_size: 5, passed_count: 5, failed_count: 0 },
+      body: { title: "API final inspection", code: "MQAPI-IN-1", inspection_type: "FINAL", product_object_id: product.id, quality_issue_id: issue.body.id, sample_size: 5, passed_count: 5, failed_count: 0 },
     });
     assert.equal(inspection.status, 201);
     assert.equal(inspection.body.code, "MQAPI-IN-1");
+    assert.equal(inspection.body.status, "PLANNED");
 
     const action = await request(port, "POST", "/api/v1/manufacturing-quality/corrective-actions", {
       token: adminToken,

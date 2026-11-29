@@ -101,8 +101,24 @@ Workers shut down gracefully on `SIGTERM`. See `docs/JOB_EXECUTION_OPERATIONS.md
 
 ### 6. Log in
 
+The sign-in page always starts with empty fields; it never shows or pre-fills credentials.
+
+For **local development and demonstrations only**, `server/seed.js` creates sample accounts that you can use to sign in:
+
 - Super admin: `admin` / `HelixAdmin!42`
 - End user: `j.patel` / `HelixUser!42`
+
+These are well-known sample passwords. Do not run the seed against a customer or production database, and change or disable these accounts before exposing the console to anyone else.
+
+To save typing during local development, create an untracked `web/.env.local` (Vite loads it automatically; it is git-ignored) and restart `npm run dev`:
+
+```
+VITE_DEV_LOGIN_USERNAME=admin
+# Optional - leave unset to type the password each time
+# VITE_DEV_LOGIN_PASSWORD=...
+```
+
+This prefill only works in the Vite dev server. `npm run build` strips it, so production bundles never contain these values.
 
 Where things live in the UI:
 

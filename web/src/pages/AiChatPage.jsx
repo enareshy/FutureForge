@@ -1,32 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AiApiError, ai, streamAssistantMessage, streamChat } from "../aiApi.js";
+import { formatError } from "../errors.js";
+import { InsufficientEvidenceNotice } from "../components/ErrorNotice.jsx";
 import AiMarkdown from "../aiMarkdown.jsx";
+import { LoadingState } from "../components/states/States.jsx";
+import { ActionStatus, AiFeedback, AiGeneratedLabel, EvidenceSummary, SourceList } from "../ai-trust/AiTrust.jsx";
 
+// Sources are rendered by the shared trust component, from exactly the citations the service returned.
 function CitationList({ citations }) {
-  if (!citations?.length) return null;
-  return (
-    <div className="result-list">
-      {citations.map((c) => (
-        <div className="result-card" key={`${c.chunk_id}-${c.rank}`}>
-          <div className="result-main">
-            <div className="result-title">
-              [{c.rank}]{" "}
-              <Link to={`/ai/knowledge?source=${c.source_id}&document=${c.document_id}`}>
-                {c.source_code} · document {c.document_id}
-              </Link>
-            </div>
-            <div className="result-sub">
-              chunk {c.chunk_index}
-              {c.page != null ? ` · page ${c.page}` : ""}
-              {c.section ? ` · ${c.section}` : ""} · score {Number(c.score).toFixed(4)}
-            </div>
-            <p>{c.snippet}</p>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+  return <SourceList sources={citations} />;
 }
 
 function ToolList({ tools }) {
@@ -53,7 +36,7 @@ function ActionCard({ action, busy, onDecide }) {
   return (
     <div className="notice" style={{ marginTop: 8 }}>
       <div className="result-title">
-        Proposed action · {action.action_type}
+        {status === "executed" ? "Action" : "Proposed action"} · {action.action_type}
         {action.target ? ` · ${action.target}` : ""}
       </div>
       <div>{action.summary}</div>
@@ -67,9 +50,7 @@ function ActionCard({ action, busy, onDecide }) {
         {action.executed_by_name ? ` · executed by ${action.executed_by_name}` : ""}
         {action.decision_reason ? ` · ${action.decision_reason}` : ""}
       </div>
-      {action.status === "approved" ? (
-        <div className="result-sub">This action is approved but not yet executed.</div>
-      ) : null}
+      <ActionStatus status={status} />
       {canDecide || canExecute ? (
         <div className="row" style={{ gap: 8, marginTop: 6 }}>
           {canDecide ? (
@@ -154,12 +135,9 @@ export default function AiChatPage() {
   }
 
   function describe(err) {
-    if (err instanceof AiApiError) {
-      if (err.code === "aborted") return "Cancelled.";
-      const rid = err.requestId ? ` (request ${err.requestId})` : "";
-      return `${err.code}: ${err.message}${rid}`;
-    }
-    return err?.message || "Request failed";
+    // A user cancelling is not a failure; a timeout is reported as one.
+    if (err instanceof AiApiError && err.code === "aborted" && !err.timedOut) return "Cancelled.";
+    return formatError(err);
   }
 
   function updateMessage(id, patch) {
@@ -410,18 +388,6 @@ export default function AiChatPage() {
     }
   }
 
-  async function rateMessage(messageId, rating, category) {
-    try {
-      await ai.assistantFeedback({ message_id: messageId, rating, category });
-      setConvo((prev) => ({
-        ...prev,
-        messages: prev.messages.map((m) => (m.id === messageId ? { ...m, rating } : m)),
-      }));
-    } catch (err) {
-      setError(describe(err));
-    }
-  }
-
   async function ensureConversation(text) {
     if (convoId) return convoId;
     const created = await ai.createConversation({ title: text.slice(0, 120) });
@@ -589,6 +555,7 @@ export default function AiChatPage() {
                   ) : (
                     <AiMarkdown text={m.content} />
                   )}
+                  {m.role === "assistant" && m.content ? <AiGeneratedLabel origin="generated, not from your documents" /> : null}
                   {m.streaming ? <div className="result-sub">streaming…</div> : null}
                   {m.meta ? <div className="result-sub">{m.meta}</div> : null}
                   {m.role === "assistant" && !m.streaming && m.content ? (
@@ -626,18 +593,13 @@ export default function AiChatPage() {
                 <div className="panel" key={i}>
                   <div className="result-title">{a.question}</div>
                   {a.insufficient_evidence ? (
-                    <div className="notice">
-                      Insufficient evidence (confidence {Number(a.confidence).toFixed(4)}). No
-                      citations — the platform does not fabricate sources.
-                    </div>
+                    <InsufficientEvidenceNotice confidence={Number(a.confidence)} />
                   ) : (
                     <>
                       <AiMarkdown text={a.answer} />
-                      <div className="result-sub">
-                        confidence {Number(a.confidence).toFixed(4)}
-                        {a.is_mock ? " · mock provider" : ""}
-                      </div>
+                      <EvidenceSummary response={{ ...a, sources: a.citations }} />
                       <CitationList citations={a.citations} />
+                      <AiFeedback onSubmit={(body) => ai.createFeedback(body)} />
                     </>
                   )}
                 </div>
@@ -824,7 +786,7 @@ export default function AiChatPage() {
                         ) : null}
                       </>
                     ) : m.pending ? (
-                      <div className="result-sub">thinking…</div>
+                      <LoadingState what="the assistant’s response" />
                     ) : (
                       <>
                         <AiMarkdown text={m.content} />
@@ -833,19 +795,12 @@ export default function AiChatPage() {
                             {JSON.stringify(m.structured, null, 2)}
                           </pre>
                         ) : null}
+                        <EvidenceSummary response={m} mock={m.is_mock} />
                         <div className="result-sub">
-                          {m.answer_status || "answered"}
-                          {m.confidence != null ? ` · confidence ${Number(m.confidence).toFixed(4)}` : ""}
-                          {m.is_mock ? " · mock provider" : ""}
-                          {m.model_code ? ` · ${m.model_code}` : ""}
+                          {m.model_code ? `${m.model_code}` : ""}
                           {m.latency_ms != null ? ` · ${m.latency_ms} ms` : ""}
                           {m.prompt_version ? ` · ${m.prompt_version}` : ""}
                         </div>
-                        {m.warnings?.length ? (
-                          <div className="notice">
-                            {m.warnings.join(" · ")}
-                          </div>
-                        ) : null}
                         {m.sources?.length ? (
                           <CitationList
                             citations={m.sources.map((s) => ({
@@ -879,30 +834,18 @@ export default function AiChatPage() {
                             ))
                           : null}
                         <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="btn ghost"
-                            disabled={m.rating != null || m.id < 0}
-                            onClick={() => rateMessage(m.id, 1, "helpful")}
-                          >
-                            {m.rating === 1 ? "Rated helpful" : "Helpful"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn ghost"
-                            disabled={m.rating != null || m.id < 0}
-                            onClick={() => rateMessage(m.id, -1, "incorrect")}
-                          >
-                            Incorrect
-                          </button>
-                          <button
-                            type="button"
-                            className="btn ghost"
-                            disabled={m.rating != null || m.id < 0}
-                            onClick={() => rateMessage(m.id, -1, "missing_information")}
-                          >
-                            Missing information
-                          </button>
+                          {m.id > 0 ? (
+                            <AiFeedback
+                              rated={m.rating}
+                              onSubmit={async (body) => {
+                                await ai.assistantFeedback({ message_id: m.id, ...body });
+                                setConvo((prev) => ({
+                                  ...prev,
+                                  messages: prev.messages.map((x) => (x.id === m.id ? { ...x, rating: body.rating } : x)),
+                                }));
+                              }}
+                            />
+                          ) : null}
                           <button
                             type="button"
                             className="btn ghost"

@@ -1,7 +1,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { migrate, queryOne, openTestDatabase } from "../db.js";
+import { migrate, queryOne, run, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 
@@ -45,6 +45,16 @@ function request(port, method, path, { token, body } = {}) {
     if (payload) req.write(payload);
     req.end();
   });
+}
+
+// Test setup only: these tests start a workflow and decide its approval as the same person, which is refused by
+// default (self-approval is disabled unless the workflow's start node enables it). Where that is not what the test
+// is about, switch it on for the pinned version directly; the refusal itself is covered by the approval tests.
+function allowSelfApproval(database, instanceId) {
+  const instance = queryOne(database, "SELECT version_id FROM workflow_instances WHERE id = ?", [instanceId]);
+  const start = queryOne(database, "SELECT id, config_json FROM workflow_nodes WHERE version_id = ? AND type = 'start'", [instance.version_id]);
+  const config = { ...JSON.parse(start.config_json || "{}"), allow_self_approval: true };
+  run(database, "UPDATE workflow_nodes SET config_json = ? WHERE id = ?", [JSON.stringify(config), start.id]);
 }
 
 describe("workflow REST APIs", () => {
@@ -185,6 +195,12 @@ describe("workflow REST APIs", () => {
     const approval = approvals.body.items.find((a) => a.instance_id === instanceId);
     assert.ok(approval);
     assert.equal(approval.status, "pending");
+
+    // The starter is also the approver here, which is refused unless the workflow allows it.
+    const refusedSelf = await request(port, "POST", `/api/workflow-approvals/${approval.id}/approve`, { token, body: { comment: "me" } });
+    assert.equal(refusedSelf.status, 403);
+    assert.equal(refusedSelf.body.details?.code ?? refusedSelf.body.code, "WORKFLOW_SELF_APPROVAL");
+    allowSelfApproval(database, instanceId);
 
     const missingComment = await request(port, "POST", `/api/workflow-approvals/${approval.id}/reject`, { token, body: {} });
     assert.equal(missingComment.status, 400);
@@ -327,9 +343,11 @@ describe("workflow REST APIs", () => {
     });
     assert.equal(createdBinding.status, 201);
 
+    // A delegate must be another active user in the same tenant (self-delegation is rejected since INC-18B.1).
+    const delegateId = queryOne(database, "SELECT id FROM users WHERE username = 'j.patel'").id;
     const delegation = await request(port, "POST", "/api/workflow-delegations", {
       token,
-      body: { to_user_id: adminId, reason: "backup" },
+      body: { to_user_id: delegateId, reason: "backup" },
     });
     assert.equal(delegation.status, 201);
 

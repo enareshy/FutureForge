@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { jobExecution, jobs } from "../api.js";
 import { ScheduleStatusBadge, describeCadence, formatDateTime } from "../components/JobEngineBadges.jsx";
 import { useDebouncedValue } from "../hooks.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 
 const EMPTY = {
   code: "",
@@ -65,7 +66,7 @@ export default function JobSchedulesPage() {
   const [runs, setRuns] = useState({ items: [], total: 0 });
   const [allTenants, setAllTenants] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const feedback = useFeedback();
   const [busy, setBusy] = useState(false);
 
   const scope = allTenants ? "all=true&" : "";
@@ -108,15 +109,14 @@ export default function JobSchedulesPage() {
   }, []);
 
   async function act(fn, message) {
-    setNotice("");
-    setError("");
     try {
       await fn();
-      setNotice(message);
-      await load();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
+      return;
     }
+    feedback.success(message);
+    await load();
   }
 
   function patch(key, value) {
@@ -125,34 +125,30 @@ export default function JobSchedulesPage() {
 
   async function create() {
     setBusy(true);
-    setNotice("");
-    setError("");
     try {
       const created = await jobExecution.createSchedule({
         ...buildBody(draft),
         code: draft.code.trim().toUpperCase(),
         name: draft.name || draft.code.trim().toUpperCase(),
       });
-      setNotice(`Created schedule ${created.code}.`);
+      feedback.success(`Created schedule ${created.code}.`);
       setDraft((prev) => ({ ...EMPTY, job_type_code: prev.job_type_code }));
       await load();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
     } finally {
       setBusy(false);
     }
   }
 
   async function saveEdit() {
-    setNotice("");
-    setError("");
     try {
       await jobExecution.updateSchedule(edit.id, buildBody(edit));
-      setNotice(`Updated schedule ${edit.code}.`);
+      feedback.success(`Updated schedule ${edit.code}.`);
       setEdit(null);
       await load();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "PUT" });
     }
   }
 
@@ -241,7 +237,6 @@ export default function JobSchedulesPage() {
       </div>
 
       {error ? <div className="error">{error}</div> : null}
-      {notice ? <div className="valid">{notice}</div> : null}
 
       <div className="row" style={{ marginBottom: 12 }}>
         <label className="field grow"><span>Search</span>

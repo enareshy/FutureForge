@@ -24,6 +24,7 @@ export const Deployment = {
   featureSummary: Features.featureSummary,
   resolveCapabilities: Features.resolveCapabilities,
   isFeatureEnabled: Features.isFeatureEnabled,
+  isFeatureEntitled: Features.isFeatureEntitled,
   listHistory: History.listDeploymentHistory,
   recordChange: History.recordDeploymentChange,
   vocabulary: () => ({
@@ -42,5 +43,6 @@ export const deploymentHealthAsync = Foundation.deploymentHealthAsync;
 // Named exports for the few consumers that need a single function (the
 // `requireFeature` middleware resolves entitlements directly).
 export const isFeatureEnabled = Features.isFeatureEnabled;
+export const isFeatureEntitled = Features.isFeatureEntitled;
 export const resolveCapabilities = Features.resolveCapabilities;
 export const resolveCapabilitiesAsync = Features.resolveCapabilitiesAsync;

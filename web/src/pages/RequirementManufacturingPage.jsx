@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   requirementManufacturing,
   requirements,
@@ -84,7 +85,9 @@ function requirementLabel(entry) {
 }
 
 export default function RequirementManufacturingPage() {
-  const [tab, setTab] = useState("overview");
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const [tab, setTab] = useState(TABS.some((t) => t.key === requestedTab) ? requestedTab : "overview");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);

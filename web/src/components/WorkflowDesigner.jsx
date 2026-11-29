@@ -772,6 +772,24 @@ export default function WorkflowDesigner({ templateId, onClose, onChanged }) {
                 <span>Description</span>
                 <textarea value={selectedNode.description || ""} onChange={(e) => patchSelected({ description: e.target.value })} disabled={!editable} />
               </label>
+              {selectedNode.type === "start" ? (
+                <>
+                  <label className="field checkbox">
+                    <input
+                      type="checkbox"
+                      checked={selectedNode.config?.allow_self_approval === true}
+                      onChange={(e) => patchSelectedConfig("allow_self_approval", e.target.checked)}
+                      disabled={!editable}
+                    />
+                    <span>Allow the person who starts this workflow to approve it</span>
+                  </label>
+                  <p className="muted">
+                    Off by default. While off, the person who starts a workflow cannot approve it (they can still reject it or ask for changes),
+                    and a delegate cannot approve on their behalf. Turning it on needs permission to update workflow configuration; the server
+                    refuses the save otherwise. Running workflows keep the setting of the version they started on.
+                  </p>
+                </>
+              ) : null}
               {(selectedNode.type === "task" || selectedNode.type === "approval") ? (
                 <>
                   <label className="field">

@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AiApiError, ai } from "../aiApi.js";
+import { formatError } from "../errors.js";
 
 function describe(err) {
-  if (err instanceof AiApiError) {
-    const rid = err.requestId ? ` (request ${err.requestId})` : "";
-    return `${err.code}: ${err.message}${rid}`;
-  }
-  return err?.message || "Request failed";
+  return formatError(err);
 }
 
 function formatTime(value) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
+import DeleteConfirm from "../components/DeleteConfirm.jsx";
 
 export default function GroupDetailPage() {
   const { id } = useParams();
@@ -15,6 +16,7 @@ export default function GroupDetailPage() {
   const [roleId, setRoleId] = useState("");
   const [orgScope, setOrgScope] = useState("0");
   const [error, setError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   async function load() {
     const [g, u, r, gs, o] = await Promise.all([
@@ -36,9 +38,19 @@ export default function GroupDetailPage() {
     <>
       <div className="topbar">
         <div><Link to="/groups">Groups</Link><h1>{group.name}</h1><div className="mono">{group.code}</div></div>
-        <button className="btn danger" onClick={() => act(async () => { await iam.deleteGroup(id); nav("/groups"); })}>Delete</button>
+        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
       </div>
       {error ? <div className="error">{error}</div> : null}
+      {confirmingDelete ? (
+        <DeleteConfirm
+          kind="group"
+          id={id}
+          title="Delete this group?"
+          run={() => iam.deleteGroup(id)}
+          onDone={() => nav("/groups")}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      ) : null}
       <div className="split">
         <form className="panel" onSubmit={(e) => { e.preventDefault(); act(() => iam.updateGroup(id, { ...form, parent_id: form.parent_id || null, organization_id: form.organization_id || null })); }}>
           <h3>Edit group</h3>

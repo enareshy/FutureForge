@@ -9,6 +9,16 @@ import * as lifecycle from "../services/lifecycle.js";
 // versioning, graph validation, the runtime engine, routing, escalation,
 // tasks/approvals and lifecycle integration.
 
+// Test setup only: these tests start a workflow and decide its approval as the same person, which is refused by
+// default (self-approval is disabled unless the workflow's start node enables it). Where that is not what the test
+// is about, switch it on for the pinned version directly; the refusal itself is covered by the approval tests.
+function allowSelfApproval(database, instanceId) {
+  const instance = queryOne(database, "SELECT version_id FROM workflow_instances WHERE id = ?", [instanceId]);
+  const start = queryOne(database, "SELECT id, config_json FROM workflow_nodes WHERE version_id = ? AND type = 'start'", [instance.version_id]);
+  const config = { ...JSON.parse(start.config_json || "{}"), allow_self_approval: true };
+  run(database, "UPDATE workflow_nodes SET config_json = ? WHERE id = ?", [JSON.stringify(config), start.id]);
+}
+
 describe("workflow engine services", () => {
   let db;
   let actor;
@@ -145,6 +155,7 @@ describe("workflow engine services", () => {
     assert.ok(approval);
     assert.equal(approval.status, "pending");
 
+    allowSelfApproval(db, instance.id);
     workflow.decideApproval(db, approval.id, { decision: "approve", comment: "ok" }, actor, tenantId, "test");
     const finished = workflow.getInstance(db, instance.id, tenantId);
     assert.equal(finished.status, "completed");
@@ -162,6 +173,7 @@ describe("workflow engine services", () => {
     const task = workflow.listTasks(db, {}, tenantId, actor, { scope: "all" }).items.find((t) => t.instance_id === instance.id);
     workflow.completeTask(db, task.id, { outcome: "assessed" }, actor, tenantId, "test");
     const approval = queryOne(db, "SELECT * FROM workflow_approvals WHERE instance_id = ?", [instance.id]);
+    allowSelfApproval(db, instance.id);
 
     assert.throws(
       () => workflow.decideApproval(db, approval.id, { decision: "reject" }, actor, tenantId, "test"),
@@ -225,6 +237,7 @@ describe("workflow engine services", () => {
 
     const approved = workflow.startInstance(db, { workflow_code: "approval-paths", title: "Approve path" }, actor, tenantId, "test");
     const approvalA = queryOne(db, "SELECT * FROM workflow_approvals WHERE instance_id = ?", [approved.id]);
+    allowSelfApproval(db, approved.id);
     workflow.decideApproval(db, approvalA.id, { decision: "approve", comment: "ok" }, actor, tenantId, "test");
     let tasks = workflow.listTasks(db, { instanceId: approved.id }, tenantId, actor, { scope: "all" }).items;
     const approveTask = tasks.find((t) => t.node_key === "do-approve");
@@ -235,6 +248,7 @@ describe("workflow engine services", () => {
 
     const rejected = workflow.startInstance(db, { workflow_code: "approval-paths", title: "Reject path" }, actor, tenantId, "test");
     const approvalB = queryOne(db, "SELECT * FROM workflow_approvals WHERE instance_id = ?", [rejected.id]);
+    allowSelfApproval(db, rejected.id);
     workflow.decideApproval(db, approvalB.id, { decision: "reject", comment: "needs rework" }, actor, tenantId, "test");
     const rejectedDetail = workflow.getInstance(db, rejected.id, tenantId);
     assert.equal(rejectedDetail.status, "running");

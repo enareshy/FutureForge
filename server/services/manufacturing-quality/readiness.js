@@ -9,8 +9,7 @@ import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { updateRow, updateRowAsync } from "../requirements/sql.js";
 import { normalizeText, normalizeUpper, paginate, parseObject, parseArray, toNumber } from "../data-lifecycle/validation.js";
-import { writeAudit, writeAuditAsync } from "../audit.js";
-import { publishManufacturingQualityEvent, publishManufacturingQualityEventAsync } from "./events.js";
+import { auditReadinessEvaluated, auditReadinessEvaluatedAsync, auditReadinessStale, auditReadinessStaleAsync, publishManufacturingQualityEvent, publishManufacturingQualityEventAsync } from "./events.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
 import { resolveSubject, resolveSubjectAsync } from "./subjects.js";
 import {
@@ -651,7 +650,7 @@ export function evaluateReadiness(db, tenantId, body = {}, actor = null, ip = nu
     evaluated_at: nowIso(),
     subject: ctx.subject,
   });
-  writeAudit(db, { actor, action: "manufacturing-quality.readiness.evaluate", resourceType: "quality_readiness_evaluation", resourceId: row.evaluation_ref, details: { subject_type: subjectType, subject_ref: String(subjectRef), overall_result: row.overall_result, score: Number(row.score) }, ip });
+  auditReadinessEvaluated(db, { actor, tenantId: tenant, organizationId: row.organization_id, row, subjectType, subjectRef, ip });
   publishManufacturingQualityEvent(
     db,
     { eventType: "ReleaseReadinessEvaluated", objectType: "quality_readiness_evaluation", objectId: String(row.id), tenantId: tenant, organizationId: row.organization_id, payload: { evaluation_ref: row.evaluation_ref, subject_type: subjectType, subject_ref: String(subjectRef), overall_result: row.overall_result } },
@@ -698,7 +697,7 @@ export async function evaluateReadinessAsync(db, tenantId, body = {}, actor = nu
     evaluated_at: nowIso(),
     subject: ctx.subject,
   });
-  await writeAuditAsync(db, { actor, action: "manufacturing-quality.readiness.evaluate", resourceType: "quality_readiness_evaluation", resourceId: row.evaluation_ref, details: { subject_type: subjectType, subject_ref: String(subjectRef), overall_result: row.overall_result, score: Number(row.score) }, ip });
+  await auditReadinessEvaluatedAsync(db, { actor, tenantId: tenant, organizationId: row.organization_id, row, subjectType, subjectRef, ip });
   await publishManufacturingQualityEventAsync(
     db,
     { eventType: "ReleaseReadinessEvaluated", objectType: "quality_readiness_evaluation", objectId: String(row.id), tenantId: tenant, organizationId: row.organization_id, payload: { evaluation_ref: row.evaluation_ref, subject_type: subjectType, subject_ref: String(subjectRef), overall_result: row.overall_result } },
@@ -898,7 +897,7 @@ export function markReadinessStale(db, tenantId, { subjectType, subjectRef, reas
   );
   for (const row of rows) {
     updateRow(db, "quality_readiness_evaluations", row.id, { stale: 1, stale_reason: normalizeText(reason, { max: 300 }) }, { columns: ["stale", "stale_reason"] });
-    writeAudit(db, { actor, action: "manufacturing-quality.readiness.stale", resourceType: "quality_readiness_evaluation", resourceId: row.evaluation_ref, details: { reason }, ip });
+    auditReadinessStale(db, { actor, tenantId: tenant, evaluationRef: row.evaluation_ref, reason, sourceRecord: { type: subjectType, ref: String(subjectRef) }, ip });
     publishManufacturingQualityEvent(
       db,
       { eventType: "ReleaseReadinessStale", objectType: "quality_readiness_evaluation", objectId: String(row.id), tenantId: tenant, payload: { evaluation_ref: row.evaluation_ref, reason } },
@@ -919,7 +918,7 @@ export async function markReadinessStaleAsync(db, tenantId, { subjectType, subje
   );
   for (const row of rows) {
     await updateRowAsync(db, "quality_readiness_evaluations", row.id, { stale: 1, stale_reason: normalizeText(reason, { max: 300 }) }, { columns: ["stale", "stale_reason"] });
-    await writeAuditAsync(db, { actor, action: "manufacturing-quality.readiness.stale", resourceType: "quality_readiness_evaluation", resourceId: row.evaluation_ref, details: { reason }, ip });
+    await auditReadinessStaleAsync(db, { actor, tenantId: tenant, evaluationRef: row.evaluation_ref, reason, sourceRecord: { type: subjectType, ref: String(subjectRef) }, ip });
     await publishManufacturingQualityEventAsync(
       db,
       { eventType: "ReleaseReadinessStale", objectType: "quality_readiness_evaluation", objectId: String(row.id), tenantId: tenant, payload: { evaluation_ref: row.evaluation_ref, reason } },

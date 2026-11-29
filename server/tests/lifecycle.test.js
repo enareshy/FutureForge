@@ -1,6 +1,6 @@
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
-import { migrate, queryOne, openTestDatabase } from "../db.js";
+import { migrate, queryOne, run, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import * as lifecycle from "../services/lifecycle.js";
 
@@ -91,6 +91,13 @@ describe("lifecycle management services", () => {
     assert.equal(gated.release.approvals.length, 1);
     assert.equal(gated.release.approvals[0].approver_id, actor.id);
 
+    // D4 (INC-18B.3B): platform-administrator status is no exemption. The requester is the approver here, which the
+    // rule forbids unless it explicitly allows self-approval.
+    assert.throws(
+      () => lifecycle.decideApproval(db, "PROD-1000", gated.release.approvals[0].id, { decision: "approve" }, actor, tenantId, "test"),
+      (err) => err.status === 403 && /Self-approval/.test(err.message)
+    );
+    run(db, "UPDATE approval_rules SET allow_self_approval = 1 WHERE id = ?", [gated.release.rule_id]);
     const decided = lifecycle.decideApproval(
       db,
       "PROD-1000",
@@ -100,6 +107,7 @@ describe("lifecycle management services", () => {
       tenantId,
       "test"
     );
+    run(db, "UPDATE approval_rules SET allow_self_approval = 0 WHERE id = ?", [gated.release.rule_id]);
     assert.equal(decided.status, "approved");
 
     const after = lifecycle.objectLifecycle(db, "PROD-1000", tenantId);
