@@ -15,6 +15,19 @@ class SyncInbox(Protocol):
 
     async def count(self, tenant_id: int) -> int: ...
 
+    async def claim(self, limit: int, lease_seconds: float) -> list[dict[str, Any]]:
+        """Lease pending rows across tenants (call inside ``system_scope()``)."""
+
+    async def finish(
+        self, tenant_id: int, row_id: int, status: str, error: str | None = None
+    ) -> None: ...
+
+    async def has_newer_projected(
+        self, tenant_id: int, object_type: str, object_id: str, row_id: int
+    ) -> bool: ...
+
+    async def status_counts(self, tenant_id: int) -> dict[str, int]: ...
+
 
 def build_sync_inbox(settings: Settings) -> SyncInbox:
     if settings.ai_repository == "memory":

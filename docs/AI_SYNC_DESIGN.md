@@ -1,6 +1,6 @@
 # AI Platform ↔ Enterprise Sync — Design (Phase 1)
 
-Status: **PR 1 implemented** (transport + inbox, no projection). Branch: `feat/ai-sync-event-bridge`.
+Status: **PR 1 merged; PR 2 in review** (PDM projection framework). Branch: `feat/ai-sync-event-bridge`.
 Decisions confirmed: HMAC-SHA256 with a shared secret over HTTPS (not mTLS); enrichment/snapshots deferred to PR 2.
 
 ## Problem
@@ -50,12 +50,17 @@ baseline), `ChangeRequest*`, `ChangeOrder*`, `ChangeAffectedItem*`, `QualityIssu
 
 ## Slices (each its own PR, each merged to `main` when CI is green)
 
+The original plan put "projector + backfill" in one PR. The enterprise and AI data models differ enough
+(BOM lines reference enterprise object ids; the AI model uses its own item/revision ids) that the work was
+re-split so each mapping is verified on its own.
+
 | PR | Branch | Scope |
 |---|---|---|
-| 1 | `feat/ai-sync-event-bridge` | `ai.forward` handler + subscriptions + signing; AI `POST /sync/events` + `ai.sync_inbox` migration; tests both sides. **No projection yet.** |
-| 2 | `feat/ai-sync-backfill` | Projector (events -> ai tables) + scheduled/initial backfill job + reconciliation counts |
-| 3 | `feat/ai-sync-drift-check` | Drift dashboard/endpoint (enterprise vs AI counts, lag) |
-| 4 | `feat/ai-change-impact-panel` | AI impact panel on Change Management using the synced graph |
+| 1 (merged #6) | `feat/ai-sync-event-bridge` | `ai.forward` handler + subscriptions + signing; AI `POST /sync/events` + `ai.sync_inbox`. No projection. |
+| 2 | `feat/ai-sync-backfill` | Projection framework (queue, worker, ordering, retry/fail, status) + **PDM items & revisions** end to end: snapshots, backfill CLI, status endpoint |
+| 3 | `feat/ai-sync-bom` | BOM headers/lines projection (needs enterprise-object-id -> AI-item-id resolution) |
+| 4 | `feat/ai-sync-change-quality` | Change orders / affected items and quality issues into the graph; drift check (enterprise vs AI counts) |
+| 5 | `feat/ai-change-impact-panel` | AI impact panel on Change Management using the synced graph |
 
 ## What PR 1 contains
 
@@ -78,10 +83,55 @@ missing configuration dead-letter immediately. With `AI_SYNC_ENABLED` off, the h
 4. Create subscriptions per tenant: `ensureAiSyncSubscriptions(db, { tenantId })`.
 5. Rotate secrets by setting the new value as `AI_SYNC_SECRET` and the old one as `AI_SYNC_SECRET_PREVIOUS` on the AI side first.
 
+## What PR 2 adds
+
+**Snapshots (enterprise).** `snapshots.js` attaches an allowlisted snapshot to PDM item/revision events
+(`item_number, name, description, item_type, status, ...`; never metadata, owners or attributes). The delete event now also
+carries `item_number`/`item_type` so the AI copy can be archived. Snapshots are bounded to 64 KB.
+
+**Projector (AI).** `workers/sync_projector.py` (`--once` / `--watch`, compose service `sync-projector`) claims `received`
+rows (lease + `FOR UPDATE SKIP LOCKED`, migration 0028) and reuses `ProductService`, so validation, graph linking and audit
+are the same code paths the API uses. It runs with a tenant-scoped service identity limited to
+`iam.pdm.items:*` and `iam.graph.entities:*` — never `*:*`, never derived from event content.
+
+| Enterprise | AI |
+|---|---|
+| item `PART/PRODUCT/ASSEMBLY/OTHER` | `part/product/assembly/component`; `DOCUMENT` is skipped (not product structure) |
+| status `DRAFT / IN_WORK, IN_REVIEW / RELEASED / OBSOLETE` | `draft / active / released / obsolete` |
+| `PdmItemDeleted` | item archived (`archived` is hidden from the API, like the AI's own archive) |
+| revision events | revision of the projected item; deferred until the item exists |
+
+Outcomes recorded on the inbox row: `projected`, `skipped` (with reason: unmapped event type, no snapshot, DOCUMENT,
+superseded by a later event), `received` again (retry, e.g. parent item not projected yet), `failed` after 5 attempts.
+Nothing retries forever and one bad row never blocks the batch.
+
+**Ordering.** Rows are applied in inbox order by a single projector (run one replica); a late older event for an object
+whose later event is already projected is skipped as superseded.
+
+**Backfill.** `node scripts/ai-sync.js backfill --tenant <id> [--dry-run]` sends current items then revisions with
+deterministic refs (`backfill:<tenant>:<kind>:<id>:v<version>`), so re-running is safe and unchanged objects show as
+duplicates. It aborts after 5 consecutive failures. `node scripts/ai-sync.js subscribe --tenant <id>` creates the
+subscriptions. (`npm run ai-sync -- <command> ...`.)
+
+**Status.** `GET /api/v1/ai/sync/status` (audit-read capability) returns inbox counts by status for the caller's tenant;
+`failed > 0` or a growing `pending` means the projector is down or rows are being rejected. The drift check against
+enterprise counts arrives with PR 4.
+
+### Enabling PR 2 (in addition to the PR 1 steps)
+
+1. Apply migration 0028 and re-run `provision_roles.sql`.
+2. Start the projector: `docker compose --profile workers up -d sync-projector` (one replica).
+3. `node scripts/ai-sync.js subscribe --tenant <id>`, then `node scripts/ai-sync.js backfill --tenant <id> --dry-run`, then without `--dry-run`.
+4. Watch `GET /api/v1/ai/sync/status` until `pending` reaches 0.
+
+Known limits: an item re-created in the enterprise after being archived in the AI cannot be un-archived through the
+service (archived records are not readable) and ends `failed` with a clear error; BOM, change and quality events are
+recorded but skipped ("not projected yet") until their slices land.
+
 ## Out of scope for PR 1
 
 Projection into graph/product/BOM tables, backfill of existing data, any UI, write actions from the Copilot,
-requirements/V&V events.
+requirements/V&V events (PR 2 onwards, see above).
 
 ## Risks / open points
 

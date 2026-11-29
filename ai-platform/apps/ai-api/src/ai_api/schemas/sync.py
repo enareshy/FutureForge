@@ -27,12 +27,16 @@ class SyncEventIn(BaseModel):
     occurred_at: str | None = Field(default=None, max_length=40)
     correlation_id: str | None = Field(default=None, max_length=200)
     payload: dict[str, Any] = Field(default_factory=dict)
+    # Bounded object snapshot attached by the enterprise handler (see domain/sync_projection.py).
+    snapshot: dict[str, Any] | None = None
 
-    @field_validator("payload")
+    @field_validator("payload", "snapshot")
     @classmethod
-    def _bounded_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _bounded(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
         if len(json.dumps(value, default=str).encode("utf-8")) > MAX_PAYLOAD_BYTES:
-            raise ValueError(f"payload exceeds {MAX_PAYLOAD_BYTES} bytes")
+            raise ValueError(f"value exceeds {MAX_PAYLOAD_BYTES} bytes")
         return value
 
 

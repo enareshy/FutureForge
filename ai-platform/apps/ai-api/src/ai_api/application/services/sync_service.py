@@ -31,3 +31,11 @@ class SyncService:
             duplicate=not created,
         )
         return SyncAck(accepted=True, duplicate=not created, event_ref=event.event_ref)
+
+    async def status(self, tenant_id: int) -> dict[str, object]:
+        """Inbox backlog for one tenant: counts by status and how much is still unprojected."""
+
+        with tenant_scope(tenant_id):
+            counts = await self._inbox.status_counts(tenant_id)
+        pending = counts.get("received", 0) + counts.get("processing", 0)
+        return {"counts": counts, "pending": pending, "failed": counts.get("failed", 0)}

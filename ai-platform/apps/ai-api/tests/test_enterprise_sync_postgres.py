@@ -123,3 +123,72 @@ async def test_payload_and_timestamp_round_trip(inbox) -> None:
     assert row["event_type"] == "ChangeOrderApproved"
     assert row["sequence_number"] == 3
     assert row["occurred_at"].isoformat().startswith("2026-11-29T10:30:00")
+
+
+async def _row_id(db: PostgresDatabase, ref: str) -> int:
+    row = await db.fetchrow("SELECT id FROM ai.sync_inbox WHERE event_ref = $1", ref)
+    assert row is not None
+    return int(row["id"])
+
+
+async def test_snapshot_round_trips(inbox) -> None:
+    store, db = inbox
+    snapshot = {"item_number": "PT-1", "status": "RELEASED", "attributes": {"k": [1, 2]}}
+    with tenant_scope(TENANT_A):
+        await store.record(TENANT_A, _event("SNAP-1", snapshot=snapshot))
+        row = await db.fetchrow(
+            "SELECT snapshot FROM ai.sync_inbox WHERE event_ref = $1", "SNAP-1"
+        )
+    assert row["snapshot"] == snapshot
+
+
+async def test_claim_leases_each_row_once_and_reclaims_expired_leases(inbox) -> None:
+    store, _db = inbox
+    with tenant_scope(TENANT_A):
+        await store.record(TENANT_A, _event("C-1"))
+        await store.record(TENANT_A, _event("C-2"))
+
+    def mine(rows: list[dict]) -> list[dict]:
+        return [row for row in rows if row["tenant_id"] == TENANT_A]
+
+    with system_scope():
+        first = mine(await store.claim(1000, lease_seconds=600))
+        again = mine(await store.claim(1000, lease_seconds=600))
+        reclaimed = mine(await store.claim(1000, lease_seconds=0))
+    assert [row["event_ref"] for row in first] == ["C-1", "C-2"]  # inbox order
+    assert all(row["attempts"] == 1 for row in first)
+    assert again == []  # still leased
+    assert [row["event_ref"] for row in reclaimed] == ["C-1", "C-2"]  # lease expired
+    assert all(row["attempts"] == 2 for row in reclaimed)
+
+
+async def test_finish_records_outcome_and_status_counts(inbox) -> None:
+    store, db = inbox
+    with tenant_scope(TENANT_A):
+        await store.record(TENANT_A, _event("F-1"))
+        await store.record(TENANT_A, _event("F-2", object_id="43"))
+        first = await _row_id(db, "F-1")
+        await store.finish(TENANT_A, first, "projected")
+        await store.finish(TENANT_A, await _row_id(db, "F-2"), "skipped", "x" * 900)
+        counts = await store.status_counts(TENANT_A)
+        skipped = await db.fetchrow(
+            "SELECT last_error, processed_at FROM ai.sync_inbox WHERE event_ref = $1", "F-2"
+        )
+    assert counts == {"projected": 1, "skipped": 1}
+    assert len(skipped["last_error"]) == 500  # bounded
+    assert skipped["processed_at"] is not None
+
+
+async def test_has_newer_projected_only_counts_later_projected_rows(inbox) -> None:
+    store, db = inbox
+    with tenant_scope(TENANT_A):
+        await store.record(TENANT_A, _event("O-1"))
+        await store.record(TENANT_A, _event("O-2"))
+        older, newer = await _row_id(db, "O-1"), await _row_id(db, "O-2")
+        assert await store.has_newer_projected(TENANT_A, "change_order", "42", older) is False
+        await store.finish(TENANT_A, newer, "projected")
+        assert await store.has_newer_projected(TENANT_A, "change_order", "42", older) is True
+        assert await store.has_newer_projected(TENANT_A, "change_order", "42", newer) is False
+        assert await store.has_newer_projected(TENANT_A, "change_order", "other", older) is False
+    with tenant_scope(TENANT_B):  # RLS: another tenant never sees these rows
+        assert await store.has_newer_projected(TENANT_A, "change_order", "42", older) is False

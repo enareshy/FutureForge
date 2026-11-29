@@ -11,6 +11,7 @@
     "test:web": "vitest run",
     "test:web:watch": "vitest",
     "worker": "node scripts/job-worker.js",
+    "ai-sync": "node scripts/ai-sync.js",
     "seed": "node server/seed.js"
   },
   "dependencies": {
