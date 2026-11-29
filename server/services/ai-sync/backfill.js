@@ -4,10 +4,13 @@
 //
 // Safe to re-run: each synthetic event has a deterministic `event_ref` (tenant, object, version), so the
 // AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
-// Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, so the AI projects parents first.
+// Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, BOM substitutes, so the AI projects
+// parents first.
 import { queryAll } from "../../db.js";
 import { forwardEvent } from "./forward.js";
-import { bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot } from "./snapshots.js";
+import {
+  bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, bomSubstituteSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot,
+} from "./snapshots.js";
 
 const MAX_CONSECUTIVE_FAILURES = 5; // the AI platform is probably down; stop instead of grinding through everything
 
@@ -20,8 +23,10 @@ function readPage(db, table, tenantId, afterId, limit) {
 }
 
 function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "pdm" }) {
+  // Rows without a version column (substitutes) are versioned by their last update, so a change is a new event.
+  const version = row.version ?? String(row.updated_at || "1").replace(/\s+/g, "T");
   return {
-    event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${row.version ?? 1}`,
+    event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${version}`,
     event_type_code: eventType,
     event_version: 1,
     tenant_id: tenantId,
@@ -41,7 +46,7 @@ export async function backfillTenant(
 ) {
   const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
   const summary = {
-    items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0,
+    items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -137,12 +142,14 @@ export async function backfillTenant(
     onProgress({ ...summary });
   }
 
+  const lines = new Map();
   afterId = 0;
   for (;;) {
     const page = read(db, "bom_lines", tenantId, afterId, pageSize);
     if (!page.length) break;
     for (const row of page) {
       afterId = row.id;
+      lines.set(row.id, row);
       const context = bomRevisions.get(row.bom_revision_id);
       if (!context) continue;
       const snapshot = bomLineSnapshot(row, context.row, context.header, {
@@ -152,6 +159,30 @@ export async function backfillTenant(
       });
       const event = syntheticEvent({ tenantId, kind: "bomline", row, eventType: "BomLineUpdated", objectType: "bom_line", module: "bom" });
       if (!(await push(event, snapshot, "bom_lines"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  // BOM substitutes (alternate lines in the AI model).
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "bom_substitutes", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const context = bomRevisions.get(row.bom_revision_id);
+      if (!context) continue;
+      const line = row.line_id == null ? null : lines.get(row.line_id);
+      const snapshot = bomSubstituteSnapshot(row, context.row, context.header, {
+        rootItem: context.rootItem,
+        parent: line?.parent_object_id ? resolve(line.parent_object_id) : null,
+        primary: line ? resolve(line.child_object_id) : resolve(row.primary_object_id),
+        primaryRef: line ? line.child_object_id : row.primary_object_id,
+        primaryLineRef: line?.line_ref ?? null,
+        substitute: resolve(row.substitute_object_id),
+      });
+      const event = syntheticEvent({ tenantId, kind: "bomsub", row, eventType: "BomSubstituteAdded", objectType: "bom_substitute", module: "bom" });
+      if (!(await push(event, snapshot, "bom_substitutes"))) return summary;
     }
     onProgress({ ...summary });
   }

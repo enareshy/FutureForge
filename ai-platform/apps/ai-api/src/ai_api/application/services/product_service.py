@@ -847,11 +847,23 @@ class ProductService:
         )
         return updated
 
-    async def delete_line(self, principal: Principal, line_id: int) -> dict[str, Any]:
+    async def delete_line(
+        self, principal: Principal, line_id: int, *, enforce_immutable: bool = True
+    ) -> dict[str, Any]:
+        """Soft-delete a BOM line.
+
+        ``enforce_immutable=False`` is for mirroring a removal the system of record has already made
+        (the enterprise sync); user-driven API calls always keep the guard.
+        """
+
         tenant_id = require_tenant(principal)
         line = await self.get_line(principal, line_id)
         header = await self.get_header(principal, line["bom_header_id"])
-        if header["lifecycle_status"] in ("superseded", "obsolete", "archived"):
+        if enforce_immutable and header["lifecycle_status"] in (
+            "superseded",
+            "obsolete",
+            "archived",
+        ):
             raise ValidationError("cannot edit an immutable BOM revision")
         deleted = await self.repository.delete_bom_line(
             tenant_id, line_id, updated_by=principal.username

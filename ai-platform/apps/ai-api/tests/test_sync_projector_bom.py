@@ -150,7 +150,7 @@ def test_line_fields_use_the_root_item_when_the_line_has_no_parent() -> None:
     mapped = bom_line_fields(_line())
     assert mapped["parent"] == ("assembly", "pump-asm")
     assert mapped["child"] == ("part", "housing")
-    assert mapped["revision"] == "a1"
+    assert mapped["revision"] == "EBOM-PUMP/a1"
     assert mapped["line"]["line_key"] == "LN-31"
     assert mapped["line"]["unit_of_measure"] == "EA"
 
@@ -219,7 +219,7 @@ async def test_full_structure_is_projected_in_order(stack) -> None:
     header = await repository.get_bom_header_by_key(TENANT, "EBOM", "ebom-pump")
     asm = await repository.get_product_item_by_key(TENANT, "assembly", "PUMP-ASM")
     housing = await repository.get_product_item_by_key(TENANT, "part", "HOUSING")
-    revision = await repository.get_product_revision_by_key(TENANT, asm["id"], "A1")
+    revision = await repository.get_product_revision_by_key(TENANT, asm["id"], "EBOM-PUMP/A1")
     assert revision["lifecycle_status"] == "released"
     line = await repository.get_bom_line_by_key(TENANT, header["id"], "ln-31")
     assert line is not None
@@ -260,7 +260,7 @@ async def test_nested_line_hangs_off_its_own_parent_revision(stack) -> None:
     line = await repository.get_bom_line_by_key(TENANT, header["id"], "ln-32")
     revision = await repository.get_product_revision(TENANT, line["parent_revision_id"])
     assert revision["item_id"] == shaft["id"]
-    assert revision["revision"] == "A1"
+    assert revision["revision"] == "EBOM-PUMP/A1"
 
 
 async def test_line_update_is_an_upsert_on_the_line_ref(stack) -> None:
@@ -327,13 +327,26 @@ async def test_bom_revision_without_a_root_item_is_skipped(stack) -> None:
     assert "no root item" in (await _row(inbox, "BR1"))["last_error"]
 
 
-async def test_baselines_and_substitutes_are_still_not_projected(stack) -> None:
+@pytest.mark.parametrize(
+    ("event_type", "reason"),
+    [
+        ("BomBaselineCreated", "no baselines"),
+        ("BomBaselineFrozen", "no baselines"),
+        ("BomTransformed", "its own EBOM->MBOM transformation"),
+        ("BomValidationCompleted", "its own BOM quality checks"),
+        ("BomCompared", "computes BOM comparisons itself"),
+        ("BomRollupCompleted", "computes roll-ups itself"),
+        ("BomBulkCompleted", "bulk-operation summary"),
+    ],
+)
+async def test_derived_and_baseline_events_are_explicitly_not_applicable(
+    stack, event_type: str, reason: str
+) -> None:
     projector, inbox, _ = stack
-    await inbox.record(
-        TENANT, _event("S1", "BomSubstituteAdded", {"id": 1}, object_type="bom_substitute")
-    )
-    await inbox.record(
-        TENANT, _event("S2", "BomBaselineFrozen", {"id": 1}, object_type="bom_baseline")
-    )
+    await inbox.record(TENANT, _event("N1", event_type, {"id": 1}, object_type="bom_baseline"))
     result = await projector.run_once()
-    assert (result.skipped, result.failed) == (2, 0)
+    assert (result.skipped, result.failed, result.retried) == (1, 0, 0)
+    row = await _row(inbox, "N1")
+    assert row["status"] == "skipped"
+    assert row["last_error"].startswith("not applicable:")
+    assert reason in row["last_error"]
