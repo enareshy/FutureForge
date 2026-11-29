@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from ai_api.domain.quality import normalise_issue_key
 from ai_api.infrastructure.db import tenant_scope
 from ai_api.infrastructure.sync.drift import PostgresSyncDrift
 from tests.test_sync_projector_postgres import (
@@ -110,7 +111,9 @@ def test_change_and_quality_are_projected_and_counted_on_postgres() -> None:
                 limit=50,
                 offset=0,
             )
-            stored = await repository.get_quality_issue_by_key(TENANT, "pg-ncr-1")
+            stored = await repository.get_quality_issue_by_key(
+                TENANT, normalise_issue_key("PG-NCR-1")
+            )
             counts = await PostgresSyncDrift(db).counts(TENANT)
             reasons = await inbox.reason_counts(TENANT, "skipped")
         assert entity["properties"]["status"] == "APPROVED"
@@ -164,7 +167,9 @@ def test_quality_issue_status_update_keeps_one_issue_on_postgres() -> None:
         result = await projector.run_once(limit=200)
         assert result.failed == 0, result.errors
         with tenant_scope(TENANT):
-            stored = await repository.get_quality_issue_by_key(TENANT, "pg-ncr-1")
+            stored = await repository.get_quality_issue_by_key(
+                TENANT, normalise_issue_key("PG-NCR-1")
+            )
             counts = await PostgresSyncDrift(db).counts(TENANT)
         assert (stored["status"], stored["disposition"]) == ("investigating", "rework")
         assert counts["quality_issues"] == 1
