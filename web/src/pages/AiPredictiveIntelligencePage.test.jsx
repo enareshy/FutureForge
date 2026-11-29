@@ -393,6 +393,6 @@ describe("AiPredictiveIntelligencePage", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(screen.getByRole("button", { name: "Predictions" }));
-    expect(await screen.findByText("boom")).toBeInTheDocument();
+    expect(await screen.findByText(/boom/)).toBeInTheDocument();
   });
 });

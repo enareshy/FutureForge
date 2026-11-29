@@ -24,6 +24,7 @@ describe("Requirement -> PLM end-to-end scenario", () => {
   let db;
   let tenant;
   let actor;
+  let ccb;
   let owner;
 
   let requirement;
@@ -65,6 +66,11 @@ describe("Requirement -> PLM end-to-end scenario", () => {
     ).run(tenant, tenant, "x", "y");
     owner = db.prepare("SELECT id FROM users WHERE username = 'rplm-e2e-owner'").get();
     actor = { id: owner.id, tenant_id: tenant };
+    // The change board member who decides: not the person who raised the change.
+    db.prepare(
+      "INSERT INTO users (username, email, employee_id, display_name, organization_id, tenant_id, password_hash, password_salt) VALUES ('rplm-e2e-ccb','rplm-e2e-ccb@example.com','EMP-RPLME2EC','RPLM E2E CCB',?,?,?,?)"
+    ).run(tenant, tenant, "x", "y");
+    ccb = { id: db.prepare("SELECT id FROM users WHERE username = 'rplm-e2e-ccb'").get().id, tenant_id: tenant };
 
     ensureNumberingFoundation(db);
     ensureRequirementsFoundation(db);
@@ -231,7 +237,7 @@ describe("Requirement -> PLM end-to-end scenario", () => {
 
     // Step 19: execute the Change Request workflow (submit -> screen/approve).
     Change.submitRequest(db, tenant, changeRequest.id, actor, null);
-    const approvedRequest = Change.screenRequest(db, tenant, changeRequest.id, "APPROVED", "CCB approved", actor, null);
+    const approvedRequest = Change.screenRequest(db, tenant, changeRequest.id, "APPROVED", "CCB approved", ccb, null);
     assert.equal(approvedRequest.status, "APPROVED");
 
     // Step 20: promote the request to a Change Order.
@@ -243,7 +249,7 @@ describe("Requirement -> PLM end-to-end scenario", () => {
     Change.addAffectedItem(db, tenant, changeOrder.id, { object_type: "pdm_item", object_id: String(productItem.id), disposition: "NEW_REVISION" }, actor, null);
     Change.addAffectedItem(db, tenant, changeOrder.id, { object_type: "bom_revision", object_id: String(ebomRevision.id), disposition: "NEW_REVISION" }, actor, null);
     Change.submitOrder(db, tenant, changeOrder.id, actor, null);
-    const decided = Change.decideOrder(db, tenant, changeOrder.id, "APPROVED", actor, null);
+    const decided = Change.decideOrder(db, tenant, changeOrder.id, "APPROVED", ccb, null);
     assert.equal(decided.status, "APPROVED");
     const released = Change.releaseOrder(db, tenant, changeOrder.id, actor, null);
     assert.equal(released.order.status, "RELEASED");

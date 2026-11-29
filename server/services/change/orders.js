@@ -23,10 +23,11 @@ import { triggerEvent, triggerEventAsync } from "../workflow/bindings.js";
 import { updateRow, updateRowAsync, assertVersion, bumpVersion } from "./sql.js";
 import { publicOrder } from "./repository.js";
 import { orderRef } from "./refs.js";
-import { recordChange, recordChangeAsync, listHistory, listHistoryAsync } from "./history.js";
+import { recordChange, recordChangeAsync, listHistory, listHistoryAsync, recordDecisionDenied, recordDecisionDeniedAsync } from "./history.js";
+import { planOrderDecision, isBarredRequester } from "./decisions.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeOrderInput, normalizeText, assertOrderTransition, paginate } from "./validation.js";
-import { orderNotFound, orderConflict, invalidOrder, orderImmutable, noAffectedItems, changeConflict } from "./errors.js";
+import { orderNotFound, orderConflict, invalidOrder, orderImmutable, noAffectedItems, changeConflict, orderStatusInvalid, selfDecision } from "./errors.js";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES } from "./constants.js";
 import { getAffectedItemRows, recordAffectedItemResult, getAffectedItemRowsAsync, recordAffectedItemResultAsync } from "./affected-items.js";
 
@@ -250,19 +251,18 @@ export async function updateOrderAsync(db, tenantId, ref, body = {}, actor = nul
   return publicOrder(updated);
 }
 
-export async function decideOrderAsync(db, tenantId, ref, decision, actor = null, ip = null) {
+export async function decideOrderAsync(db, tenantId, ref, decision, actor = null, ip = null, reason = null) {
   const tenant = Number(tenantId);
+  const plan = planOrderDecision(decision, reason);
   const row = await requireOrderRowAsync(db, tenant, ref);
-  const approved = String(decision).toUpperCase() === "APPROVED";
-  const updated = await transitionOrderAsync(
-    db,
-    tenant,
-    row,
-    approved ? "APPROVED" : "REJECTED",
-    actor,
-    ip,
-    approved ? "ChangeOrderApproved" : "ChangeOrderRejected"
-  );
+  const origin = row.change_request_id ? await queryOneAsync(db, "SELECT requested_by, created_by FROM change_requests WHERE id = ? AND tenant_id = ?", [row.change_request_id, tenant]) : null;
+  if (isBarredRequester(actor, [row.requested_by, row.created_by, origin?.requested_by, origin?.created_by])) {
+    await recordDecisionDeniedAsync(db, { entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, decision: plan.decision, reason: "self_decision", actor, ip });
+    throw selfDecision();
+  }
+  if (plan.decision === "RETURNED" && row.status !== "IN_REVIEW") throw orderStatusInvalid("RETURNED", row.status, ["IN_REVIEW"]);
+  const approved = plan.decision === "APPROVED";
+  const updated = await transitionOrderAsync(db, tenant, row, plan.target, actor, ip, plan.eventType, { decision: plan.decision, reason: plan.reason || null });
   if (approved) {
     try {
       await triggerEventAsync(
@@ -278,22 +278,22 @@ export async function decideOrderAsync(db, tenantId, ref, decision, actor = null
   return publicOrder(updated);
 }
 
-function transitionOrder(db, tenant, row, nextStatus, actor, ip, eventType) {
+function transitionOrder(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
   const target = assertOrderTransition(row.status, nextStatus);
   const before = publicOrder(row);
   updateRow(db, "change_orders", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
   const updated = queryOne(db, "SELECT * FROM change_orders WHERE id = ?", [row.id]);
-  recordChange(db, { tenantId: tenant, entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicOrder(updated), actor, ip });
+  recordChange(db, { tenantId: tenant, entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicOrder(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
   publishChangeEvent(db, { eventType, objectType: "change_order", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { order_ref: updated.order_ref, from: row.status, to: target } }, actor);
   return updated;
 }
 
-async function transitionOrderAsync(db, tenant, row, nextStatus, actor, ip, eventType) {
+async function transitionOrderAsync(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
   const target = assertOrderTransition(row.status, nextStatus);
   const before = publicOrder(row);
   await updateRowAsync(db, "change_orders", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
   const updated = await queryOneAsync(db, "SELECT * FROM change_orders WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, { tenantId: tenant, entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicOrder(updated), actor, ip });
+  await recordChangeAsync(db, { tenantId: tenant, entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicOrder(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
   await publishChangeEventAsync(db, { eventType, objectType: "change_order", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { order_ref: updated.order_ref, from: row.status, to: target } }, actor);
   return updated;
 }
@@ -329,11 +329,21 @@ export async function cancelOrderAsync(db, tenantId, ref, actor = null, ip = nul
 // This additive: the ECO's own approval is authoritative regardless of
 // whether a binding is registered or the trigger succeeds.
 // Sync twin retained for CLI/seeders/tests; the route uses `decideOrderAsync`.
-export function decideOrder(db, tenantId, ref, decision, actor = null, ip = null) {
+export function decideOrder(db, tenantId, ref, decision, actor = null, ip = null, reason = null) {
   const tenant = Number(tenantId);
+  // Validate first: an unsupported or unexplained decision changes nothing and is never read as a rejection.
+  const plan = planOrderDecision(decision, reason);
   const row = requireOrderRow(db, tenant, ref);
-  const approved = String(decision).toUpperCase() === "APPROVED";
-  const updated = transitionOrder(db, tenant, row, approved ? "APPROVED" : "REJECTED", actor, ip, approved ? "ChangeOrderApproved" : "ChangeOrderRejected");
+  // The requester of the order - or of the change request it was promoted from - cannot decide it. No role is exempt.
+  const origin = row.change_request_id ? queryOne(db, "SELECT requested_by, created_by FROM change_requests WHERE id = ? AND tenant_id = ?", [row.change_request_id, tenant]) : null;
+  if (isBarredRequester(actor, [row.requested_by, row.created_by, origin?.requested_by, origin?.created_by])) {
+    recordDecisionDenied(db, { entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, decision: plan.decision, reason: "self_decision", actor, ip });
+    throw selfDecision();
+  }
+  // "Returned" is the existing IN_REVIEW -> DRAFT step; a rejected order going back to draft is not a return.
+  if (plan.decision === "RETURNED" && row.status !== "IN_REVIEW") throw orderStatusInvalid("RETURNED", row.status, ["IN_REVIEW"]);
+  const approved = plan.decision === "APPROVED";
+  const updated = transitionOrder(db, tenant, row, plan.target, actor, ip, plan.eventType, { decision: plan.decision, reason: plan.reason || null });
   if (approved) {
     try {
       triggerEvent(

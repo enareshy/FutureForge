@@ -2,8 +2,8 @@ import { HttpError } from "./validation.js";
 import { checkPermission, checkPermissionAsync } from "./services/authorization.js";
 import { writeAudit } from "./services/audit.js";
 import { emitDomainEvent } from "./services/events/emit.js";
-import { isFeatureEnabled } from "./services/deployment/index.js";
-import { featureDisabled } from "./services/deployment/errors.js";
+import { isFeatureEnabled, isFeatureEntitled } from "./services/deployment/index.js";
+import { featureDisabled, entitlementUnverifiable } from "./services/deployment/errors.js";
 
 function contextOrg(req) {
   const raw =
@@ -122,9 +122,21 @@ export function requirePermissionAsync(db, resource, action) {
 // edition, topology or operator override) are rejected with a 403 that names
 // the feature, so the console can explain *why* a module is unavailable.
 // Deliberately cheap: entitlements are resolved once and cached per database.
-export function requireFeature(db, code) {
-  return (req, _res, next) => {
-    if (isFeatureEnabled(db, code)) return next();
+//
+// `strict` (used by the modules that enforce their entitlement) denies when the
+// entitlement is absent from the ledger or cannot be read, instead of allowing.
+// Platform administrators get no exemption: the entitlement is a property of the
+// deployment, not of the caller.
+export function requireFeature(db, code, { strict = false } = {}) {
+  const gate = (req, _res, next) => {
+    let entitled;
+    try {
+      entitled = strict ? isFeatureEntitled(db, code) : isFeatureEnabled(db, code);
+    } catch (err) {
+      console.error(`[entitlement] could not resolve '${code}'`, err);
+      return next(entitlementUnverifiable(code));
+    }
+    if (entitled) return next();
     const ip = req.headers["x-forwarded-for"]?.toString().split(",")[0].trim() || req.ip;
     if (req.actor) {
       writeAudit(db, {
@@ -138,4 +150,8 @@ export function requireFeature(db, code) {
     }
     next(featureDisabled(code));
   };
+  // Marked so tests (and tooling) can verify which routers sit behind which entitlement.
+  gate.entitlementGate = code;
+  gate.strictEntitlement = strict;
+  return gate;
 }

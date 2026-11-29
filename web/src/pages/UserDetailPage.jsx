@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { iam } from "../api.js";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 
 export default function UserDetailPage() {
   const { id } = useParams();
@@ -15,6 +17,8 @@ export default function UserDetailPage() {
   const [orgScope, setOrgScope] = useState("0");
   const [siteOrgId, setSiteOrgId] = useState("");
   const [error, setError] = useState("");
+  const [pendingStatus, setPendingStatus] = useState(null);
+  const feedback = useFeedback();
 
   async function load() {
     const [u, o, g, r] = await Promise.all([iam.user(id), iam.orgs("?pageSize=100"), iam.groups("?pageSize=100"), iam.roles("?pageSize=100")]);
@@ -54,10 +58,35 @@ export default function UserDetailPage() {
         <span className={`badge ${user.status}`}>{user.status}</span>
       </div>
       {error ? <div className="error">{error}</div> : null}
+      {pendingStatus ? (
+        <ConfirmDialog
+          title={pendingStatus === "lock" ? "Lock this account?" : "Deactivate this account?"}
+          target={{ name: user.display_name, code: user.username, type: "user" }}
+          severity="routine"
+          reversible
+          undoHint={pendingStatus === "lock" ? "Use Unlock on this page." : "Use Activate on this page."}
+          consequences={[
+            "They will not be able to sign in while the account is " + (pendingStatus === "lock" ? "locked." : "inactive."),
+            "Their data, roles and group memberships are kept.",
+          ]}
+          confirmLabel={pendingStatus === "lock" ? "Lock account" : "Deactivate account"}
+          busyLabel="Working…"
+          onConfirm={async () => {
+            await (pendingStatus === "lock" ? iam.lock(id) : iam.deactivate(id));
+            feedback.success(
+              pendingStatus === "lock" ? "The account is locked." : "The account is deactivated.",
+              { title: "Done" }
+            );
+            setPendingStatus(null);
+            await load();
+          }}
+          onCancel={() => setPendingStatus(null)}
+        />
+      ) : null}
       <div className="row" style={{ marginBottom: 16 }}>
         <button className="btn secondary" onClick={() => act(() => iam.activate(id))}>Activate</button>
-        <button className="btn secondary" onClick={() => act(() => iam.deactivate(id))}>Deactivate</button>
-        <button className="btn danger" onClick={() => act(() => iam.lock(id))}>Lock</button>
+        <button className="btn secondary" onClick={() => setPendingStatus("deactivate")}>Deactivate…</button>
+        <button className="btn danger" onClick={() => setPendingStatus("lock")}>Lock…</button>
         <button className="btn secondary" onClick={() => act(() => iam.unlock(id))}>Unlock</button>
       </div>
       <div className="split">

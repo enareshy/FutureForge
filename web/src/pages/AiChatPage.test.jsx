@@ -80,8 +80,10 @@ describe("AiChatPage", () => {
 
     await screen.findByText("Grounded answer");
     expect(screen.getByText(/SRC-1 · document 7/)).toBeInTheDocument();
-    expect(container.textContent).toContain("chunk 0 · score 0.9123");
-    expect(container.textContent).toContain("0.8700");
+    expect(container.textContent).toContain("passage 0 · match 0.91");
+    // The service's "confidence" is the best retrieval match, and is labelled as such - not as a probability.
+    expect(container.textContent).toContain("Best source match 0.87");
+    expect(container.textContent).toContain("not the probability that the answer is correct");
   });
 
   it("never fabricates citations when evidence is insufficient", async () => {
@@ -102,6 +104,53 @@ describe("AiChatPage", () => {
     expect(container.querySelector(".result-card")).toBeNull();
   });
 
+  it("presents insufficient evidence as information, not as a system error", async () => {
+    ai.rag.mockResolvedValue({ answer: "", confidence: 0.12, insufficient_evidence: true, citations: [] });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Knowledge (RAG)" }));
+    await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "unknown topic");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("Insufficient evidence to answer");
+    expect(note).toHaveTextContent("not a system error");
+    expect(note).toHaveTextContent("no sources are cited");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("explains a timeout and the AI service being down in plain language", async () => {
+    const user = userEvent.setup();
+    ai.rag.mockRejectedValueOnce(
+      Object.assign(new AiApiError(0, "aborted", "Request was cancelled or timed out"), { timedOut: true }),
+    );
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Knowledge (RAG)" }));
+    await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "q");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText(/did not finish in time/)).toBeInTheDocument();
+
+    ai.rag.mockRejectedValueOnce(new AiApiError(503, "service_unavailable", "down", "req-down"));
+    await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "again");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const banner = await screen.findByText(/AI service can't take requests right now/);
+    expect(banner).toHaveTextContent("Reference: req-down");
+    expect(banner).not.toHaveTextContent("service_unavailable");
+  });
+
+  it("keeps grounded answers and their citations exactly as before", async () => {
+    ai.rag.mockResolvedValue(ragAnswer);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Knowledge (RAG)" }));
+    await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "q");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Grounded answer")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.getByText(/SRC-1/)).toBeInTheDocument();
+  });
+
   it("surfaces API errors with their request id", async () => {
     ai.rag.mockRejectedValue(new AiApiError(500, "server_error", "boom", "req-7"));
     const user = userEvent.setup();
@@ -111,8 +160,10 @@ describe("AiChatPage", () => {
     await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "q");
     await user.click(screen.getByRole("button", { name: "Send" }));
 
-    const banner = await screen.findByText(/server_error: boom/);
-    expect(banner).toHaveTextContent("req-7");
+    // A server fault shows a plain-language message and the reference, not the server's text.
+    const banner = await screen.findByText(/Something went wrong while processing your AI request/);
+    expect(banner).toHaveTextContent("Reference: req-7");
+    expect(banner).not.toHaveTextContent("boom");
   });
 
   it("shows an authentication error when the session is rejected", async () => {
@@ -124,7 +175,7 @@ describe("AiChatPage", () => {
     await user.type(screen.getByPlaceholderText(/Ask about your knowledge/i), "q");
     await user.click(screen.getByRole("button", { name: "Send" }));
 
-    expect(await screen.findByText(/unauthorized: Sign in required/)).toBeInTheDocument();
+    expect(await screen.findByText(/session has ended or you are not signed in/)).toBeInTheDocument();
   });
 
   it("streams assistant tokens and clears the streaming indicator", async () => {

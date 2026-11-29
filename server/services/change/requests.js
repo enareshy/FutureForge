@@ -8,7 +8,9 @@ import { nextNumber, nextNumberAsync } from "../numbering.js";
 import { updateRow, updateRowAsync, assertVersion, bumpVersion } from "./sql.js";
 import { publicRequest } from "./repository.js";
 import { requestRef } from "./refs.js";
-import { recordChange, recordChangeAsync, listHistory, listHistoryAsync } from "./history.js";
+import { recordChange, recordChangeAsync, listHistory, listHistoryAsync, recordDecisionDenied, recordDecisionDeniedAsync } from "./history.js";
+import { planRequestDecision, isBarredRequester } from "./decisions.js";
+import { selfDecision } from "./errors.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeRequestInput, normalizeText, assertRequestTransition, paginate } from "./validation.js";
 import { requestNotFound, requestConflict, invalidRequest, requestImmutable, changeConflict } from "./errors.js";
@@ -236,22 +238,22 @@ export async function updateRequestAsync(db, tenantId, ref, body = {}, actor = n
   return publicRequest(updated);
 }
 
-function transitionRequest(db, tenant, row, nextStatus, actor, ip, eventType) {
+function transitionRequest(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
   const target = assertRequestTransition(row.status, nextStatus);
   const before = publicRequest(row);
   updateRow(db, "change_requests", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
   const updated = queryOne(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]);
-  recordChange(db, { tenantId: tenant, entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicRequest(updated), actor, ip });
+  recordChange(db, { tenantId: tenant, entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicRequest(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
   publishChangeEvent(db, { eventType, objectType: "change_request", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { request_ref: updated.request_ref, from: row.status, to: target } }, actor);
   return updated;
 }
 
-async function transitionRequestAsync(db, tenant, row, nextStatus, actor, ip, eventType) {
+async function transitionRequestAsync(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
   const target = assertRequestTransition(row.status, nextStatus);
   const before = publicRequest(row);
   await updateRowAsync(db, "change_requests", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
   const updated = await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, { tenantId: tenant, entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicRequest(updated), actor, ip });
+  await recordChangeAsync(db, { tenantId: tenant, entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicRequest(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
   await publishChangeEventAsync(db, { eventType, objectType: "change_request", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { request_ref: updated.request_ref, from: row.status, to: target } }, actor);
   return updated;
 }
@@ -287,21 +289,31 @@ export async function withdrawRequestAsync(db, tenantId, ref, actor = null, ip =
 // CCB screening decision: "approved" or "rejected".
 export function screenRequest(db, tenantId, ref, decision, notes, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  // Validate first: an unsupported or unexplained decision changes nothing and is never read as a rejection.
+  const plan = planRequestDecision(decision, notes);
   const row = requireRequestRow(db, tenant, ref);
+  // The person who raised the request cannot decide it; no role is exempt.
+  if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
+    recordDecisionDenied(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: plan.decision, reason: "self_decision", actor, ip });
+    throw selfDecision();
+  }
   const inScreening = row.status === "SUBMITTED" ? transitionRequest(db, tenant, row, "SCREENING", actor, ip, "ChangeRequestScreened") : row;
-  const target = String(decision).toUpperCase() === "APPROVED" ? "APPROVED" : "REJECTED";
-  const updated = transitionRequest(db, tenant, inScreening, target, actor, ip, "ChangeRequestScreened");
-  if (notes) updateRow(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${normalizeText(notes, { max: 2000 })}` }, { columns: ["reason"] });
+  const updated = transitionRequest(db, tenant, inScreening, plan.target, actor, ip, "ChangeRequestScreened", { decision: plan.decision, reason: plan.reason || null });
+  if (plan.reason) updateRow(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${plan.reason}` }, { columns: ["reason"] });
   return publicRequest(queryOne(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
 }
 
 export async function screenRequestAsync(db, tenantId, ref, decision, notes, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  const plan = planRequestDecision(decision, notes);
   const row = await requireRequestRowAsync(db, tenant, ref);
+  if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
+    await recordDecisionDeniedAsync(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: plan.decision, reason: "self_decision", actor, ip });
+    throw selfDecision();
+  }
   const inScreening = row.status === "SUBMITTED" ? await transitionRequestAsync(db, tenant, row, "SCREENING", actor, ip, "ChangeRequestScreened") : row;
-  const target = String(decision).toUpperCase() === "APPROVED" ? "APPROVED" : "REJECTED";
-  const updated = await transitionRequestAsync(db, tenant, inScreening, target, actor, ip, "ChangeRequestScreened");
-  if (notes) await updateRowAsync(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${normalizeText(notes, { max: 2000 })}` }, { columns: ["reason"] });
+  const updated = await transitionRequestAsync(db, tenant, inScreening, plan.target, actor, ip, "ChangeRequestScreened", { decision: plan.decision, reason: plan.reason || null });
+  if (plan.reason) await updateRowAsync(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${plan.reason}` }, { columns: ["reason"] });
   return publicRequest(await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
 }
 

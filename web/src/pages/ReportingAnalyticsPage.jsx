@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { reporting } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { DataState, LoadingState } from "../components/states/States.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { definitionFilters, resultColumns, resultNotes } from "../reporting/model.js";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -67,6 +71,11 @@ export default function ReportingAnalyticsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const feedback = useFeedback();
+  // Loading the page's data, and running the selected report, are tracked separately from the rows.
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [reportRun, setReportRun] = useState({ status: "idle", error: null });
 
   const [meta, setMeta] = useState(null);
   const [health, setHealth] = useState(null);
@@ -119,6 +128,8 @@ export default function ReportingAnalyticsPage() {
 
   async function refresh() {
     setError("");
+    setLoadError(null);
+    setLoading(true);
     try {
       const [met, h, m, cfg, ents, sources, reps, dash, kpi, mets, sch, exps, conns, dsets, execs, hist] = await Promise.all([
         reporting.meta(),
@@ -155,7 +166,9 @@ export default function ReportingAnalyticsPage() {
       setExecutions(execs.items || []);
       setHistory(hist.items || []);
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -192,8 +205,22 @@ export default function ReportingAnalyticsPage() {
   }
 
   async function executeReport(ref) {
-    const output = await run(() => reporting.executeReport(ref, {}), "Report executed.");
-    if (output) setReportResult(output);
+    if (busy) return;
+    // Show the result area straight away, so the click is acknowledged and a failure has somewhere to appear.
+    if (selectedReport !== ref) await selectReport(ref);
+    setReportResult(null);
+    setReportRun({ status: "running", error: null });
+    setBusy(true);
+    try {
+      const output = await reporting.executeReport(ref, {});
+      setReportResult(output);
+      setReportRun({ status: "done", error: null });
+      feedback.success("Report executed.");
+    } catch (err) {
+      setReportRun({ status: "failed", error: err });
+    } finally {
+      setBusy(false);
+    }
     await refresh();
   }
 
@@ -337,6 +364,7 @@ export default function ReportingAnalyticsPage() {
         ))}
       </div>
 
+      {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
@@ -405,33 +433,41 @@ export default function ReportingAnalyticsPage() {
           </div>
           <div className="panel">
             <h3>Reports</h3>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Visibility</th><th>Version</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {reports.map((report) => (
-                  <tr key={report.id}>
-                    <td className="mono">{report.code}</td>
-                    <td>{report.name}</td>
-                    <td className="mono">{report.report_type}</td>
-                    <td className="mono">{report.visibility}</td>
-                    <td className="mono">{report.version}</td>
-                    <td><Badge tone={toneFor(report.status)}>{report.status}</Badge></td>
-                    <td className="stack-row">
-                      <button className="btn ghost" disabled={busy} onClick={() => selectReport(report.report_ref || report.code)}>Select</button>
-                      <button className="btn ghost" disabled={busy} onClick={() => executeReport(report.report_ref || report.code)}>Run</button>
-                      {report.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => publishReport(report.report_ref || report.code)}>Publish</button> : null}
-                      <button className="btn ghost" disabled={busy} onClick={() => requestExport(report.report_ref || report.code, "CSV")}>CSV</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={reports.length > 0} noun="reports" emptyTitle="No saved reports yet" emptyMessage="Create a report with the form above, publish it, and run it. Saved reports will be listed here.">
+              <table className="table">
+                <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Visibility</th><th>Version</th><th>Status</th><th /></tr></thead>
+                <tbody>
+                  {reports.map((report) => (
+                    <tr key={report.id}>
+                      <td className="mono">{report.code}</td>
+                      <td>{report.name}</td>
+                      <td className="mono">{report.report_type}</td>
+                      <td className="mono">{report.visibility}</td>
+                      <td className="mono">{report.version}</td>
+                      <td><Badge tone={toneFor(report.status)}>{report.status}</Badge></td>
+                      <td className="stack-row">
+                        <button className="btn ghost" disabled={busy} onClick={() => selectReport(report.report_ref || report.code)}>Select</button>
+                        <button className="btn ghost" disabled={busy} onClick={() => executeReport(report.report_ref || report.code)}>Run</button>
+                        {report.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => publishReport(report.report_ref || report.code)}>Publish</button> : null}
+                        <button className="btn ghost" disabled={busy} onClick={() => requestExport(report.report_ref || report.code, "CSV")}>CSV</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
           {selectedReport ? (
             <div className="panel">
               <h3>Result: <span className="mono">{selectedReport}</span></h3>
+              <ReportContext report={reports.find((r) => (r.report_ref || r.code) === selectedReport)} />
               <p className="subtle">Versions: {reportVersions.length ? reportVersions.map((v) => v.version).join(", ") : "none"}</p>
-              {reportResult ? <ResultTable result={reportResult} /> : <p className="subtle">Run the report to see rows.</p>}
+              {reportRun.status === "running" ? <LoadingState what="report results" /> : null}
+              {reportRun.status === "failed" ? (
+                <DataState error={reportRun.error} hasData={false} noun="this report" onRetry={() => executeReport(selectedReport)} />
+              ) : null}
+              {reportResult ? <ResultTable result={reportResult} /> : null}
+              {!reportResult && reportRun.status === "idle" ? <p className="subtle">Run the report to see rows. Nothing has been run yet.</p> : null}
             </div>
           ) : null}
         </>
@@ -812,23 +848,47 @@ export default function ReportingAnalyticsPage() {
   );
 }
 
+// What a saved report is for and what it was set to look at, taken from the saved definition.
+function ReportContext({ report }) {
+  if (!report) return null;
+  const filters = definitionFilters(report);
+  return (
+    <div className="report-context">
+      <p>
+        <b>{report.name || report.code}</b>
+        {report.description ? <> - {report.description}</> : null}
+      </p>
+      <p className="subtle">
+        {report.definition?.entity ? `Data: ${report.definition.entity}. ` : ""}
+        {filters.length ? `Filters: ${filters.join("; ")}.` : "No filters are set in the saved definition."}
+      </p>
+    </div>
+  );
+}
+
 function ResultTable({ result }) {
-  const columns = Object.keys(result.rows?.[0] || {});
+  const columns = resultColumns(result);
+  const notes = resultNotes(result);
   return (
     <>
       <p className="subtle">
-        {result.total} row(s) · {result.query_type} · cache {result.cache_hit ? "hit" : "miss"}
+        {result.total} row(s) · {result.query_type}
       </p>
+      {notes.map((n) => (
+        <p key={n.kind} className={n.kind === "partial" ? "notice" : "subtle"} role={n.kind === "partial" ? "alert" : "status"}>
+          {n.text}
+        </p>
+      ))}
       {columns.length ? (
         <table className="table">
-          <thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+          <thead><tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr></thead>
           <tbody>
             {result.rows.map((row, index) => (
-              <tr key={index}>{columns.map((column) => <td key={column} className="mono">{formatValue(row[column])}</td>)}</tr>
+              <tr key={index}>{columns.map((column) => <td key={column.key} className="mono">{formatValue(row[column.key])}</td>)}</tr>
             ))}
           </tbody>
         </table>
-      ) : <p className="subtle">No rows returned.</p>}
+      ) : null}
     </>
   );
 }

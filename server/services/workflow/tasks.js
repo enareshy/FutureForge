@@ -10,6 +10,8 @@ import { recordEvent, recordEventAsync } from "./events.js";
 import { usersForAssignee, usersForAssigneeAsync } from "./routing.js";
 import { dispatch, dispatchAsync } from "./notifications.js";
 import { advance, advanceAsync } from "./engine.js";
+import { homeTenantId, homeTenantIdAsync } from "../tenants.js";
+import { prepareDelegation } from "./delegation-rules.js";
 
 // Human work: tasks, subtasks, comments, attachments, assignment, claiming and
 // delegation. The engine creates tasks for `task` nodes; everything here is the
@@ -703,17 +705,32 @@ const DELEGATION_SELECT = `
   LEFT JOIN users t ON t.id = d.to_user_id
 `;
 
+// Which delegations a caller may list.
+//
+// A delegation names two people - who delegates and who may act for them - and the list shows both, plus the
+// reason. So the caller sees only delegations they are part of: ones they created ("from") and ones made to
+// them ("to"). `iam.workflow:read` gets a caller to the endpoint; it does not say which delegations are theirs.
+//
+// The requested `direction` can only NARROW that: "from" or "to" keep one side, and anything else - no value,
+// "all", "both", or something unrecognised - means both sides, never more. There is no tenant-wide mode: no
+// existing explicit permission authorizes one, and nothing in the product uses it. The actor comes from the
+// authenticated session, never from the query. With no actor the clause matches nothing (fail closed).
+// Tenant scoping is applied separately by the caller and is not weakened by this.
+export function delegationScope(query = {}, actor = null) {
+  if (!actor || actor.id == null) return { clause: "1 = 0", params: [] };
+  const id = Number(actor.id);
+  if (query?.direction === "from") return { clause: "d.from_user_id = ?", params: [id] };
+  if (query?.direction === "to") return { clause: "d.to_user_id = ?", params: [id] };
+  return { clause: "(d.from_user_id = ? OR d.to_user_id = ?)", params: [id, id] };
+}
+
 export function listDelegations(db, query = {}, tenantId, actor = null) {
   const { page, pageSize, offset } = pagination(query);
   const where = ["d.tenant_id = ?"];
   const params = [Number(tenantId)];
-  if (query.direction === "to" && actor) {
-    where.push("d.to_user_id = ?");
-    params.push(actor.id);
-  } else if (query.direction === "from" && actor) {
-    where.push("d.from_user_id = ?");
-    params.push(actor.id);
-  }
+  const scope = delegationScope(query, actor);
+  where.push(scope.clause);
+  params.push(...scope.params);
   if (query.status) {
     where.push("d.status = ?");
     params.push(query.status);
@@ -726,25 +743,60 @@ export function listDelegations(db, query = {}, tenantId, actor = null) {
   return { items, total, page, pageSize };
 }
 
+// A refused creation is recorded as a denial and never as a create. The event names the rule that failed and
+// nothing about the requested delegate, so it cannot be used to learn about users in other tenants.
+const DELEGATION_CREATE_DENIED = { action: "workflow.delegation.create.denied", resourceType: "workflow_delegation" };
+
 export function createDelegation(db, body = {}, actor = null, tenantId = null, ip = null) {
   const toUserId = Number(body.to_user_id ?? body.toUserId);
   if (!toUserId) throw new HttpError(400, "to_user_id is required");
-  const target = queryOne(db, "SELECT id, username FROM users WHERE id = ? AND status = 'active'", [toUserId]);
-  if (!target) throw new HttpError(400, "Delegate user not found");
+  // The delegate is resolved by the server; tenant and creator are never taken from the request body.
+  const target = queryOne(db, "SELECT id, username, status, tenant_id, organization_id FROM users WHERE id = ?", [toUserId]);
   const ts = nowIso();
+  let plan;
+  try {
+    plan = prepareDelegation({ actor, tenantId, target, targetTenantId: target ? homeTenantId(db, target) : null, body, now: ts });
+  } catch (err) {
+    if (err.denial) writeAudit(db, { actor, ...DELEGATION_CREATE_DENIED, details: { reason: err.denial }, ip });
+    throw err;
+  }
   const result = run(
     db,
     `INSERT INTO workflow_delegations (from_user_id, to_user_id, starts_at, ends_at, reason, status, tenant_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-    [actor?.id ?? null, target.id, body.starts_at ?? ts, body.ends_at ?? null, body.reason || "", Number(tenantId), ts, ts]
+    [plan.from_user_id, plan.to_user_id, plan.starts_at, plan.ends_at, plan.reason, plan.tenant_id, ts, ts]
   );
-  writeAudit(db, { actor, action: "workflow.delegation.create", resourceType: "workflow_delegation", resourceId: result.lastInsertId, details: { to_user_id: target.id }, ip });
+  writeAudit(db, { actor, action: "workflow.delegation.create", resourceType: "workflow_delegation", resourceId: result.lastInsertId, details: { to_user_id: plan.to_user_id }, ip });
   return publicDelegation(queryOne(db, `${DELEGATION_SELECT} WHERE d.id = ?`, [result.lastInsertId]));
 }
+
+// Who may end a delegation.
+//
+// A delegation lets someone else decide in the creator's name, so only the person who created it may end it.
+// The creator is the `from_user_id` recorded by the server when it was created (never a caller-supplied
+// value), compared with the authenticated actor. Holding `iam.workflow:execute` is NOT enough: that permission
+// is required to reach the endpoint, but it says nothing about whose delegation this is.
+//
+// The permission model has no delegation-specific or explicit administrator-override permission, and
+// `iam.workflow.config` governs workflow configuration rather than other people's delegations, so no
+// override is offered. Whether an administrator should be able to end someone else's delegation (for example
+// when they have left the company) is an open policy decision; until it is made, the rule is owner-only.
+// The check fails closed: no actor, or no recorded creator, means denied.
+export function isDelegationOwner(row, actor) {
+  return Boolean(actor && row && row.from_user_id != null && Number(row.from_user_id) === Number(actor.id));
+}
+
+const NOT_DELEGATION_OWNER = "Only the person who created a delegation can end it";
+const DENIED_AUDIT = { action: "workflow.delegation.revoke.denied", resourceType: "workflow_delegation" };
 
 export function revokeDelegation(db, id, actor = null, tenantId = null, ip = null) {
   const row = queryOne(db, "SELECT * FROM workflow_delegations WHERE id = ? AND tenant_id = ?", [Number(id), Number(tenantId)]);
   if (!row) throw new HttpError(404, "Delegation not found");
+  if (!isDelegationOwner(row, actor)) {
+    // Recorded as a denied attempt, not as a revoke: nothing changed.
+    writeAudit(db, { actor, ...DENIED_AUDIT, resourceId: row.id, details: { reason: "not the creator" }, ip });
+    throw new HttpError(403, NOT_DELEGATION_OWNER);
+  }
   run(db, "UPDATE workflow_delegations SET status = 'revoked', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
   writeAudit(db, { actor, action: "workflow.delegation.revoke", resourceType: "workflow_delegation", resourceId: row.id, ip });
   return publicDelegation(queryOne(db, `${DELEGATION_SELECT} WHERE d.id = ?`, [row.id]));
@@ -987,13 +1039,9 @@ export async function listDelegationsAsync(db, query = {}, tenantId, actor = nul
   const { page, pageSize, offset } = pagination(query);
   const where = ["d.tenant_id = ?"];
   const params = [Number(tenantId)];
-  if (query.direction === "to" && actor) {
-    where.push("d.to_user_id = ?");
-    params.push(actor.id);
-  } else if (query.direction === "from" && actor) {
-    where.push("d.from_user_id = ?");
-    params.push(actor.id);
-  }
+  const scope = delegationScope(query, actor);
+  where.push(scope.clause);
+  params.push(...scope.params);
   if (query.status) {
     where.push("d.status = ?");
     params.push(query.status);
@@ -1009,22 +1057,32 @@ export async function listDelegationsAsync(db, query = {}, tenantId, actor = nul
 export async function createDelegationAsync(db, body = {}, actor = null, tenantId = null, ip = null) {
   const toUserId = Number(body.to_user_id ?? body.toUserId);
   if (!toUserId) throw new HttpError(400, "to_user_id is required");
-  const target = await queryOneAsync(db, "SELECT id, username FROM users WHERE id = ? AND status = 'active'", [toUserId]);
-  if (!target) throw new HttpError(400, "Delegate user not found");
+  const target = await queryOneAsync(db, "SELECT id, username, status, tenant_id, organization_id FROM users WHERE id = ?", [toUserId]);
   const ts = nowIso();
+  let plan;
+  try {
+    plan = prepareDelegation({ actor, tenantId, target, targetTenantId: target ? await homeTenantIdAsync(db, target) : null, body, now: ts });
+  } catch (err) {
+    if (err.denial) await writeAuditAsync(db, { actor, ...DELEGATION_CREATE_DENIED, details: { reason: err.denial }, ip });
+    throw err;
+  }
   const result = await runAsync(
     db,
     `INSERT INTO workflow_delegations (from_user_id, to_user_id, starts_at, ends_at, reason, status, tenant_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-    [actor?.id ?? null, target.id, body.starts_at ?? ts, body.ends_at ?? null, body.reason || "", Number(tenantId), ts, ts]
+    [plan.from_user_id, plan.to_user_id, plan.starts_at, plan.ends_at, plan.reason, plan.tenant_id, ts, ts]
   );
-  await writeAuditAsync(db, { actor, action: "workflow.delegation.create", resourceType: "workflow_delegation", resourceId: result.lastInsertId, details: { to_user_id: target.id }, ip });
+  await writeAuditAsync(db, { actor, action: "workflow.delegation.create", resourceType: "workflow_delegation", resourceId: result.lastInsertId, details: { to_user_id: plan.to_user_id }, ip });
   return publicDelegation(await queryOneAsync(db, `${DELEGATION_SELECT} WHERE d.id = ?`, [result.lastInsertId]));
 }
 
 export async function revokeDelegationAsync(db, id, actor = null, tenantId = null, ip = null) {
   const row = await queryOneAsync(db, "SELECT * FROM workflow_delegations WHERE id = ? AND tenant_id = ?", [Number(id), Number(tenantId)]);
   if (!row) throw new HttpError(404, "Delegation not found");
+  if (!isDelegationOwner(row, actor)) {
+    await writeAuditAsync(db, { actor, ...DENIED_AUDIT, resourceId: row.id, details: { reason: "not the creator" }, ip });
+    throw new HttpError(403, NOT_DELEGATION_OWNER);
+  }
   await runAsync(db, "UPDATE workflow_delegations SET status = 'revoked', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
   await writeAuditAsync(db, { actor, action: "workflow.delegation.revoke", resourceType: "workflow_delegation", resourceId: row.id, ip });
   return publicDelegation(await queryOneAsync(db, `${DELEGATION_SELECT} WHERE d.id = ?`, [row.id]));

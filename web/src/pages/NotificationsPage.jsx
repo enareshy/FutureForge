@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { notifications } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
 import NotificationDrawer from "../components/NotificationDrawer.jsx";
+import { timeAgo } from "../components/notificationLinks.js";
+import { EmptyState, LoadingState } from "../components/states/States.jsx";
 import NotificationPreferencesPanel from "../components/NotificationPreferencesPanel.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 
 const TABS = [
   ["all", "All"],
@@ -21,6 +25,7 @@ function fmt(value) {
 }
 
 export default function NotificationsPage() {
+  const feedback = useFeedback();
   const [tab, setTab] = useState("all");
   const [filters, setFilters] = useState({ q: "", channel: "", priority: "" });
   const [draft, setDraft] = useState({ q: "", channel: "", priority: "" });
@@ -30,12 +35,12 @@ export default function NotificationsPage() {
   const [meta, setMeta] = useState(null);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
   const [denied, setDenied] = useState(false);
 
   const load = useCallback(async (targetPage = page) => {
     setLoading(true);
-    setError("");
+    setError(null);
     try {
       const params = new URLSearchParams({ page: String(targetPage), pageSize: "25" });
       if (tab === "archived") params.set("archived", "true");
@@ -46,7 +51,7 @@ export default function NotificationsPage() {
       setDenied(false);
     } catch (err) {
       if (err.status === 403) setDenied(true);
-      else setError(err.message);
+      else setError(err);
     } finally {
       setLoading(false);
     }
@@ -77,8 +82,15 @@ export default function NotificationsPage() {
       setData((prev) => ({ ...prev, items: prev.items.map((n) => (n.id === item.id ? res : n)) }));
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "PUT" });
     }
+  }
+
+  // Opening an unread notification marks it read, as the bell does. Best effort: the notification
+  // still opens if this fails, and the Mark read control remains.
+  function open(item) {
+    setSelected(item);
+    if (!item.read) markRead(item);
   }
 
   async function markUnread(item) {
@@ -88,49 +100,53 @@ export default function NotificationsPage() {
       setData((prev) => ({ ...prev, items: prev.items.map((n) => (n.id === item.id ? res : n)) }));
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "PUT" });
     }
   }
 
   async function archive(item) {
     try {
       await notifications.archive(item.id);
+      feedback.success("Notification archived.", { title: "Archived" });
       setSelected(null);
       load(page);
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "PUT" });
     }
   }
 
   async function remove(item) {
     try {
       await notifications.remove(item.id);
+      feedback.success("Notification deleted.", { title: "Deleted" });
       setSelected(null);
       load(page);
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "DELETE" });
     }
   }
 
   async function markAllRead() {
     try {
       await notifications.markAllRead();
+      feedback.success("All notifications marked as read.");
       load(page);
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
     }
   }
 
   async function archiveAllRead() {
     try {
       await notifications.archiveAllRead();
+      feedback.success("Read notifications archived.", { title: "Archived" });
       load(page);
       loadCount();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
     }
   }
 
@@ -140,6 +156,12 @@ export default function NotificationsPage() {
     setFilters(draft);
   }
 
+  const filtersActive = Boolean(filters.q || filters.channel || filters.priority);
+  function resetFilters() {
+    setDraft({ q: "", channel: "", priority: "" });
+    setFilters({ q: "", channel: "", priority: "" });
+    setPage(1);
+  }
   const totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.pageSize || 25)));
   const channels = meta?.channels || [];
   const channelLabels = meta?.channel_labels || {};
@@ -168,7 +190,7 @@ export default function NotificationsPage() {
         ))}
       </div>
 
-      {error ? <div className="error">{error}</div> : null}
+      {error ? <ErrorNotice error={error} ctx={{ method: "GET" }} onRetry={() => load(page)} /> : null}
 
       {denied ? (
         <div className="panel audit-empty">
@@ -203,17 +225,19 @@ export default function NotificationsPage() {
           </form>
 
           <div className="panel">
-            {loading && !data.items.length ? <div className="audit-empty">Loading notifications…</div> : null}
+            {loading && !data.items.length ? <LoadingState what="notifications" /> : null}
             <ul className="notif-list">
               {data.items.map((item) => (
-                <li key={item.id} className={`notif-row ${item.read ? "read" : "unread"}`} onClick={() => setSelected(item)}>
+                <li key={item.id} className={`notif-row ${item.read ? "read" : "unread"}`} onClick={() => open(item)}>
                   <span className={`notif-dot priority-${item.priority}`} />
                   <div className="notif-row-body">
                     <div className="notif-row-top">
-                      <b>{item.subject || "(no subject)"}</b>
+                      <button type="button" className="notif-open" onClick={(e) => { e.stopPropagation(); open(item); }}>
+                        <b>{item.subject || "(no subject)"}</b>
+                      </button>
                       {!item.read ? <span className="badge active">new</span> : null}
                       {item.archived_at ? <span className="badge">archived</span> : null}
-                      <span className="audit-item-time">{fmt(item.created_at)}</span>
+                      <span className="audit-item-time" title={fmt(item.created_at)}>{timeAgo(item.created_at)}</span>
                     </div>
                     <div className="notif-row-sub">
                       <span className="chip">{item.event_type || item.channel}</span>
@@ -232,8 +256,23 @@ export default function NotificationsPage() {
                   </div>
                 </li>
               ))}
-              {!data.items.length && !loading ? <li className="audit-empty">No notifications match this view.</li> : null}
             </ul>
+            {!data.items.length && !loading && !error ? (
+              filtersActive ? (
+                <EmptyState
+                  kind="no-results"
+                  live
+                  message="No notifications match the current filters."
+                  action={<button type="button" className="btn ghost" onClick={resetFilters}>Clear filters</button>}
+                />
+              ) : tab === "unread" ? (
+                <EmptyState kind="empty" title="No unread notifications" message="You're all caught up." />
+              ) : tab === "archived" ? (
+                <EmptyState kind="empty" title="Nothing archived" message="Notifications you archive will appear here." />
+              ) : (
+                <EmptyState kind="empty" title="No notifications yet" message="Messages and alerts addressed to you will appear here." />
+              )
+            ) : null}
             {data.total > data.pageSize ? (
               <div className="pager">
                 <button className="btn ghost" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>

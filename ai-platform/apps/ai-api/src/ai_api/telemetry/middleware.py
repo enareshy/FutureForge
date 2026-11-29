@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -17,6 +18,7 @@ from ai_api.telemetry.logging import (
 from ai_api.telemetry.metrics import record_http_request
 
 REQUEST_ID_HEADER = "x-request-id"
+_SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 # Health/metrics scraping is high-frequency; do not emit a log line or a metric
 # time series per scrape.
@@ -27,7 +29,10 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request_id = request.headers.get(REQUEST_ID_HEADER) or uuid.uuid4().hex
+        incoming = request.headers.get(REQUEST_ID_HEADER) or ""
+        # Only a short, plain token is trusted; anything else would end up in logs
+        # and in a response header.
+        request_id = incoming if _SAFE_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
         request.state.request_id = request_id
         bind_log_context(request_id=request_id)

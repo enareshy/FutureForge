@@ -169,6 +169,15 @@ export function validateGraph({ nodes = [], transitions = [] } = {}) {
   const starts = nodes.filter((n) => n.type === "start");
   if (starts.length === 0) errors.push("A workflow needs exactly one start node");
   if (starts.length > 1) errors.push("A workflow can only have one start node");
+  for (const start of starts) {
+    const cfg = start.config && typeof start.config === "object" ? start.config : {};
+    if (Object.prototype.hasOwnProperty.call(cfg, "allow_self_approval")) {
+      if (typeof cfg.allow_self_approval !== "boolean") errors.push("allow_self_approval must be true or false");
+      else if (cfg.allow_self_approval) {
+        warnings.push("Self-approval is enabled: the person who starts this workflow can also approve it");
+      }
+    }
+  }
   const ends = nodes.filter((n) => n.type === "end");
   if (ends.length === 0) errors.push("A workflow needs at least one end node");
 

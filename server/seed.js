@@ -855,6 +855,9 @@ function seedMissingCatalog(db) {
     { applicationCode: "iam", code: "iam.workflow.tasks", name: "Workflow tasks", parentCode: "iam.workflow" },
     { applicationCode: "iam", code: "iam.workflow.approvals", name: "Workflow approvals", parentCode: "iam.workflow" },
     { applicationCode: "iam", code: "iam.workflow.config", name: "Workflow configuration", parentCode: "iam.workflow" },
+    // Deliberately parentless: no grant on `iam.workflow.approvals`, `iam.workflow` or `iam` reaches it, so approvers and
+    // platform / IAM administrators do not hold it implicitly. Only the role seeded below carries it (INC-18B.3B, D-C).
+    { applicationCode: "iam", code: "iam.workflow.approval-reassignment", name: "Workflow approval reassignment" },
     { applicationCode: "iam", code: "iam.notifications", name: "Notifications & communication", kind: "module" },
     { applicationCode: "iam", code: "iam.notifications.inbox", name: "Notification inbox", parentCode: "iam.notifications" },
     { applicationCode: "iam", code: "iam.notifications.preferences", name: "Notification preferences", parentCode: "iam.notifications" },
@@ -1279,6 +1282,50 @@ function seedMissingCatalog(db) {
       );
       if (!existingGrant) grantAll(db, platform.id, grantRes);
     }
+  }
+  // Dedicated role for approval reassignment. Created once (never changed if an operator edited it) and given
+  // only `execute` on the parentless reassignment resource.
+  const reassignRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.workflow.approval-reassignment'");
+  if (reassignRes) {
+    let reassignRole = roleByCode(db, "workflow.approval.admin");
+    if (!reassignRole) {
+      reassignRole = roles.createRole(db, {
+        code: "workflow.approval.admin",
+        name: "Workflow Approval Administrator",
+        description: "Reassign pending workflow approvals. Does not grant the right to decide them.",
+      });
+    }
+    const hasGrant = queryOne(
+      db,
+      `SELECT 1 AS x FROM role_permissions rp
+       JOIN permissions p ON p.id = rp.permission_id
+       WHERE rp.role_id = ? AND p.resource_id = ? AND p.action = 'execute'`,
+      [reassignRole.id, reassignRes.id]
+    );
+    if (!hasGrant) grantAll(db, reassignRole.id, reassignRes, ["execute"]);
+  }
+  // Quality business roles (INC-20A/20B, inspections added by INC-21 stage 5). Least privilege, granted only on the
+  // three LEAF Quality resources (never on the module root, whose grants would be inherited by every Quality resource:
+  // readiness, administration, configuration) and only when the role is first created, so an operator's later edits
+  // are never overwritten. Roles that already exist are NOT reconciled: an installation that created them earlier adds
+  // the inspection grants by hand (docs/INC-21_INSPECTION_PERMISSIONS_AND_UPGRADE.md).
+  //   quality.engineer : read, create, update            on issues, corrective actions and inspections
+  //                      (raise and progress work; start, pass, fail and edit inspections)
+  //   quality.manager  : read, create, update, execute   on all three
+  //                      (also close, reopen, cancel, verify; cancel, waive and reopen inspections)
+  for (const def of [
+    { code: "quality.engineer", name: "Quality Engineer", description: "Raise and progress quality issues, corrective actions and inspections. Cannot close, reopen, cancel or verify, and cannot cancel, waive or reopen inspections.", actions: ["read", "create", "update"] },
+    { code: "quality.manager", name: "Quality Manager", description: "Raise, progress, close, reopen, cancel and verify quality issues and corrective actions; run inspections and cancel, waive or reopen them.", actions: ["read", "create", "update", "execute"] },
+  ]) {
+    if (roleByCode(db, def.code)) continue;
+    const issuesRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.manufacturing-quality.issues'");
+    const actionsRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.manufacturing-quality.corrective-actions'");
+    const inspectionsRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.manufacturing-quality.inspections'");
+    if (!issuesRes || !actionsRes || !inspectionsRes) continue;
+    const created = roles.createRole(db, { code: def.code, name: def.name, description: def.description });
+    grantAll(db, created.id, issuesRes, def.actions);
+    grantAll(db, created.id, actionsRes, def.actions);
+    grantAll(db, created.id, inspectionsRes, def.actions);
   }
   const iamAdmin = roleByCode(db, "iam.admin");
   const metadataRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.metadata'");

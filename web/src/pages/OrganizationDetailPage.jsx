@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
+import DeleteConfirm from "../components/DeleteConfirm.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
 
 export default function OrganizationDetailPage() {
   const { id } = useParams();
@@ -13,6 +15,8 @@ export default function OrganizationDetailPage() {
   const [memberId, setMemberId] = useState("");
   const [error, setError] = useState("");
   const [levels, setLevels] = useState([]);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   async function load() {
     const [detail, list, people, h] = await Promise.all([
@@ -63,10 +67,39 @@ export default function OrganizationDetailPage() {
         <span className={`badge ${org.status}`}>{org.status}</span>
       </div>
       {error ? <div className="error">{error}</div> : null}
+      {confirmingDeactivate ? (
+        <ConfirmDialog
+          title="Deactivate this organization?"
+          target={{ name: org.name, code: org.code, type: org.kind }}
+          severity="high"
+          reversible
+          undoHint="Use Activate on this page."
+          consequences={["The organization is switched off; access that depends on it stops working while it is inactive.", "Nothing is deleted, and it can be activated again."]}
+          confirmLabel="Deactivate"
+          busyLabel="Deactivating…"
+          onConfirm={async () => {
+            await iam.deactivateOrganization(id);
+            await load();
+            setConfirmingDeactivate(false);
+          }}
+          onCancel={() => setConfirmingDeactivate(false)}
+        />
+      ) : null}
+      {confirmingDelete ? (
+        <DeleteConfirm
+          kind="organization"
+          id={id}
+          title="Delete this organization?"
+          typedConfirm={(impact) => impact.target.code}
+          run={() => iam.deleteOrganization(id)}
+          onDone={() => nav("/organizations")}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      ) : null}
       <div className="row" style={{ marginBottom: 16 }}>
         <button className="btn secondary" onClick={() => act(() => iam.activateOrganization(id))}>Activate</button>
-        <button className="btn secondary" onClick={() => act(() => iam.deactivateOrganization(id))}>Deactivate</button>
-        <button className="btn danger" onClick={() => act(async () => { await iam.deleteOrganization(id); nav("/organizations"); })}>Delete</button>
+        <button className="btn secondary" onClick={() => setConfirmingDeactivate(true)}>Deactivate</button>
+        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
       </div>
       <div className="split">
         <form className="panel" onSubmit={(e) => { e.preventDefault(); act(() => iam.updateOrganization(id, { ...form, parent_id: form.parent_id || null })); }}>

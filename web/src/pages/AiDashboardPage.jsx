@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { ai } from "../aiApi.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
 
 export default function AiDashboardPage() {
-  const [state, setState] = useState({ loading: true, error: "" });
+  const [state, setState] = useState({ loading: true, error: null });
   const [caps, setCaps] = useState(null);
   const [usage, setUsage] = useState(null);
 
@@ -11,12 +12,12 @@ export default function AiDashboardPage() {
     Promise.allSettled([ai.capabilities(), ai.usage()]).then(([capsRes, usageRes]) => {
       if (cancelled) return;
       if (capsRes.status === "rejected") {
-        setState({ loading: false, error: capsRes.reason?.message || "AI API unavailable" });
+        setState({ loading: false, error: capsRes.reason || new Error("AI API unavailable") });
         return;
       }
       setCaps(capsRes.value);
       if (usageRes.status === "fulfilled") setUsage(usageRes.value);
-      setState({ loading: false, error: "" });
+      setState({ loading: false, error: null });
     });
     return () => {
       cancelled = true;
@@ -38,7 +39,7 @@ export default function AiDashboardPage() {
         </div>
       </div>
 
-      {state.error ? <div className="error">AI API unavailable ({state.error})</div> : null}
+      {state.error ? <ErrorNotice error={state.error} ctx={{ subject: "the AI service" }} /> : null}
 
       {caps ? (
         <>

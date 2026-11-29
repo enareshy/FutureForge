@@ -1104,6 +1104,14 @@ class KnowledgeService:
             resource_type="knowledge_source",
             resource_id=str(source_id),
             request_id=request_id_var.get(),
+            detail={
+                "code": source.get("code"),
+                "name": source.get("name"),
+                "kind": source.get("kind"),
+                "classification": source.get("classification"),
+                "version": source.get("version"),
+                "reversible": False,
+            },
         )
 
     async def store_upload(
@@ -1300,4 +1308,11 @@ class KnowledgeService:
             resource_type="document",
             resource_id=str(document_id),
             request_id=request_id_var.get(),
+            detail={
+                "source_id": document.get("source_id"),
+                "external_id": document.get("external_id"),
+                "title": document.get("title"),
+                "original_file_removed": bool(object_key and self.storage is not None),
+                "reversible": False,
+            },
         )

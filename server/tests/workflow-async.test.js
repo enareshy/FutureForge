@@ -48,6 +48,16 @@ function request(port, method, path, { token, body } = {}) {
   });
 }
 
+// Test setup only: these tests start a workflow and decide its approval as the same person, which is refused by
+// default (self-approval is disabled unless the workflow's start node enables it). Where that is not what the test
+// is about, switch it on for the pinned version directly; the refusal itself is covered by the approval tests.
+function allowSelfApproval(database, instanceId) {
+  const instance = queryOne(database, "SELECT version_id FROM workflow_instances WHERE id = ?", [instanceId]);
+  const start = queryOne(database, "SELECT id, config_json FROM workflow_nodes WHERE version_id = ? AND type = 'start'", [instance.version_id]);
+  const config = { ...JSON.parse(start.config_json || "{}"), allow_self_approval: true };
+  run(database, "UPDATE workflow_nodes SET config_json = ? WHERE id = ?", [JSON.stringify(config), start.id]);
+}
+
 describe("async workflow read surface", () => {
   let database;
   let server;
@@ -319,10 +329,11 @@ describe("async workflow read surface", () => {
     assert.ok(bindingList.body.items.some((b) => b.code === "async-binding"));
     assert.equal((await request(port, "DELETE", `/api/workflow-bindings/${binding.body.id}`, { token })).status, 200);
 
-    const me = await request(port, "GET", "/api/auth/me", { token });
+    // A delegate must be another active user in the same tenant (self-delegation is rejected since INC-18B.1).
+    const delegateId = queryOne(database, "SELECT id FROM users WHERE username = 'j.patel'").id;
     const delegation = await request(port, "POST", "/api/workflow-delegations", {
       token,
-      body: { to_user_id: me.body.user.id, reason: "async delegation" },
+      body: { to_user_id: delegateId, reason: "async delegation" },
     });
     assert.equal(delegation.status, 201);
     const delegationList = await request(port, "GET", "/api/workflow-delegations", { token });
@@ -391,6 +402,7 @@ describe("async workflow read surface", () => {
     const approval = approvals.body.items.find((a) => a.instance_id === instanceId);
     assert.ok(approval, "completing the task created an approval");
 
+    allowSelfApproval(database, instanceId);
     const decision = await request(port, "POST", `/api/workflow-approvals/${approval.id}/decision`, {
       token,
       body: { decision: "approve", comment: "approved on the async layer" },

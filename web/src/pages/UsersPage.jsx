@@ -1,6 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { iam } from "../api.js";
+import DataTable from "../components/DataTable.jsx";
+
+const columns = [
+  {
+    key: "username",
+    header: "Username",
+    render: (u) => (
+      <>
+        <Link to={`/users/${u.id}`}>{u.username}</Link>
+        <div className="mono">{u.display_name}</div>
+      </>
+    ),
+  },
+  { key: "employee_id", header: "Employee" },
+  { key: "email", header: "Email" },
+  { key: "status", header: "Status", render: (u) => <span className={`badge ${u.status}`}>{u.status}</span> },
+];
 
 const empty = { username: "", email: "", employee_id: "", display_name: "", password: "", organization_id: "" };
 
@@ -12,12 +29,16 @@ export default function UsersPage() {
   const [orgs, setOrgs] = useState([]);
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   function load(nextPage = page) {
     const qs = new URLSearchParams({ page: String(nextPage), pageSize: "20" });
     if (q) qs.set("q", q);
     if (status) qs.set("status", status);
-    iam.users(`?${qs}`).then(setData).catch((e) => setError(e.message));
+    setLoading(true);
+    setLoadError(null);
+    iam.users(`?${qs}`).then(setData).catch(setLoadError).finally(() => setLoading(false));
   }
 
   useEffect(() => { iam.orgs("?pageSize=100").then((r) => setOrgs(r.items)).catch(() => {}); }, []);
@@ -67,26 +88,22 @@ export default function UsersPage() {
       <div className="split">
         <div className="panel">
           {error ? <div className="error">{error}</div> : null}
-          <table>
-            <thead>
-              <tr><th>Username</th><th>Employee</th><th>Email</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {data.items.map((u) => (
-                <tr key={u.id}>
-                  <td><Link to={`/users/${u.id}`}>{u.username}</Link><div className="mono">{u.display_name}</div></td>
-                  <td>{u.employee_id}</td>
-                  <td>{u.email}</td>
-                  <td><span className={`badge ${u.status}`}>{u.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="pager">
-            <span>{data.total} users</span>
-            <button className="btn ghost" disabled={page <= 1} onClick={() => { const p = page - 1; setPage(p); load(p); }}>Prev</button>
-            <button className="btn ghost" disabled={page * data.pageSize >= data.total} onClick={() => { const p = page + 1; setPage(p); load(p); }}>Next</button>
-          </div>
+          <DataTable
+            label="Users"
+            noun="users"
+            columns={columns}
+            rows={data.items}
+            loading={loading}
+            error={loadError}
+            onRetry={() => load(page)}
+            isFiltered={Boolean(q || status)}
+            pagination={{
+              page,
+              pageSize: data.pageSize || 20,
+              total: data.total,
+              onPageChange: (p) => { setPage(p); load(p); },
+            }}
+          />
         </div>
         <form className="panel" onSubmit={create}>
           <h3>Create user</h3>

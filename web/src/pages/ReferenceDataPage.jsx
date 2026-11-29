@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { referenceData } from "../api.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { useDebouncedValue } from "../hooks.js";
+import { Form, FormField, FormActions, useFormSubmit, requiredErrors, dateOrderError } from "../components/forms/index.js";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -30,6 +32,7 @@ const EMPTY_DOMAIN = { code: "", name: "", category: "general", description: "" 
 const EMPTY_RESOLVE = { domainCode: "", code: "", alias: "", asOf: "" };
 
 export default function ReferenceDataPage() {
+  const feedback = useFeedback();
   const [tab, setTab] = useState("overview");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -130,24 +133,37 @@ export default function ReferenceDataPage() {
     if (created) setDomainForm(EMPTY_DOMAIN);
   }
 
-  async function submitItem(event) {
-    event.preventDefault();
-    const body = {
-      domain_code: itemForm.domainCode.trim(),
-      code: itemForm.code.trim(),
-      name: itemForm.name.trim() || itemForm.code.trim(),
-      description: itemForm.description.trim() || undefined,
-      status: itemForm.status,
-      scope_type: itemForm.scopeType,
-    };
-    if (itemForm.effectiveFrom) body.effective_from = itemForm.effectiveFrom;
-    if (itemForm.effectiveTo) body.effective_to = itemForm.effectiveTo;
-    const created = await run(() => referenceData.createItem(body), `Value ${body.code} created.`);
-    if (created) {
+  const itemSubmit = useFormSubmit({
+    validate: () => ({
+      ...requiredErrors(itemForm, { domainCode: "Domain", code: "Code" }),
+      effectiveTo: dateOrderError(itemForm.effectiveFrom, itemForm.effectiveTo, "Effective to must not be before Effective from."),
+    }),
+    // Server field names (snake_case) -> the form's camelCase field names.
+    fieldMap: { domain_code: "domainCode", effective_from: "effectiveFrom", effective_to: "effectiveTo", scope_type: "scopeType" },
+    onSubmit: async () => {
+      const body = {
+        domain_code: itemForm.domainCode.trim(),
+        code: itemForm.code.trim(),
+        name: itemForm.name.trim() || itemForm.code.trim(),
+        description: itemForm.description.trim() || undefined,
+        status: itemForm.status,
+        scope_type: itemForm.scopeType,
+      };
+      if (itemForm.effectiveFrom) body.effective_from = itemForm.effectiveFrom;
+      if (itemForm.effectiveTo) body.effective_to = itemForm.effectiveTo;
+      setError("");
+      setNotice("");
+      await referenceData.createItem(body);
+      feedback.success(`Value ${body.code} created.`, { title: "Created" });
+      await refresh();
       setItemForm({ ...EMPTY_ITEM, domainCode: itemForm.domainCode, scopeType: itemForm.scopeType });
       await loadValues(valuesDomain, searchText);
-    }
-  }
+    },
+  });
+  const setItem = (key) => (e) => {
+    setItemForm({ ...itemForm, [key]: e.target.value });
+    itemSubmit.clearFieldError(key);
+  };
 
   async function resolve(event) {
     event.preventDefault();
@@ -378,27 +394,43 @@ export default function ReferenceDataPage() {
           </div>
           <div className="panel">
             <div className="panel-head"><h3>Create value</h3></div>
-            <form onSubmit={submitItem} className="stack">
-              <label className="field">
-                <span>Domain</span>
-                <select value={itemForm.domainCode} onChange={(e) => setItemForm({ ...itemForm, domainCode: e.target.value })} required>
+            <Form
+              className="stack"
+              onSubmit={itemSubmit.handleSubmit}
+              submitting={itemSubmit.submitting}
+              fieldErrors={itemSubmit.fieldErrors}
+              formError={itemSubmit.formError}
+              focusSignal={itemSubmit.focusSignal}
+              labels={{ domainCode: "Domain", code: "Code", name: "Name", description: "Description", status: "Status", effectiveFrom: "Effective from", effectiveTo: "Effective to" }}
+            >
+              <FormField name="domainCode" label="Domain" required error={itemSubmit.fieldErrors.domainCode}>
+                <select value={itemForm.domainCode} onChange={setItem("domainCode")}>
                   <option value="">Select...</option>
                   {domains.map((row) => <option key={row.id} value={row.code}>{row.code}</option>)}
                 </select>
-              </label>
-              <label className="field"><span>Code</span><input value={itemForm.code} onChange={(e) => setItemForm({ ...itemForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} /></label>
-              <label className="field"><span>Description</span><input value={itemForm.description} onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })} /></label>
-              <label className="field">
-                <span>Status</span>
-                <select value={itemForm.status} onChange={(e) => setItemForm({ ...itemForm, status: e.target.value })}>
+              </FormField>
+              <FormField name="code" label="Code" required error={itemSubmit.fieldErrors.code}>
+                <input value={itemForm.code} onChange={setItem("code")} />
+              </FormField>
+              <FormField name="name" label="Name" optionalLabel hint="Defaults to the code when left blank." error={itemSubmit.fieldErrors.name}>
+                <input value={itemForm.name} onChange={setItem("name")} />
+              </FormField>
+              <FormField name="description" label="Description" optionalLabel error={itemSubmit.fieldErrors.description}>
+                <input value={itemForm.description} onChange={setItem("description")} />
+              </FormField>
+              <FormField name="status" label="Status" error={itemSubmit.fieldErrors.status}>
+                <select value={itemForm.status} onChange={setItem("status")}>
                   {(meta?.item_statuses || ["draft", "active", "inactive"]).map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
-              </label>
-              <label className="field"><span>Effective from</span><input type="date" value={itemForm.effectiveFrom} onChange={(e) => setItemForm({ ...itemForm, effectiveFrom: e.target.value })} /></label>
-              <label className="field"><span>Effective to</span><input type="date" value={itemForm.effectiveTo} onChange={(e) => setItemForm({ ...itemForm, effectiveTo: e.target.value })} /></label>
-              <button className="btn" type="submit">Create value</button>
-            </form>
+              </FormField>
+              <FormField name="effectiveFrom" label="Effective from" optionalLabel error={itemSubmit.fieldErrors.effectiveFrom}>
+                <input type="date" value={itemForm.effectiveFrom} onChange={setItem("effectiveFrom")} />
+              </FormField>
+              <FormField name="effectiveTo" label="Effective to" optionalLabel error={itemSubmit.fieldErrors.effectiveTo}>
+                <input type="date" value={itemForm.effectiveTo} onChange={setItem("effectiveTo")} />
+              </FormField>
+              <FormActions submitLabel="Create value" busyLabel="Creating…" submitting={itemSubmit.submitting} />
+            </Form>
           </div>
         </div>
       ) : null}

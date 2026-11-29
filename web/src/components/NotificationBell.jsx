@@ -1,18 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { notifications } from "../api.js";
-
-function timeAgo(value) {
-  if (!value) return "";
-  const diff = Date.now() - new Date(value).getTime();
-  if (Number.isNaN(diff)) return "";
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
+import { internalPath, timeAgo } from "./notificationLinks.js";
 
 export default function NotificationBell({ enabled = true }) {
   const navigate = useNavigate();
@@ -62,13 +51,12 @@ export default function NotificationBell({ enabled = true }) {
     }
     setOpen(false);
     refresh();
-    if (item.deep_link) navigate(item.deep_link);
-    else navigate("/notifications");
+    navigate(internalPath(item.deep_link) || "/notifications");
   }
 
   return (
     <div className="notif-bell" ref={wrapRef}>
-      <button type="button" className="btn ghost notif-bell-btn" onClick={() => setOpen(!open)} title="Notifications">
+      <button type="button" className="btn ghost notif-bell-btn" onClick={() => setOpen(!open)} title="Notifications" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} aria-expanded={open}>
         <span aria-hidden="true">Bell</span>
         {unread ? <span className="notif-badge">{unread > 99 ? "99+" : unread}</span> : null}
       </button>

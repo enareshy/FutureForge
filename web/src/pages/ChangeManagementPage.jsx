@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { change } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { DataState } from "../components/states/States.jsx";
+import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -28,6 +31,9 @@ function toneFor(status) {
 export default function ChangeManagementPage() {
   const [tab, setTab] = useState("overview");
   const [error, setError] = useState("");
+  // loading: the first load has not finished. loadError: it failed (shown once, with retry).
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -51,6 +57,8 @@ export default function ChangeManagementPage() {
 
   async function refresh() {
     setError("");
+    setLoadError(null);
+    setLoading(true);
     try {
       const [met, h, cfg, rq, ord, nt] = await Promise.all([
         change.meta(),
@@ -67,7 +75,9 @@ export default function ChangeManagementPage() {
       setOrders(ord.items || []);
       setNotices(nt.items || []);
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -133,8 +143,11 @@ export default function ChangeManagementPage() {
     await refresh();
   }
 
-  async function screenRequest(entry, decision) {
-    await run(() => change.screenRequest(entry.request_ref, decision, decision === "APPROVED" ? "CCB approves." : "CCB rejects."), `${entry.request_number} ${decision.toLowerCase()}.`);
+  // Rejecting a request, or rejecting/returning an order, needs a reason the person types; the server checks it.
+  const [pendingDecision, setPendingDecision] = useState(null);
+
+  async function screenRequest(entry, decision, reason) {
+    await run(() => change.screenRequest(entry.request_ref, decision, decision === "APPROVED" ? "CCB approves." : reason), `${entry.request_number} ${decision.toLowerCase()}.`);
     await refresh();
   }
 
@@ -164,8 +177,8 @@ export default function ChangeManagementPage() {
     await refresh();
   }
 
-  async function decideOrder(entry, decision) {
-    await run(() => change.decideOrder(entry.order_ref, decision), `${entry.order_number} ${decision.toLowerCase()}.`);
+  async function decideOrder(entry, decision, reason) {
+    await run(() => change.decideOrder(entry.order_ref, decision, reason), `${entry.order_number} ${decision.toLowerCase()}.`);
     await refresh();
   }
 
@@ -257,6 +270,7 @@ export default function ChangeManagementPage() {
         ))}
       </div>
 
+      {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
@@ -279,20 +293,22 @@ export default function ChangeManagementPage() {
 
           <div className="panel">
             <h3>Recent orders</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
-              <tbody>
-                {orders.slice(0, 8).map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.order_number}</td>
-                    <td>{entry.title}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{entry.baseline_id ?? "-"}</td>
-                    <td><button className="btn ghost" onClick={() => { setSelectedOrder(String(entry.id)); setTab("orders"); }}>Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={orders.length > 0} noun="change orders" emptyTitle="No change orders yet" emptyMessage="Recent change orders will appear here.">
+              <table className="table">
+                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
+                <tbody>
+                  {orders.slice(0, 8).map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="mono">{entry.order_number}</td>
+                      <td>{entry.title}</td>
+                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td className="mono">{entry.baseline_id ?? "-"}</td>
+                      <td><button className="btn ghost" onClick={() => { setSelectedOrder(String(entry.id)); setTab("orders"); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
         </>
       ) : null}
@@ -321,31 +337,33 @@ export default function ChangeManagementPage() {
 
           <div className="panel">
             <h3>Change requests ({requests.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {requests.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.request_number}</td>
-                    <td>{entry.title}</td>
-                    <td className="mono">{entry.category}</td>
-                    <td className="mono">{entry.priority}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td className="stack-row">
-                      {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitRequest(entry)}>Submit</button> : null}
-                      {["SUBMITTED", "SCREENING"].includes(entry.status) ? (
-                        <>
-                          <button className="btn ghost" disabled={busy} onClick={() => screenRequest(entry, "APPROVED")}>CCB approve</button>
-                          <button className="btn ghost" disabled={busy} onClick={() => screenRequest(entry, "REJECTED")}>CCB reject</button>
-                        </>
-                      ) : null}
-                      {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
-                      {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={requests.length > 0} noun="change requests" emptyTitle="No change requests yet" emptyMessage="Raise a change request with the form above. Requests will be listed here.">
+              <table className="table">
+                <thead><tr><th>Number</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {requests.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="mono">{entry.request_number}</td>
+                      <td>{entry.title}</td>
+                      <td className="mono">{entry.category}</td>
+                      <td className="mono">{entry.priority}</td>
+                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td className="stack-row">
+                        {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitRequest(entry)}>Submit</button> : null}
+                        {["SUBMITTED", "SCREENING"].includes(entry.status) ? (
+                          <>
+                            <button className="btn ghost" disabled={busy} onClick={() => screenRequest(entry, "APPROVED")}>CCB approve</button>
+                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "request", entry, decision: "REJECTED" })}>CCB reject</button>
+                          </>
+                        ) : null}
+                        {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
+                        {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
         </>
       ) : null}
@@ -368,32 +386,35 @@ export default function ChangeManagementPage() {
 
           <div className="panel">
             <h3>Change orders ({orders.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
-              <tbody>
-                {orders.map((entry) => (
-                  <tr key={entry.id} className={String(entry.id) === String(selectedOrder) ? "selected" : ""}>
-                    <td className="mono">{entry.order_number}</td>
-                    <td>{entry.title}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{entry.baseline_id ?? "-"}</td>
-                    <td className="stack-row">
-                      <button className="btn ghost" onClick={() => setSelectedOrder(String(entry.id))}>Select</button>
-                      {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitOrder(entry)}>Submit</button> : null}
-                      {entry.status === "IN_REVIEW" ? (
-                        <>
-                          <button className="btn ghost" disabled={busy} onClick={() => decideOrder(entry, "APPROVED")}>CCB approve</button>
-                          <button className="btn ghost" disabled={busy} onClick={() => decideOrder(entry, "REJECTED")}>CCB reject</button>
-                        </>
-                      ) : null}
-                      {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => releaseOrder(entry)}>Release</button> : null}
-                      {!["RELEASED", "CANCELLED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => cancelOrder(entry)}>Cancel</button> : null}
-                      <button className="btn ghost" onClick={() => loadOrderHistory(entry)}>History</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={orders.length > 0} noun="change orders" emptyTitle="No change orders yet" emptyMessage="Change orders are created from change requests. None exist yet.">
+              <table className="table">
+                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
+                <tbody>
+                  {orders.map((entry) => (
+                    <tr key={entry.id} className={String(entry.id) === String(selectedOrder) ? "selected" : ""}>
+                      <td className="mono">{entry.order_number}</td>
+                      <td>{entry.title}</td>
+                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td className="mono">{entry.baseline_id ?? "-"}</td>
+                      <td className="stack-row">
+                        <button className="btn ghost" onClick={() => setSelectedOrder(String(entry.id))}>Select</button>
+                        {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitOrder(entry)}>Submit</button> : null}
+                        {entry.status === "IN_REVIEW" ? (
+                          <>
+                            <button className="btn ghost" disabled={busy} onClick={() => decideOrder(entry, "APPROVED")}>CCB approve</button>
+                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "order", entry, decision: "RETURNED" })}>Return for changes</button>
+                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "order", entry, decision: "REJECTED" })}>CCB reject</button>
+                          </>
+                        ) : null}
+                        {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => releaseOrder(entry)}>Release</button> : null}
+                        {!["RELEASED", "CANCELLED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => cancelOrder(entry)}>Cancel</button> : null}
+                        <button className="btn ghost" onClick={() => loadOrderHistory(entry)}>History</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
 
           {selectedOrderRow ? (
@@ -520,6 +541,25 @@ export default function ChangeManagementPage() {
             </tbody>
           </table>
         </div>
+      ) : null}
+      {pendingDecision ? (
+        <DecisionReasonDialog
+          title={pendingDecision.decision === "RETURNED" ? "Return this change order for changes?" : pendingDecision.kind === "order" ? "Reject this change order?" : "Reject this change request?"}
+          subject={pendingDecision.kind === "order" ? `${pendingDecision.entry.order_number} - ${pendingDecision.entry.title}` : `${pendingDecision.entry.request_number} - ${pendingDecision.entry.title}`}
+          help={pendingDecision.decision === "RETURNED" ? "It goes back to draft so the requester can rework and resubmit it. Say what needs to change." : "Say why it is being rejected. The reason is kept in the change history."}
+          confirmLabel={pendingDecision.decision === "RETURNED" ? "Return to draft" : "Reject"}
+          onSubmit={async (reason) => {
+            const { kind, entry, decision } = pendingDecision;
+            // A refusal throws to the dialog, which shows the server's explanation and keeps what was typed.
+            if (kind === "order") await change.decideOrder(entry.order_ref, decision, reason);
+            else await change.screenRequest(entry.request_ref, decision, reason);
+            setError("");
+            setNotice(`${kind === "order" ? entry.order_number : entry.request_number} ${decision.toLowerCase()}.`);
+            setPendingDecision(null);
+            await refresh();
+          }}
+          onCancel={() => setPendingDecision(null)}
+        />
       ) : null}
     </div>
   );

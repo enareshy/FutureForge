@@ -53,6 +53,36 @@ function changeHistoryAudit(input) {
   };
 }
 
+// A refused decision is audited as a denial. It names the rule that refused it and the object, and nothing else:
+// it is not a status change, so no history row and no success event are written.
+function changeDecisionDeniedAudit(input) {
+  const kind = String(input.entityType || "request").toLowerCase();
+  return {
+    actor: input.actor || null,
+    action: `change.${kind}.decision.denied`,
+    resourceType: `change_${kind}`,
+    resourceId: input.entityId ?? input.entityRef ?? null,
+    details: { entity_ref: input.entityRef, decision: input.decision || null, reason: input.reason },
+    ip: input.ip || null,
+  };
+}
+
+export function recordDecisionDenied(db, input = {}) {
+  try {
+    writeAudit(db, changeDecisionDeniedAudit(input));
+  } catch {
+    // Auditing must never turn a refusal into a different failure.
+  }
+}
+
+export async function recordDecisionDeniedAsync(db, input = {}) {
+  try {
+    await writeAuditAsync(db, changeDecisionDeniedAudit(input));
+  } catch {
+    // Auditing must never turn a refusal into a different failure.
+  }
+}
+
 export function recordChange(db, input = {}) {
   const result = run(db, CHANGE_HISTORY_INSERT_SQL, changeHistoryInsertParams(input));
 

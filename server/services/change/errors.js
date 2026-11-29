@@ -27,6 +27,9 @@ export const CHANGE_ERROR_CODES = Object.freeze({
   INVALID_RELATIONSHIP: "CHANGE_INVALID_RELATIONSHIP",
   INVALID_CONFIGURATION: "CHANGE_INVALID_CONFIGURATION",
   CONFLICT: "CHANGE_CONFLICT",
+  INVALID_DECISION: "CHANGE_INVALID_DECISION",
+  DECISION_REASON_REQUIRED: "CHANGE_DECISION_REASON_REQUIRED",
+  SELF_DECISION: "CHANGE_SELF_DECISION",
 });
 
 export class ChangeError extends HttpError {
@@ -47,6 +50,14 @@ export const requestStatusInvalid = (status, from, allowed) =>
   new ChangeError(409, `Cannot change request status from ${from} to ${status}`, CHANGE_ERROR_CODES.REQUEST_STATUS_INVALID, { status, from, allowed });
 export const requestImmutable = (ref, status) =>
   new ChangeError(409, `Change request ${ref} is ${status} and cannot be edited`, CHANGE_ERROR_CODES.REQUEST_IMMUTABLE, { ref, status });
+
+// Board decisions (see decisions.js)
+export const invalidDecision = (message, details = null) =>
+  new ChangeError(400, message, CHANGE_ERROR_CODES.INVALID_DECISION, details);
+export const decisionReasonRequired = (decision) =>
+  new ChangeError(400, `A reason is required to ${String(decision).toLowerCase() === "returned" ? "return a change for rework" : "reject a change"}. Say what needs to change`, CHANGE_ERROR_CODES.DECISION_REASON_REQUIRED, { field: "reason", decision });
+export const selfDecision = () =>
+  new ChangeError(403, "You cannot decide a change that you requested. Another Change Board member must decide it", CHANGE_ERROR_CODES.SELF_DECISION);
 
 // Order (ECO)
 export const orderNotFound = (ref) =>

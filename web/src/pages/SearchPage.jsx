@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from "../components/states/States.jsx";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { search } from "../api.js";
@@ -450,7 +451,9 @@ export default function SearchPage() {
                     </div>
                   </div>
                 ))}
-                {!(result.items || []).length ? <p className="sub">No matching records.</p> : null}
+                {!(result.items || []).length ? (
+                  <EmptyState kind="no-results" live title="No matching records" message="Try different or fewer words, or remove some filters." />
+                ) : null}
               </div>
               <div className="pager">
                 <button className="btn ghost" type="button" disabled={page <= 1} onClick={() => runSearch({ page: page - 1 })}>
@@ -468,7 +471,17 @@ export default function SearchPage() {
             </>
           ) : (
             <div className="panel">
-              <p className="sub">Enter a query or pick an object type to begin searching.</p>
+              {loading ? (
+                <LoadingState what="search results" />
+              ) : error ? (
+                <p className="muted">The search didn’t complete, so there are no results to show. Check the message above and try again.</p>
+              ) : (
+                <EmptyState
+                  kind="empty"
+                  title="Search your records"
+                  message="Type a few words, or choose an object type or status, then press Search. Results only include records you are allowed to see."
+                />
+              )}
             </div>
           )}
         </div>

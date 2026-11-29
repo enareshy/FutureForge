@@ -1,22 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AiApiError, ai, downloadDocument } from "../aiApi.js";
+import { formatError } from "../errors.js";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { DataState } from "../components/states/States.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 
 const emptySource = { code: "", name: "", kind: "manual", classification: "internal" };
 const emptyDoc = { external_id: "", title: "", text: "" };
 
 function describe(err) {
-  if (err instanceof AiApiError) {
-    const rid = err.requestId ? ` (request ${err.requestId})` : "";
-    return `${err.code}: ${err.message}${rid}`;
-  }
-  return err?.message || "Request failed";
+  return formatError(err);
 }
 
 export default function AiKnowledgePage() {
   const [sources, setSources] = useState([]);
   const [selected, setSelected] = useState(null);
   const [documents, setDocuments] = useState([]);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const feedback = useFeedback();
   const [sourceForm, setSourceForm] = useState(emptySource);
   const [docForm, setDocForm] = useState(emptyDoc);
   const [uploadFile, setUploadFile] = useState(null);
@@ -24,6 +26,10 @@ export default function AiKnowledgePage() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [loadingSources, setLoadingSources] = useState(true);
+  // Why a list is empty matters: it may be loading, or have failed. Kept per list, with the error object for retry.
+  const [sourcesError, setSourcesError] = useState(null);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState(null);
   const [selectedDoc, setSelectedDoc] = useState(null);
   const [docTitle, setDocTitle] = useState("");
   const [docMetadata, setDocMetadata] = useState("");
@@ -37,25 +43,29 @@ export default function AiKnowledgePage() {
 
   function loadSources() {
     setLoadingSources(true);
+    setSourcesError(null);
     return ai
       .sources({ limit: 100 })
       .then((page) => setSources(page.items))
-      .catch((e) => setError(describe(e)))
+      .catch((e) => setSourcesError(e))
       .finally(() => setLoadingSources(false));
   }
 
   function loadDocuments(sourceId) {
+    setDocsLoading(true);
+    setDocsError(null);
     ai.documents(sourceId, { limit: 100 })
       .then((page) => setDocuments(page.items))
-      .catch((e) => setError(describe(e)));
+      .catch((e) => setDocsError(e))
+      .finally(() => setDocsLoading(false));
   }
 
   useEffect(() => {
     loadSources();
   }, []);
   useEffect(() => {
+    setDocuments([]);
     if (selected) loadDocuments(selected.id);
-    else setDocuments([]);
     setSelectedDoc(null);
     setVersions([]);
   }, [selected]);
@@ -154,16 +164,23 @@ export default function AiKnowledgePage() {
     }
   }
 
-  async function removeSource(source) {
-    if (!window.confirm(`Delete source "${source.code}" and its indexed documents?`)) return;
+  // Deleting is confirmed in a dialog; the server still enforces permission and tenant scope.
+  function removeSource(source) {
+    setPendingDelete({ kind: "source", item: source });
+  }
+
+  async function confirmRemoveSource(source) {
     setError("");
     try {
       await ai.deleteSource(source.id);
-      if (selected?.id === source.id) setSelected(null);
-      loadSources();
     } catch (err) {
-      setError(describe(err));
+      // The dialog words the failure itself, from the original error.
+      throw err;
     }
+    if (selected?.id === source.id) setSelected(null);
+    feedback.success(`Knowledge source "${source.code}" and its documents were deleted.`, { title: "Deleted" });
+    setPendingDelete(null);
+    loadSources();
   }
 
   async function ingest(e) {
@@ -220,20 +237,60 @@ export default function AiKnowledgePage() {
     }
   }
 
-  async function removeDocument(doc) {
-    if (!window.confirm(`Delete document "${doc.title || doc.external_id}" and its chunks?`)) return;
+  function removeDocument(doc) {
+    setPendingDelete({ kind: "document", item: doc });
+  }
+
+  async function confirmRemoveDocument(doc) {
     setError("");
     try {
       await ai.deleteDocument(doc.id);
-      loadDocuments(selected.id);
-      loadSources();
     } catch (err) {
-      setError(describe(err));
+      throw err;
     }
+    feedback.success(`"${doc.title || doc.external_id}" was deleted.`, { title: "Deleted" });
+    setPendingDelete(null);
+    loadDocuments(selected.id);
+    loadSources();
   }
+
+  const deleting = pendingDelete?.item;
+  const deleteDialog =
+    pendingDelete?.kind === "source" ? (
+      <ConfirmDialog
+        title="Delete this knowledge source?"
+        target={{ name: deleting.name, code: deleting.code, type: "knowledge source" }}
+        severity="permanent"
+        typedConfirm={deleting.code}
+        consequences={[
+          "Deletes the source and every document in it.",
+          "Removes the indexed content, so it can no longer be searched or cited.",
+          "Answers that relied on these documents will no longer be able to cite them.",
+        ]}
+        confirmLabel="Delete source permanently"
+        busyLabel="Deleting…"
+        onConfirm={() => confirmRemoveSource(deleting)}
+        onCancel={() => setPendingDelete(null)}
+      />
+    ) : pendingDelete?.kind === "document" ? (
+      <ConfirmDialog
+        title="Delete this document?"
+        target={{ name: deleting.title || deleting.external_id, code: deleting.external_id, type: "document" }}
+        severity="permanent"
+        consequences={[
+          "Deletes the document, its indexed passages and the stored original file.",
+          "It will no longer appear in search results or citations.",
+        ]}
+        confirmLabel="Delete document permanently"
+        busyLabel="Deleting…"
+        onConfirm={() => confirmRemoveDocument(deleting)}
+        onCancel={() => setPendingDelete(null)}
+      />
+    ) : null;
 
   return (
     <>
+      {deleteDialog}
       <div className="topbar">
         <div>
           <div className="brand">AI Platform</div>
@@ -251,33 +308,28 @@ export default function AiKnowledgePage() {
       <div className="split">
         <div className="panel">
           <div className="panel-head"><h3>Sources</h3></div>
-          <table>
-            <thead>
-              <tr><th>Code</th><th>Name</th><th>Kind</th><th>Status</th><th></th></tr>
-            </thead>
-            <tbody>
-              {sources.map((s) => (
-                <tr key={s.id} className={selected?.id === s.id ? "valid" : ""}>
-                  <td>
-                    <button className="link-btn" onClick={() => setSelected(s)}>{s.code}</button>
-                  </td>
-                  <td>{s.name}</td>
-                  <td>{s.kind}</td>
-                  <td><span className="badge">{s.status}</span></td>
-                  <td>
-                    <button className="btn ghost" onClick={() => removeSource(s)}>Delete</button>
-                  </td>
-                </tr>
-              ))}
-              {sources.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    {loadingSources ? "Loading sources…" : "No sources yet."}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+          <DataState loading={loadingSources} error={sourcesError} onRetry={loadSources} hasData={sources.length > 0} noun="knowledge sources" emptyTitle="No knowledge sources yet" emptyMessage="Create a source with the form on this page, then add documents to it so the assistant can answer from them.">
+            <table>
+              <thead>
+                <tr><th>Code</th><th>Name</th><th>Kind</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody>
+                {sources.map((s) => (
+                  <tr key={s.id} className={selected?.id === s.id ? "valid" : ""}>
+                    <td>
+                      <button className="link-btn" onClick={() => setSelected(s)}>{s.code}</button>
+                    </td>
+                    <td>{s.name}</td>
+                    <td>{s.kind}</td>
+                    <td><span className="badge">{s.status}</span></td>
+                    <td>
+                      <button className="btn ghost" onClick={() => removeSource(s)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </DataState>
 
           <form onSubmit={createSource}>
             <h3>Create source</h3>
@@ -335,56 +387,55 @@ export default function AiKnowledgePage() {
             <p className="muted">Select a source to view or ingest documents.</p>
           ) : (
             <>
-              <table>
-                <thead>
-                  <tr><th>External ID</th><th>Title</th><th>Version</th><th>Status</th><th>Search</th><th>Size (bytes)</th><th></th></tr>
-                </thead>
-                <tbody>
-                  {documents.map((d) => (
-                    <tr
-                      key={d.id}
-                      className={String(d.id) === String(wantDocument) ? "valid" : ""}
-                    >
-                      <td className="mono">{d.external_id}</td>
-                      <td>{d.title || "—"}</td>
-                      <td className="mono">v{d.version ?? 1}</td>
-                      <td><span className="badge">{d.status}</span></td>
-                      <td>
-                        {d.error_class ? (
-                          <span className="badge">{d.error_class}</span>
-                        ) : d.search_indexed_at ? (
-                          <span className="muted">indexed</span>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>{d.size_bytes ?? "—"}</td>
-                      <td>
-                        <div className="row" style={{ gap: 8 }}>
-                          <button className="btn ghost" onClick={() => editDocument(d)}>
-                            Manage
-                          </button>
-                          <button
-                            className="btn ghost"
-                            onClick={() => downloadDocument(d).catch((e) => setError(describe(e)))}
-                          >
-                            Download
-                          </button>
-                          <button className="btn ghost" onClick={() => reindexDocument(d)}>
-                            Reindex
-                          </button>
-                          <button className="btn ghost" onClick={() => removeDocument(d)}>
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {documents.length === 0 ? (
-                    <tr><td colSpan={7} className="muted">No documents indexed.</td></tr>
-                  ) : null}
-                </tbody>
-              </table>
+              <DataState loading={docsLoading} error={docsError} onRetry={() => loadDocuments(selected.id)} hasData={documents.length > 0} noun="documents" emptyTitle="No documents indexed yet" emptyMessage="Ingest or upload a document into this source and it will be listed here once indexed.">
+                <table>
+                  <thead>
+                    <tr><th>External ID</th><th>Title</th><th>Version</th><th>Status</th><th>Search</th><th>Size (bytes)</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    {documents.map((d) => (
+                      <tr
+                        key={d.id}
+                        className={String(d.id) === String(wantDocument) ? "valid" : ""}
+                      >
+                        <td className="mono">{d.external_id}</td>
+                        <td>{d.title || "—"}</td>
+                        <td className="mono">v{d.version ?? 1}</td>
+                        <td><span className="badge">{d.status}</span></td>
+                        <td>
+                          {d.error_class ? (
+                            <span className="badge">{d.error_class}</span>
+                          ) : d.search_indexed_at ? (
+                            <span className="muted">indexed</span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td>{d.size_bytes ?? "—"}</td>
+                        <td>
+                          <div className="row" style={{ gap: 8 }}>
+                            <button className="btn ghost" onClick={() => editDocument(d)}>
+                              Manage
+                            </button>
+                            <button
+                              className="btn ghost"
+                              onClick={() => downloadDocument(d).catch((e) => setError(describe(e)))}
+                            >
+                              Download
+                            </button>
+                            <button className="btn ghost" onClick={() => reindexDocument(d)}>
+                              Reindex
+                            </button>
+                            <button className="btn ghost" onClick={() => removeDocument(d)}>
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataState>
 
               {selectedDoc ? (
                 <div className="panel" style={{ marginTop: 12 }}>

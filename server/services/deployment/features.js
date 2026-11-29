@@ -102,6 +102,24 @@ function buildCapabilities(profile, rows) {
   };
 }
 
+// What a signed-in user who may NOT manage the deployment is told about it.
+//
+// GET /capabilities is open to every authenticated caller so the console can reflect the edition. The
+// resolved object also carries the deployment profile (installation name, support contact, operator
+// notes) and each feature's operator notes and update time. Those are administrative data: they stay in
+// the response only for callers who hold the deployment-features read permission. Everything the console
+// needs to explain availability - edition, mode, effective flags, reasons, required edition, names and
+// descriptions, counts - is unchanged. This builds a new object; the cached resolution is never mutated.
+export function minimizeCapabilities(capabilities) {
+  if (!capabilities) return capabilities;
+  const { profile, catalog, ...rest } = capabilities;
+  return {
+    ...rest,
+    profile: profile ? { mode: profile.mode, edition: profile.edition } : undefined,
+    catalog: (catalog || []).map(({ notes, updated_at, ...feature }) => feature),
+  };
+}
+
 export function resolveCapabilities(db) {
   const cached = getCachedCapabilities(db);
   if (cached) return cached;
@@ -128,6 +146,15 @@ export async function resolveCapabilitiesAsync(db) {
   const profile = await getProfileAsync(db);
   const rows = await listFeaturesAsync(db);
   return setCachedCapabilities(db, buildCapabilities(profile, rows));
+}
+
+// Strict form for modules that enforce their entitlement. Unlike `isFeatureEnabled`
+// (where an unknown code is "never gated" so the catalog can grow), a code that is
+// not in the resolved ledger is NOT entitled: if the ledger cannot say yes, the
+// answer is no.
+export function isFeatureEntitled(db, code) {
+  const capabilities = resolveCapabilities(db);
+  return capabilities?.features?.[code] === true;
 }
 
 export function isFeatureEnabled(db, code) {

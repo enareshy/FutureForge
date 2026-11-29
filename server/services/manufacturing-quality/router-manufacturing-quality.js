@@ -7,6 +7,11 @@
 // while the pure-vocabulary `/meta` route stays on the sync `auth`/`can` path. A
 // route uses either the sync or the async layer, never both.
 import { Constants, Configuration, Foundation, Quality, Readiness } from "./index.js";
+import { issueNotFound } from "./errors.js";
+import * as Governance from "./governance.js";
+import * as InspectionRead from "./inspection-read.js";
+import * as InspectionWrite from "./inspection-write.js";
+import * as InspectionLifecycle from "./inspection-lifecycle.js";
 
 const R = Constants.MANUFACTURING_QUALITY_RESOURCES;
 
@@ -15,12 +20,17 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
   const tenantOf = (req) => req.tenantId ?? null;
   const query = (req) => req.query;
   const body = (req) => req.body ?? {};
+  // allowed_transitions is guidance for the UI, computed from the caller's real permissions on each record's own
+  // organization. The services enforce every operation independently.
+  const withIssue = async (req, item) => (await Governance.decorateAsync(db, "issue", [item], req.actor))[0];
+  const withAction = async (req, item) => (await Governance.decorateAsync(db, "action", [item], req.actor))[0];
+  const withIssues = async (req, page) => ({ ...page, items: await Governance.decorateAsync(db, "issue", page.items || [], req.actor) });
+  const withActions = async (req, page) => ({ ...page, items: await Governance.decorateAsync(db, "action", page.items || [], req.actor) });
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
   const canAdminAsync = (a) => canAsync(R.admin, a);
   const canAdmin = (a) => can(R.admin, a);
   const canIssuesAsync = (a) => canAsync(R.issues, a);
-  const canInspectionsAsync = (a) => canAsync(R.inspections, a);
   const canActionsAsync = (a) => canAsync(R.correctiveActions, a);
   const canReadinessAsync = (a) => canAsync(R.readiness, a);
   const canSummariesAsync = (a) => canAsync(R.summaries, a);
@@ -72,7 +82,7 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
     canIssuesAsync("read"),
     wrap(async (req, res) =>
       res.json(
-        await Quality.listQualityIssuesAsync(db, {
+        await withIssues(req, await Quality.listQualityIssuesAsync(db, {
           tenantId: tenantOf(req),
           status: query(req).status,
           severity: query(req).severity,
@@ -83,7 +93,7 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
           q: query(req).q,
           page: query(req).page,
           pageSize: query(req).pageSize ?? query(req).page_size,
-        })
+        }))
       )
     )
   );
@@ -91,25 +101,50 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
     "/issues",
     authAsync,
     canIssuesAsync("create"),
-    wrap(async (req, res) => res.status(201).json(await Quality.createQualityIssueAsync(db, tenantOf(req), body(req), req.actor, req.ip)))
+    wrap(async (req, res) => res.status(201).json(await withIssue(req, await Quality.createQualityIssueAsync(db, tenantOf(req), body(req), req.actor, req.ip))))
   );
-  router.get("/issues/:ref", authAsync, canIssuesAsync("read"), wrap(async (req, res) => res.json(await Quality.getQualityIssueAsync(db, tenantOf(req), req.params.ref))));
+  router.get(
+    "/issues/:ref",
+    authAsync,
+    canIssuesAsync("read"),
+    wrap(async (req, res) => {
+      // The service returns null for a missing or other-tenant issue; answer 404, not 200 with an empty body.
+      const issue = await Quality.getQualityIssueAsync(db, tenantOf(req), req.params.ref);
+      if (!issue) throw issueNotFound(req.params.ref);
+      res.json(await withIssue(req, issue));
+    })
+  );
   router.put(
     "/issues/:ref",
     authAsync,
     canIssuesAsync("update"),
-    wrap(async (req, res) => res.json(await Quality.updateQualityIssueAsync(db, tenantOf(req), req.params.ref, body(req), req.actor, req.ip)))
+    wrap(async (req, res) => res.json(await withIssue(req, await Quality.updateQualityIssueAsync(db, tenantOf(req), req.params.ref, body(req), req.actor, req.ip))))
+  );
+  // Governed status change. Read access and the permission the action needs (update or execute) are checked by the
+  // service against the record's own organization. There is deliberately no route-level permission gate: that gate
+  // would be evaluated at an organization taken from the request, which would lock out people whose role is
+  // assigned to a plant or department.
+  router.post(
+    "/issues/:ref/transition",
+    authAsync,
+    wrap(async (req, res) => {
+      const b = body(req);
+      const updated = await Quality.updateQualityIssueAsync(db, tenantOf(req), req.params.ref, { ...b, action: b.action || "__missing__", status: undefined }, req.actor, req.ip);
+      res.json(await withIssue(req, updated));
+    })
   );
 
   // ── Inspections ─────────────────────────────────────────────────────────
+  // Reads are authorized by the service against the organizations the caller may read and each record's own
+  // organization (INC-21). There is deliberately no route-level permission gate here: it would be evaluated at an
+  // organization taken from the request, which both lets a forged organization decide and locks out people whose
+  // role is assigned to a plant or department.
   router.get(
     "/inspections",
     authAsync,
-    canInspectionsAsync("read"),
     wrap(async (req, res) =>
       res.json(
-        await Quality.listInspectionsAsync(db, {
-          tenantId: tenantOf(req),
+        await InspectionRead.listReadableInspectionsAsync(db, tenantOf(req), req.actor, {
           status: query(req).status,
           inspection_type: query(req).inspection_type ?? query(req).inspectionType,
           product_object_id: query(req).product_object_id ?? query(req).productObjectId,
@@ -117,15 +152,41 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
           quality_issue_id: query(req).quality_issue_id ?? query(req).qualityIssueId,
           page: query(req).page,
           pageSize: query(req).pageSize ?? query(req).page_size,
-        })
+        }, req.ip)
       )
     )
   );
+  router.get(
+    "/inspections/:ref",
+    authAsync,
+    wrap(async (req, res) => res.json(await InspectionRead.getReadableInspectionAsync(db, tenantOf(req), req.actor, req.params.ref)))
+  );
+  router.get(
+    "/inspections/:ref/history",
+    authAsync,
+    wrap(async (req, res) =>
+      res.json(await InspectionRead.listInspectionHistoryAsync(db, tenantOf(req), req.actor, req.params.ref, { page: query(req).page, pageSize: query(req).pageSize ?? query(req).page_size }))
+    )
+  );
+  // Writes (INC-21 stage 3): again no route-level permission gate. That gate takes its organization from the request
+  // body or query, which a caller can forge. Creation is authorized by the service at the validated target
+  // organization; an update at the inspection's persisted organization.
   router.post(
     "/inspections",
     authAsync,
-    canInspectionsAsync("create"),
     wrap(async (req, res) => res.status(201).json(await Quality.createInspectionAsync(db, tenantOf(req), body(req), req.actor, req.ip)))
+  );
+  router.put(
+    "/inspections/:ref",
+    authAsync,
+    wrap(async (req, res) => res.json(await InspectionWrite.updateInspectionAsync(db, tenantOf(req), req.actor, req.params.ref, body(req), req.ip)))
+  );
+  // Lifecycle transition (INC-21 stage 4). Again no route-level permission gate: the service requires `update` or
+  // `execute` (depending on the action) at the inspection's persisted organization.
+  router.post(
+    "/inspections/:ref/transition",
+    authAsync,
+    wrap(async (req, res) => res.json(await InspectionLifecycle.transitionInspectionAsync(db, tenantOf(req), req.actor, req.params.ref, body(req), req.ip)))
   );
 
   // ── Corrective actions ──────────────────────────────────────────────────
@@ -135,14 +196,14 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
     canActionsAsync("read"),
     wrap(async (req, res) =>
       res.json(
-        await Quality.listCorrectiveActionsAsync(db, {
+        await withActions(req, await Quality.listCorrectiveActionsAsync(db, {
           tenantId: tenantOf(req),
           status: query(req).status,
           action_type: query(req).action_type ?? query(req).actionType,
           quality_issue_id: query(req).quality_issue_id ?? query(req).qualityIssueId,
           page: query(req).page,
           pageSize: query(req).pageSize ?? query(req).page_size,
-        })
+        }))
       )
     )
   );
@@ -150,13 +211,22 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
     "/corrective-actions",
     authAsync,
     canActionsAsync("create"),
-    wrap(async (req, res) => res.status(201).json(await Quality.createCorrectiveActionAsync(db, tenantOf(req), body(req), req.actor, req.ip)))
+    wrap(async (req, res) => res.status(201).json(await withAction(req, await Quality.createCorrectiveActionAsync(db, tenantOf(req), body(req), req.actor, req.ip))))
   );
   router.put(
     "/corrective-actions/:ref",
     authAsync,
     canActionsAsync("update"),
-    wrap(async (req, res) => res.json(await Quality.updateCorrectiveActionAsync(db, tenantOf(req), req.params.ref, body(req), req.actor, req.ip)))
+    wrap(async (req, res) => res.json(await withAction(req, await Quality.updateCorrectiveActionAsync(db, tenantOf(req), req.params.ref, body(req), req.actor, req.ip))))
+  );
+  router.post(
+    "/corrective-actions/:ref/transition",
+    authAsync,
+    wrap(async (req, res) => {
+      const b = body(req);
+      const updated = await Quality.updateCorrectiveActionAsync(db, tenantOf(req), req.params.ref, { ...b, action: b.action || "__missing__", status: undefined }, req.actor, req.ip);
+      res.json(await withAction(req, updated));
+    })
   );
 
   // ── Release readiness ───────────────────────────────────────────────────

@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { AiApiError, ai } from "../aiApi.js";
+import { formatError } from "../errors.js";
+import { PredictionExplanation, RecommendationRationale } from "../ai-trust/AiTrust.jsx";
+import { DataState } from "../components/states/States.jsx";
 
 function describe(err) {
-  if (err instanceof AiApiError) {
-    const rid = err.requestId ? ` (request ${err.requestId})` : "";
-    return `${err.code}: ${err.message}${rid}`;
-  }
-  return err?.message || "Request failed";
+  return formatError(err);
 }
 
 const TABS = [
@@ -148,6 +147,9 @@ export default function AiPredictiveIntelligencePage() {
   const [tab, setTab] = useState("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Status of the two main lists. "No predictions" is only said after a load that succeeded.
+  const [predStatus, setPredStatus] = useState({ loading: true, error: null });
+  const [recStatus, setRecStatus] = useState({ loading: true, error: null });
 
   const [stats, setStats] = useState(null);
   const [performance, setPerformance] = useState(null);
@@ -231,13 +233,20 @@ export default function AiPredictiveIntelligencePage() {
     if (perfData) setPerformance(perfData);
   }
 
-  async function loadPredictions() {
+  async function loadPredictions(filters = predictionFilters) {
     const params = { limit: 50 };
-    Object.entries(predictionFilters).forEach(([key, value]) => {
+    Object.entries(filters).forEach(([key, value]) => {
       if (value !== "") params[key] = key === "subject_id" ? Number(value) : value;
     });
-    const page = await guard(() => ai.predictions(params));
-    if (page) setPredictions(page.items || []);
+    // Not through guard(): the failure is shown with the list (and a retry), not as a page banner too.
+    setPredStatus((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const page = await ai.predictions(params);
+      setPredictions(page.items || []);
+      setPredStatus({ loading: false, error: null });
+    } catch (err) {
+      setPredStatus({ loading: false, error: err });
+    }
   }
 
   async function selectPrediction(prediction) {
@@ -284,14 +293,20 @@ export default function AiPredictiveIntelligencePage() {
     }
   }
 
-  async function loadRecommendations() {
+  async function loadRecommendations(filters = recommendationFilters) {
     const params = { limit: 50 };
-    if (recommendationFilters.status) params.status = recommendationFilters.status;
-    if (recommendationFilters.severity) params.severity = recommendationFilters.severity;
-    if (recommendationFilters.priority) params.priority = recommendationFilters.priority;
-    if (recommendationFilters.overdue_only) params.overdue_only = true;
-    const page = await guard(() => ai.recommendations(params));
-    if (page) setRecommendations(page.items || []);
+    if (filters.status) params.status = filters.status;
+    if (filters.severity) params.severity = filters.severity;
+    if (filters.priority) params.priority = filters.priority;
+    if (filters.overdue_only) params.overdue_only = true;
+    setRecStatus((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const page = await ai.recommendations(params);
+      setRecommendations(page.items || []);
+      setRecStatus({ loading: false, error: null });
+    } catch (err) {
+      setRecStatus({ loading: false, error: err });
+    }
   }
 
   async function selectRecommendation(recommendation) {
@@ -435,8 +450,8 @@ export default function AiPredictiveIntelligencePage() {
   }, []);
 
   useEffect(() => {
-    if (tab === "Predictions" && !predictions.length) loadPredictions();
-    if (tab === "Recommendations" && !recommendations.length) loadRecommendations();
+    if (tab === "Predictions" && !predictions.length && !predStatus.error) loadPredictions();
+    if (tab === "Recommendations" && !recommendations.length && !recStatus.error) loadRecommendations();
     if (tab === "Models" && !models.length) loadModels();
     if (tab === "Features") loadFeatures();
     if (tab === "Datasets" && !datasets.length) loadDatasets();
@@ -617,7 +632,7 @@ export default function AiPredictiveIntelligencePage() {
               <div className="panel-head">
                 <h3>Predictions</h3>
                 <div className="row" style={{ gap: 8 }}>
-                  <button className="btn ghost" onClick={loadPredictions} disabled={busy}>
+                  <button className="btn ghost" onClick={() => loadPredictions()} disabled={busy}>
                     Refresh
                   </button>
                   <button className="btn ghost" onClick={markStale} disabled={busy}>
@@ -704,38 +719,36 @@ export default function AiPredictiveIntelligencePage() {
                 </select>
                 <button className="btn ghost" disabled={busy}>Filter</button>
               </form>
-              {!predictions.length ? (
-                <p className="subtle">No predictions.</p>
-              ) : (
+              <DataState loading={predStatus.loading} error={predStatus.error} onRetry={() => loadPredictions()} hasData={predictions.length > 0} isFiltered={Object.values(predictionFilters).some((v) => v !== "")} onClearFilters={() => { const cleared = { prediction_type: "", subject_type: "", subject_id: "", risk_category: "", status: "" }; setPredictionFilters(cleared); loadPredictions(cleared); }} noun="predictions" emptyTitle="No predictions yet" emptyMessage="Nothing has been evaluated yet. Run a prediction for a product or record, and it will be listed here. Not enough data for a subject is reported as such, not as a score.">
                 <table>
-                  <thead>
-                    <tr>
-                      <th>Key</th><th>Type</th><th>Risk</th><th>Method</th><th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {predictions.map((row) => (
-                      <tr
-                        key={row.id}
-                        className={selectedPrediction?.id === row.id ? "valid" : ""}
-                      >
-                        <td>
-                          <button
-                            className="link-btn"
-                            onClick={() => selectPrediction(row)}
-                          >
-                            {row.prediction_key}
-                          </button>
-                        </td>
-                        <td className="mono">{row.prediction_type}</td>
-                        <td><Badge value={row.risk_category} /></td>
-                        <td>{METHOD_LABELS[row.method] || row.method}</td>
-                        <td><Badge value={row.status} /></td>
+                    <thead>
+                      <tr>
+                        <th>Key</th><th>Type</th><th>Risk</th><th>Method</th><th>Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    </thead>
+                    <tbody>
+                      {predictions.map((row) => (
+                        <tr
+                          key={row.id}
+                          className={selectedPrediction?.id === row.id ? "valid" : ""}
+                        >
+                          <td>
+                            <button
+                              className="link-btn"
+                              onClick={() => selectPrediction(row)}
+                            >
+                              {row.prediction_key}
+                            </button>
+                          </td>
+                          <td className="mono">{row.prediction_type}</td>
+                          <td><Badge value={row.risk_category} /></td>
+                          <td>{METHOD_LABELS[row.method] || row.method}</td>
+                          <td><Badge value={row.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+              </DataState>
             </div>
 
             <div className="panel">
@@ -758,12 +771,10 @@ export default function AiPredictiveIntelligencePage() {
                     <li>Type: <span className="mono">{selectedPrediction.prediction_type}</span></li>
                     <li>Subject: {selectedPrediction.subject_type} #{selectedPrediction.subject_id ?? "-"}</li>
                     <li>Risk: <Badge value={selectedPrediction.risk_category} /></li>
-                    <li>Score: {selectedPrediction.score ?? "-"}</li>
                     <li>Severity: <Badge value={selectedPrediction.severity} /></li>
                     <li>Method: {METHOD_LABELS[selectedPrediction.method] || selectedPrediction.method}</li>
                     <li>Model version: {selectedPrediction.model_version || "-"}</li>
                     <li>Ruleset version: {selectedPrediction.ruleset_version || "-"}</li>
-                    <li>Confidence: {selectedPrediction.confidence ?? "-"}</li>
                     <li>Status: <Badge value={selectedPrediction.status} /></li>
                     <li>Stale: {selectedPrediction.stale ? "yes" : "no"}</li>
                     <li>Generated: {selectedPrediction.generated_at ?? "-"}</li>
@@ -781,13 +792,7 @@ export default function AiPredictiveIntelligencePage() {
                   ) : (
                     <p className="subtle">No explanation recorded.</p>
                   )}
-                  {selectedPrediction.limitations?.length ? (
-                    <ul className="detail-list">
-                      {selectedPrediction.limitations.map((item, index) => (
-                        <li key={index}>{item}</li>
-                      ))}
-                    </ul>
-                  ) : null}
+                  <PredictionExplanation prediction={selectedPrediction} />
                   {explanation ? (
                     <>
                       <h4>Explanation</h4>
@@ -825,7 +830,7 @@ export default function AiPredictiveIntelligencePage() {
             <div className="panel-head">
               <h3>Recommendations</h3>
               <div className="row" style={{ gap: 8 }}>
-                <button className="btn ghost" onClick={loadRecommendations} disabled={busy}>
+                <button className="btn ghost" onClick={() => loadRecommendations()} disabled={busy}>
                   Refresh
                 </button>
                 <button className="btn ghost" onClick={generateRecommendations} disabled={busy}>
@@ -906,37 +911,35 @@ export default function AiPredictiveIntelligencePage() {
               </label>
               <button className="btn ghost" disabled={busy}>Filter</button>
             </form>
-            {!recommendations.length ? (
-              <p className="subtle">No recommendations.</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Title</th><th>Severity</th><th>Priority</th><th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recommendations.map((row) => (
-                    <tr
-                      key={row.id}
-                      className={selectedRecommendation?.id === row.id ? "valid" : ""}
-                    >
-                      <td>
-                        <button
-                          className="link-btn"
-                          onClick={() => selectRecommendation(row)}
-                        >
-                          {row.title || row.recommendation_key}
-                        </button>
-                      </td>
-                      <td><Badge value={row.severity} /></td>
-                      <td><Badge value={row.priority} /></td>
-                      <td><Badge value={row.status} /></td>
+            <DataState loading={recStatus.loading} error={recStatus.error} onRetry={() => loadRecommendations()} hasData={recommendations.length > 0} isFiltered={Boolean(recommendationFilters.status || recommendationFilters.severity || recommendationFilters.priority || recommendationFilters.overdue_only)} onClearFilters={() => { const cleared = { status: "", severity: "", priority: "", overdue_only: false }; setRecommendationFilters(cleared); loadRecommendations(cleared); }} noun="recommendations" emptyTitle="No recommendations yet" emptyMessage="Recommendations are suggestions based on predictions. Use Generate above to create them from current predictions.">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Title</th><th>Severity</th><th>Priority</th><th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                  </thead>
+                  <tbody>
+                    {recommendations.map((row) => (
+                      <tr
+                        key={row.id}
+                        className={selectedRecommendation?.id === row.id ? "valid" : ""}
+                      >
+                        <td>
+                          <button
+                            className="link-btn"
+                            onClick={() => selectRecommendation(row)}
+                          >
+                            {row.title || row.recommendation_key}
+                          </button>
+                        </td>
+                        <td><Badge value={row.severity} /></td>
+                        <td><Badge value={row.priority} /></td>
+                        <td><Badge value={row.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataState>
           </div>
 
           <div className="panel">
@@ -957,14 +960,11 @@ export default function AiPredictiveIntelligencePage() {
                   <li>Risk after: {selectedRecommendation.risk_after ?? "-"}</li>
                   <li>Risk reduced: {selectedRecommendation.risk_reduced == null ? "-" : selectedRecommendation.risk_reduced ? "yes" : "no"}</li>
                 </ul>
-                {selectedRecommendation.rationale ? (
-                  <p>{selectedRecommendation.rationale}</p>
-                ) : null}
-                {selectedRecommendation.suggested_action ? (
-                  <p className="subtle">
-                    Suggested action: {selectedRecommendation.suggested_action}
-                  </p>
-                ) : null}
+                <RecommendationRationale recommendation={selectedRecommendation} />
+                <p className="subtle">
+                  Not useful or wrong? Use Reject or add a comment below: your decision is recorded against this
+                  recommendation under your name.
+                </p>
                 <form
                   className="stack"
                   style={{ gap: 8, marginTop: 8 }}

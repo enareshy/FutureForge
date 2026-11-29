@@ -1,0 +1,121 @@
+import React from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../api.js", () => ({
+  change: {
+    meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
+    screenRequest: vi.fn(), decideOrder: vi.fn(),
+  },
+}));
+
+import { change } from "../api.js";
+import ChangeManagementPage from "./ChangeManagementPage.jsx";
+
+const REQUEST = { id: 1, request_ref: "ECR-1", request_number: "ECR-1", title: "Seal leak", category: "DESIGN", priority: "HIGH", status: "SUBMITTED" };
+const ORDER = { id: 2, order_ref: "ECO-2", order_number: "ECO-2", title: "Fix seal", status: "IN_REVIEW", baseline_id: null };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  change.meta.mockResolvedValue({});
+  change.health.mockResolvedValue({});
+  change.configuration.mockResolvedValue({});
+  change.requests.mockResolvedValue({ items: [REQUEST] });
+  change.orders.mockResolvedValue({ items: [ORDER] });
+  change.notices.mockResolvedValue({ items: [] });
+});
+
+async function open(tabName) {
+  const user = userEvent.setup();
+  render(<MemoryRouter><ChangeManagementPage /></MemoryRouter>);
+  await user.click(await screen.findByRole("button", { name: tabName }));
+  return user;
+}
+
+describe("Change Board decisions in the console", () => {
+  it("rejecting a change request asks for a reason first and sends it", async () => {
+    change.screenRequest.mockResolvedValue({});
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Reject this change request?")).toBeInTheDocument();
+    expect(change.screenRequest).not.toHaveBeenCalled();
+    const submit = within(dialog).getByRole("button", { name: "Reject" });
+    expect(submit).toBeDisabled(); // no reason yet
+    await user.type(within(dialog).getByLabelText(/Reason/), "Duplicates ECR-12");
+    await user.click(submit);
+    await waitFor(() => expect(change.screenRequest).toHaveBeenCalledWith("ECR-1", "REJECTED", "Duplicates ECR-12"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("approving a request does not ask for a reason", async () => {
+    change.screenRequest.mockResolvedValue({});
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "CCB approve" }));
+    await waitFor(() => expect(change.screenRequest).toHaveBeenCalledWith("ECR-1", "APPROVED", "CCB approves."));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("an order in review can be returned for changes, with a reason, and is offered no return for a request", async () => {
+    change.decideOrder.mockResolvedValue({});
+    const user = await open("Change orders (ECO)");
+    await user.click(await screen.findByRole("button", { name: "Return for changes" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Return this change order for changes?")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), "Add the missing drawing");
+    await user.click(within(dialog).getByRole("button", { name: "Return to draft" }));
+    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "RETURNED", "Add the missing drawing"));
+  });
+
+  it("an order rejection also needs a reason", async () => {
+    change.decideOrder.mockResolvedValue({});
+    const user = await open("Change orders (ECO)");
+    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Reason/), "Scope too broad");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "REJECTED", "Scope too broad"));
+  });
+
+  it("approving an order sends no reason", async () => {
+    change.decideOrder.mockResolvedValue({});
+    const user = await open("Change orders (ECO)");
+    await user.click(await screen.findByRole("button", { name: "CCB approve" }));
+    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "APPROVED", undefined));
+  });
+
+  it("a refusal (for example deciding your own request) is shown in the dialog, which stays open with the reason kept", async () => {
+    change.screenRequest.mockRejectedValue(Object.assign(new Error("You cannot decide a change that you requested"), { status: 403, method: "POST", requestId: "req-ccb" }));
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Reason/), "Not needed");
+    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/permission|cannot decide|Not allowed/i);
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue("Not needed");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("cancel closes the dialog without calling the API", async () => {
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(change.screenRequest).not.toHaveBeenCalled();
+  });
+
+  it("only one submission is sent for a double click", async () => {
+    let release;
+    change.screenRequest.mockReturnValue(new Promise((r) => (release = r)));
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Reason/), "Duplicate request");
+    await user.dblClick(within(dialog).getByRole("button", { name: "Reject" }));
+    expect(change.screenRequest).toHaveBeenCalledTimes(1);
+    release({});
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

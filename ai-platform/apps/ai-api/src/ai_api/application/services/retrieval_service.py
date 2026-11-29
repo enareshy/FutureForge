@@ -31,7 +31,11 @@ from ai_api.application.services.prompt_security import (
 )
 from ai_api.application.services.search_filters import apply_filters, validate_filters
 from ai_api.config.settings import Settings
-from ai_api.domain.errors import ConfigurationError, ServiceUnavailableError
+from ai_api.domain.errors import (
+    ConfigurationError,
+    ServiceUnavailableError,
+    ValidationError,
+)
 from ai_api.domain.models.provider import ChatRequest, EmbeddingRequest, Message, Role
 from ai_api.infrastructure.providers.registry import default_chat_model, default_embedding_model
 from ai_api.security.access_control import (
@@ -57,6 +61,13 @@ RAG_SYSTEM_PROMPT = (
     "not contain the answer, reply exactly: "
     f"'{INSUFFICIENT_EVIDENCE_TEXT}' Do not use outside knowledge."
 )
+
+
+# Server-defined retrieval scopes. A scope is a mandatory restriction applied on
+# top of tenant, ACL and classification checks; it is never derived from client
+# filters. ``None`` means no scope (the default behaviour).
+HELP_SOURCE_CODE = "help"
+SCOPE_SOURCE_CODES: dict[str, str] = {"help": HELP_SOURCE_CODE}
 
 
 def _effective_mode(requested: str, has_vector: bool, has_lexical: bool) -> str:
@@ -177,6 +188,7 @@ class RetrievalService:
         limit: int,
         mode: str = "hybrid",
         filters: list[Any] | None = None,
+        scope: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return ranked, ACL- and classification-filtered knowledge candidates.
 
@@ -191,6 +203,7 @@ class RetrievalService:
             mode=mode,
             filters=list(filters or []),
             limit=limit,
+            scope=scope,
         )
         return self._sort_results(chunks, "relevance")[:limit]
 
@@ -202,6 +215,7 @@ class RetrievalService:
         mode: str,
         filters: list[Any],
         limit: int,
+        scope: str | None = None,
     ) -> tuple[list[dict[str, Any]], str, bool]:
         """Run authorized retrieval and return (authorized-chunks, mode, fallback).
 
@@ -209,7 +223,15 @@ class RetrievalService:
         actually used, so lexical/semantic-only results are never mislabelled as
         hybrid. Filters are validated and applied to already-authorized
         candidates only.
+
+        ``scope`` is a server-defined restriction (see ``SCOPE_SOURCE_CODES``).
+        Every retrieval path (vector, lexical, fused, and the fallbacks when the
+        lexical backend or hybrid search is unavailable) converges here, so the
+        restriction is applied once, after live authorization, to the
+        authoritative ``source_code`` of each candidate - never to a value that
+        came from the search index or from the client.
         """
+        source_code = self._scope_source_code(scope)
         filters = validate_filters(list(filters))
         tenant_id = require_tenant(principal)
         policy = await self.governance.policy_for(tenant_id)
@@ -247,6 +269,10 @@ class RetrievalService:
                 fused = await self._authorize_live(
                     tenant_id, principal, policy, fused
                 )
+                if source_code is not None:
+                    fused = [
+                        item for item in fused if item.get("source_code") == source_code
+                    ]
                 authorized = apply_filters(fused, filters)
                 result_count = len(authorized)
             effective = _effective_mode(requested, has_vector, has_lexical)
@@ -264,6 +290,23 @@ class RetrievalService:
                 duration_seconds=time.perf_counter() - started,
                 result_count=result_count,
             )
+
+    @staticmethod
+    def _scope_source_code(scope: str | None) -> str | None:
+        """Resolve a scope name to the source code it is pinned to.
+
+        Unknown scopes are rejected rather than ignored so a typo or an
+        unsupported caller can never silently fall back to unscoped retrieval.
+        """
+        if scope is None:
+            return None
+        try:
+            return SCOPE_SOURCE_CODES[scope]
+        except KeyError:
+            raise ValidationError(
+                "Unsupported retrieval scope",
+                details={"scope": scope, "allowed": sorted(SCOPE_SOURCE_CODES)},
+            ) from None
 
     async def _lexical_candidates(
         self, tenant_id: int, query: str, limit: int
@@ -399,6 +442,9 @@ class RetrievalService:
 
     async def _rag_query_impl(self, principal: Principal, payload: Any) -> dict[str, Any]:
         tenant_id = require_tenant(principal)
+        scope = getattr(payload, "scope", None)
+        # Fail before any retrieval, model call or audit write for an unsupported scope.
+        self._scope_source_code(scope)
         model = payload.model or default_chat_model(self.settings)
         policy = await self.governance.enforce(
             principal, operation="rag", model=model, prompt_text=payload.query, feature="rag_query"
@@ -419,6 +465,7 @@ class RetrievalService:
             limit=payload.limit,
             mode=getattr(payload, "mode", "hybrid"),
             filters=getattr(payload, "filters", None),
+            scope=scope,
         )
         ranked, evidence_scan = await filter_evidence(
             self.audit,
@@ -463,6 +510,7 @@ class RetrievalService:
                     "citation_status": "not_required",
                     "confidence": round(best_score, 4),
                     "injection_findings": len(evidence_scan.findings),
+                    **({"scope": scope} if scope else {}),
                 },
             )
             return {
@@ -516,6 +564,7 @@ class RetrievalService:
                 "citation_warnings": len(validation.warnings),
                 "confidence": round(best_score, 4),
                 "injection_findings": len(evidence_scan.findings),
+                **({"scope": scope} if scope else {}),
             },
         )
         return {

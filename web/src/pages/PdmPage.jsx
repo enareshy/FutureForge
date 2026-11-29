@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { pdm } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { DataState } from "../components/states/States.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -32,6 +34,9 @@ function toneFor(status) {
 export default function PdmPage() {
   const [tab, setTab] = useState("overview");
   const [error, setError] = useState("");
+  // loading: the first load has not finished. loadError: it failed (shown once, with retry).
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -62,6 +67,8 @@ export default function PdmPage() {
 
   async function refresh() {
     setError("");
+    setLoadError(null);
+    setLoading(true);
     try {
       const [met, h, m, cfg, it, rv, rr, cr, bl, vr] = await Promise.all([
         pdm.meta(),
@@ -89,7 +96,9 @@ export default function PdmPage() {
       setValidationResults(results.items || []);
       if (!selectedItem && (it.items || [])[0]) setSelectedItem(String(it.items[0].id));
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -264,6 +273,7 @@ export default function PdmPage() {
         ))}
       </div>
 
+      {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
@@ -307,20 +317,22 @@ export default function PdmPage() {
 
           <div className="panel">
             <h3>Items ({items.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {items.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.item_number}</td>
-                    <td>{entry.name}</td>
-                    <td className="mono">{entry.item_type}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td><button className="btn ghost" onClick={() => { setSelectedItem(String(entry.id)); setTab("revisions"); }}>Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataState loading={loading} error={loadError} suppressError hasData={items.length > 0} noun="items" emptyTitle="No items yet" emptyMessage="Create the first item with the form above. Items you create will be listed here.">
+              <table className="table">
+                <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {items.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="mono">{entry.item_number}</td>
+                      <td>{entry.name}</td>
+                      <td className="mono">{entry.item_type}</td>
+                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td><button className="btn ghost" onClick={() => { setSelectedItem(String(entry.id)); setTab("revisions"); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataState>
           </div>
         </>
       ) : null}

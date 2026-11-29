@@ -17,6 +17,7 @@ import {
   bridgeTimeout,
   bootstrapTimeout,
 } from "./db-config.js";
+import { assertTestBaseName, assertTestDatabase } from "./db-guard.js";
 import { migrateLegacySessionTokens } from "./session-tokens.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +29,7 @@ const SCHEMA_SQL =
   readFileSync(join(__dirname, "schema-search-indexes.sql"), "utf8");
 
 // Bumped whenever the schema changes so `migrate()` can skip a full re-apply.
-const SCHEMA_VERSION = "postgres_010";
+const SCHEMA_VERSION = "postgres_012";
 
 const MIGRATIONS = [
   "001_iam_core", "002_authz", "003_orgs_sites", "004_org_hierarchy",
@@ -383,11 +384,16 @@ function sanitizeIdentifier(name) {
 }
 
 function templateNames(base) {
+  assertTestBaseName(base);
   const safe = sanitizeIdentifier(base).slice(0, 32);
-  return {
+  const names = {
     schema: `${safe}__schema_${SCHEMA_VERSION}`,
     seed: `${safe}__seed_${SCHEMA_VERSION}`,
   };
+  // Every derived name must itself be inside the test namespace before anything is opened with it.
+  assertTestDatabase(names.schema, { role: "schema template" });
+  assertTestDatabase(names.seed, { role: "seed template" });
+  return names;
 }
 
 export function hasSeedState(db) {
@@ -411,6 +417,7 @@ export function refreshFromTemplate(db, template) {
 }
 
 function templateProbe(name) {
+  assertTestDatabase(name, { role: "template database" });
   return new Database(
     createBridge({
       config: databaseConfig(name),
@@ -521,11 +528,11 @@ function ensureTemplates(base) {
 }
 
 export function openTestDatabase() {
-  const base = testDatabaseName();
+  const base = testDatabaseName(); // validated: nothing below runs for a name outside the test namespace
   const names = ensureTemplates(base);
   const safe = sanitizeIdentifier(base).slice(0, 24);
   const slot = cloneCounter++ % CLONE_SLOTS;
-  const cloneName = `${safe}_c${slot}`;
+  const cloneName = assertTestDatabase(`${safe}_c${slot}`, { role: "test clone" });
   const config = databaseConfig(cloneName);
   const bridge = createBridge({
     config,

@@ -16,6 +16,7 @@ import {
   Readiness,
   Subjects,
   Foundation,
+  Configuration,
   SOURCE_MODULE,
   READINESS_CHECKS,
 } from "../services/manufacturing-quality/index.js";
@@ -189,8 +190,11 @@ describe("Manufacturing & Quality Intelligence (Stage 9)", () => {
   });
 
   test("requires a disposition to resolve/close an issue", () => {
+    // INC-20: a HIGH issue must be investigated before it can be resolved, and a status change needs the version.
+    const investigating = Quality.updateQualityIssue(db, tenant, "MQ-QI-1", { status: "INVESTIGATING", version: 1 }, actor, IP);
+    assert.equal(investigating.status, "INVESTIGATING");
     assert.throws(
-      () => Quality.updateQualityIssue(db, tenant, "MQ-QI-1", { status: "RESOLVED" }, actor, IP),
+      () => Quality.updateQualityIssue(db, tenant, "MQ-QI-1", { status: "RESOLVED", version: 2 }, actor, IP),
       /disposition/i
     );
   });
@@ -200,13 +204,13 @@ describe("Manufacturing & Quality Intelligence (Stage 9)", () => {
       db,
       tenant,
       "MQ-QI-1",
-      { status: "RESOLVED", disposition: "REWORK", version: 1 },
+      { status: "RESOLVED", disposition: "REWORK", version: 2 },
       actor,
       IP
     );
     assert.equal(updated.status, "RESOLVED");
     assert.equal(updated.disposition, "REWORK");
-    assert.equal(updated.version, 2);
+    assert.equal(updated.version, 3);
     assert.throws(
       () => Quality.updateQualityIssue(db, tenant, "MQ-QI-1", { severity: "LOW", version: 1 }, actor, IP),
       /already exists/i
@@ -218,16 +222,18 @@ describe("Manufacturing & Quality Intelligence (Stage 9)", () => {
     const inspection = Quality.createInspection(
       db,
       tenant,
-      { title: "Final dimensional check", code: "MQ-IN-1", inspection_type: "FINAL", status: "PASSED", product_object_id: product.id, quality_issue_id: issue.id, sample_size: 10, passed_count: 9, failed_count: 1 },
+      { title: "Final dimensional check", code: "MQ-IN-1", inspection_type: "FINAL", product_object_id: product.id, quality_issue_id: issue.id, sample_size: 10, passed_count: 9, failed_count: 1 },
       actor,
       IP
     );
     assert.equal(inspection.code, "MQ-IN-1");
-    assert.equal(inspection.status, "PASSED");
+    assert.equal(inspection.status, "PLANNED", "INC-21: an inspection is always created PLANNED");
+    // This fixture needs a finished inspection for the summary test below; there is no transition API until stage 4.
+    run(db, "UPDATE quality_inspections SET status = 'PASSED' WHERE id = ?", [inspection.id]);
     assert.equal(inspection.quality_issue_id, issue.id);
     assert.throws(
       () => Quality.createInspection(db, tenant, { title: "Bad counts", code: "MQ-IN-BAD", sample_size: 2, passed_count: 2, failed_count: 2 }, actor, IP),
-      /cannot exceed sample_size/i
+      /cannot exceed the sample size/i
     );
   });
 
@@ -243,21 +249,42 @@ describe("Manufacturing & Quality Intelligence (Stage 9)", () => {
     assert.equal(action.code, "MQ-CA-1");
     assert.equal(action.status, "OPEN");
     assert.equal(action.quality_issue_id, issue.id);
+    // INC-20: an action cannot skip steps. It needs an owner, then runs OPEN -> IN_PROGRESS -> IMPLEMENTED -> VERIFIED.
     assert.throws(
-      () => Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "VERIFIED", version: 1 }, actor, IP),
+      () => Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "VERIFIED", effectiveness: "EFFECTIVE", version: 1 }, actor, IP),
+      /cannot move from OPEN to VERIFIED|not possible/i
+    );
+    assert.throws(
+      () => Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "IN_PROGRESS", version: 1 }, actor, IP),
+      /owner is required/i
+    );
+    Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { owner_user_id: actor.id, version: 1 }, actor, IP);
+    Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "IN_PROGRESS", version: 2 }, actor, IP);
+    Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "IMPLEMENTED", version: 3 }, actor, IP);
+    assert.throws(
+      () => Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "VERIFIED", version: 4 }, actor, IP),
       /effectiveness/i
     );
+    // The implementer may not verify their own work while separation of duties is on (the default)...
+    assert.throws(
+      () => Quality.updateCorrectiveAction(db, tenant, "MQ-CA-1", { status: "VERIFIED", effectiveness: "EFFECTIVE", version: 4 }, actor, IP),
+      /cannot also verify/i
+    );
+    // ...unless the tenant switches the rule off. Administrators get no exemption either way.
+    Configuration.setConfig(db, tenant, "separation_of_duties", false, actor, IP);
     const verified = Quality.updateCorrectiveAction(
       db,
       tenant,
       "MQ-CA-1",
-      { status: "VERIFIED", effectiveness: "EFFECTIVE", version: 1 },
+      { status: "VERIFIED", effectiveness: "EFFECTIVE", version: 4 },
       actor,
       IP
     );
+    Configuration.setConfig(db, tenant, "separation_of_duties", true, actor, IP);
     assert.equal(verified.status, "VERIFIED");
     assert.equal(verified.effectiveness, "EFFECTIVE");
-    assert.equal(verified.version, 2);
+    assert.equal(verified.verified_by, actor.id);
+    assert.equal(verified.version, 5);
   });
 
   test("summarises product quality and detects gaps", () => {
@@ -316,9 +343,10 @@ describe("Manufacturing & Quality Intelligence (Stage 9)", () => {
     assert.equal(openCheck.result, "FAIL");
     assert.equal(failing.evaluation.overall_result, "FAIL");
 
-    // Correct the deficiency: resolve the issue (with a disposition) and add the
+    // Correct the deficiency: investigate and resolve the issue (with a disposition) and add the
     // authoritative upstream artefacts the remaining checks require.
-    Quality.updateQualityIssue(db, tenant, critical.issue_ref, { status: "RESOLVED", disposition: "REWORK", version: 1 }, actor, IP);
+    Quality.updateQualityIssue(db, tenant, critical.issue_ref, { status: "INVESTIGATING", version: 1 }, actor, IP);
+    Quality.updateQualityIssue(db, tenant, critical.issue_ref, { status: "RESOLVED", disposition: "REWORK", version: 2 }, actor, IP);
 
     const ebom = bomFor(db, tenant, subject.id, "EBOM");
     BomLines.addLine(db, tenant, ebom.id, { child_object_id: "MQ-COMP-1", child_object_type: "part", quantity: 1, uom: "EA", find_number: "10" }, actor, IP);

@@ -3,13 +3,17 @@ import { useNavigate, useParams } from "react-router-dom";
 import { jobs } from "../api.js";
 import { JobStatusBadge, JobProgress } from "../components/JobStatusBadge.jsx";
 import JobResultPanel from "../components/JobResultPanel.jsx";
-
-const ACTIVE = ["created", "queued", "waiting_for_dependency", "scheduled", "running", "paused", "retrying", "cancel_requested"];
-const RETRYABLE = ["failed", "timed_out", "cancelled", "skipped"];
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { LoadingState } from "../components/states/States.jsx";
+import { failureGuidance, jobActions, jobDurationSeconds, jobStatusInfo, showsProgress } from "../jobs/model.js";
+import { formatDuration } from "../components/JobStatusBadge.jsx";
 
 export default function JobDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const feedback = useFeedback();
   const [job, setJob] = useState(null);
   const [history, setHistory] = useState([]);
   const [deps, setDeps] = useState(null);
@@ -18,10 +22,15 @@ export default function JobDetailPage() {
   const [depInput, setDepInput] = useState("");
   const [depBusy, setDepBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  // A failure to load the job (shown with retry), kept apart from the result of an action (shown as a toast).
+  const [loadError, setLoadError] = useState(null);
+  // One action at a time: set from the first click until the API answers, so a double click sends one request.
+  const [acting, setActing] = useState(false);
+  const [confirmKind, setConfirmKind] = useState(null);
 
   const load = useCallback(async () => {
     setError("");
+    setLoadError(null);
     try {
       const [detail, hist, dependency, kids, res] = await Promise.all([
         jobs.get(id),
@@ -36,21 +45,29 @@ export default function JobDetailPage() {
       setChildren(kids.items || []);
       setResult(res);
     } catch (err) {
-      setError(err.message);
+      setLoadError(err);
     }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
 
+  // A job action is a one-off operation: success and failure are transient toasts (the failure
+  // carries the request reference); the job itself is reloaded either way. Load errors stay inline.
   async function act(fn, success) {
-    setNotice("");
-    setError("");
+    if (acting) return;
+    setActing(true);
     try {
-      await fn();
-      setNotice(success);
+      try {
+        await fn();
+      } catch (err) {
+        feedback.failure(err, { method: "POST" });
+        return;
+      }
+      // Reported only after the API has confirmed the change.
+      feedback.success(success);
       await load();
-    } catch (err) {
-      setError(err.message);
+    } finally {
+      setActing(false);
     }
   }
 
@@ -60,17 +77,23 @@ export default function JobDetailPage() {
     try {
       await jobs.addDependency(job.id, { dependencies: [depInput.trim()] });
       setDepInput("");
-      setNotice("Dependency added.");
+      feedback.success("Dependency added.");
       await load();
     } catch (err) {
-      setError(err.message);
+      feedback.failure(err, { method: "POST" });
     } finally {
       setDepBusy(false);
     }
   }
 
-  if (error && !job) return <div className="error">{error}</div>;
-  if (!job) return <p className="mono">Loading job…</p>;
+  if (loadError && !job) return <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={load} />;
+  if (!job) return <LoadingState what="job" variant="page" />;
+
+  const info = jobStatusInfo(job.status);
+  const { actions, reason: noActionReason } = jobActions(job);
+  const duration = jobDurationSeconds(job);
+  const guidance = failureGuidance(job);
+  const target = { name: job.name, code: job.job_ref, type: "job" };
 
   return (
     <>
@@ -82,23 +105,22 @@ export default function JobDetailPage() {
         </div>
         <div className="job-detail-actions">
           <button className="btn ghost" type="button" onClick={() => navigate("/jobs/list")}>Back to list</button>
-          {["queued", "running", "retrying", "scheduled"].includes(job.status) ? (
-            <button className="btn ghost" type="button" onClick={() => act(() => jobs.pause(job.id, "Paused from detail"), "Job paused.")}>Pause</button>
+          {actions.includes("pause") ? (
+            <button className="btn ghost" type="button" disabled={acting} onClick={() => setConfirmKind("pause")}>Pause</button>
           ) : null}
-          {job.status === "paused" ? (
-            <button className="btn ghost" type="button" onClick={() => act(() => jobs.resume(job.id), "Job resumed.")}>Resume</button>
+          {actions.includes("resume") ? (
+            <button className="btn ghost" type="button" disabled={acting} onClick={() => act(() => jobs.resume(job.id), "Job resumed.")}>Resume</button>
           ) : null}
-          {RETRYABLE.includes(job.status) ? (
-            <button className="btn secondary" type="button" onClick={() => act(() => jobs.retry(job.id), "Job retried.")}>Retry</button>
+          {actions.includes("retry") ? (
+            <button className="btn secondary" type="button" disabled={acting} onClick={() => act(() => jobs.retry(job.id), "Job retried.")}>Retry</button>
           ) : null}
-          {ACTIVE.includes(job.status) && job.status !== "cancel_requested" ? (
-            <button className="btn danger" type="button" onClick={() => act(() => jobs.cancel(job.id, "Cancelled from detail"), "Cancellation requested.")}>Cancel</button>
+          {actions.includes("cancel") ? (
+            <button className="btn danger" type="button" disabled={acting} onClick={() => setConfirmKind("cancel")}>Cancel job</button>
           ) : null}
         </div>
       </div>
 
       {error ? <div className="error">{error}</div> : null}
-      {notice ? <div className="valid">{notice}</div> : null}
 
       <div className="panel">
         <div className="chips" style={{ marginBottom: 12 }}>
@@ -112,23 +134,36 @@ export default function JobDetailPage() {
           {job.idempotency_key ? <span className="chip">idempotency: {job.idempotency_key}</span> : null}
         </div>
 
-        <div className="job-progress-cell" style={{ marginBottom: 10 }}>
-          <JobProgress value={job.progress} status={job.status} />
-          <span className="mono">{job.progress}%</span>
-          {job.stage ? <span className="muted">{job.stage}</span> : null}
-        </div>
+        <p className="job-status-text" role="status">
+          <b>{info.title}.</b> {info.text}
+          {!actions.length && noActionReason ? ` ${noActionReason}` : ""}
+        </p>
+        {showsProgress(job) ? (
+          <div className="job-progress-cell" style={{ marginBottom: 10 }}>
+            <JobProgress value={job.progress} status={job.status} />
+            <span className="mono">{job.progress}%</span>
+            {job.stage ? <span className="muted">{job.stage}</span> : null}
+          </div>
+        ) : null}
         {job.message ? <div className="muted">{job.message}</div> : null}
 
         <table style={{ marginTop: 10 }}>
           <tbody>
             <tr><th style={{ width: 180 }}>Created</th><td className="mono">{job.created_at}</td><th style={{ width: 180 }}>Updated</th><td className="mono">{job.updated_at}</td></tr>
-            <tr><th>Started</th><td className="mono">{job.started_at || "—"}</td><th>Completed</th><td className="mono">{job.completed_at || "—"}</td></tr>
+            <tr><th>Started</th><td className="mono">{job.started_at || "Not started"}</td><th>Completed</th><td className="mono">{job.completed_at || "—"}</td></tr>
+            <tr><th>Duration</th><td className="mono">{duration === null ? "—" : formatDuration(duration)}</td><th /><td /></tr>
             <tr><th>Scheduled</th><td className="mono">{job.scheduled_at || "—"}</td><th>Retries</th><td>{job.retry_count} / {job.max_retries}</td></tr>
             <tr><th>Description</th><td colSpan={3}>{job.description || "—"}</td></tr>
           </tbody>
         </table>
 
-        {job.error_message ? <div className="error" style={{ marginTop: 12 }}>{job.error_code ? `${job.error_code}: ` : ""}{job.error_message}</div> : null}
+        {guidance ? (
+          <div className="notice job-guidance" style={{ marginTop: 12 }}>
+            <p><b>{info.title}.</b>{guidance.message ? ` ${guidance.message}` : " The service didn't give a reason that can be shown here."}</p>
+            <ul>{guidance.steps.map((t) => <li key={t}>{t}</li>)}</ul>
+            <p className="muted">Reference: <span className="mono">{job.job_ref}</span></p>
+          </div>
+        ) : null}
       </div>
 
       <div className="split" style={{ marginTop: 14 }}>
@@ -233,6 +268,40 @@ export default function JobDetailPage() {
       <div style={{ marginTop: 14 }}>
         <JobResultPanel result={result} />
       </div>
+      {confirmKind === "pause" ? (
+        <ConfirmDialog
+          title="Pause this job?"
+          target={target}
+          severity="routine"
+          reversible
+          undoHint="Use Resume on this page."
+          consequences={["It will not run again until someone resumes it.", "Jobs that depend on it keep waiting."]}
+          confirmLabel="Pause job"
+          busyLabel="Pausing…"
+          onConfirm={async () => {
+            await act(() => jobs.pause(job.id, "Paused from detail"), "Job paused.");
+            setConfirmKind(null);
+          }}
+          onCancel={() => setConfirmKind(null)}
+        />
+      ) : null}
+      {confirmKind === "cancel" ? (
+        <ConfirmDialog
+          title="Cancel this job?"
+          target={target}
+          severity="high"
+          reversible
+          undoHint="A cancelled job can be retried from this page."
+          consequences={["Work in progress is stopped and the job will not finish.", "Jobs that depend on it may not be able to run."]}
+          confirmLabel="Cancel job"
+          busyLabel="Cancelling…"
+          onConfirm={async () => {
+            await act(() => jobs.cancel(job.id, "Cancelled from detail"), "Cancellation requested.");
+            setConfirmKind(null);
+          }}
+          onCancel={() => setConfirmKind(null)}
+        />
+      ) : null}
     </>
   );
 }

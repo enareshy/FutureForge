@@ -104,6 +104,7 @@ export const MANUFACTURING_QUALITY_EVENT_TYPES = Object.freeze([
   { code: "QualityIssueCreated", description: "A quality issue / non-conformance was recorded." },
   { code: "QualityIssueStatusChanged", description: "A quality issue changed status or disposition." },
   { code: "QualityInspectionRecorded", description: "An inspection outcome was recorded." },
+  { code: "QualityInspectionStatusChanged", description: "An inspection changed status (start, pass, fail, cancel, waive or reopen)." },
   { code: "CorrectiveActionChanged", description: "A corrective action was created or changed status." },
   { code: "ReleaseReadinessEvaluated", description: "A release-readiness evaluation was completed." },
   { code: "ReleaseReadinessStale", description: "A release-readiness evaluation became stale after a source change." },
@@ -114,6 +115,7 @@ export const MANUFACTURING_QUALITY_EVENT_MAP = Object.freeze({
   ISSUE_CREATED: "QualityIssueCreated",
   ISSUE_STATUS_CHANGED: "QualityIssueStatusChanged",
   INSPECTION_RECORDED: "QualityInspectionRecorded",
+  INSPECTION_STATUS_CHANGED: "QualityInspectionStatusChanged",
   CORRECTIVE_ACTION_CHANGED: "CorrectiveActionChanged",
   READINESS_EVALUATED: "ReleaseReadinessEvaluated",
   READINESS_STALE: "ReleaseReadinessStale",
@@ -133,6 +135,7 @@ export const CONFIG_KEYS = Object.freeze({
   requireWorkInstructions: "manufacturing_quality.require_work_instructions",
   blockOnCriticalIssues: "manufacturing_quality.block_on_critical_issues",
   staleOnSourceChange: "manufacturing_quality.stale_on_source_change",
+  separationOfDuties: "manufacturing_quality.separation_of_duties",
   recurrenceWindowDays: "manufacturing_quality.recurrence_window_days",
 });
 
@@ -145,6 +148,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   require_work_instructions: true,
   block_on_critical_issues: true,
   stale_on_source_change: true,
+  separation_of_duties: true,
   recurrence_window_days: 90,
 });
 

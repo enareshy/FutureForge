@@ -53,20 +53,41 @@ const DEFAULT_TIMEOUT_MS = 60000;
  */
 
 export class AiApiError extends Error {
-  constructor(status, code, message, requestId, details) {
+  constructor(status, code, message, requestId, details, extra = {}) {
     super(message);
     this.name = "AiApiError";
     this.status = status;
     this.code = code;
     this.requestId = requestId;
     this.details = details;
+    // Set when the request was cut off by our own timeout rather than cancelled by the user.
+    this.timedOut = Boolean(extra.timedOut);
+    this.retryAfter = extra.retryAfter;
   }
+}
+
+function networkFailure(cause) {
+  const err = new AiApiError(0, "network_error", "Could not reach the AI service");
+  err.cause = cause;
+  return err;
+}
+
+function retryAfterOf(res) {
+  const seconds = Number(res.headers?.get?.("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
 /** Combine a caller signal with an internal timeout into one AbortSignal. */
 function withTimeout({ signal, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const controller = new AbortController();
-  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let timedOut = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
@@ -74,6 +95,9 @@ function withTimeout({ signal, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   }
   return {
     signal: controller.signal,
+    get timedOut() {
+      return timedOut;
+    },
     cleanup() {
       if (timer) clearTimeout(timer);
       if (signal) signal.removeEventListener("abort", onAbort);
@@ -102,9 +126,11 @@ export async function aiApi(
     });
   } catch (err) {
     if (err?.name === "AbortError") {
-      throw new AiApiError(0, "aborted", "Request was cancelled or timed out");
+      throw new AiApiError(0, "aborted", "Request was cancelled or timed out", undefined, undefined, {
+        timedOut: timeout.timedOut,
+      });
     }
-    throw err;
+    throw networkFailure(err);
   } finally {
     timeout.cleanup();
   }
@@ -125,6 +151,7 @@ export async function aiApi(
       err?.message || `Request failed (${res.status})`,
       err?.request_id || res.headers.get("x-request-id"),
       err?.details || {},
+      { retryAfter: retryAfterOf(res) },
     );
   }
   return data;
@@ -206,9 +233,11 @@ export async function uploadDocument(sourceId, file, { signal, timeoutMs } = {})
     });
   } catch (err) {
     if (err?.name === "AbortError") {
-      throw new AiApiError(0, "aborted", "Request was cancelled or timed out");
+      throw new AiApiError(0, "aborted", "Request was cancelled or timed out", undefined, undefined, {
+        timedOut: timeout.timedOut,
+      });
     }
-    throw err;
+    throw networkFailure(err);
   } finally {
     timeout.cleanup();
   }
@@ -228,6 +257,7 @@ export async function uploadDocument(sourceId, file, { signal, timeoutMs } = {})
       err?.message || `Request failed (${res.status})`,
       err?.request_id || res.headers.get("x-request-id"),
       err?.details || {},
+      { retryAfter: retryAfterOf(res) },
     );
   }
   return data;
@@ -274,9 +304,11 @@ async function streamSse(path, body, { signal, timeoutMs, onEvent } = {}) {
   } catch (err) {
     timeout.cleanup();
     if (err?.name === "AbortError") {
-      throw new AiApiError(0, "aborted", "Streaming was cancelled or timed out");
+      throw new AiApiError(0, "aborted", "Streaming was cancelled or timed out", undefined, undefined, {
+        timedOut: timeout.timedOut,
+      });
     }
-    throw err;
+    throw networkFailure(err);
   }
 
   if (!res.ok) {
@@ -293,8 +325,9 @@ async function streamSse(path, body, { signal, timeoutMs, onEvent } = {}) {
       res.status,
       err?.code || "http_error",
       err?.message || `Request failed (${res.status})`,
-      err?.request_id,
+      err?.request_id || res.headers.get("x-request-id"),
       err?.details,
+      { retryAfter: retryAfterOf(res) },
     );
   }
 
@@ -322,7 +355,7 @@ async function streamSse(path, body, { signal, timeoutMs, onEvent } = {}) {
           onEvent?.({ type: "done", ...parsed.data });
         } else if (parsed.event === "error") {
           onEvent?.({ type: "error", ...parsed.data });
-          throw new AiApiError(502, parsed.data.code, parsed.data.message);
+          throw new AiApiError(502, parsed.data.code, parsed.data.message, parsed.data.request_id);
         }
       }
     }

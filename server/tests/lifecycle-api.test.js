@@ -1,7 +1,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { migrate, openTestDatabase } from "../db.js";
+import { migrate, run, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 
@@ -51,9 +51,10 @@ describe("lifecycle REST APIs", () => {
   let port;
   let server;
   let token;
+  let database;
 
   before(async () => {
-    const database = openTestDatabase();
+    database = openTestDatabase();
     migrate(database);
     seedDatabase(database);
     const started = await listen(createApp(database));
@@ -141,6 +142,13 @@ describe("lifecycle REST APIs", () => {
     assert.equal(releases.body.total, 1);
 
     const approvalId = release.body.approvals[0].id;
+    // D4 (INC-18B.3B): an administrator requesting and approving their own release is refused unless the rule allows it.
+    const selfDecided = await request(port, "POST", `/api/objects/PROD-1000/approvals/${approvalId}`, {
+      token,
+      body: { decision: "approve", comment: "mine" },
+    });
+    assert.equal(selfDecided.status, 403);
+    run(database, "UPDATE approval_rules SET allow_self_approval = 1 WHERE id = ?", [release.body.rule_id]);
     const decided = await request(port, "POST", `/api/objects/PROD-1000/approvals/${approvalId}`, {
       token,
       body: { decision: "approve", comment: "Approved" },

@@ -15,11 +15,23 @@ export async function api(path, { method = "GET", body, headers: extraHeaders } 
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (extraHeaders) Object.assign(headers, extraHeaders);
-  const res = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (cause) {
+    // The browser could not reach the server at all (offline, DNS, server down).
+    const err = new Error("Network request failed");
+    err.status = 0;
+    err.code = "network_error";
+    err.method = method;
+    err.path = path;
+    err.cause = cause;
+    throw err;
+  }
   const text = await res.text();
   let data = null;
   try {
@@ -28,9 +40,16 @@ export async function api(path, { method = "GET", body, headers: extraHeaders } 
     data = text;
   }
   if (!res.ok) {
-    const err = new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error((data && typeof data === "object" && data.error) || `Request failed (${res.status})`);
     err.status = res.status;
     err.details = data?.details;
+    // Additive: existing callers keep reading message/status/details.
+    err.code = (data && typeof data === "object" && data.code) || undefined;
+    err.requestId = (data && typeof data === "object" && data.request_id) || res.headers.get("x-request-id") || undefined;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    err.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined;
+    err.method = method;
+    err.path = path;
     throw err;
   }
   return data;
@@ -92,6 +111,9 @@ export const iam = {
   login: (username, password, provider) =>
     api("/api/authentication/login", { method: "POST", body: { username, password, provider } }),
   me: () => api("/api/auth/me"),
+  workspace: () => api("/api/workspace"),
+  onboarding: () => api("/api/onboarding"),
+  onboardingAction: (body) => api("/api/onboarding", { method: "PUT", body }),
   logout: () => api("/api/authentication/logout", { method: "POST" }),
   authProviders: () => api("/api/authentication/providers"),
   authProvidersAdmin: () => api("/api/authentication/providers/admin"),
@@ -153,6 +175,7 @@ export const iam = {
   createOrganization: (body) => api("/api/organizations", { method: "POST", body }),
   updateOrganization: (id, body) => api(`/api/organizations/${id}`, { method: "PUT", body }),
   deleteOrganization: (id) => api(`/api/organizations/${id}`, { method: "DELETE" }),
+  deletionImpact: (kind, id) => api(`/api/deletion-impact/${kind}/${id}`),
   activateOrganization: (id) => api(`/api/organizations/${id}/activate`, { method: "POST" }),
   deactivateOrganization: (id) => api(`/api/organizations/${id}/deactivate`, { method: "POST" }),
   orgTree: (qs) => api(`/api/organizations/tree${qs || ""}`),
@@ -334,6 +357,14 @@ export const objects = {
     api(`/api/objects/${id}/approvals/${approvalId}`, { method: "POST", body }),
 };
 
+// Unified My work. `get` lists work from the workflow, lifecycle, change, reference-data
+// and quality modules; `perform` calls the ORIGINAL API an item names for an action
+// (approve, reject, complete, history), so decisions are checked where they always were.
+export const myWork = {
+  get: (qs) => api(`/api/my-work${qs || ""}`),
+  perform: ({ method, path, body }) => api(path, { method, body }),
+};
+
 export const workflow = {
   templates: (qs) => api(`/api/workflow-templates${qs || ""}`),
   template: (id) => api(`/api/workflow-templates/${id}`),
@@ -376,6 +407,8 @@ export const workflow = {
   approvals: (qs) => api(`/api/workflow-approvals${qs || ""}`),
   approval: (id) => api(`/api/workflow-approvals/${id}`),
   decideApproval: (id, body) => api(`/api/workflow-approvals/${id}/decision`, { method: "POST", body }),
+  // Needs the dedicated reassignment permission; the server decides. body: { approver_id, reason }.
+  reassignApproval: (id, body) => api(`/api/workflow-approvals/${id}/reassign`, { method: "POST", body }),
   routingRules: (qs) => api(`/api/workflow-routing-rules${qs || ""}`),
   createRoutingRule: (body) => api("/api/workflow-routing-rules", { method: "POST", body }),
   escalationRules: (qs) => api(`/api/workflow-escalation-rules${qs || ""}`),
@@ -2412,8 +2445,9 @@ export const change = {
   updateOrder: (ref, body) =>
     api(`/api/v1/change/orders/${encodeURIComponent(ref)}`, { method: "PUT", body }),
   submitOrder: (ref) => api(`/api/v1/change/orders/${encodeURIComponent(ref)}/submit`, { method: "POST" }),
-  decideOrder: (ref, decision) =>
-    api(`/api/v1/change/orders/${encodeURIComponent(ref)}/decide`, { method: "POST", body: { decision } }),
+  // decision: APPROVED | REJECTED | RETURNED. A rejection or return needs a reason (the server enforces it).
+  decideOrder: (ref, decision, reason) =>
+    api(`/api/v1/change/orders/${encodeURIComponent(ref)}/decide`, { method: "POST", body: reason ? { decision, reason } : { decision } }),
   releaseOrder: (ref) => api(`/api/v1/change/orders/${encodeURIComponent(ref)}/release`, { method: "POST" }),
   cancelOrder: (ref) => api(`/api/v1/change/orders/${encodeURIComponent(ref)}/cancel`, { method: "POST" }),
   orderHistory: (ref) => api(`/api/v1/change/orders/${encodeURIComponent(ref)}/history`),
@@ -3363,15 +3397,29 @@ export const manufacturingQuality = {
   createIssue: (body) => api("/api/v1/manufacturing-quality/issues", { method: "POST", body }),
   updateIssue: (ref, body) =>
     api(`/api/v1/manufacturing-quality/issues/${encodeURIComponent(ref)}`, { method: "PUT", body }),
+  // Governed status change. body: { action, version, reason?, disposition? }.
+  transitionIssue: (ref, body) =>
+    api(`/api/v1/manufacturing-quality/issues/${encodeURIComponent(ref)}/transition`, { method: "POST", body }),
 
   inspections: (qs) => api(`/api/v1/manufacturing-quality/inspections${qs || ""}`),
   createInspection: (body) => api("/api/v1/manufacturing-quality/inspections", { method: "POST", body }),
+  inspection: (ref) => api(`/api/v1/manufacturing-quality/inspections/${encodeURIComponent(ref)}`),
+  // Routine edit (not a status change). body: { version, ...editable fields }.
+  updateInspection: (ref, body) =>
+    api(`/api/v1/manufacturing-quality/inspections/${encodeURIComponent(ref)}`, { method: "PUT", body }),
+  // Governed lifecycle change. body: { action, version, reason?, sample_size?, passed_count?, failed_count?, finding_note? }.
+  transitionInspection: (ref, body) =>
+    api(`/api/v1/manufacturing-quality/inspections/${encodeURIComponent(ref)}/transition`, { method: "POST", body }),
+  inspectionHistory: (ref, qs) => api(`/api/v1/manufacturing-quality/inspections/${encodeURIComponent(ref)}/history${qs || ""}`),
 
   correctiveActions: (qs) => api(`/api/v1/manufacturing-quality/corrective-actions${qs || ""}`),
   createCorrectiveAction: (body) =>
     api("/api/v1/manufacturing-quality/corrective-actions", { method: "POST", body }),
   updateCorrectiveAction: (ref, body) =>
     api(`/api/v1/manufacturing-quality/corrective-actions/${encodeURIComponent(ref)}`, { method: "PUT", body }),
+  // Governed status change. body: { action, version, reason?, effectiveness? }.
+  transitionCorrectiveAction: (ref, body) =>
+    api(`/api/v1/manufacturing-quality/corrective-actions/${encodeURIComponent(ref)}/transition`, { method: "POST", body }),
 
   readiness: (qs) => api(`/api/v1/manufacturing-quality/readiness${qs || ""}`),
   readinessEvaluation: (ref) => api(`/api/v1/manufacturing-quality/readiness/${encodeURIComponent(ref)}`),

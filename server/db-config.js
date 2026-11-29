@@ -1,3 +1,5 @@
+import { assertTestBaseName } from "./db-guard.js";
+
 // PostgreSQL connection configuration.
 //
 // The application reads connection settings from the standard environment
@@ -54,7 +56,9 @@ export function databaseSchema() {
 // appropriate template, giving per-test isolation without rebuilding the
 // 495-table schema or replaying the seed for every test.
 export function testDatabaseName() {
-  return process.env.HELIX_TEST_DB || "helix_test_shared";
+  // An unset variable uses the default; a set one must be valid, even if empty, so a typo never falls back silently.
+  const base = process.env.HELIX_TEST_DB === undefined ? "helix_test_shared" : process.env.HELIX_TEST_DB;
+  return assertTestBaseName(base);
 }
 
 export function poolMax() {

@@ -47,6 +47,10 @@ export const inspectionNotFound = (ref) =>
 export const inspectionConflict = (details) =>
   new ManufacturingQualityError(409, "That inspection already exists", MANUFACTURING_QUALITY_ERROR_CODES.INSPECTION_CONFLICT, details);
 
+/** An optimistic-concurrency failure on an update: the record changed since the caller read it. */
+export const inspectionVersionConflict = (details) =>
+  new ManufacturingQualityError(409, "This inspection was changed by someone else. Refresh and try again", MANUFACTURING_QUALITY_ERROR_CODES.INSPECTION_CONFLICT, { reason: "stale", ...details });
+
 export const actionNotFound = (ref) =>
   new ManufacturingQualityError(404, `Corrective action not found: ${ref}`, MANUFACTURING_QUALITY_ERROR_CODES.ACTION_NOT_FOUND, { ref });
 export const actionConflict = (details) =>

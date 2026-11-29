@@ -14,7 +14,6 @@ import {
   assertMutableAsync,
 } from "../metadata/scope.js";
 import * as metadata from "../metadata.js";
-import * as tenants from "../tenants.js";
 import { findObjectRow, findObjectRowAsync, getObjectRow, getObjectRowAsync, publicObject } from "../objects/repository.js";
 import {
   getVersionRow,
@@ -661,11 +660,11 @@ export function decideApproval(db, reference, approvalId, body, actor, tenantId,
   if (["approved", "rejected", "cancelled"].includes(release.status)) {
     throw new HttpError(409, `Release is already ${release.status}`);
   }
-  const isAdmin = tenants.isPlatformAdmin(db, actor?.id);
-  if (approval.approver_id && !isAdmin && Number(approval.approver_id) !== Number(actor?.id)) {
+  // D4: platform-administrator status grants no approval authority; only the assigned approver may decide.
+  if (approval.approver_id && Number(approval.approver_id) !== Number(actor?.id)) {
     throw new HttpError(403, "You are not the assigned approver for this step");
   }
-  if (decision === "approve" && !rule?.allow_self_approval && Number(release.requested_by) === Number(actor?.id) && !isAdmin) {
+  if (decision === "approve" && !rule?.allow_self_approval && Number(release.requested_by) === Number(actor?.id)) {
     throw new HttpError(403, "Self-approval is not permitted for this rule");
   }
   assertStepOpen(db, rule, release, approval);
@@ -1341,11 +1340,11 @@ export async function decideApprovalAsync(db, reference, approvalId, body, actor
   if (["approved", "rejected", "cancelled"].includes(release.status)) {
     throw new HttpError(409, `Release is already ${release.status}`);
   }
-  const isAdmin = await tenants.isPlatformAdminAsync(db, actor?.id);
-  if (approval.approver_id && !isAdmin && Number(approval.approver_id) !== Number(actor?.id)) {
+  // D4: platform-administrator status grants no approval authority; only the assigned approver may decide.
+  if (approval.approver_id && Number(approval.approver_id) !== Number(actor?.id)) {
     throw new HttpError(403, "You are not the assigned approver for this step");
   }
-  if (decision === "approve" && !rule?.allow_self_approval && Number(release.requested_by) === Number(actor?.id) && !isAdmin) {
+  if (decision === "approve" && !rule?.allow_self_approval && Number(release.requested_by) === Number(actor?.id)) {
     throw new HttpError(403, "Self-approval is not permitted for this rule");
   }
   await assertStepOpenAsync(db, rule, release, approval);

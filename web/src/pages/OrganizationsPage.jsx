@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { iam } from "../api.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { Form, FormField, FormActions, useFormSubmit, requiredErrors } from "../components/forms/index.js";
 
 const empty = { name: "", code: "", kind: "company", parent_id: "", description: "" };
 
@@ -13,6 +15,7 @@ function flatten(nodes, depth = 0, acc = []) {
 }
 
 export default function OrganizationsPage() {
+  const feedback = useFeedback();
   const [tree, setTree] = useState({ items: [], total: 0 });
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
@@ -53,20 +56,26 @@ export default function OrganizationsPage() {
   const rows = useMemo(() => flatten(tree.items), [tree]);
   const parentOptions = rows.length ? rows : parents;
 
-  async function create(e) {
-    e.preventDefault();
-    setError("");
-    try {
+  const f = useFormSubmit({
+    validate: () => ({
+      ...requiredErrors(form, { name: "Name", code: "Code" }),
+      // The level list comes from the platform hierarchy; with levels loaded one must be chosen.
+      ...(levels.length && !form.kind ? { kind: "Level is required." } : {}),
+    }),
+    onSubmit: async () => {
       await iam.createOrganization({
         ...form,
         parent_id: form.parent_id ? Number(form.parent_id) : null,
       });
+      feedback.success(`${form.name.trim()} created.`, { title: "Created" });
       setForm(empty);
       load();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
+    },
+  });
+  const set = (key) => (e) => {
+    setForm({ ...form, [key]: e.target.value });
+    f.clearFieldError(key);
+  };
 
   return (
     <>
@@ -115,28 +124,40 @@ export default function OrganizationsPage() {
           {loading ? <p className="mono">Loading organizations…</p> : null}
           {!loading && !rows.length ? <p className="mono">{error || "No organizations"}</p> : null}
         </div>
-        <form className="panel" onSubmit={create}>
+        <Form
+          className="panel"
+          onSubmit={f.handleSubmit}
+          submitting={f.submitting}
+          fieldErrors={f.fieldErrors}
+          formError={f.formError}
+          focusSignal={f.focusSignal}
+          labels={{ name: "Name", code: "Code", kind: "Level", parent_id: "Parent", description: "Description" }}
+        >
           <h3>Create node</h3>
-          <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
-          <label className="field"><span>Code</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
-          <label className="field">
-            <span>Level</span>
-            <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+          <FormField name="name" label="Name" required error={f.fieldErrors.name}>
+            <input value={form.name} onChange={set("name")} />
+          </FormField>
+          <FormField name="code" label="Code" required error={f.fieldErrors.code}>
+            <input value={form.code} onChange={set("code")} />
+          </FormField>
+          <FormField name="kind" label="Level" required={levels.length > 0} error={f.fieldErrors.kind}>
+            <select value={form.kind} onChange={set("kind")}>
               {levels.map((k) => <option key={k.code} value={k.code}>{k.name}</option>)}
             </select>
-          </label>
-          <label className="field">
-            <span>Parent</span>
-            <select value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+          </FormField>
+          <FormField name="parent_id" label="Parent" optionalLabel error={f.fieldErrors.parent_id}>
+            <select value={form.parent_id} onChange={set("parent_id")}>
               <option value="">None (root)</option>
               {parentOptions.map((o) => (
                 <option key={o.id} value={o.id}>{"— ".repeat(o.depth || 0)}{o.name} ({o.kind})</option>
               ))}
             </select>
-          </label>
-          <label className="field"><span>Description</span><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-          <button className="btn">Create</button>
-        </form>
+          </FormField>
+          <FormField name="description" label="Description" optionalLabel error={f.fieldErrors.description}>
+            <textarea value={form.description} onChange={set("description")} />
+          </FormField>
+          <FormActions submitLabel="Create" busyLabel="Creating…" submitting={f.submitting} />
+        </Form>
       </div>
     </>
   );

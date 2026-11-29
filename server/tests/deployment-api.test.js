@@ -101,6 +101,33 @@ describe("Deployment & Edition framework REST APIs", () => {
     assert.equal(res.body.features.self_service_signup, false);
   });
 
+  test("capabilities: administrative fields are only returned to callers who can manage features", async () => {
+    const note = "operator-note-for-admins-only";
+    const contact = "ops-contact@example.invalid";
+    assert.equal((await request(port, "PUT", "/api/v1/deployment/features/reporting", { token: adminToken, body: { notes: note } })).status, 200);
+    assert.equal((await request(port, "PUT", "/api/v1/deployment/profile", { token: adminToken, body: { support_email: contact } })).status, 200);
+
+    const asAdmin = await request(port, "GET", "/api/v1/deployment/capabilities", { token: adminToken });
+    assert.equal(asAdmin.status, 200);
+    assert.ok(JSON.stringify(asAdmin.body).includes(note), "administrators keep the full response");
+    assert.ok(JSON.stringify(asAdmin.body).includes(contact));
+
+    const asReader = await request(port, "GET", "/api/v1/deployment/capabilities", { token: readerToken });
+    assert.equal(asReader.status, 200);
+    const text = JSON.stringify(asReader.body);
+    assert.equal(text.includes(note), false);
+    assert.equal(text.includes(contact), false);
+    // The availability picture is unchanged for everyone.
+    assert.equal(asReader.body.edition, asAdmin.body.edition);
+    assert.equal(asReader.body.mode, asAdmin.body.mode);
+    assert.deepEqual(asReader.body.features, asAdmin.body.features);
+    assert.deepEqual(
+      asReader.body.catalog.map((f) => [f.feature_code, f.effective, f.reasons]),
+      asAdmin.body.catalog.map((f) => [f.feature_code, f.effective, f.reasons])
+    );
+    assert.deepEqual(asReader.body.profile, { mode: asAdmin.body.mode, edition: asAdmin.body.edition });
+  });
+
   test("reads and updates the deployment profile", async () => {
     const initial = await request(port, "GET", "/api/v1/deployment/profile", { token: adminToken });
     assert.equal(initial.status, 200);

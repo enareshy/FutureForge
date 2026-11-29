@@ -36,8 +36,6 @@ import {
   ACTIVE_ISSUE_STATUSES,
   CLOSED_ISSUE_STATUSES,
   INSPECTION_TYPES,
-  INSPECTION_STATUSES,
-  TERMINAL_INSPECTION_STATUSES,
   ACTION_TYPES,
   ACTION_STATUSES,
   OPEN_ACTION_STATUSES,
@@ -56,6 +54,10 @@ import {
   invalidTransition,
 } from "./errors.js";
 import { shortId, issueRef, inspectionRef, actionRef } from "./refs.js";
+import * as Gov from "./governance.js";
+import { authorizeCreateInspection, authorizeCreateInspectionAsync } from "./inspection-authz.js";
+import { prepareInspectionCreation } from "./inspection-write-rules.js";
+import { getOrganization, getOrganizationAsync } from "../orgs.js";
 
 const ISSUE_COLUMNS = [
   "title",
@@ -414,6 +416,10 @@ export async function getQualityIssueAsync(db, tenantId, ref) {
 
 export function createQualityIssue(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  // INC-20: always created in its initial status, by someone allowed to create, detected by the signed-in user.
+  Gov.assertInitialStatus("issue", body);
+  Gov.authorizeCreate(db, "issue", body, actor);
+  body = { ...body, detected_by: actor?.id ?? null };
   const input = normalizeIssueInput(db, tenant, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || issueRef(shortId());
@@ -468,6 +474,9 @@ export function createQualityIssue(db, tenantId, body = {}, actor = null, ip = n
 
 export async function createQualityIssueAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  Gov.assertInitialStatus("issue", body);
+  await Gov.authorizeCreateAsync(db, "issue", body, actor);
+  body = { ...body, detected_by: actor?.id ?? null };
   const input = await normalizeIssueInputAsync(db, tenant, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || issueRef(shortId());
@@ -523,6 +532,12 @@ export async function createQualityIssueAsync(db, tenantId, body = {}, actor = n
 export function updateQualityIssue(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = requireIssueRow(db, tenant, ref);
+  // INC-20: a status change is a governed transition; everything else is a plain edit of an open record.
+  const move = Gov.statusMoveRequest("issue", row, body);
+  if (move) return publicIssue(Gov.transitionRow(db, "issue", row, move.name, Gov.inputFrom(body), actor, ip));
+  Gov.guardPlainEdit(db, "issue", row, actor, ip);
+  body = Gov.withoutServerFields("issue", body);
+  delete body.organization_id;
   assertVersion(row, body.version ?? body.expected_version, issueConflict);
   const input = normalizeIssueInput(db, tenant, body, row);
   const patch = { ...input, version: bumpVersion(row), updated_by: actor?.id ?? null };
@@ -542,6 +557,11 @@ export function updateQualityIssue(db, tenantId, ref, body = {}, actor = null, i
 export async function updateQualityIssueAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireIssueRowAsync(db, tenant, ref);
+  const move = Gov.statusMoveRequest("issue", row, body);
+  if (move) return publicIssue(await Gov.transitionRowAsync(db, "issue", row, move.name, Gov.inputFrom(body), actor, ip));
+  await Gov.guardPlainEditAsync(db, "issue", row, actor, ip);
+  body = Gov.withoutServerFields("issue", body);
+  delete body.organization_id;
   assertVersion(row, body.version ?? body.expected_version, issueConflict);
   const input = await normalizeIssueInputAsync(db, tenant, body, row);
   const patch = { ...input, version: bumpVersion(row), updated_by: actor?.id ?? null };
@@ -560,9 +580,21 @@ export async function updateQualityIssueAsync(db, tenantId, ref, body = {}, acto
 
 // ── Inspections ──────────────────────────────────────────────────────────────
 
-function inspectionFilters({ tenantId, status, inspection_type, product_object_id, operation_object_id, quality_issue_id } = {}) {
+// `organizationScope` ({ ids, includeUnassigned }) restricts the rows to organizations the caller may read (INC-21).
+// Without it the filter is tenant-wide, as before.
+function inspectionFilters({ tenantId, status, inspection_type, product_object_id, operation_object_id, quality_issue_id, organizationScope } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  if (organizationScope) {
+    const ids = (organizationScope.ids || []).map(Number).filter(Number.isInteger);
+    const parts = [];
+    if (ids.length) {
+      parts.push(`organization_id IN (${ids.map(() => "?").join(",")})`);
+      params.push(...ids);
+    }
+    if (organizationScope.includeUnassigned) parts.push("organization_id IS NULL");
+    clauses.push(parts.length ? `(${parts.join(" OR ")})` : "1 = 0");
+  }
   if (status) {
     clauses.push("status = ?");
     params.push(normalizeUpper(status));
@@ -630,8 +662,10 @@ export async function requireInspectionRowAsync(db, tenantId, ref) {
   return row;
 }
 
+// INC-21: status, inspector and completion time are server-owned. They are taken from the stored record (or the initial
+// state on creation) and never from the request, whatever the caller sends.
 function normalizeInspectionInput(db, tenant, body = {}, current = {}) {
-  const status = body.status !== undefined ? enumOrThrow(body.status, INSPECTION_STATUSES, "status") : current.status || "PLANNED";
+  const status = current.status || "PLANNED";
   const product = body.product_object_id !== undefined
     ? (body.product_object_id === null || body.product_object_id === "" ? null : resolveObjectSubject(db, tenant, body.product_object_id, "PRODUCT_REVISION").id)
     : current.product_object_id ?? null;
@@ -660,8 +694,8 @@ function normalizeInspectionInput(db, tenant, body = {}, current = {}) {
     component_object_id: component,
     characteristic_ref: normalizeText(body.characteristic_ref ?? current.characteristic_ref, { max: 120 }),
     quality_issue_id: qualityIssueId,
-    performed_by: body.performed_by !== undefined ? toIntOrNull(body.performed_by) : current.performed_by ?? null,
-    performed_at: body.performed_at !== undefined ? normalizeText(body.performed_at, { max: 40 }) || null : current.performed_at ?? null,
+    performed_by: current.performed_by ?? null,
+    performed_at: current.performed_at ?? null,
     sample_size: sampleSize,
     passed_count: passed,
     failed_count: failed,
@@ -671,8 +705,8 @@ function normalizeInspectionInput(db, tenant, body = {}, current = {}) {
   };
 }
 
-async function normalizeInspectionInputAsync(db, tenant, body = {}, current = {}) {
-  const status = body.status !== undefined ? enumOrThrow(body.status, INSPECTION_STATUSES, "status") : current.status || "PLANNED";
+export async function normalizeInspectionInputAsync(db, tenant, body = {}, current = {}) {
+  const status = current.status || "PLANNED";
   const resolveOne = async (raw, label, fallback) => {
     if (raw === undefined) return fallback;
     if (raw === null || raw === "") return null;
@@ -700,8 +734,8 @@ async function normalizeInspectionInputAsync(db, tenant, body = {}, current = {}
     component_object_id: component,
     characteristic_ref: normalizeText(body.characteristic_ref ?? current.characteristic_ref, { max: 120 }),
     quality_issue_id: qualityIssueId,
-    performed_by: body.performed_by !== undefined ? toIntOrNull(body.performed_by) : current.performed_by ?? null,
-    performed_at: body.performed_at !== undefined ? normalizeText(body.performed_at, { max: 40 }) || null : current.performed_at ?? null,
+    performed_by: current.performed_by ?? null,
+    performed_at: current.performed_at ?? null,
     sample_size: sampleSize,
     passed_count: passed,
     failed_count: failed,
@@ -711,8 +745,33 @@ async function normalizeInspectionInputAsync(db, tenant, body = {}, current = {}
   };
 }
 
-export function createInspection(db, tenantId, body = {}, actor = null, ip = null) {
+// INC-21 stage 3: an inspection is always created PLANNED, in an organization of the caller's own tenant, by someone
+// allowed to create there. Inspector, completion time and audit identity are server-owned.
+function assertInspectionOrganization(db, tenant, organizationId) {
+  if (organizationId === null) return;
+  try {
+    getOrganization(db, organizationId, { tenantId: tenant });
+  } catch (err) {
+    if (err?.status === 404) throw invalidMq("organization_id is not an organization of this tenant", { field: "organization_id" });
+    throw err;
+  }
+}
+
+async function assertInspectionOrganizationAsync(db, tenant, organizationId) {
+  if (organizationId === null) return;
+  try {
+    await getOrganizationAsync(db, organizationId, { tenantId: tenant });
+  } catch (err) {
+    if (err?.status === 404) throw invalidMq("organization_id is not an organization of this tenant", { field: "organization_id" });
+    throw err;
+  }
+}
+
+export function createInspection(db, tenantId, rawBody = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  const { body, organizationId } = prepareInspectionCreation(rawBody, { tenantId: tenant });
+  assertInspectionOrganization(db, tenant, organizationId);
+  authorizeCreateInspection(db, organizationId, actor);
   const input = normalizeInspectionInput(db, tenant, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || inspectionRef(shortId());
@@ -757,18 +816,14 @@ export function createInspection(db, tenantId, body = {}, actor = null, ip = nul
   );
   const row = queryOne(db, "SELECT * FROM quality_inspections WHERE id = ?", [Number(result.lastInsertId)]);
   writeAudit(db, { actor, action: "manufacturing-quality.inspection.create", resourceType: "quality_inspection", resourceId: row.inspection_ref, details: { code: row.code }, ip });
-  if (TERMINAL_INSPECTION_STATUSES.includes(row.status)) {
-    publishManufacturingQualityEvent(
-      db,
-      { eventType: "QualityInspectionRecorded", objectType: "quality_inspection", objectId: String(row.id), tenantId: tenant, organizationId: row.organization_id, payload: { inspection_ref: row.inspection_ref, status: row.status } },
-      actor
-    );
-  }
   return publicInspection(row);
 }
 
-export async function createInspectionAsync(db, tenantId, body = {}, actor = null, ip = null) {
+export async function createInspectionAsync(db, tenantId, rawBody = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
+  const { body, organizationId } = prepareInspectionCreation(rawBody, { tenantId: tenant });
+  await assertInspectionOrganizationAsync(db, tenant, organizationId);
+  await authorizeCreateInspectionAsync(db, organizationId, actor);
   const input = await normalizeInspectionInputAsync(db, tenant, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || inspectionRef(shortId());
@@ -813,13 +868,6 @@ export async function createInspectionAsync(db, tenantId, body = {}, actor = nul
   );
   const row = await queryOneAsync(db, "SELECT * FROM quality_inspections WHERE id = ?", [Number(result.lastInsertId)]);
   await writeAuditAsync(db, { actor, action: "manufacturing-quality.inspection.create", resourceType: "quality_inspection", resourceId: row.inspection_ref, details: { code: row.code }, ip });
-  if (TERMINAL_INSPECTION_STATUSES.includes(row.status)) {
-    await publishManufacturingQualityEventAsync(
-      db,
-      { eventType: "QualityInspectionRecorded", objectType: "quality_inspection", objectId: String(row.id), tenantId: tenant, organizationId: row.organization_id, payload: { inspection_ref: row.inspection_ref, status: row.status } },
-      actor
-    );
-  }
   return publicInspection(row);
 }
 
@@ -916,6 +964,11 @@ function normalizeActionInput(db, tenant, issueRow, body = {}, current = {}) {
 export function createCorrectiveAction(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const issueRow = requireIssueRow(db, tenant, body.quality_issue_id ?? body.quality_issue_ref ?? body.issue_ref);
+  // INC-20: initial status only, created by someone allowed to create, in the parent issue's organization.
+  Gov.assertInitialStatus("action", body);
+  body = Gov.withoutServerFields("action", { ...body, organization_id: issueRow.organization_id ?? null });
+  Gov.authorizeCreate(db, "action", body, actor);
+  Gov.assertOwnerEligible(db, tenant, issueRow.organization_id, body.owner_user_id === undefined ? null : toIntOrNull(body.owner_user_id));
   const input = normalizeActionInput(db, tenant, issueRow, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || actionRef(shortId());
@@ -967,6 +1020,10 @@ export function createCorrectiveAction(db, tenantId, body = {}, actor = null, ip
 export async function createCorrectiveActionAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const issueRow = await requireIssueRowAsync(db, tenant, body.quality_issue_id ?? body.quality_issue_ref ?? body.issue_ref);
+  Gov.assertInitialStatus("action", body);
+  body = Gov.withoutServerFields("action", { ...body, organization_id: issueRow.organization_id ?? null });
+  await Gov.authorizeCreateAsync(db, "action", body, actor);
+  await Gov.assertOwnerEligibleAsync(db, tenant, issueRow.organization_id, body.owner_user_id === undefined ? null : toIntOrNull(body.owner_user_id));
   const input = normalizeActionInput(db, tenant, issueRow, body);
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || actionRef(shortId());
@@ -1018,6 +1075,12 @@ export async function createCorrectiveActionAsync(db, tenantId, body = {}, actor
 export function updateCorrectiveAction(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = requireActionRow(db, tenant, ref);
+  const move = Gov.statusMoveRequest("action", row, body);
+  if (move) return publicAction(Gov.transitionRow(db, "action", row, move.name, Gov.inputFrom(body), actor, ip));
+  Gov.guardPlainEdit(db, "action", row, actor, ip);
+  body = Gov.withoutServerFields("action", body);
+  delete body.organization_id;
+  if (body.owner_user_id !== undefined) Gov.assertOwnerEligible(db, tenant, row.organization_id, toIntOrNull(body.owner_user_id));
   assertVersion(row, body.version ?? body.expected_version, actionConflict);
   const issueRow = requireIssueRow(db, tenant, row.quality_issue_id);
   const input = normalizeActionInput(db, tenant, issueRow, body, row);
@@ -1038,6 +1101,12 @@ export function updateCorrectiveAction(db, tenantId, ref, body = {}, actor = nul
 export async function updateCorrectiveActionAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireActionRowAsync(db, tenant, ref);
+  const move = Gov.statusMoveRequest("action", row, body);
+  if (move) return publicAction(await Gov.transitionRowAsync(db, "action", row, move.name, Gov.inputFrom(body), actor, ip));
+  await Gov.guardPlainEditAsync(db, "action", row, actor, ip);
+  body = Gov.withoutServerFields("action", body);
+  delete body.organization_id;
+  if (body.owner_user_id !== undefined) await Gov.assertOwnerEligibleAsync(db, tenant, row.organization_id, toIntOrNull(body.owner_user_id));
   assertVersion(row, body.version ?? body.expected_version, actionConflict);
   const issueRow = await requireIssueRowAsync(db, tenant, row.quality_issue_id);
   const input = normalizeActionInput(db, tenant, issueRow, body, row);
