@@ -1,4 +1,4 @@
-"""INC-04: knowledge source/document deletion is authorized, tenant-scoped, permanent and audited."""
+"""INC-04: knowledge source/document deletion is authorized, tenant-scoped, permanent, audited."""
 
 from __future__ import annotations
 
@@ -52,7 +52,11 @@ def _seed(client: TestClient, code: str = "ops") -> tuple[dict[str, Any], dict[s
     ).json()
     response = client.post(
         f"/api/v1/ai/knowledge/sources/{source['id']}/ingest",
-        json={"documents": [{"external_id": "pump", "title": "Pump guide", "text": "Pump lubrication."}]},
+        json={
+            "documents": [
+                {"external_id": "pump", "title": "Pump guide", "text": "Pump lubrication."}
+            ]
+        },
     )
     assert response.status_code == 202, response.text
     documents = client.get(f"/api/v1/ai/knowledge/sources/{source['id']}/documents").json()["items"]

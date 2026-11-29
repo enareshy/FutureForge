@@ -32,7 +32,9 @@ _SENSITIVE_DETAIL_KEYS = frozenset(
     }
 )
 _GENERIC_5XX_MESSAGES = {
-    "configuration_error": "The service is not set up to handle this request. Contact your administrator.",
+    "configuration_error": (
+        "The service is not set up to handle this request. Contact your administrator."
+    ),
 }
 
 

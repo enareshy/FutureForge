@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
   search: {
-    global: vi.fn(), saved: vi.fn(), history: vi.fn(), exports: vi.fn(), meta: vi.fn(), suggest: vi.fn(),
+    global: vi.fn(), saved: vi.fn(), history: vi.fn(), exports: vi.fn(), meta: vi.fn(), suggestions: vi.fn(),
   },
 }));
 vi.mock("../aiApi.js", async (importActual) => {
@@ -47,7 +47,7 @@ describe("Search first-use state", () => {
     search.history.mockResolvedValue({ items: [] });
     search.exports.mockResolvedValue({ items: [] });
     search.meta.mockResolvedValue({});
-    search.suggest.mockResolvedValue({ items: [] });
+    search.suggestions.mockResolvedValue({ items: [] });
   });
 
   it("before any search it invites one, and is distinct from 'no results'", () => {

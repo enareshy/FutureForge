@@ -93,7 +93,7 @@ def _seed_standard(client: TestClient) -> dict[str, dict[str, Any]]:
     help_source = _source(
         client,
         "help",
-        [_doc("help-pump", "To request pump lubrication access, open a ticket in the Help Centre.")],
+        [_doc("help-pump", "To request pump lubrication access, open a ticket in the Help Centre")],
     )
     ops_source = _source(
         client,
@@ -235,7 +235,7 @@ def test_document_level_acl_inside_the_help_source_is_still_enforced(repository)
             admin,
             "help",
             [
-                _doc("help-public", "Pump lubrication access is requested through the Help Centre."),
+                _doc("help-public", "Pump lubrication access is requested via the Help Centre."),
                 _doc(
                     "help-secret",
                     "Pump lubrication access override codes are listed here.",

@@ -116,6 +116,9 @@ export default function SearchPage() {
     loadExports();
   }, [loadSaved, loadHistory, loadExports]);
 
+  // A pending suggestion request must not outlive the page: it would call the API and set state after unmount.
+  useEffect(() => () => clearTimeout(suggestTimer.current), []);
+
   function onSuggest(value) {
     setText(value);
     criteria.current.text = value;

@@ -216,6 +216,17 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      - name: Mark this throwaway server as a FutureForge test environment
+        # server/db-guard.js refuses destructive test-database operations unless the maintenance database carries
+        # this marker (see docs/INC-18B.3C.2_POSTGRES_TEST_ENVIRONMENT_HANDOVER.md). The CI Postgres service is
+        # created fresh for each job, so it is safe to identify it as a test server.
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS futureforge_guard;
+          CREATE TABLE IF NOT EXISTS futureforge_guard.environment_identity (environment_name TEXT NOT NULL);
+          DELETE FROM futureforge_guard.environment_identity;
+          INSERT INTO futureforge_guard.environment_identity VALUES ('futureforge_test');
+          SQL
       - name: Run shard (serial)
         run: |
           set -euo pipefail
