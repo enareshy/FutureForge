@@ -9,12 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from ai_api.api.deps import get_principal
 from ai_api.api.v1.routes.sync import get_sync_service
 from ai_api.application.services.sync_service import SyncService
 from ai_api.config.settings import get_settings
 from ai_api.infrastructure.sync import InMemorySyncInbox
 from ai_api.infrastructure.sync.postgres_inbox import parse_occurred_at
 from ai_api.main import create_app
+from ai_api.security.policies import Principal
 from ai_api.security.sync_signature import SIGNATURE_HEADER, SignatureError, sign, verify
 
 SECRET = "unit-test-secret"
@@ -232,3 +234,30 @@ async def test_unknown_fields_are_ignored_not_stored(inbox: InMemorySyncInbox) -
 def test_occurred_at_parses_to_an_aware_datetime(value: str | None, expected: str | None) -> None:
     parsed = parse_occurred_at(value)
     assert (parsed.isoformat() if parsed else None) == expected
+
+
+def _status_client(inbox: InMemorySyncInbox, permissions: frozenset[str]) -> TestClient:
+    client = _enabled(inbox)
+    principal = Principal(user_id="u", username="u", tenant_id=7, permissions=permissions)
+    _APP.dependency_overrides[get_principal] = lambda: principal
+    return client
+
+
+async def test_status_reports_the_callers_tenant_backlog(inbox: InMemorySyncInbox) -> None:
+    client = _status_client(inbox, frozenset({"*:*"}))
+    try:
+        _post(client, _event(event_ref="S-1"))
+        _post(client, _event(event_ref="S-2"))
+        _post(client, _event(event_ref="S-3", tenant_id=8))  # another tenant: not counted
+        body = client.get("/api/v1/ai/sync/status").json()
+    finally:
+        _APP.dependency_overrides.pop(get_principal, None)
+    assert body == {"counts": {"received": 2}, "pending": 2, "failed": 0}
+
+
+def test_status_requires_a_read_capability(inbox: InMemorySyncInbox) -> None:
+    client = _status_client(inbox, frozenset())
+    try:
+        assert client.get("/api/v1/ai/sync/status").status_code == 403
+    finally:
+        _APP.dependency_overrides.pop(get_principal, None)

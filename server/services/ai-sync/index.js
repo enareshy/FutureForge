@@ -8,6 +8,7 @@ import { createSubscription, getSubscriptionRow } from "../events/subscriptions.
 import { log } from "../events/hooks.js";
 import { readAiSyncConfig } from "./config.js";
 import { forwardEvent } from "./forward.js";
+import { snapshotFor } from "./snapshots.js";
 
 export const HANDLER_CODE = "ai.forward";
 
@@ -27,10 +28,15 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   "QualityInspectionStatusChanged", "CorrectiveActionChanged",
 ]);
 
-export async function aiForwardHandler({ event, payload }, { config = readAiSyncConfig(), forward = forwardEvent } = {}) {
+export async function aiForwardHandler(
+  { db, event, payload },
+  { config = readAiSyncConfig(), forward = forwardEvent, snapshot = snapshotFor } = {}
+) {
   if (!config.enabled) return { skipped: true, reason: "ai sync disabled" };
   if (event.tenant_id == null) return { skipped: true, reason: "event has no tenant" };
-  return forward(event, payload, config);
+  // A missing snapshot is not an error (object deleted since, or an event type with no mapping yet):
+  // the AI side records the event and skips it with a reason.
+  return forward(event, payload, config, { snapshot: snapshot(db, event, payload) });
 }
 
 export function registerAiSyncHandler() {

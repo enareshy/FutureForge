@@ -20,7 +20,7 @@ function boundedPayload(payload) {
   return { _truncated: true, _original_bytes: bytes };
 }
 
-export function buildSyncEvent(event, payload) {
+export function buildSyncEvent(event, payload, snapshot = null) {
   return {
     event_ref: String(event.event_ref),
     event_type: String(event.event_type_code),
@@ -34,6 +34,7 @@ export function buildSyncEvent(event, payload) {
     occurred_at: isoUtc(event.occurred_at),
     correlation_id: event.correlation_id || null,
     payload: boundedPayload(payload),
+    snapshot: snapshot && typeof snapshot === "object" ? boundedPayload(snapshot) : null,
   };
 }
 
@@ -52,11 +53,16 @@ function classifyStatus(status) {
   return ["external_system", "remote_rejected"];
 }
 
-export async function forwardEvent(event, payload, config, { fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export async function forwardEvent(
+  event,
+  payload,
+  config,
+  { snapshot = null, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}
+) {
   if (!config.url || !config.secret) {
     throw failure("AI sync is enabled but AI_SYNC_URL or AI_SYNC_SECRET is not set", "configuration", "missing_configuration");
   }
-  const wire = buildSyncEvent(event, payload);
+  const wire = buildSyncEvent(event, payload, snapshot);
   const body = JSON.stringify(wire);
   const timestamp = Math.floor(now() / 1000);
   let response;

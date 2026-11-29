@@ -22,6 +22,13 @@ def parse_occurred_at(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+_CLAIM_COLUMNS = (
+    "id, tenant_id, event_ref, event_type, event_version, source_module, object_type, "
+    "object_id, object_revision, sequence_number, occurred_at, correlation_id, payload, "
+    "snapshot, attempts"
+)
+
+
 class PostgresSyncInbox:
     """`ai.sync_inbox`: tenant-scoped (RLS) and idempotent on ``(tenant_id, event_ref)``."""
 
@@ -34,9 +41,9 @@ class PostgresSyncInbox:
             INSERT INTO ai.sync_inbox
                 (tenant_id, event_ref, event_type, event_version, source_module,
                  object_type, object_id, object_revision, sequence_number,
-                 occurred_at, correlation_id, payload)
+                 occurred_at, correlation_id, payload, snapshot)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                    COALESCE($10, now()), $11, $12)
+                    COALESCE($10, now()), $11, $12, $13)
             ON CONFLICT (tenant_id, event_ref) DO NOTHING
             RETURNING id
             """,
@@ -52,6 +59,7 @@ class PostgresSyncInbox:
             parse_occurred_at(event.get("occurred_at")),
             event.get("correlation_id"),
             event.get("payload") or {},
+            event.get("snapshot"),
         )
         return row is not None
 
@@ -60,3 +68,70 @@ class PostgresSyncInbox:
             "SELECT count(*) FROM ai.sync_inbox WHERE tenant_id = $1", tenant_id
         )
         return int(value or 0)
+
+    async def claim(self, limit: int, lease_seconds: float) -> list[dict[str, Any]]:
+        """Lease up to ``limit`` pending rows across tenants. Call inside ``system_scope()``.
+
+        A row is eligible when ``received`` or when its ``processing`` lease has expired (the
+        claiming worker died). ``FOR UPDATE SKIP LOCKED`` keeps concurrent workers apart.
+        """
+
+        rows = await self._db.fetch(
+            f"""
+            UPDATE ai.sync_inbox
+               SET status = 'processing', claimed_at = now(), attempts = attempts + 1
+             WHERE id IN (
+                   SELECT id FROM ai.sync_inbox
+                    WHERE status = 'received'
+                       OR (status = 'processing'
+                           AND claimed_at < now() - make_interval(secs => $2))
+                    ORDER BY id
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT $1)
+            RETURNING {_CLAIM_COLUMNS}
+            """,
+            limit,
+            float(lease_seconds),
+        )
+        return sorted(rows, key=lambda row: row["id"])
+
+    async def finish(
+        self, tenant_id: int, row_id: int, status: str, error: str | None = None
+    ) -> None:
+        await self._db.execute(
+            """
+            UPDATE ai.sync_inbox
+               SET status = $3, last_error = $4, claimed_at = NULL,
+                   processed_at = CASE WHEN $3 IN ('projected', 'skipped', 'failed')
+                                       THEN now() ELSE processed_at END
+             WHERE tenant_id = $1 AND id = $2
+            """,
+            tenant_id,
+            row_id,
+            status,
+            error[:500] if error else None,
+        )
+
+    async def has_newer_projected(
+        self, tenant_id: int, object_type: str, object_id: str, row_id: int
+    ) -> bool:
+        value = await self._db.fetchval(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM ai.sync_inbox
+               WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3
+                 AND status = 'projected' AND id > $4)
+            """,
+            tenant_id,
+            object_type,
+            object_id,
+            row_id,
+        )
+        return bool(value)
+
+    async def status_counts(self, tenant_id: int) -> dict[str, int]:
+        rows = await self._db.fetch(
+            "SELECT status, count(*) AS n FROM ai.sync_inbox WHERE tenant_id = $1 GROUP BY status",
+            tenant_id,
+        )
+        return {row["status"]: int(row["n"]) for row in rows}

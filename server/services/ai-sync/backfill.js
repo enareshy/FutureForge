@@ -1,0 +1,98 @@
+// Initial / repair backfill: sends the current PDM items and revisions of a tenant to the AI platform
+// through the same signed endpoint as live events, so the AI copy can be built (or rebuilt) without
+// waiting for every object to change.
+//
+// Safe to re-run: each synthetic event has a deterministic `event_ref` (tenant, object, version), so the
+// AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
+// Items are sent before revisions so the AI projects parents first.
+import { queryAll } from "../../db.js";
+import { forwardEvent } from "./forward.js";
+import { itemSnapshot, revisionSnapshot } from "./snapshots.js";
+
+const MAX_CONSECUTIVE_FAILURES = 5; // the AI platform is probably down; stop instead of grinding through everything
+
+function readPage(db, table, tenantId, afterId, limit) {
+  return queryAll(db, `SELECT * FROM ${table} WHERE tenant_id = ? AND id > ? ORDER BY id LIMIT ?`, [
+    Number(tenantId),
+    Number(afterId),
+    Number(limit),
+  ]);
+}
+
+function syntheticEvent({ tenantId, kind, row, eventType, objectType }) {
+  return {
+    event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${row.version ?? 1}`,
+    event_type_code: eventType,
+    event_version: 1,
+    tenant_id: tenantId,
+    source_module: "pdm",
+    source_object_type: objectType,
+    source_object_id: row.id,
+    occurred_at: row.updated_at || row.created_at || null,
+    correlation_id: "ai-sync-backfill",
+  };
+}
+
+// `send(event, snapshot)` defaults to the real signed POST; tests inject a fake. `read` is injectable too.
+export async function backfillTenant(
+  db,
+  tenantId,
+  { config, pageSize = 200, dryRun = false, send, read = readPage, onProgress = () => {} } = {}
+) {
+  const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
+  const summary = { items: 0, revisions: 0, sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [] };
+  let consecutiveFailures = 0;
+
+  async function push(event, snapshot, counter) {
+    summary[counter] += 1;
+    if (dryRun) return true;
+    try {
+      const result = await deliver(event, snapshot);
+      summary.sent += 1;
+      if (result?.duplicate) summary.duplicates += 1;
+      consecutiveFailures = 0;
+      return true;
+    } catch (error) {
+      summary.failed += 1;
+      consecutiveFailures += 1;
+      if (summary.errors.length < 10) summary.errors.push(`${event.event_ref}: ${error.message}`);
+      if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) summary.aborted = true;
+      return !summary.aborted;
+    }
+  }
+
+  const items = new Map(); // id -> row, so revisions can name their item without a second query per row
+  let afterId = 0;
+  for (;;) {
+    const page = read(db, "pdm_items", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      items.set(row.id, row);
+      const event = syntheticEvent({ tenantId, kind: "item", row, eventType: "PdmItemUpdated", objectType: "pdm_item" });
+      if (!(await push(event, itemSnapshot(row), "items"))) return summary;
+      afterId = row.id;
+    }
+    onProgress({ ...summary });
+  }
+
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "pdm_item_revisions", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const item = items.get(row.item_id);
+      if (!item) continue; // orphaned revision: nothing sensible to project
+      const event = syntheticEvent({
+        tenantId,
+        kind: "revision",
+        row,
+        eventType: "PdmRevisionRevised",
+        objectType: "pdm_item_revision",
+      });
+      if (!(await push(event, revisionSnapshot(row, item), "revisions"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+  return summary;
+}

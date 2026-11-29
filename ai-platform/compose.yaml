@@ -433,6 +433,22 @@ services:
       start_period: 30s
     stop_grace_period: 300s
 
+  # Applies events received from the enterprise backend (ai.sync_inbox) to the product/graph tables.
+  # Run exactly ONE replica: per-object ordering relies on a single projector (docs/AI_SYNC_DESIGN.md).
+  sync-projector:
+    <<: *worker-common
+    command:
+      ["python", "-m", "ai_api.workers.sync_projector", "--watch", "--metrics-port", "9100"]
+    ports:
+      - "127.0.0.1:${SYNC_PROJECTOR_METRICS_PORT:-9105}:9100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 60s
+
   agent:
     <<: *worker-common
     command:

@@ -243,7 +243,7 @@ export function deleteItem(db, tenantId, ref, actor = null, ip = null) {
   bumpEpoch(tenant);
   invalidate(tenant);
   recordChange(db, { tenantId: tenant, entityType: "ITEM", entityId: row.id, entityRef: row.item_ref, action: "DELETED", version: row.version, status: row.status, before, actor, ip });
-  publishPdmEvent(db, { eventType: pdmEventCode("ITEM_DELETED"), objectType: "pdm_item", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { item_ref: row.item_ref } }, actor);
+  publishPdmEvent(db, { eventType: pdmEventCode("ITEM_DELETED"), objectType: "pdm_item", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { item_ref: row.item_ref, item_number: row.item_number, item_type: row.item_type } }, actor);
   return { deleted: true, id: row.id, item_ref: row.item_ref };
 }
 
@@ -473,6 +473,6 @@ export async function deleteItemAsync(db, tenantId, ref, actor = null, ip = null
   bumpEpoch(tenant);
   invalidate(tenant);
   await recordChangeAsync(db, { tenantId: tenant, entityType: "ITEM", entityId: row.id, entityRef: row.item_ref, action: "DELETED", version: row.version, status: row.status, before, actor, ip });
-  await publishPdmEventAsync(db, { eventType: pdmEventCode("ITEM_DELETED"), objectType: "pdm_item", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { item_ref: row.item_ref } }, actor);
+  await publishPdmEventAsync(db, { eventType: pdmEventCode("ITEM_DELETED"), objectType: "pdm_item", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { item_ref: row.item_ref, item_number: row.item_number, item_type: row.item_type } }, actor);
   return { deleted: true, id: row.id, item_ref: row.item_ref };
 }

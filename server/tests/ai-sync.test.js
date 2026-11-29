@@ -11,6 +11,8 @@ import {
   subscriptionCode,
 } from "../services/ai-sync/index.js";
 import { getHandler } from "../services/events/handlers.js";
+import { itemSnapshot, revisionSnapshot, snapshotFor } from "../services/ai-sync/snapshots.js";
+import { backfillTenant } from "../services/ai-sync/backfill.js";
 
 const CONFIG = { enabled: true, url: "http://ai.test/api/v1/ai/sync/events", secret: "unit-test-secret", timeoutMs: 1000 };
 const EVENT = {
@@ -174,4 +176,95 @@ test("subscription codes are valid event-framework codes and unique per tenant a
   }
   assert.equal(codes.size, 2 * AI_SYNC_EVENT_TYPES.length);
   assert.equal(new Set(AI_SYNC_EVENT_TYPES).size, AI_SYNC_EVENT_TYPES.length, "no duplicate event types");
+});
+
+// ── PR 2: snapshots and backfill ────────────────────────────────────────────
+
+const ITEM_ROW = { id: 11, item_ref: "ITM-11", item_number: "PT-100", name: "Pump housing", description: "", item_type: "PART", status: "RELEASED", version: 3, updated_at: "2026-11-01 08:00:00", metadata_json: "{\"secret\":1}", owner_user_id: 5 };
+const REVISION_ROW = { id: 21, item_id: 11, revision_ref: "REV-21", revision_number: "A", status: "RELEASED", valid_from: null, valid_to: null, version: 2, updated_at: "2026-11-02 08:00:00", attributes_json: "{}" };
+
+test("item and revision snapshots expose only the allowlisted fields", () => {
+  const item = itemSnapshot(ITEM_ROW);
+  assert.deepEqual(Object.keys(item).sort(), ["description", "id", "item_number", "item_ref", "item_type", "name", "status", "updated_at", "version"]);
+  assert.ok(!("metadata_json" in item) && !("owner_user_id" in item));
+  const revision = revisionSnapshot(REVISION_ROW, ITEM_ROW);
+  assert.equal(revision.item_number, "PT-100");
+  assert.equal(revision.revision_number, "A");
+  assert.ok(!("attributes_json" in revision));
+});
+
+test("snapshotFor builds the delete snapshot from the event payload and ignores unmapped event types", () => {
+  const event = { event_type_code: "PdmItemDeleted", tenant_id: 7, source_object_id: 11 };
+  assert.deepEqual(snapshotFor(null, event, { item_ref: "ITM-11", item_number: "PT-100", item_type: "PART" }), {
+    deleted: true, item_ref: "ITM-11", item_number: "PT-100", item_type: "PART",
+  });
+  assert.equal(snapshotFor(null, event, { item_ref: "ITM-11" }), null, "old-style delete payload has nothing to archive by");
+  assert.equal(snapshotFor(null, { event_type_code: "BomCreated", tenant_id: 7 }, {}), null);
+});
+
+test("the handler attaches the snapshot to the forwarded event", async () => {
+  let captured;
+  await aiForwardHandler(
+    { db: "DB", event: EVENT, payload: { a: 1 } },
+    { config: CONFIG, snapshot: (db, event) => ({ seen: [db, event.event_ref] }), forward: async (event, payload, config, options) => (captured = options) }
+  );
+  assert.deepEqual(captured, { snapshot: { seen: ["DB", "EVT-1"] } });
+  assert.deepEqual(buildSyncEvent(EVENT, {}, { x: 1 }).snapshot, { x: 1 });
+  assert.equal(buildSyncEvent(EVENT, {}).snapshot, null);
+});
+
+function fakeRead(tables) {
+  return (db, table, tenantId, afterId, limit) =>
+    tables[table].filter((row) => row.tenant_id === tenantId && row.id > afterId).slice(0, limit);
+}
+
+test("backfill sends items before revisions with deterministic refs, paged", async () => {
+  const tables = {
+    pdm_items: [1, 2, 3].map((id) => ({ ...ITEM_ROW, id, tenant_id: 7, item_number: `PT-${id}` })),
+    pdm_item_revisions: [{ ...REVISION_ROW, id: 21, item_id: 2, tenant_id: 7 }, { ...REVISION_ROW, id: 22, item_id: 999, tenant_id: 7 }],
+  };
+  const sent = [];
+  const summary = await backfillTenant(null, 7, {
+    pageSize: 2,
+    read: fakeRead(tables),
+    send: async (event, snapshot) => (sent.push([event.event_ref, event.event_type_code, snapshot.item_number]), { duplicate: event.event_ref.endsWith(":3:v3") }),
+  });
+  assert.deepEqual(sent.map((s) => s[0]), [
+    "backfill:7:item:1:v3", "backfill:7:item:2:v3", "backfill:7:item:3:v3", "backfill:7:revision:21:v2",
+  ]);
+  assert.deepEqual(sent.map((s) => s[1]), ["PdmItemUpdated", "PdmItemUpdated", "PdmItemUpdated", "PdmRevisionRevised"]);
+  assert.equal(summary.items, 3);
+  assert.equal(summary.revisions, 1, "the orphaned revision is not sent");
+  assert.equal(summary.sent, 4);
+  assert.equal(summary.duplicates, 1);
+  assert.equal(summary.failed, 0);
+});
+
+test("backfill is tenant-scoped and a dry run sends nothing", async () => {
+  const tables = {
+    pdm_items: [{ ...ITEM_ROW, id: 1, tenant_id: 7 }, { ...ITEM_ROW, id: 2, tenant_id: 8 }],
+    pdm_item_revisions: [],
+  };
+  const summary = await backfillTenant(null, 7, { dryRun: true, read: fakeRead(tables), send: async () => assert.fail("must not send") });
+  assert.equal(summary.items, 1);
+  assert.equal(summary.sent, 0);
+});
+
+test("backfill aborts after repeated failures instead of grinding through everything", async () => {
+  const tables = { pdm_items: Array.from({ length: 20 }, (_, i) => ({ ...ITEM_ROW, id: i + 1, tenant_id: 7 })), pdm_item_revisions: [] };
+  let calls = 0;
+  const summary = await backfillTenant(null, 7, { read: fakeRead(tables), send: async () => { calls += 1; throw new Error("AI down"); } });
+  assert.equal(summary.aborted, true);
+  assert.equal(calls, 5);
+  assert.equal(summary.failed, 5);
+  assert.match(summary.errors[0], /AI down/);
+});
+
+test("backfill keeps going after an isolated failure", async () => {
+  const tables = { pdm_items: [1, 2, 3].map((id) => ({ ...ITEM_ROW, id, tenant_id: 7 })), pdm_item_revisions: [] };
+  const summary = await backfillTenant(null, 7, {
+    read: fakeRead(tables),
+    send: async (event) => { if (event.source_object_id === 2) throw new Error("boom"); return {}; },
+  });
+  assert.deepEqual([summary.sent, summary.failed, summary.aborted], [2, 1, false]);
 });

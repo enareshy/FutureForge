@@ -8,7 +8,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from pydantic import ValidationError as PydanticValidationError
 
-from ai_api.api.deps import SettingsDep
+from ai_api.api.deps import PrincipalDep, SettingsDep, require_capability
+from ai_api.application.services.context import require_tenant
 from ai_api.application.services.sync_service import SyncService
 from ai_api.config.settings import get_settings
 from ai_api.domain.errors import (
@@ -18,6 +19,7 @@ from ai_api.domain.errors import (
 )
 from ai_api.infrastructure.sync import build_sync_inbox
 from ai_api.schemas.sync import SyncAck, SyncEventIn
+from ai_api.security.permissions import CAP_AUDIT_READ
 from ai_api.security.sync_signature import SIGNATURE_HEADER, SignatureError, verify
 from ai_api.telemetry.logging import get_logger
 
@@ -64,3 +66,16 @@ async def receive_event(
             details={"errors": [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]},
         ) from exc
     return await service.ingest(event)
+
+
+@router.get(
+    "/sync/status",
+    dependencies=[Depends(require_capability(CAP_AUDIT_READ))],
+)
+async def sync_status(
+    principal: PrincipalDep,
+    service: Annotated[SyncService, Depends(get_sync_service)],
+) -> dict[str, object]:
+    """Backlog of events received from the enterprise backend for the caller's tenant."""
+
+    return await service.status(require_tenant(principal))
