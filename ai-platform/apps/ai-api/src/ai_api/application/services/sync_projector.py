@@ -20,20 +20,36 @@ from typing import Any
 
 from ai_api.application.ports import AiRepository
 from ai_api.application.services.product_service import ProductService
+from ai_api.domain.product import normalise_item_key, normalise_key
 from ai_api.domain.sync_projection import (
+    BOM_EVENTS,
+    BOM_LINE_EVENTS,
+    BOM_LINE_REMOVED,
+    BOM_REVISION_EVENTS,
     ITEM_DELETED,
     ITEM_EVENTS,
     PROJECTED_EVENTS,
     REVISION_EVENTS,
     Deferred,
     Unprojectable,
+    bom_header_fields,
+    bom_line_fields,
+    bom_number_of,
+    bom_revision_fields,
+    bom_type_of,
     item_fields,
+    item_ref_of,
     item_type_of,
     revision_fields,
 )
 from ai_api.infrastructure.db.tenant_context import system_scope, tenant_scope
 from ai_api.infrastructure.sync import SyncInbox
-from ai_api.schemas.product import ProductItemCreate, ProductRevisionCreate
+from ai_api.schemas.product import (
+    BomHeaderCreate,
+    BomLineCreate,
+    ProductItemCreate,
+    ProductRevisionCreate,
+)
 from ai_api.security.policies import Principal
 from ai_api.telemetry.logging import get_logger
 
@@ -45,6 +61,8 @@ SYNC_PERMISSIONS = frozenset(
     {
         "iam.pdm.items:read",
         "iam.pdm.items:update",
+        "iam.bom.boms:read",
+        "iam.bom.boms:update",
         "iam.graph.entities:read",
         "iam.graph.entities:update",
     }
@@ -154,6 +172,16 @@ class SyncProjector:
             await self._archive_item(tenant_id, principal, snapshot)
         elif event_type in REVISION_EVENTS:
             await self._upsert_revision(tenant_id, principal, snapshot)
+        elif event_type in BOM_EVENTS:
+            await self._products.create_or_update_header(
+                principal, BomHeaderCreate(**bom_header_fields(snapshot))
+            )
+        elif event_type in BOM_REVISION_EVENTS:
+            await self._upsert_bom_revision(tenant_id, principal, snapshot)
+        elif event_type in BOM_LINE_EVENTS:
+            await self._upsert_bom_line(tenant_id, principal, snapshot)
+        elif event_type == BOM_LINE_REMOVED:
+            await self._remove_bom_line(tenant_id, principal, snapshot)
 
     async def _archive_item(
         self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
@@ -182,3 +210,78 @@ class SyncProjector:
         await self._products.create_or_update_revision(
             principal, int(item["id"]), ProductRevisionCreate(**revision_fields(snapshot))
         )
+
+    # --- BOM -----------------------------------------------------------------------------------
+    async def _item_id(self, tenant_id: int, item_type: str, item_number: str) -> int:
+        """AI id of a projected item, or ``Deferred`` while the item has not arrived yet."""
+
+        key = normalise_item_key(item_number)
+        item = await self._repository.get_product_item_by_key(tenant_id, item_type, key)
+        if item is None:
+            raise Deferred(f"item {key} is not projected yet")
+        return int(item["id"])
+
+    async def _upsert_bom_revision(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        """A BOM revision is the structure revision of its root item (label = revision number)."""
+
+        fields = bom_revision_fields(snapshot)
+        root = snapshot.get("root_item")
+        if not root:
+            raise Unprojectable("BOM revision has no root item")
+        item_type, item_number = item_ref_of(root, role="root item")
+        item_id = await self._item_id(tenant_id, item_type, item_number)
+        await self._products.create_or_update_revision(
+            principal, item_id, ProductRevisionCreate(**fields)
+        )
+
+    async def _bom_header_id(self, tenant_id: int, snapshot: dict[str, Any]) -> int:
+        header = await self._repository.get_bom_header_by_key(
+            tenant_id, bom_type_of(snapshot), normalise_key(bom_number_of(snapshot))
+        )
+        if header is None:
+            raise Deferred(f"BOM {bom_number_of(snapshot)} is not projected yet")
+        return int(header["id"])
+
+    async def _upsert_bom_line(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = bom_line_fields(snapshot)
+        header_id = await self._bom_header_id(tenant_id, snapshot)
+        parent_id = await self._item_id(tenant_id, *mapped["parent"])
+        child_id = await self._item_id(tenant_id, *mapped["child"])
+        parent_revision = await self._products.create_or_update_revision(
+            principal,
+            parent_id,
+            ProductRevisionCreate(
+                revision=mapped["revision"], lifecycle_status=mapped["revision_lifecycle"]
+            ),
+        )
+        await self._products.create_line(
+            principal,
+            header_id,
+            BomLineCreate(
+                parent_revision_id=int(parent_revision["id"]),
+                child_item_id=child_id,
+                **mapped["line"],
+            ),
+        )
+
+    async def _remove_bom_line(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        if not snapshot.get("removed"):
+            raise Unprojectable("removal event has no removal snapshot")
+        header = await self._repository.get_bom_header_by_key(
+            tenant_id, bom_type_of(snapshot), normalise_key(bom_number_of(snapshot))
+        )
+        line_ref = str(snapshot.get("line_ref") or "").strip()
+        if header is None or not line_ref:
+            raise Unprojectable("line was never projected")
+        line = await self._repository.get_bom_line_by_key(
+            tenant_id, int(header["id"]), normalise_key(line_ref)
+        )
+        if line is None:
+            raise Unprojectable("line was never projected")
+        await self._products.delete_line(principal, int(line["id"]))

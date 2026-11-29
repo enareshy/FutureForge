@@ -11,7 +11,7 @@ import {
   subscriptionCode,
 } from "../services/ai-sync/index.js";
 import { getHandler } from "../services/events/handlers.js";
-import { itemSnapshot, revisionSnapshot, snapshotFor } from "../services/ai-sync/snapshots.js";
+import { bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, itemSnapshot, revisionSnapshot, snapshotFor } from "../services/ai-sync/snapshots.js";
 import { backfillTenant } from "../services/ai-sync/backfill.js";
 
 const CONFIG = { enabled: true, url: "http://ai.test/api/v1/ai/sync/events", secret: "unit-test-secret", timeoutMs: 1000 };
@@ -199,7 +199,7 @@ test("snapshotFor builds the delete snapshot from the event payload and ignores 
     deleted: true, item_ref: "ITM-11", item_number: "PT-100", item_type: "PART",
   });
   assert.equal(snapshotFor(null, event, { item_ref: "ITM-11" }), null, "old-style delete payload has nothing to archive by");
-  assert.equal(snapshotFor(null, { event_type_code: "BomCreated", tenant_id: 7 }, {}), null);
+  assert.equal(snapshotFor(null, { event_type_code: "ChangeOrderApproved", tenant_id: 7 }, {}), null);
 });
 
 test("the handler attaches the snapshot to the forwarded event", async () => {
@@ -215,7 +215,7 @@ test("the handler attaches the snapshot to the forwarded event", async () => {
 
 function fakeRead(tables) {
   return (db, table, tenantId, afterId, limit) =>
-    tables[table].filter((row) => row.tenant_id === tenantId && row.id > afterId).slice(0, limit);
+    (tables[table] || []).filter((row) => row.tenant_id === tenantId && row.id > afterId).slice(0, limit);
 }
 
 test("backfill sends items before revisions with deterministic refs, paged", async () => {
@@ -267,4 +267,57 @@ test("backfill keeps going after an isolated failure", async () => {
     send: async (event) => { if (event.source_object_id === 2) throw new Error("boom"); return {}; },
   });
   assert.deepEqual([summary.sent, summary.failed, summary.aborted], [2, 1, false]);
+});
+
+// ── PR 3: BOM ───────────────────────────────────────────────────────────────────────────────────
+
+const BOM_ROW = { id: 5, bom_ref: "BOM-5", bom_number: "EBOM-PUMP", name: "Pump", description: "", bom_type: "EBOM", status: "RELEASED", version: 2, updated_at: "2026-11-03 09:00:00", metadata_json: "{}" };
+const BOM_REV_ROW = { id: 6, bom_id: 5, tenant_id: 7, revision_ref: "BR-6", revision_number: "A1", status: "RELEASED", valid_from: null, valid_to: null, object_id: 900, version: 1, updated_at: "2026-11-03 09:05:00" };
+const BOM_LINE_ROW = { id: 31, tenant_id: 7, bom_revision_id: 6, line_ref: "LN-31", parent_object_id: null, child_object_id: "901", quantity: 2, uom: "EA", find_number: "10", sequence: 10, usage: "DESIGN", optional: 0, line_status: "ACTIVE", version: 4, updated_at: "2026-11-03 09:10:00", notes: "secret", attributes_json: "{}" };
+
+test("BOM snapshots expose only allowlisted fields and name their revision context", () => {
+  const header = bomSnapshot(BOM_ROW);
+  assert.deepEqual(Object.keys(header).sort(), ["bom_number", "bom_ref", "bom_type", "description", "id", "name", "status", "updated_at", "version"]);
+  const revision = bomRevisionSnapshot(BOM_REV_ROW, BOM_ROW, { item_number: "PUMP-ASM", item_type: "ASSEMBLY" });
+  assert.deepEqual([revision.bom_number, revision.revision_number, revision.root_item.item_number], ["EBOM-PUMP", "A1", "PUMP-ASM"]);
+  const line = bomLineSnapshot(BOM_LINE_ROW, BOM_REV_ROW, BOM_ROW, { rootItem: { item_number: "PUMP-ASM", item_type: "ASSEMBLY" }, parent: null, child: { item_number: "HOUSING", item_type: "PART" } });
+  assert.equal(line.child_item.item_number, "HOUSING");
+  assert.equal(line.parent_item, null, "no parent => hangs off the revision's root item");
+  assert.equal(line.revision_number, "A1");
+  assert.equal(line.optional, false);
+  assert.ok(!("notes" in line) && !("attributes_json" in line));
+});
+
+test("an unresolvable child stays null in the snapshot (the AI side skips it; nothing is invented)", () => {
+  const line = bomLineSnapshot(BOM_LINE_ROW, BOM_REV_ROW, BOM_ROW, { rootItem: null, parent: null, child: null });
+  assert.equal(line.child_item, null);
+  assert.equal(line.child_ref, "901");
+});
+
+test("backfill sends BOM headers, revisions and lines after the PDM data, resolving references once", async () => {
+  const tables = {
+    pdm_items: [{ ...ITEM_ROW, id: 1, tenant_id: 7 }],
+    bom_headers: [{ ...BOM_ROW, tenant_id: 7 }],
+    bom_revisions: [{ ...BOM_REV_ROW }, { ...BOM_REV_ROW, id: 7, bom_id: 404 }],
+    bom_lines: [
+      { ...BOM_LINE_ROW },
+      { ...BOM_LINE_ROW, id: 32, line_ref: "LN-32", child_object_id: "902" },
+      { ...BOM_LINE_ROW, id: 33, line_ref: "LN-33", bom_revision_id: 999 },
+    ],
+  };
+  const resolved = [];
+  const sent = [];
+  const summary = await backfillTenant(null, 7, {
+    read: fakeRead(tables),
+    resolveItem: (ref) => (resolved.push(String(ref)), { item_number: `ITEM-${ref}`, item_type: "PART" }),
+    send: async (event, snapshot) => (sent.push([event.event_ref, event.event_type_code, event.source_module, snapshot.child_item?.item_number ?? snapshot.root_item?.item_number ?? null]), {}),
+  });
+  assert.deepEqual(sent.map((s) => s[0]), [
+    "backfill:7:item:1:v3", "backfill:7:bom:5:v2", "backfill:7:bomrev:6:v1", "backfill:7:bomline:31:v4", "backfill:7:bomline:32:v4",
+  ]);
+  assert.deepEqual(sent.slice(1).map((s) => [s[1], s[2]]), [["BomUpdated", "bom"], ["BomRevisionRevised", "bom"], ["BomLineUpdated", "bom"], ["BomLineUpdated", "bom"]]);
+  assert.deepEqual([summary.boms, summary.bom_revisions, summary.bom_lines], [1, 1, 2], "orphan revision and orphan line are not sent");
+  assert.equal(sent[2][3], "ITEM-900", "root item resolved from the revision object");
+  assert.equal(sent[3][3], "ITEM-901");
+  assert.equal(resolved.filter((r) => r === "901").length, 1, "repeated references are resolved once");
 });

@@ -2,7 +2,7 @@
 //
 //   node scripts/ai-sync.js subscribe --tenant 1            create the event subscriptions for a tenant (idempotent)
 //   node scripts/ai-sync.js backfill  --tenant 1 [--dry-run] [--page-size 200]
-//                                                           send the tenant's current PDM items/revisions to the AI platform
+//                                                           send the tenant's current PDM items/revisions and BOMs to the AI platform
 //
 // Environment: the usual PG* / DATABASE_URL settings, plus for `backfill`
 //   AI_SYNC_ENABLED=true  AI_SYNC_URL=https://<ai-host>/api/v1/ai/sync/events  AI_SYNC_SECRET=<shared secret>
@@ -57,11 +57,12 @@ if (options.command === "subscribe") {
       config,
       pageSize: options.pageSize,
       dryRun: options.dryRun,
-      onProgress: (s) => process.stdout.write(`\r tenant ${tenantId}: ${s.items} items, ${s.revisions} revisions, ${s.failed} failed`),
+      onProgress: (s) => process.stdout.write(`\r tenant ${tenantId}: ${s.items} items, ${s.revisions} revisions, ${s.boms} boms, ${s.bom_revisions} bom revisions, ${s.bom_lines} bom lines, ${s.failed} failed`),
     });
     process.stdout.write("\n");
     console.log(
-      `tenant ${tenantId}${options.dryRun ? " (dry run)" : ""}: ${summary.items} items, ${summary.revisions} revisions; ` +
+      `tenant ${tenantId}${options.dryRun ? " (dry run)" : ""}: ${summary.items} items, ${summary.revisions} revisions, ` +
+        `${summary.boms} boms, ${summary.bom_revisions} bom revisions, ${summary.bom_lines} bom lines; ` +
         `sent ${summary.sent} (${summary.duplicates} already known), failed ${summary.failed}${summary.aborted ? " — ABORTED after repeated failures" : ""}`
     );
     for (const error of summary.errors) console.log(`  ${error}`);

@@ -5999,6 +5999,18 @@ class PostgresAiRepository:
             line_id,
         )
 
+    async def get_bom_line_by_key(
+        self, tenant_id: int, header_id: int, line_key: str
+    ) -> dict[str, Any] | None:
+        return await self._db.fetchrow(
+            f"SELECT {self._BOM_LINE_COLUMNS} FROM ai.bom_lines "
+            "WHERE tenant_id = $1 AND bom_header_id = $2 AND line_key = $3 "
+            "AND deleted_at IS NULL",
+            tenant_id,
+            header_id,
+            line_key,
+        )
+
     async def list_bom_lines(
         self,
         tenant_id: int,

@@ -4,10 +4,10 @@
 //
 // Safe to re-run: each synthetic event has a deterministic `event_ref` (tenant, object, version), so the
 // AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
-// Items are sent before revisions so the AI projects parents first.
+// Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, so the AI projects parents first.
 import { queryAll } from "../../db.js";
 import { forwardEvent } from "./forward.js";
-import { itemSnapshot, revisionSnapshot } from "./snapshots.js";
+import { bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot } from "./snapshots.js";
 
 const MAX_CONSECUTIVE_FAILURES = 5; // the AI platform is probably down; stop instead of grinding through everything
 
@@ -19,13 +19,13 @@ function readPage(db, table, tenantId, afterId, limit) {
   ]);
 }
 
-function syntheticEvent({ tenantId, kind, row, eventType, objectType }) {
+function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "pdm" }) {
   return {
     event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${row.version ?? 1}`,
     event_type_code: eventType,
     event_version: 1,
     tenant_id: tenantId,
-    source_module: "pdm",
+    source_module: module,
     source_object_type: objectType,
     source_object_id: row.id,
     occurred_at: row.updated_at || row.created_at || null,
@@ -37,10 +37,20 @@ function syntheticEvent({ tenantId, kind, row, eventType, objectType }) {
 export async function backfillTenant(
   db,
   tenantId,
-  { config, pageSize = 200, dryRun = false, send, read = readPage, onProgress = () => {} } = {}
+  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, onProgress = () => {} } = {}
 ) {
   const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
-  const summary = { items: 0, revisions: 0, sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [] };
+  const summary = {
+    items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0,
+    sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
+  };
+  const refCache = new Map(); // object/item references repeat heavily across lines
+  const resolve = (ref) => {
+    if (ref == null || ref === "") return null;
+    const key = String(ref);
+    if (!refCache.has(key)) refCache.set(key, (resolveItem || ((r) => resolveItemRef(db, tenantId, r)))(ref));
+    return refCache.get(key);
+  };
   let consecutiveFailures = 0;
 
   async function push(event, snapshot, counter) {
@@ -91,6 +101,57 @@ export async function backfillTenant(
         objectType: "pdm_item_revision",
       });
       if (!(await push(event, revisionSnapshot(row, item), "revisions"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  // BOM headers -> BOM revisions -> BOM lines.
+  const headers = new Map();
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "bom_headers", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      headers.set(row.id, row);
+      const event = syntheticEvent({ tenantId, kind: "bom", row, eventType: "BomUpdated", objectType: "bom", module: "bom" });
+      if (!(await push(event, bomSnapshot(row), "boms"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  const bomRevisions = new Map();
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "bom_revisions", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const header = headers.get(row.bom_id);
+      if (!header) continue;
+      const rootItem = resolve(row.object_id);
+      bomRevisions.set(row.id, { row, header, rootItem });
+      const event = syntheticEvent({ tenantId, kind: "bomrev", row, eventType: "BomRevisionRevised", objectType: "bom_revision", module: "bom" });
+      if (!(await push(event, bomRevisionSnapshot(row, header, rootItem), "bom_revisions"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "bom_lines", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const context = bomRevisions.get(row.bom_revision_id);
+      if (!context) continue;
+      const snapshot = bomLineSnapshot(row, context.row, context.header, {
+        rootItem: context.rootItem,
+        parent: resolve(row.parent_object_id),
+        child: resolve(row.child_object_id),
+      });
+      const event = syntheticEvent({ tenantId, kind: "bomline", row, eventType: "BomLineUpdated", objectType: "bom_line", module: "bom" });
+      if (!(await push(event, snapshot, "bom_lines"))) return summary;
     }
     onProgress({ ...summary });
   }
