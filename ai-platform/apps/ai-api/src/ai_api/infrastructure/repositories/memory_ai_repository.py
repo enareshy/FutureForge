@@ -4972,6 +4972,19 @@ class InMemoryAiRepository:
                 return dict(header)
         return None
 
+    async def get_bom_line_by_key(
+        self, tenant_id: int, header_id: int, line_key: str
+    ) -> dict[str, Any] | None:
+        for line in self._bom_lines:
+            if (
+                line["tenant_id"] == tenant_id
+                and line["bom_header_id"] == header_id
+                and line["line_key"] == line_key
+                and line.get("deleted_at") is None
+            ):
+                return dict(line)
+        return None
+
     async def create_bom_line(
         self, tenant_id: int, data: dict[str, Any]
     ) -> dict[str, Any]:

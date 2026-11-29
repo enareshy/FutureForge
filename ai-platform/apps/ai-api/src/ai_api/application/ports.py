@@ -1211,6 +1211,10 @@ class AiRepository(Protocol):
         self, tenant_id: int, line_id: int
     ) -> dict[str, Any] | None: ...
 
+    async def get_bom_line_by_key(
+        self, tenant_id: int, header_id: int, line_key: str
+    ) -> dict[str, Any] | None: ...
+
     async def list_bom_lines(
         self,
         tenant_id: int,

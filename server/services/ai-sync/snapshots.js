@@ -3,8 +3,12 @@
 // only what the AI product model needs leaves the enterprise (see ai_api/domain/sync_projection.py).
 //
 // `itemSnapshot` / `revisionSnapshot` take raw table rows and are shared with the backfill.
+import { queryOne } from "../../db.js";
 import { getItemRow } from "../pdm/items.js";
 import { getRevisionRow } from "../pdm/revisions.js";
+import { getBomRow } from "../bom/definitions.js";
+import { getRevisionRow as getBomRevisionRow } from "../bom/revisions.js";
+import { getLineRow } from "../bom/lines.js";
 
 const ITEM_EVENTS = new Set(["PdmItemCreated", "PdmItemUpdated", "PdmItemStatusChanged"]);
 const REVISION_EVENTS = new Set([
@@ -13,6 +17,9 @@ const REVISION_EVENTS = new Set([
   "PdmRevisionReleased",
   "PdmRevisionStatusChanged",
 ]);
+
+const BOM_EVENTS = new Set(["BomCreated", "BomUpdated"]);
+const BOM_REVISION_EVENTS = new Set(["BomRevisionCreated", "BomRevisionRevised", "BomRevisionReleased", "BomRevisionStatusChanged"]);
 
 export function itemSnapshot(row) {
   return {
@@ -63,6 +70,121 @@ export function snapshotFor(db, event, payload = {}) {
     if (!revision) return null;
     const item = getItemRow(db, tenantId, revision.item_id);
     return item ? revisionSnapshot(revision, item) : null;
+  }
+  return bomSnapshotFor(db, event, payload);
+}
+
+// ── BOM ─────────────────────────────────────────────────────────────────────────────────────────
+// BOM lines name parts by `parent_object_id` / `child_object_id`: an objects.id linked from
+// pdm_items.object_id, or the item number itself. The AI model is item-based, so the references are
+// resolved here (on the enterprise side) to {item_number, item_type}; unresolvable references are
+// sent as null and the AI side skips the line with a reason instead of inventing an item.
+export function resolveItemRef(db, tenantId, ref) {
+  const text = String(ref ?? "").trim();
+  if (!text) return null;
+  let row = null;
+  if (/^\d+$/.test(text)) {
+    row = queryOne(db, "SELECT item_number, item_type FROM pdm_items WHERE tenant_id = ? AND object_id = ?", [Number(tenantId), Number(text)]);
+  }
+  row ||= queryOne(db, "SELECT item_number, item_type FROM pdm_items WHERE tenant_id = ? AND lower(item_number) = lower(?)", [Number(tenantId), text]);
+  return row ? { item_number: row.item_number, item_type: row.item_type } : null;
+}
+
+export function bomSnapshot(header) {
+  return {
+    id: header.id,
+    bom_ref: header.bom_ref || "",
+    bom_number: header.bom_number,
+    name: header.name || "",
+    description: header.description || "",
+    bom_type: header.bom_type,
+    status: header.status,
+    version: header.version,
+    updated_at: header.updated_at,
+  };
+}
+
+export function bomRevisionSnapshot(revision, header, rootItem) {
+  return {
+    id: revision.id,
+    revision_ref: revision.revision_ref || "",
+    bom_number: header.bom_number,
+    bom_type: header.bom_type,
+    revision_number: revision.revision_number,
+    status: revision.status,
+    valid_from: revision.valid_from ?? null,
+    valid_to: revision.valid_to ?? null,
+    root_item: rootItem,
+    version: revision.version,
+    updated_at: revision.updated_at,
+  };
+}
+
+function lineBase(line, revision, header) {
+  return {
+    id: line.id,
+    line_ref: line.line_ref || "",
+    bom_number: header.bom_number,
+    bom_type: header.bom_type,
+    revision_number: revision.revision_number,
+    revision_status: revision.status,
+  };
+}
+
+export function bomLineSnapshot(line, revision, header, { rootItem, parent, child }) {
+  return {
+    ...lineBase(line, revision, header),
+    root_item: rootItem,
+    parent_item: parent, // null => the line hangs off the BOM revision's root item
+    child_item: child,
+    child_ref: line.child_object_id ?? null,
+    parent_ref: line.parent_object_id ?? null,
+    quantity: line.quantity,
+    uom: line.uom || "EA",
+    find_number: line.find_number || "",
+    sequence: line.sequence ?? 0,
+    usage: line.usage,
+    optional: Boolean(line.optional),
+    line_status: line.line_status,
+    version: line.version,
+    updated_at: line.updated_at,
+  };
+}
+
+function bomContext(db, tenantId, revisionId) {
+  const revision = getBomRevisionRow(db, tenantId, revisionId);
+  const header = revision ? getBomRow(db, tenantId, revision.bom_id) : null;
+  if (!revision || !header) return null;
+  const rootItem = revision.object_id == null ? null : resolveItemRef(db, tenantId, revision.object_id);
+  return { revision, header, rootItem };
+}
+
+export function bomSnapshotFor(db, event, payload = {}) {
+  const type = event.event_type_code;
+  const tenantId = event.tenant_id;
+  if (BOM_EVENTS.has(type)) {
+    const header = getBomRow(db, tenantId, event.source_object_id);
+    return header ? bomSnapshot(header) : null;
+  }
+  if (BOM_REVISION_EVENTS.has(type)) {
+    const context = bomContext(db, tenantId, event.source_object_id);
+    return context ? bomRevisionSnapshot(context.revision, context.header, context.rootItem) : null;
+  }
+  if (type === "BomLineAdded" || type === "BomLineUpdated") {
+    const line = getLineRow(db, tenantId, event.source_object_id);
+    const context = line ? bomContext(db, tenantId, line.bom_revision_id) : null;
+    if (!line || !context) return null;
+    return bomLineSnapshot(line, context.revision, context.header, {
+      rootItem: context.rootItem,
+      parent: line.parent_object_id ? resolveItemRef(db, tenantId, line.parent_object_id) : null,
+      child: resolveItemRef(db, tenantId, line.child_object_id),
+    });
+  }
+  if (type === "BomLineRemoved") {
+    // The line may already be deleted; the event names its revision and line_ref.
+    const context = payload.revision_id == null ? null : bomContext(db, tenantId, payload.revision_id);
+    if (!context || !payload.line_ref) return null;
+    return { removed: true, line_ref: payload.line_ref, bom_number: context.header.bom_number, bom_type: context.header.bom_type, revision_number: context.revision.revision_number };
   }
   return null;
 }

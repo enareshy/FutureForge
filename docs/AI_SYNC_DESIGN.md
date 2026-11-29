@@ -1,6 +1,6 @@
 # AI Platform ↔ Enterprise Sync — Design (Phase 1)
 
-Status: **PR 1 merged; PR 2 in review** (PDM projection framework). Branch: `feat/ai-sync-event-bridge`.
+Status: **PR 1-2 merged; PR 3 in review** (BOM projection). Branch: `feat/ai-sync-event-bridge`.
 Decisions confirmed: HMAC-SHA256 with a shared secret over HTTPS (not mTLS); enrichment/snapshots deferred to PR 2.
 
 ## Problem
@@ -58,7 +58,7 @@ re-split so each mapping is verified on its own.
 |---|---|---|
 | 1 (merged #6) | `feat/ai-sync-event-bridge` | `ai.forward` handler + subscriptions + signing; AI `POST /sync/events` + `ai.sync_inbox`. No projection. |
 | 2 | `feat/ai-sync-backfill` | Projection framework (queue, worker, ordering, retry/fail, status) + **PDM items & revisions** end to end: snapshots, backfill CLI, status endpoint |
-| 3 | `feat/ai-sync-bom` | BOM headers/lines projection (needs enterprise-object-id -> AI-item-id resolution) |
+| 3 | `feat/ai-sync-bom` | BOM headers, BOM revisions and lines (enterprise references resolved to PDM items on the enterprise side) |
 | 4 | `feat/ai-sync-change-quality` | Change orders / affected items and quality issues into the graph; drift check (enterprise vs AI counts) |
 | 5 | `feat/ai-change-impact-panel` | AI impact panel on Change Management using the synced graph |
 
@@ -127,6 +127,35 @@ enterprise counts arrives with PR 4.
 Known limits: an item re-created in the enterprise after being archived in the AI cannot be un-archived through the
 service (archived records are not readable) and ends `failed` with a clear error; BOM, change and quality events are
 recorded but skipped ("not projected yet") until their slices land.
+
+## What PR 3 adds (BOM)
+
+The two models differ: the enterprise BOM is a container (header -> revisions -> lines naming parts by
+`parent_object_id` / `child_object_id`), while the AI model hangs structure off **product revisions**
+(`parent_revision_id`, `child_item_id`). The mapping is deliberately conservative:
+
+| Enterprise | AI |
+|---|---|
+| BOM header (`bom_number`, type, status) | BOM header (`bom_key`, same type; `DRAFT/IN_REVIEW/RELEASED/SUPERSEDED/OBSOLETE` -> `draft/in_review/released/superseded/obsolete`) |
+| BOM revision | a **product revision of the BOM revision's root item**, labelled with the BOM revision number (status -> draft/active/released/obsolete). It needs the root item (`bom_revisions.object_id` -> PDM item); without one it is skipped |
+| BOM line | BOM line keyed by `line_ref`; parent = the line's own parent item, else the revision's root item; the parent revision (same label) is created on that item if missing |
+| `BomLineRemoved` | the AI line is soft-deleted (found by `line_ref`) |
+
+**References are resolved on the enterprise side** (`resolveItemRef`: `pdm_items.object_id`, else item number,
+tenant-scoped) and sent as `{item_number, item_type}`. A reference that is not a PDM item is sent as `null` and the AI
+side **skips the line with a reason** ("child is not a PDM item (<ref>)") rather than inventing an item. Parents that
+are not projected yet are retried (items first, then the header, then lines), so ordering between events does not matter.
+
+Backfill now sends, in order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines.
+
+Known limits (by design, for this slice):
+- BOM substitutes, baselines, transformations, validations and roll-ups are recorded but skipped ("not projected yet").
+- Lines whose parts are not PDM items (for example free-text part numbers, or the seeded `DEMO-*` parts) are skipped
+  and visible in the inbox with their reason; create the PDM items (or fix the reference) and re-run the backfill.
+- A BOM revision label shares the AI revision of its root item with any PDM revision of the same label; both map to the
+  same lifecycle vocabulary, but the last event applied wins.
+- `delete_line` follows the AI service rule that lines of a superseded/obsolete BOM header cannot be edited; such a
+  removal ends `failed` with that message.
 
 ## Out of scope for PR 1
 
