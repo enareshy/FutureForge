@@ -539,14 +539,3 @@ async def test_quality_issue_with_an_unsupported_value_is_skipped(stack) -> None
     )
     assert (await projector.run_once()).skipped == 1
     assert "unsupported quality severity extreme" in (await _row(inbox, "Q1"))["last_error"]
-
-
-async def test_corrective_actions_and_inspections_are_not_projected_yet(stack) -> None:
-    projector, inbox, _ = stack
-    for ref, event_type in (("C1", "CorrectiveActionChanged"), ("I1", "QualityInspectionRecorded")):
-        await inbox.record(
-            TENANT, _event(ref, event_type, {"id": 1}, "manufacturing-quality", "action")
-        )
-    result = await projector.run_once()
-    assert (result.skipped, result.failed) == (2, 0)
-    assert "not projected yet" in (await _row(inbox, "C1"))["last_error"]

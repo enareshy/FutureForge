@@ -10,7 +10,7 @@ import { SIGNATURE_HEADER, signBody } from "./signing.js";
 
 export const DRIFT_KINDS = Object.freeze([
   "items", "bom_headers", "bom_lines", "bom_substitutes",
-  "change_requests", "change_orders", "change_affected", "quality_issues",
+  "change_requests", "change_orders", "change_affected", "quality_issues", "quality_actions", "quality_inspections",
 ]);
 
 // What the enterprise holds, counted with the same notion of "present" as the AI side (DOCUMENT items are
@@ -24,6 +24,8 @@ const COUNT_SQL = {
   change_orders: "SELECT COUNT(*) AS c FROM change_orders WHERE tenant_id = ?",
   change_affected: "SELECT COUNT(*) AS c FROM change_affected_items WHERE tenant_id = ?",
   quality_issues: "SELECT COUNT(*) AS c FROM quality_issues WHERE tenant_id = ?",
+  quality_actions: "SELECT COUNT(*) AS c FROM quality_corrective_actions WHERE tenant_id = ?",
+  quality_inspections: "SELECT COUNT(*) AS c FROM quality_inspections WHERE tenant_id = ?",
 };
 
 export function enterpriseCounts(db, tenantId, { query = queryOne } = {}) {

@@ -112,7 +112,7 @@ test("enterprise counts query every kind for the tenant", () => {
   assert.ok(seen.every(([, params]) => params.length === 1 && params[0] === 7));
   assert.match(seen[0][0], /item_type <> 'DOCUMENT'/);
   assert.equal(counts.items, 1);
-  assert.equal(counts.quality_issues, DRIFT_KINDS.length);
+  assert.equal(counts.quality_issues, DRIFT_KINDS.indexOf("quality_issues") + 1, "counts are queried in kind order");
 });
 
 test("drift URL defaults to the events URL and can be overridden", () => {

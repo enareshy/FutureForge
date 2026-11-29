@@ -21,6 +21,8 @@ KINDS = (
     "change_orders",
     "change_affected",
     "quality_issues",
+    "quality_actions",
+    "quality_inspections",
 )
 
 
@@ -65,6 +67,8 @@ class InMemorySyncDrift:
                 1 for r in mine("_graph_relationships") if r.get("relationship_type") == "affects"
             ),
             "quality_issues": len(mine("_quality_issues")),
+            "quality_actions": len(mine("_quality_actions")),
+            "quality_inspections": len(mine("_quality_inspections")),
         }
 
 
@@ -98,7 +102,13 @@ class PostgresSyncDrift:
                   AND relationship_type = 'affects') AS change_affected,
               (SELECT count(*) FROM ai.quality_issues
                 WHERE tenant_id = $1 AND source_system = $2
-                  AND deleted_at IS NULL) AS quality_issues
+                  AND deleted_at IS NULL) AS quality_issues,
+              (SELECT count(*) FROM ai.quality_actions
+                WHERE tenant_id = $1 AND source_system = $2
+                  AND deleted_at IS NULL) AS quality_actions,
+              (SELECT count(*) FROM ai.quality_inspections
+                WHERE tenant_id = $1 AND source_system = $2
+                  AND deleted_at IS NULL) AS quality_inspections
             """,
             tenant_id,
             SOURCE_SYSTEM,
