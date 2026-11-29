@@ -18,7 +18,9 @@ import signal
 from ai_api.application.services.audit_service import AuditService
 from ai_api.application.services.governance_service import GovernanceService
 from ai_api.application.services.graph_service import GraphService
+from ai_api.application.services.manufacturing_service import ManufacturingService
 from ai_api.application.services.product_service import ProductService
+from ai_api.application.services.quality_service import QualityService
 from ai_api.application.services.sync_projector import ProjectionResult, SyncProjector
 from ai_api.config.settings import Settings, get_settings
 from ai_api.infrastructure.db import PostgresDatabase
@@ -55,7 +57,28 @@ def build_projector(settings: Settings) -> SyncProjector:
         graph=graph,
         events=None,
     )
-    return SyncProjector(build_sync_inbox(settings), products, repository)
+    manufacturing = ManufacturingService(
+        repository=repository,
+        products=products,
+        audit=audit,
+        access=AccessControl(),
+        governance=governance,
+        graph=graph,
+        events=None,
+    )
+    quality = QualityService(
+        repository=repository,
+        products=products,
+        manufacturing=manufacturing,
+        audit=audit,
+        access=AccessControl(),
+        governance=governance,
+        graph=graph,
+        events=None,
+    )
+    return SyncProjector(
+        build_sync_inbox(settings), products, repository, graph=graph, quality=quality
+    )
 
 
 async def _drain(projector: SyncProjector, settings: Settings) -> ProjectionResult:

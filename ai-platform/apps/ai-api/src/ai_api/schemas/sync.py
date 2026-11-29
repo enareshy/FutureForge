@@ -44,3 +44,11 @@ class SyncAck(BaseModel):
     accepted: bool
     duplicate: bool
     event_ref: str
+
+
+class SyncDriftQuery(BaseModel):
+    """Body of the signed drift request: which tenant to report on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: int = Field(gt=0)

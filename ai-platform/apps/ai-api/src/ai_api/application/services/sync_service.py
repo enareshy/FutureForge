@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ai_api.infrastructure.db.tenant_context import tenant_scope
 from ai_api.infrastructure.sync import SyncInbox
+from ai_api.infrastructure.sync.drift import InMemorySyncDrift, SyncDrift
 from ai_api.schemas.sync import SyncAck, SyncEventIn
 from ai_api.telemetry.logging import get_logger
 
@@ -17,8 +18,9 @@ logger = get_logger("sync")
 
 
 class SyncService:
-    def __init__(self, inbox: SyncInbox) -> None:
+    def __init__(self, inbox: SyncInbox, drift: SyncDrift | None = None) -> None:
         self._inbox = inbox
+        self._drift = drift or InMemorySyncDrift()
 
     async def ingest(self, event: SyncEventIn) -> SyncAck:
         record = event.model_dump()
@@ -39,3 +41,23 @@ class SyncService:
             counts = await self._inbox.status_counts(tenant_id)
         pending = counts.get("received", 0) + counts.get("processing", 0)
         return {"counts": counts, "pending": pending, "failed": counts.get("failed", 0)}
+
+    async def drift(self, tenant_id: int) -> dict[str, object]:
+        """What the AI platform holds from the enterprise, plus why anything was not projected.
+
+        The enterprise compares ``counts`` with its own record counts; ``skipped_reasons`` and
+        ``failed_reasons`` explain a gap (for example "child is not a PDM item").
+        """
+
+        with tenant_scope(tenant_id):
+            counts = await self._drift.counts(tenant_id)
+            inbox = await self._inbox.status_counts(tenant_id)
+            skipped = await self._inbox.reason_counts(tenant_id, "skipped")
+            failed = await self._inbox.reason_counts(tenant_id, "failed")
+        return {
+            "counts": counts,
+            "inbox": inbox,
+            "pending": inbox.get("received", 0) + inbox.get("processing", 0),
+            "skipped_reasons": skipped,
+            "failed_reasons": failed,
+        }

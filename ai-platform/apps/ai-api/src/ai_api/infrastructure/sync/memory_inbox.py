@@ -80,6 +80,17 @@ class InMemorySyncInbox:
                 counts[row["status"]] = counts.get(row["status"], 0) + 1
         return counts
 
+    async def reason_counts(
+        self, tenant_id: int, status: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        counts: dict[str, int] = {}
+        for (tenant, _ref), row in self._rows.items():
+            if tenant == tenant_id and row["status"] == status:
+                reason = (row.get("last_error") or "")[:160]
+                counts[reason] = counts.get(reason, 0) + 1
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+        return [{"reason": reason, "count": count} for reason, count in ranked]
+
     async def get(self, tenant_id: int, event_ref: str) -> dict[str, Any] | None:
         row = self._rows.get((tenant_id, event_ref))
         return dict(row) if row else None

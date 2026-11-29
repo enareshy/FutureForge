@@ -129,6 +129,24 @@ class PostgresSyncInbox:
         )
         return bool(value)
 
+    async def reason_counts(
+        self, tenant_id: int, status: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        rows = await self._db.fetch(
+            """
+            SELECT COALESCE(left(last_error, 160), '') AS reason, count(*) AS n
+              FROM ai.sync_inbox
+             WHERE tenant_id = $1 AND status = $2
+             GROUP BY 1
+             ORDER BY n DESC, reason
+             LIMIT $3
+            """,
+            tenant_id,
+            status,
+            limit,
+        )
+        return [{"reason": row["reason"], "count": int(row["n"])} for row in rows]
+
     async def status_counts(self, tenant_id: int) -> dict[str, int]:
         rows = await self._db.fetch(
             "SELECT status, count(*) AS n FROM ai.sync_inbox WHERE tenant_id = $1 GROUP BY status",

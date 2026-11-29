@@ -11,14 +11,15 @@ from pydantic import ValidationError as PydanticValidationError
 from ai_api.api.deps import PrincipalDep, SettingsDep, require_capability
 from ai_api.application.services.context import require_tenant
 from ai_api.application.services.sync_service import SyncService
-from ai_api.config.settings import get_settings
+from ai_api.config.settings import Settings, get_settings
 from ai_api.domain.errors import (
     AuthenticationError,
     ServiceUnavailableError,
     ValidationError,
 )
 from ai_api.infrastructure.sync import build_sync_inbox
-from ai_api.schemas.sync import SyncAck, SyncEventIn
+from ai_api.infrastructure.sync.drift import build_sync_drift
+from ai_api.schemas.sync import SyncAck, SyncDriftQuery, SyncEventIn
 from ai_api.security.permissions import CAP_AUDIT_READ
 from ai_api.security.sync_signature import SIGNATURE_HEADER, SignatureError, verify
 from ai_api.telemetry.logging import get_logger
@@ -29,15 +30,13 @@ logger = get_logger("sync")
 
 @lru_cache(maxsize=1)
 def get_sync_service() -> SyncService:
-    return SyncService(build_sync_inbox(get_settings()))
+    settings = get_settings()
+    return SyncService(build_sync_inbox(settings), build_sync_drift(settings))
 
 
-@router.post("/sync/events", response_model=SyncAck)
-async def receive_event(
-    request: Request,
-    settings: SettingsDep,
-    service: Annotated[SyncService, Depends(get_sync_service)],
-) -> SyncAck:
+async def _authenticated_body(request: Request, settings: Settings) -> bytes:
+    """The raw body of a request signed with the shared sync secret (401/503 otherwise)."""
+
     if not settings.ai_sync_enabled:
         raise ServiceUnavailableError("Enterprise event sync is not enabled.")
     secrets = [
@@ -58,6 +57,16 @@ async def receive_event(
         if exc.reason == "not_configured":
             raise ServiceUnavailableError("Enterprise event sync is not configured.") from exc
         raise AuthenticationError("Invalid signature.") from exc
+    return body
+
+
+@router.post("/sync/events", response_model=SyncAck)
+async def receive_event(
+    request: Request,
+    settings: SettingsDep,
+    service: Annotated[SyncService, Depends(get_sync_service)],
+) -> SyncAck:
+    body = await _authenticated_body(request, settings)
     try:
         event = SyncEventIn.model_validate_json(body)
     except PydanticValidationError as exc:
@@ -79,3 +88,23 @@ async def sync_status(
     """Backlog of events received from the enterprise backend for the caller's tenant."""
 
     return await service.status(require_tenant(principal))
+
+
+@router.post("/sync/drift")
+async def drift_report(
+    request: Request,
+    settings: SettingsDep,
+    service: Annotated[SyncService, Depends(get_sync_service)],
+) -> dict[str, object]:
+    """Counts the AI platform holds from the enterprise for one tenant (signed, read-only).
+
+    Authenticated like the event endpoint (HMAC with the shared sync secret), so the enterprise can
+    run a drift check without holding a user session. The tenant is taken from the signed body.
+    """
+
+    body = await _authenticated_body(request, settings)
+    try:
+        query = SyncDriftQuery.model_validate_json(body)
+    except PydanticValidationError as exc:
+        raise ValidationError("Invalid drift request.") from exc
+    return await service.drift(query.tenant_id)

@@ -13,6 +13,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ai_api.domain.product import BOM_TYPES, LINE_USAGES
+from ai_api.domain.quality import (
+    ISSUE_DISPOSITIONS,
+    ISSUE_SEVERITIES,
+    ISSUE_STATUSES,
+    ISSUE_TYPES,
+)
 
 SOURCE_SYSTEM = "helix-enterprise"
 
@@ -373,3 +379,167 @@ def substitute_line_key(substitute_id: Any) -> str:
     """The AI line key that represents an enterprise substitute (distinct from ``line_ref``s)."""
 
     return f"SUB-{substitute_id}"
+
+
+# --- Change management (graph) --------------------------------------------------------------------
+CHANGE_REQUEST_EVENTS = frozenset(
+    {
+        "ChangeRequestCreated",
+        "ChangeRequestSubmitted",
+        "ChangeRequestScreened",
+        "ChangeRequestPromoted",
+    }
+)
+CHANGE_ORDER_EVENTS = frozenset(
+    {
+        "ChangeOrderCreated",
+        "ChangeOrderSubmitted",
+        "ChangeOrderApproved",
+        "ChangeOrderRejected",
+        "ChangeOrderReturned",
+        "ChangeOrderReleased",
+        "ChangeOrderCancelled",
+    }
+)
+CHANGE_AFFECTED_EVENTS = frozenset({"ChangeAffectedItemAdded", "ChangeAffectedItemRemoved"})
+QUALITY_ISSUE_EVENTS = frozenset({"QualityIssueCreated", "QualityIssueStatusChanged"})
+
+PROJECTED_EVENTS = (
+    PROJECTED_EVENTS
+    | CHANGE_REQUEST_EVENTS
+    | CHANGE_ORDER_EVENTS
+    | CHANGE_AFFECTED_EVENTS
+    | QUALITY_ISSUE_EVENTS
+)
+
+# Enterprise statuses after which a change no longer proceeds. The graph entity stays (history,
+# where-changed queries) but is marked inactive; the real status is always kept in `properties`.
+_INACTIVE_CHANGE_STATUSES = frozenset({"REJECTED", "WITHDRAWN", "CANCELLED"})
+
+REQUEST_ENTITY_TYPE = "change_request"
+ORDER_ENTITY_TYPE = "engineering_change"
+AFFECTS = "affects"
+
+
+def _change_entity(
+    snapshot: dict[str, Any], *, key_field: str, entity_type: str, properties: dict[str, Any]
+) -> dict[str, Any]:
+    key = _text(snapshot, key_field)
+    if not key:
+        raise Unprojectable(f"change snapshot has no {key_field}")
+    status = _text(snapshot, "status").upper()
+    ref_field = "order_ref" if entity_type == ORDER_ENTITY_TYPE else "request_ref"
+    return {
+        "entity_type": entity_type,
+        "stable_key": key,
+        "name": _text(snapshot, "title") or key,
+        "description": _text(snapshot, "description") or None,
+        "lifecycle_status": "inactive" if status in _INACTIVE_CHANGE_STATUSES else "active",
+        "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
+        "source_system": SOURCE_SYSTEM,
+        "source_ref": _text(snapshot, ref_field) or None,
+        "properties": {"status": status, **properties},
+    }
+
+
+def change_request_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """``GraphEntityCreate`` arguments for a change request."""
+
+    return _change_entity(
+        snapshot,
+        key_field="request_number",
+        entity_type=REQUEST_ENTITY_TYPE,
+        properties={
+            "category": _text(snapshot, "category"),
+            "priority": _text(snapshot, "priority"),
+            "reason": _text(snapshot, "reason"),
+        },
+    )
+
+
+def change_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """``GraphEntityCreate`` arguments for a change order."""
+
+    return _change_entity(
+        snapshot,
+        key_field="order_number",
+        entity_type=ORDER_ENTITY_TYPE,
+        properties={
+            "request_number": _text(snapshot, "request_number") or None,
+            "effective_strategy": _text(snapshot, "effective_strategy"),
+            "released_at": _text(snapshot, "released_at") or None,
+        },
+    )
+
+
+def change_affected_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The order, the graph target and the edge properties for one affected item.
+
+    The target is a PDM item or a BOM (the enterprise resolved it); anything else is skipped with a
+    reason instead of linking the change to an entity that does not exist in the AI graph.
+    """
+
+    order_number = _text(snapshot, "order_number")
+    if not order_number:
+        raise Unprojectable("affected-item snapshot has no order_number")
+    target = snapshot.get("target")
+    if not isinstance(target, dict):
+        unknown = _text(snapshot, "object_id") or "unknown"
+        raise Unprojectable(f"affected object is not a PDM item or BOM ({unknown})")
+    if target.get("kind") == "bom":
+        number = _text(target, "bom_number")
+        bom_type = _text(target, "bom_type").upper()
+        if not number or bom_type not in BOM_TYPES:
+            raise Unprojectable("affected BOM reference is incomplete")
+        resolved: tuple[str, str, str] = ("bom", bom_type, number)
+    else:
+        item_type, number = item_ref_of(target, role="affected item")
+        resolved = ("item", item_type, number)
+    return {
+        "order_number": order_number,
+        "target": resolved,
+        "removed": bool(snapshot.get("removed")),
+        "properties": {
+            "disposition": _text(snapshot, "disposition") or None,
+            "object_type": _text(snapshot, "object_type") or None,
+            "label": _text(snapshot, "object_label") or None,
+        },
+        "source_ref": ":".join(
+            (order_number, _text(snapshot, "object_type"), _text(snapshot, "object_id"))
+        ),
+    }
+
+
+# --- Quality issues -
+def _choice(snapshot: dict[str, Any], field: str, allowed: tuple[str, ...], default: str) -> str:
+    value = _text(snapshot, field).lower() or default
+    if value not in allowed:
+        raise Unprojectable(f"unsupported quality {field} {value}")
+    return value
+
+
+def quality_issue_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """``QualityIssueCreate`` arguments plus the product/component item references of an issue."""
+
+    code = _text(snapshot, "code")
+    if not code:
+        raise Unprojectable("quality issue snapshot has no code")
+    product = snapshot.get("product_item")
+    component = snapshot.get("component_item")
+    return {
+        "issue": {
+            "issue_key": code,
+            "title": _text(snapshot, "title") or None,
+            "description": _text(snapshot, "description") or None,
+            "issue_type": _choice(snapshot, "issue_type", ISSUE_TYPES, "nonconformance"),
+            "severity": _choice(snapshot, "severity", ISSUE_SEVERITIES, "medium"),
+            "status": _choice(snapshot, "status", ISSUE_STATUSES, "open"),
+            "disposition": _choice(snapshot, "disposition", ISSUE_DISPOSITIONS, "none"),
+            "detected_at": parse_timestamp(snapshot.get("detected_at")),
+            "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
+            "source_system": SOURCE_SYSTEM,
+            "source_ref": _text(snapshot, "issue_ref") or None,
+        },
+        "product": item_ref_of(product, role="product") if product else None,
+        "component": item_ref_of(component, role="component") if component else None,
+    }

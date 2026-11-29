@@ -20,15 +20,35 @@ function boundedPayload(payload) {
   return { _truncated: true, _original_bytes: bytes };
 }
 
+// Change-order affected items are events on the *order*, but each affected item is its own object: if all of
+// them shared the order's identity, a late (retried) event for one item could be "superseded" by a later event
+// for another item of the same order and its link would be lost. Give each one a distinct identity.
+export const AFFECTED_ITEM_OBJECT_TYPE = "change_affected_item";
+
+export function affectedItemObjectId(orderId, objectType, objectId) {
+  return `${orderId}:${objectType}:${objectId}`;
+}
+
+function objectIdentity(event, payload) {
+  if (String(event.event_type_code).startsWith("ChangeAffectedItem") && payload && payload.object_id != null) {
+    return {
+      type: AFFECTED_ITEM_OBJECT_TYPE,
+      id: affectedItemObjectId(event.source_object_id, payload.object_type, payload.object_id),
+    };
+  }
+  return { type: event.source_object_type || null, id: event.source_object_id == null ? null : String(event.source_object_id) };
+}
+
 export function buildSyncEvent(event, payload, snapshot = null) {
+  const identity = objectIdentity(event, payload);
   return {
     event_ref: String(event.event_ref),
     event_type: String(event.event_type_code),
     event_version: Number(event.event_version) || 1,
     tenant_id: Number(event.tenant_id),
     source_module: event.source_module || "",
-    object_type: event.source_object_type || null,
-    object_id: event.source_object_id == null ? null : String(event.source_object_id),
+    object_type: identity.type,
+    object_id: identity.id,
     object_revision: event.source_object_revision || null,
     sequence_number: event.sequence_number == null ? null : Number(event.sequence_number),
     occurred_at: isoUtc(event.occurred_at),

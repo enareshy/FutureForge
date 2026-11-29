@@ -1,6 +1,6 @@
 # AI Platform ↔ Enterprise Sync — Design (Phase 1)
 
-Status: **PR 1-2 merged; PR 3 in review** (BOM projection). Branch: `feat/ai-sync-event-bridge`.
+Status: **PR 1-3 merged (incl. BOM completion); PR 4 in review** (change, quality issues, drift check). Branch: `feat/ai-sync-event-bridge`.
 Decisions confirmed: HMAC-SHA256 with a shared secret over HTTPS (not mTLS); enrichment/snapshots deferred to PR 2.
 
 ## Problem
@@ -59,7 +59,8 @@ re-split so each mapping is verified on its own.
 | 1 (merged #6) | `feat/ai-sync-event-bridge` | `ai.forward` handler + subscriptions + signing; AI `POST /sync/events` + `ai.sync_inbox`. No projection. |
 | 2 | `feat/ai-sync-backfill` | Projection framework (queue, worker, ordering, retry/fail, status) + **PDM items & revisions** end to end: snapshots, backfill CLI, status endpoint |
 | 3 | `feat/ai-sync-bom` | BOM headers, BOM revisions and lines (enterprise references resolved to PDM items on the enterprise side) |
-| 4 | `feat/ai-sync-change-quality` | Change orders / affected items and quality issues into the graph; drift check (enterprise vs AI counts) |
+| 4 | `feat/ai-sync-change-quality` | Change requests/orders/affected items into the graph, quality issues into the AI quality model, and the drift check (enterprise vs AI counts) |
+| 4b | `feat/ai-sync-quality-actions` | Corrective actions and inspections (still recorded and skipped as "not projected yet") |
 | 5 | `feat/ai-change-impact-panel` | AI impact panel on Change Management using the synced graph |
 
 ## What PR 1 contains
@@ -175,6 +176,46 @@ Remaining by design:
 - Substitutes inherit those rules: an unresolvable substitute or primary item is skipped with a reason. The
   enterprise only persists a primary for substitutes attached to a **line**; a revision-level substitute has none, so
   it is skipped ("no resolvable primary item") rather than guessed.
+
+## What PR 4 adds (change management, quality issues, drift check)
+
+**Change management -> knowledge graph.** The AI model already has graph types for changes, so there is no new table:
+
+| Enterprise | AI |
+|---|---|
+| Change request (`ChangeRequest*`) | graph entity `change_request` (key = request number; status/category/priority/reason in `properties`) |
+| Change order (`ChangeOrder*`) | graph entity `engineering_change` (key = order number; its request number in `properties`) |
+| Affected item added/removed | `affects` edge from the order to the item's (or BOM's) graph entity; disposition on the edge; removal deletes the edge |
+
+Rejected, withdrawn and cancelled changes stay in the graph (history, "what changed this part") but are marked `inactive`; the real
+status is always kept in `properties`. An affected object is resolved on the enterprise side exactly like a BOM line
+reference: a PDM item, or a BOM when the object type says so. One that is neither is skipped with a reason
+("affected object is not a PDM item or BOM (<id>)"). Edges wait (retry) until both the order and the item exist.
+
+**Affected items have their own identity.** They are events on the *order*, but each is its own object. Keyed by the order alone, a
+retried event for one item could be "superseded" by a later event for another item of the same order and its link silently
+lost. The enterprise now sends `change_affected_item` / `<order id>:<object type>:<object id>`, and a test covers the late-retry case.
+
+**Quality issues -> the AI quality model** (`QualityService.upsert_issue`): code -> issue key, type/severity/status/disposition
+lower-cased onto the AI vocabularies (an unsupported value is skipped with a reason, `''` disposition -> `none`), detected time,
+and the product/component references resolved to AI items (retried until those items exist; absent references are fine). The
+service also links the issue into the graph.
+
+**A bug fixed on the way.** The AI graph rule `quality_affects` only allowed source type `quality_issue` and target `part`, but
+the quality service creates `nonconformance` entities (the default issue type) and can point at `product` items, so those links
+were silently dropped ("relationship source type is not allowed"). The rules (in code, so for every tenant) now allow
+`nonconformance` as a source/target and `product` as a target.
+
+**Drift check.** `node scripts/ai-sync.js drift --tenant <id>` sends a signed `POST /api/v1/ai/sync/drift` (same HMAC as events;
+override the URL with `AI_SYNC_DRIFT_URL`) and prints enterprise count, AI count and gap per kind (items, BOM headers/lines/
+substitutes, change requests/orders/affected items, quality issues), plus the most common skip and failure reasons. It exits 1
+for: failed rows, a backlog, the AI holding **more** than the enterprise, or a gap larger than everything that was skipped (records
+that never arrived, so run the backfill). A gap fully explained by skipped rows (for example parts that are not PDM items) is reported but
+is not an error. The AI side counts only records stamped `source_system = helix-enterprise`.
+
+The backfill also sends change requests, change orders, affected items and quality issues, in that order, after the BOM data.
+
+Remaining: corrective actions and inspections are recorded and skipped ("not projected yet"); PR 4b.
 
 ## Out of scope for PR 1
 

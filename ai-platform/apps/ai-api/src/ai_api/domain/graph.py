@@ -165,16 +165,16 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
     RelationshipTypeSpec(
         "quality_affects",
         "AFFECTS",
-        "A quality issue affects a part.",
-        ("quality_issue",),
-        ("part",),
+        "A quality issue affects a part or product.",
+        ("quality_issue", "nonconformance"),
+        ("part", "product"),
     ),
     RelationshipTypeSpec(
         "resolves",
         "RESOLVES",
         "A corrective action resolves a quality issue.",
         ("corrective_action",),
-        ("quality_issue",),
+        ("quality_issue", "nonconformance"),
     ),
     RelationshipTypeSpec(
         "supplied_by",
