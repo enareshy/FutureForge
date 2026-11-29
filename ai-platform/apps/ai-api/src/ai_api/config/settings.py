@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     enterprise_api_base_url: str = "http://127.0.0.1:3001"
     enterprise_api_timeout_seconds: float = 10.0
 
+    # Enterprise -> AI event sync (inbound, HMAC-signed; see docs/AI_SYNC_DESIGN.md).
+    # Disabled by default and fail-closed: with no secret the endpoint refuses
+    # every request. `ai_sync_secret_previous` allows overlap during rotation.
+    ai_sync_enabled: bool = False
+    ai_sync_secret: SecretStr = SecretStr("")
+    ai_sync_secret_previous: SecretStr = SecretStr("")
+    ai_sync_tolerance_seconds: int = 300
+
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
     postgres_db: str = "helix"

@@ -25,6 +25,7 @@ import { registerSearchHandlers, runSearchMaintenance } from "../server/services
 import { registerAuditHandlers, runAuditMaintenance } from "../server/services/audit.js";
 import { registerIntegrationHandlers, runIntegrationMaintenance } from "../server/services/integration/jobs.js";
 import { registerEventHandlers, runEventMaintenance } from "../server/services/events/jobs.js";
+import { registerAiSyncHandler } from "../server/services/ai-sync/index.js";
 import { registerNumberingHandlers, runNumberingMaintenance } from "../server/services/numbering/jobs.js";
 import { registerVersioningHandlers, runVersioningMaintenance } from "../server/services/versioning/jobs.js";
 import { registerReferenceHandlers } from "../server/services/reference/jobs.js";
@@ -107,6 +108,8 @@ registerIntegrationHandlers();
 // Event & Messaging Framework background handlers (outbox publish, consumer
 // drain, controlled replay, retention and lease maintenance).
 registerEventHandlers();
+// Delivers selected domain events to the AI platform (no-op unless AI_SYNC_ENABLED; docs/AI_SYNC_DESIGN.md).
+registerAiSyncHandler();
 
 // Numbering Service background handlers (reservation expiry and idempotency
 // bookkeeping convergence).
