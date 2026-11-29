@@ -3,6 +3,7 @@ import { change } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
+import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -446,6 +447,8 @@ export default function ChangeManagementPage() {
                   ))}
                 </tbody>
               </table>
+
+              <AiChangeImpactPanel orderNumber={selectedOrderRow.order_number} status={selectedOrderRow.status} />
 
               <h4>Impact suggestion (BOM where-used)</h4>
               <div className="stack-row">
