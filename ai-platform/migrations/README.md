@@ -44,6 +44,7 @@ Applied history for this repository:
 | 0024 | `0024_stage8_product_bom.sql` | Product & BOM intelligence: tenant-scoped product/part items, revisions, BOM headers/lines, and EBOM→MBOM transformation/reconciliation records; each row may reference a graph entity so the digital thread keeps working without a second graph model (RLS forced) |
 | 0025 | `0025_stage9_manufacturing_quality.sql` | Manufacturing structure (plants, production lines, work centres, process plans/revisions, operations, dependencies, consumption, work instructions, resources, production versions) and quality records (issues/nonconformances, inspections/results, root causes, corrective/preventive actions, supplier quality); each row may reference a graph entity (RLS forced) |
 | 0026 | `0026_stage10_predictive_intelligence.sql` | Predictive-intelligence foundation: feature definitions/values with lineage and freshness, datasets and versioned splits, prediction strategy/model registry, predictions, recommendations and review lifecycle, and prediction schedules reusing the existing worker/job cadence (RLS forced) |
+| 0027 | `0027_enterprise_sync_inbox.sql` | Inbox for events forwarded by the enterprise backend (`ai.forward` -> `POST /sync/events`): tenant-scoped (RLS), idempotent on `(tenant_id, event_ref)`; projection into graph/product/BOM/quality is a later slice |
 
 `0019` has a deployment prerequisite: run
 `infrastructure/db/roles/provision_roles.sql` as a superuser first. The

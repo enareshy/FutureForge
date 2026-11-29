@@ -22,6 +22,7 @@ from ai_api.api.v1.routes import (
     quality,
     retrieval,
     search,
+    sync,
     usage,
 )
 
@@ -46,5 +47,6 @@ api_router.include_router(predictive.router)
 api_router.include_router(feedback.router)
 api_router.include_router(events.router)
 api_router.include_router(ml.router)
+api_router.include_router(sync.router)
 
 __all__ = ["api_router"]

@@ -50,6 +50,7 @@ import * as security from "./services/security/admin.js";
 import { ensureSecurityFoundation } from "./services/security/foundation.js";
 import * as integration from "./services/integration.js";
 import * as events from "./services/events.js";
+import { registerAiSyncHandler } from "./services/ai-sync/index.js";
 import * as numbering from "./services/numbering.js";
 import * as versioning from "./services/versioning.js";
 import { createVersioningRouter } from "./services/versioning/router.js";
@@ -279,6 +280,7 @@ function wrap(fn) {
 }
 
 export function createApp(db) {
+  registerAiSyncHandler(); // idempotent; lets manually-run deliveries in the API process resolve `ai.forward`
   const app = express();
   app.disable("x-powered-by");
   // Every request gets a reference that is returned in the X-Request-Id header and in
