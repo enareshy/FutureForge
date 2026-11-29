@@ -23,6 +23,7 @@ from ai_api.application.services.graph_service import GraphService
 from ai_api.application.services.product_service import ProductService
 from ai_api.application.services.quality_service import QualityService
 from ai_api.domain.product import normalise_item_key, normalise_key
+from ai_api.domain.quality import normalise_issue_key
 from ai_api.domain.sync_projection import (
     AFFECTS,
     BOM_EVENTS,
@@ -39,6 +40,8 @@ from ai_api.domain.sync_projection import (
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
+    QUALITY_ACTION_EVENTS,
+    QUALITY_INSPECTION_EVENTS,
     QUALITY_ISSUE_EVENTS,
     REVISION_EVENTS,
     SOURCE_SYSTEM,
@@ -56,6 +59,8 @@ from ai_api.domain.sync_projection import (
     item_fields,
     item_ref_of,
     item_type_of,
+    quality_action_fields,
+    quality_inspection_fields,
     quality_issue_fields,
     revision_fields,
 )
@@ -68,7 +73,7 @@ from ai_api.schemas.product import (
     ProductItemCreate,
     ProductRevisionCreate,
 )
-from ai_api.schemas.quality import QualityIssueCreate
+from ai_api.schemas.quality import InspectionCreate, QualityActionCreate, QualityIssueCreate
 from ai_api.security.policies import Principal
 from ai_api.telemetry.logging import get_logger
 
@@ -219,6 +224,10 @@ class SyncProjector:
             await self._affect(tenant_id, principal, snapshot)
         elif event_type in QUALITY_ISSUE_EVENTS:
             await self._upsert_quality_issue(tenant_id, principal, snapshot)
+        elif event_type in QUALITY_ACTION_EVENTS:
+            await self._upsert_quality_action(tenant_id, principal, snapshot)
+        elif event_type in QUALITY_INSPECTION_EVENTS:
+            await self._upsert_quality_inspection(tenant_id, principal, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
             await self._upsert_bom_substitute(tenant_id, principal, snapshot)
         elif event_type in (BOM_LINE_REMOVED, BOM_SUBSTITUTE_REMOVED):
@@ -442,3 +451,38 @@ class SyncProjector:
             if ref is not None:
                 fields[key] = await self._item_id(tenant_id, *ref)
         await self._quality.upsert_issue(principal, QualityIssueCreate(**fields))
+
+    async def _quality_issue_id(self, tenant_id: int, issue_code: str) -> int:
+        issue = await self._repository.get_quality_issue_by_key(
+            tenant_id, normalise_issue_key(issue_code)
+        )
+        if issue is None:
+            raise Deferred(f"quality issue {issue_code} is not projected yet")
+        return int(issue["id"])
+
+    async def _upsert_quality_action(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        if self._quality is None:
+            raise RuntimeError("quality service is not configured for the sync projector")
+        mapped = quality_action_fields(snapshot)
+        issue_id = await self._quality_issue_id(tenant_id, mapped["issue_key"])
+        await self._quality.upsert_action(
+            principal, QualityActionCreate(quality_issue_id=issue_id, **mapped["action"])
+        )
+
+    async def _upsert_quality_inspection(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        if self._quality is None:
+            raise RuntimeError("quality service is not configured for the sync projector")
+        mapped = quality_inspection_fields(snapshot)
+        fields = dict(mapped["inspection"])
+        if mapped["issue_key"]:
+            issue_key = mapped["issue_key"]
+            fields["quality_issue_id"] = await self._quality_issue_id(tenant_id, issue_key)
+        for role, key in (("product", "product_item_id"), ("component", "component_item_id")):
+            ref = mapped[role]
+            if ref is not None:
+                fields[key] = await self._item_id(tenant_id, *ref)
+        await self._quality.upsert_inspection(principal, InspectionCreate(**fields))

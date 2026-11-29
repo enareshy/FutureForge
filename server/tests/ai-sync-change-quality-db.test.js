@@ -2,7 +2,7 @@ process.env.FILE_STORAGE_PROVIDER = "memory";
 
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { migrate, openTestDatabase, queryOne } from "../db.js";
+import { migrate, openTestDatabase, queryOne, run } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { ensureNumberingFoundation } from "../services/numbering.js";
 import { ensureVersioningFoundation } from "../services/versioning.js";
@@ -26,6 +26,8 @@ describe("AI sync change/quality snapshots against the real tables", () => {
   let resolvable;
   let unresolvable;
   let issue;
+  let action;
+  let inspection;
   let baseline;
 
   before(() => {
@@ -56,6 +58,21 @@ describe("AI sync change/quality snapshots against the real tables", () => {
       actor,
       null
     );
+    action = Quality.createCorrectiveAction(
+      db,
+      tenant,
+      { quality_issue_id: issue.id, title: "Re-cast housing", code: "CQ-CA-1", action_type: "CORRECTIVE", owner_user_id: actor.id, evidence: [{ name: "8D report" }] },
+      actor,
+      null
+    );
+    inspection = Quality.createInspection(
+      db,
+      tenant,
+      { title: "Flange check", code: "CQ-IN-1", inspection_type: "FINAL", quality_issue_id: issue.id, sample_size: 10, passed_count: 9, failed_count: 1, characteristic_ref: "flange" },
+      actor,
+      null
+    );
+    run(db, "UPDATE quality_inspections SET performed_by = ? WHERE id = ?", [actor.id, inspection.id]);
   });
 
   after(() => {
@@ -111,7 +128,34 @@ describe("AI sync change/quality snapshots against the real tables", () => {
     assert.equal(snap.component_item, null);
   });
 
+  test("a corrective action snapshot names its issue and owner by code and username", () => {
+    const snap = snapshotFor(db, event("CorrectiveActionChanged", action.id));
+    assert.equal(snap.code, "CQ-CA-1");
+    assert.equal(snap.issue_code, "CQ-NCR-1");
+    assert.equal(snap.action_type, "CORRECTIVE");
+    assert.equal(snap.status, "OPEN");
+    assert.equal(snap.owner, actor.username);
+    assert.deepEqual(snap.evidence, [{ name: "8D report" }]);
+    assert.ok(!("owner_user_id" in snap) && !("evidence_json" in snap) && !("root_cause" in snap));
+  });
+
+  test("an inspection snapshot carries its issue, counts and performer", () => {
+    const snap = snapshotFor(db, event("QualityInspectionStatusChanged", inspection.id));
+    assert.equal(snap.code, "CQ-IN-1");
+    assert.equal(snap.inspection_type, "FINAL");
+    assert.equal(snap.status, "PLANNED");
+    assert.equal(snap.issue_code, "CQ-NCR-1");
+    assert.deepEqual([snap.sample_size, snap.passed_count, snap.failed_count], [10, 9, 1]);
+    assert.equal(snap.characteristic, "flange");
+    assert.equal(snap.performed_by, actor.username);
+    assert.ok(!("performed_by_id" in snap) && !("result_json" in snap));
+    assert.deepEqual(snapshotFor(db, event("QualityInspectionRecorded", inspection.id)), snap);
+  });
+
   test("snapshots never cross tenants", () => {
+    const foreign = { tenant_id: tenant + 1000 };
+    assert.equal(snapshotFor(db, { ...event("CorrectiveActionChanged", action.id), ...foreign }), null);
+    assert.equal(snapshotFor(db, { ...event("QualityInspectionStatusChanged", inspection.id), ...foreign }), null);
     const other = { tenant_id: tenant + 1000 };
     assert.equal(snapshotFor(db, { ...event("ChangeRequestCreated", request.id), ...other }), null);
     assert.equal(snapshotFor(db, { ...event("ChangeOrderApproved", order.id), ...other }), null);
@@ -138,6 +182,8 @@ describe("AI sync change/quality snapshots against the real tables", () => {
     assert.equal(now.change_orders - baseline.change_orders, 1);
     assert.equal(now.change_affected - baseline.change_affected, 2);
     assert.equal(now.quality_issues - baseline.quality_issues, 1);
+    assert.equal(now.quality_actions - baseline.quality_actions, 1);
+    assert.equal(now.quality_inspections - baseline.quality_inspections, 1);
     assert.equal(resolvable.object_id, "CQ-PART-1");
     assert.equal(unresolvable.object_id, "CQ-NOT-A-PDM-ITEM");
   });

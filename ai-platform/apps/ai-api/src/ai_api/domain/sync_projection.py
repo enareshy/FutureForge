@@ -14,6 +14,11 @@ from typing import Any
 
 from ai_api.domain.product import BOM_TYPES, LINE_USAGES
 from ai_api.domain.quality import (
+    ACTION_EFFECTIVENESS,
+    ACTION_STATUSES,
+    ACTION_TYPES,
+    INSPECTION_STATUSES,
+    INSPECTION_TYPES,
     ISSUE_DISPOSITIONS,
     ISSUE_SEVERITIES,
     ISSUE_STATUSES,
@@ -542,4 +547,96 @@ def quality_issue_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
         },
         "product": item_ref_of(product, role="product") if product else None,
         "component": item_ref_of(component, role="component") if component else None,
+    }
+
+
+# --- Corrective actions and inspections -----------------------------------------------------------
+QUALITY_ACTION_EVENTS = frozenset({"CorrectiveActionChanged"})
+QUALITY_INSPECTION_EVENTS = frozenset(
+    {"QualityInspectionRecorded", "QualityInspectionStatusChanged"}
+)
+
+PROJECTED_EVENTS = PROJECTED_EVENTS | QUALITY_ACTION_EVENTS | QUALITY_INSPECTION_EVENTS
+
+_MAX_EVIDENCE = 200  # the AI schema's own bound
+
+
+def _count(snapshot: dict[str, Any], field: str) -> int | None:
+    try:
+        number = int(snapshot.get(field))
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def quality_action_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """``QualityActionCreate`` arguments (minus the issue id) and the issue code it belongs to.
+
+    An action cannot exist without its issue, so a snapshot that names none is unprojectable; one
+    that names an issue the AI platform has not received yet is retried by the projector.
+    """
+
+    code = _text(snapshot, "code")
+    if not code:
+        raise Unprojectable("corrective action snapshot has no code")
+    issue_code = _text(snapshot, "issue_code")
+    if not issue_code:
+        raise Unprojectable("corrective action has no quality issue")
+    evidence = snapshot.get("evidence")
+    entries = evidence if isinstance(evidence, list) else []
+    kept = [e for e in entries if isinstance(e, dict)][:_MAX_EVIDENCE]
+    return {
+        "issue_key": issue_code,
+        "action": {
+            "action_key": code,
+            "title": _text(snapshot, "title") or None,
+            "description": _text(snapshot, "description") or None,
+            "action_type": _choice(snapshot, "action_type", ACTION_TYPES, "corrective"),
+            "status": _choice(snapshot, "status", ACTION_STATUSES, "open"),
+            "owner_user": _text(snapshot, "owner") or None,
+            "due_at": parse_timestamp(snapshot.get("due_at")),
+            "effectiveness": _choice(snapshot, "effectiveness", ACTION_EFFECTIVENESS, "pending"),
+            "evidence": kept,
+            "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
+            "source_system": SOURCE_SYSTEM,
+            "source_ref": _text(snapshot, "action_ref") or None,
+        },
+    }
+
+
+def quality_inspection_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """``InspectionCreate`` arguments plus the item and issue references of an inspection.
+
+    The enterprise links inspections to products and components through objects, and to operations
+    through manufacturing objects; only the item references have an AI counterpart, so the operation
+    link is not projected.
+    """
+
+    code = _text(snapshot, "code")
+    if not code:
+        raise Unprojectable("inspection snapshot has no code")
+    product = snapshot.get("product_item")
+    component = snapshot.get("component_item")
+    result = snapshot.get("result")
+    return {
+        "issue_key": _text(snapshot, "issue_code") or None,
+        "product": item_ref_of(product, role="product") if product else None,
+        "component": item_ref_of(component, role="component") if component else None,
+        "inspection": {
+            "inspection_key": code,
+            "title": _text(snapshot, "title") or None,
+            "description": _text(snapshot, "requirement_text") or None,
+            "inspection_type": _choice(snapshot, "inspection_type", INSPECTION_TYPES, "incoming"),
+            "status": _choice(snapshot, "status", INSPECTION_STATUSES, "planned"),
+            "characteristic": _text(snapshot, "characteristic") or None,
+            "sample_size": _count(snapshot, "sample_size"),
+            "passed_count": _count(snapshot, "passed_count"),
+            "failed_count": _count(snapshot, "failed_count"),
+            "performed_by": _text(snapshot, "performed_by") or None,
+            "performed_at": parse_timestamp(snapshot.get("performed_at")),
+            "result": result if isinstance(result, dict) else {},
+            "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
+            "source_system": SOURCE_SYSTEM,
+            "source_ref": _text(snapshot, "inspection_ref") or None,
+        },
     }

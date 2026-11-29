@@ -1,6 +1,6 @@
 # AI Platform ↔ Enterprise Sync — Design (Phase 1)
 
-Status: **PR 1-3 merged (incl. BOM completion); PR 4 in review** (change, quality issues, drift check). Branch: `feat/ai-sync-event-bridge`.
+Status: **PR 1-4 merged; PR 4b in review** (corrective actions and inspections). Branch: `feat/ai-sync-event-bridge`.
 Decisions confirmed: HMAC-SHA256 with a shared secret over HTTPS (not mTLS); enrichment/snapshots deferred to PR 2.
 
 ## Problem
@@ -60,7 +60,7 @@ re-split so each mapping is verified on its own.
 | 2 | `feat/ai-sync-backfill` | Projection framework (queue, worker, ordering, retry/fail, status) + **PDM items & revisions** end to end: snapshots, backfill CLI, status endpoint |
 | 3 | `feat/ai-sync-bom` | BOM headers, BOM revisions and lines (enterprise references resolved to PDM items on the enterprise side) |
 | 4 | `feat/ai-sync-change-quality` | Change requests/orders/affected items into the graph, quality issues into the AI quality model, and the drift check (enterprise vs AI counts) |
-| 4b | `feat/ai-sync-quality-actions` | Corrective actions and inspections (still recorded and skipped as "not projected yet") |
+| 4b | `feat/ai-sync-quality-actions` | Corrective actions and inspections into the AI quality model; drift counts for both |
 | 5 | `feat/ai-change-impact-panel` | AI impact panel on Change Management using the synced graph |
 
 ## What PR 1 contains
@@ -215,7 +215,32 @@ is not an error. The AI side counts only records stamped `source_system = helix-
 
 The backfill also sends change requests, change orders, affected items and quality issues, in that order, after the BOM data.
 
-Remaining: corrective actions and inspections are recorded and skipped ("not projected yet"); PR 4b.
+
+## What PR 4b adds (corrective actions and inspections)
+
+Both go into the existing AI quality model (`QualityService.upsert_action` / `upsert_inspection`), so the AI side gets its
+own validation, audit, events and graph links (an action links to its issue with a `resolves` edge, which works for
+`nonconformance` issues because of the PR 4 rule fix).
+
+| Enterprise | AI |
+|---|---|
+| Corrective action (`CorrectiveActionChanged`) | quality action keyed by `code`, attached to its issue |
+| Inspection (`QualityInspectionRecorded/StatusChanged`) | inspection keyed by `code`, optionally attached to an issue, product and component |
+
+Vocabularies are the same set in lower case (`CORRECTIVE/PREVENTIVE/CONTAINMENT`, `OPEN..CANCELLED`, `PLANNED..CANCELLED`,
+inspection types); an empty effectiveness becomes `pending`; an unsupported value is skipped with a reason, not coerced.
+
+- **Resolved on the enterprise side:** the issue (by code), the owner / performer (by username, since the AI side holds no
+  enterprise user ids) and the product / component item references.
+- **Order does not matter:** an action or inspection whose issue (or item) has not arrived is retried until it does.
+  An action that names no issue is skipped ("corrective action has no quality issue").
+- **Bounded:** evidence is limited to 50 entries on the enterprise side (the AI schema allows 200); results are parsed JSON
+  objects only.
+- **Not projected (no AI counterpart):** the action's free-text `root_cause` (the AI model has structured root-cause
+  records with a classification the enterprise does not hold, so a guess would be invented data), and an inspection's link to an
+  operation (manufacturing operations are not synced).
+
+The backfill sends corrective actions and then inspections after the quality issues; the drift report counts both.
 
 ## Out of scope for PR 1
 

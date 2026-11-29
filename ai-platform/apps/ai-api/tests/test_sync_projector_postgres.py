@@ -57,6 +57,8 @@ async def _cleanup(db: PostgresDatabase) -> None:
         for tenant in (TENANT, OTHER_TENANT):
             for table in (
                 "sync_inbox",
+                "quality_inspections",
+                "quality_actions",
                 "quality_issues",
                 "bom_lines",
                 "bom_headers",

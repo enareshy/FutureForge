@@ -5,11 +5,13 @@
 // Safe to re-run: each synthetic event has a deterministic `event_ref` (tenant, object, version), so the
 // AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
 // Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, BOM substitutes, change requests, change
-// orders, affected items, quality issues, so the AI projects parents first.
-import { queryAll } from "../../db.js";
+// orders, affected items, quality issues, corrective actions, inspections, so the AI projects parents first.
+import { queryAll, queryOne } from "../../db.js";
 import { AFFECTED_ITEM_OBJECT_TYPE, affectedItemObjectId, forwardEvent } from "./forward.js";
 import { resolveAffectedTarget, resolveBomRef } from "./resolve.js";
-import { affectedItemSnapshot, changeOrderSnapshot, changeRequestSnapshot, qualityIssueSnapshot } from "./snapshots-change.js";
+import {
+  affectedItemSnapshot, changeOrderSnapshot, changeRequestSnapshot, correctiveActionSnapshot, inspectionSnapshot, qualityIssueSnapshot,
+} from "./snapshots-change.js";
 import {
   bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, bomSubstituteSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot,
 } from "./snapshots.js";
@@ -44,12 +46,12 @@ function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "
 export async function backfillTenant(
   db,
   tenantId,
-  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, resolveBom, onProgress = () => {} } = {}
+  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, resolveBom, resolveUser, onProgress = () => {} } = {}
 ) {
   const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
   const summary = {
     items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
-    change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0,
+    change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0, quality_actions: 0, quality_inspections: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -58,6 +60,12 @@ export async function backfillTenant(
     const key = String(ref);
     if (!refCache.has(key)) refCache.set(key, (resolveItem || ((r) => resolveItemRef(db, tenantId, r)))(ref));
     return refCache.get(key);
+  };
+  const userCache = new Map();
+  const userName = (id) => {
+    if (id == null) return null;
+    if (!userCache.has(id)) userCache.set(id, (resolveUser || ((u) => queryOne(db, "SELECT username FROM users WHERE id = ?", [u])?.username ?? null))(id));
+    return userCache.get(id);
   };
   const bomCache = new Map();
   const resolveBomCached = (ref) => {
@@ -245,18 +253,52 @@ export async function backfillTenant(
   }
 
   // Quality issues (after PDM items, so product/component references can be resolved).
+  const issueCodes = new Map();
   afterId = 0;
   for (;;) {
     const page = read(db, "quality_issues", tenantId, afterId, pageSize);
     if (!page.length) break;
     for (const row of page) {
       afterId = row.id;
+      issueCodes.set(row.id, row.code);
       const snapshot = qualityIssueSnapshot(row, {
         product: row.product_object_id == null ? null : resolve(row.product_object_id),
         component: row.component_object_id == null ? null : resolve(row.component_object_id),
       });
       const event = syntheticEvent({ tenantId, kind: "qissue", row, eventType: "QualityIssueStatusChanged", objectType: "quality_issue", module: "manufacturing-quality" });
       if (!(await push(event, snapshot, "quality_issues"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  // Corrective actions, then inspections (both may point at an issue, which was sent above).
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "quality_corrective_actions", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const snapshot = correctiveActionSnapshot(row, { issueCode: issueCodes.get(row.quality_issue_id) ?? null, owner: userName(row.owner_user_id) });
+      const event = syntheticEvent({ tenantId, kind: "qaction", row, eventType: "CorrectiveActionChanged", objectType: "quality_corrective_action", module: "manufacturing-quality" });
+      if (!(await push(event, snapshot, "quality_actions"))) return summary;
+    }
+    onProgress({ ...summary });
+  }
+
+  afterId = 0;
+  for (;;) {
+    const page = read(db, "quality_inspections", tenantId, afterId, pageSize);
+    if (!page.length) break;
+    for (const row of page) {
+      afterId = row.id;
+      const snapshot = inspectionSnapshot(row, {
+        product: row.product_object_id == null ? null : resolve(row.product_object_id),
+        component: row.component_object_id == null ? null : resolve(row.component_object_id),
+        issueCode: issueCodes.get(row.quality_issue_id) ?? null,
+        performer: userName(row.performed_by),
+      });
+      const event = syntheticEvent({ tenantId, kind: "qinsp", row, eventType: "QualityInspectionStatusChanged", objectType: "quality_inspection", module: "manufacturing-quality" });
+      if (!(await push(event, snapshot, "quality_inspections"))) return summary;
     }
     onProgress({ ...summary });
   }

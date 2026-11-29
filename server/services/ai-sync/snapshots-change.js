@@ -3,7 +3,7 @@
 import { queryOne } from "../../db.js";
 import { getRequestRow } from "../change/requests.js";
 import { getOrderRow } from "../change/orders.js";
-import { getIssueRow } from "../manufacturing-quality/quality.js";
+import { getActionRow, getInspectionRow, getIssueRow } from "../manufacturing-quality/quality.js";
 import { resolveAffectedTarget, resolveItemRef } from "./resolve.js";
 
 const REQUEST_EVENTS = new Set(["ChangeRequestCreated", "ChangeRequestSubmitted", "ChangeRequestScreened", "ChangeRequestPromoted"]);
@@ -13,6 +13,10 @@ const ORDER_EVENTS = new Set([
 ]);
 const AFFECTED_EVENTS = new Set(["ChangeAffectedItemAdded", "ChangeAffectedItemRemoved"]);
 const ISSUE_EVENTS = new Set(["QualityIssueCreated", "QualityIssueStatusChanged"]);
+const ACTION_EVENTS = new Set(["CorrectiveActionChanged"]);
+const INSPECTION_EVENTS = new Set(["QualityInspectionRecorded", "QualityInspectionStatusChanged"]);
+
+const MAX_EVIDENCE = 50; // evidence is attachments metadata; the AI side keeps a bounded list
 
 export function changeRequestSnapshot(row) {
   return {
@@ -80,6 +84,81 @@ export function qualityIssueSnapshot(row, { product, component }) {
   };
 }
 
+function parseJson(text, fallback) {
+  try {
+    const value = JSON.parse(text);
+    return value ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function correctiveActionSnapshot(row, { issueCode, owner }) {
+  const evidence = parseJson(row.evidence_json, []);
+  return {
+    id: row.id,
+    action_ref: row.action_ref || "",
+    code: row.code,
+    title: row.title || "",
+    description: row.description || "",
+    action_type: row.action_type,
+    status: row.status,
+    effectiveness: row.effectiveness || "",
+    due_at: row.due_at ?? null,
+    owner: owner ?? null, // username, resolved here: the AI side holds no enterprise user ids
+    issue_code: issueCode ?? null,
+    evidence: Array.isArray(evidence) ? evidence.slice(0, MAX_EVIDENCE) : [],
+    version: row.version,
+    updated_at: row.updated_at,
+  };
+}
+
+export function inspectionSnapshot(row, { product, component, issueCode, performer }) {
+  const result = parseJson(row.result_json, {});
+  return {
+    id: row.id,
+    inspection_ref: row.inspection_ref || "",
+    code: row.code,
+    title: row.title || "",
+    requirement_text: row.requirement_text || "",
+    inspection_type: row.inspection_type,
+    status: row.status,
+    characteristic: row.characteristic_ref || "",
+    sample_size: row.sample_size ?? null,
+    passed_count: row.passed_count ?? null,
+    failed_count: row.failed_count ?? null,
+    performed_at: row.performed_at ?? null,
+    performed_by: performer ?? null,
+    result: result && typeof result === "object" && !Array.isArray(result) ? result : {},
+    product_item: product,
+    component_item: component,
+    issue_code: issueCode ?? null,
+    version: row.version,
+    updated_at: row.updated_at,
+  };
+}
+
+function usernameOf(db, userId) {
+  return userId == null ? null : queryOne(db, "SELECT username FROM users WHERE id = ?", [userId])?.username ?? null;
+}
+
+function issueCodeOf(db, tenantId, issueId) {
+  return issueId == null ? null : queryOne(db, "SELECT code FROM quality_issues WHERE id = ? AND tenant_id = ?", [issueId, Number(tenantId)])?.code ?? null;
+}
+
+export function actionSnapshotOf(db, tenantId, row) {
+  return correctiveActionSnapshot(row, { issueCode: issueCodeOf(db, tenantId, row.quality_issue_id), owner: usernameOf(db, row.owner_user_id) });
+}
+
+export function inspectionSnapshotOf(db, tenantId, row) {
+  return inspectionSnapshot(row, {
+    product: row.product_object_id == null ? null : resolveItemRef(db, tenantId, row.product_object_id),
+    component: row.component_object_id == null ? null : resolveItemRef(db, tenantId, row.component_object_id),
+    issueCode: issueCodeOf(db, tenantId, row.quality_issue_id),
+    performer: usernameOf(db, row.performed_by),
+  });
+}
+
 function requestOf(db, tenantId, order) {
   return order.change_request_id == null ? null : queryOne(db, "SELECT request_number FROM change_requests WHERE id = ? AND tenant_id = ?", [order.change_request_id, Number(tenantId)]);
 }
@@ -116,6 +195,14 @@ export function changeQualitySnapshotFor(db, event, payload = {}) {
   if (ISSUE_EVENTS.has(type)) {
     const row = getIssueRow(db, tenantId, event.source_object_id);
     return row ? issueSnapshotOf(db, tenantId, row) : null;
+  }
+  if (ACTION_EVENTS.has(type)) {
+    const row = getActionRow(db, tenantId, event.source_object_id);
+    return row ? actionSnapshotOf(db, tenantId, row) : null;
+  }
+  if (INSPECTION_EVENTS.has(type)) {
+    const row = getInspectionRow(db, tenantId, event.source_object_id);
+    return row ? inspectionSnapshotOf(db, tenantId, row) : null;
   }
   return null;
 }

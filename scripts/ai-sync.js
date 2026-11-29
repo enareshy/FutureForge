@@ -71,7 +71,7 @@ if (options.command === "subscribe") {
   const describe = (s) =>
     `${s.items} items, ${s.revisions} revisions, ${s.boms} boms, ${s.bom_revisions} bom revisions, ${s.bom_lines} bom lines, ` +
     `${s.bom_substitutes} substitutes, ${s.change_requests} change requests, ${s.change_orders} change orders, ` +
-    `${s.change_affected} affected items, ${s.quality_issues} quality issues`;
+    `${s.change_affected} affected items, ${s.quality_issues} quality issues, ${s.quality_actions} corrective actions, ${s.quality_inspections} inspections`;
   let exitCode = 0;
   for (const tenantId of options.tenants) {
     const summary = await backfillTenant(db, tenantId, {
