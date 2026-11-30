@@ -104,3 +104,15 @@ def test_projector_reads_the_owner_from_snapshots() -> None:
     assert access_owner("PdmItemCreated", {"organization_id": 14}) is None, (
         "no id, nothing to record"
     )
+
+
+def test_a_background_run_keeps_the_starters_department_scope() -> None:
+    from ai_api.application.services.agent_execution_service import AgentExecutionService
+
+    scope = '{"types":{"pdm_item":{"allow_orgs":[14]}}}'
+    principal = AgentExecutionService._caller_principal(
+        1, {"user_id": "7", "username": "eng.lead", "actor_id": 7, "access_scope": scope}
+    )
+    assert principal.access_scope == scope
+    system = AgentExecutionService._caller_principal(1, {})
+    assert system.access_scope is None, "a system-started run stays unscoped"

@@ -220,6 +220,7 @@ class AgentExecutionService:
                 "actor_id": principal.actor_id,
                 "tenant_id": principal.tenant_id,
                 "permissions": sorted(principal.permissions),
+                "access_scope": principal.access_scope,
             },
         }
         input_hash = hashlib.sha256(
@@ -1044,6 +1045,7 @@ class AgentExecutionService:
                         "actor_id": principal.actor_id,
                         "tenant_id": principal.tenant_id,
                         "permissions": sorted(principal.permissions),
+                        "access_scope": principal.access_scope,
                     },
                 },
                 "budgets": child_budgets,
@@ -1700,6 +1702,7 @@ class AgentExecutionService:
             permissions=frozenset(caller.get("permissions") or ()),
             actor_id=caller.get("actor_id"),
             roles=frozenset(),
+            access_scope=caller.get("access_scope"),
         )
 
     async def _audit_worker(
