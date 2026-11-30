@@ -1,6 +1,6 @@
 # AI Platform ↔ Enterprise Sync — Design (Phase 1)
 
-Status: **PR 1-4 merged; PR 4b in review** (corrective actions and inspections). Branch: `feat/ai-sync-event-bridge`.
+Status: **PR 1-4b merged; PR 5 in review** (AI impact panel on Change Management).
 Decisions confirmed: HMAC-SHA256 with a shared secret over HTTPS (not mTLS); enrichment/snapshots deferred to PR 2.
 
 ## Problem
@@ -275,3 +275,16 @@ What it showed: items, change requests/orders and affected items arrived and mat
 PDM item, parts that are not PDM items) was skipped with reasons the drift report lists. A change created through the
 app reached the AI platform within about a minute via the worker, and the AI change-impact endpoint returned the
 affected part. Unrelated: the worker dead-letters `requirement-pdm.plm-change` deliveries (no handler registered).
+
+## What PR 5 adds (AI impact panel)
+
+Change Management gets an **AI impact analysis** section under a selected change order's affected items. It is
+read-only and on demand (one button), so deployments without the AI platform or with sync off make no calls.
+
+- The panel finds the order in the AI graph by searching `engineering_change` entities for its order number (the
+  synced entity's `stable_key`) and then calls `GET /api/v1/ai/graph/changes/{id}/impact`. No new AI endpoint.
+- It shows direct and indirect reach grouped by type (parts, BOMs, quality issues...), with the relationship path
+  and confidence for each.
+- Honest states: not synced yet (with the drift command to run), nothing linked (affected items that are not PDM
+  items are never synced), AI copy behind the enterprise status, truncated result, and a retryable error.
+- The existing BOM where-used suggestion stays; it answers a different question (consumers of one object).
