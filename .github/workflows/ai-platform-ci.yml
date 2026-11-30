@@ -2,7 +2,7 @@ name: ai-platform-ci
 
 on:
   push:
-    branches: [postgres, main]
+    branches: [main]
     paths:
       - "ai-platform/**"
       - "server/**"
