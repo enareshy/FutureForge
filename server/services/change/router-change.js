@@ -7,6 +7,7 @@
 // `authAsync`/`canAsync` + `*Async` service twins, while the pure-vocabulary
 // `/meta` route stays on the sync `auth`/`can` path.
 import { Constants, Validation, Requests, Orders, Notices, AffectedItems, Relationships, Configuration, Foundation, Seed } from "./index.js";
+import { createScopedGuard } from "../access-control/guard.js";
 
 const R = Constants.CHANGE_RESOURCES;
 
@@ -23,11 +24,14 @@ export function createChangeRouter({ express, db, auth, can, authAsync, canAsync
   const canAdmin = (a) => can(R.admin, a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
-  const canRequestsAsync = (a) => canAsync(R.requests, a);
-  const canOrdersAsync = (a) => canAsync(R.orders, a);
-  const canNoticesAsync = (a) => canAsync(R.notices, a);
-  const canAffectedItemsAsync = (a) => canAsync(R.affectedItems, a);
-  const canCcbAsync = (a) => canAsync(R.ccb, a);
+  // Requests, orders, notices, affected items and the CCB decisions are protected records: the guard asks "any scope or
+  // share?" and the services decide per record.
+  const scoped = createScopedGuard(db);
+  const canRequestsAsync = (a) => scoped(R.requests, "change_request", a);
+  const canOrdersAsync = (a) => scoped(R.orders, "change_order", a);
+  const canNoticesAsync = (a) => scoped(R.notices, "change_notice", a);
+  const canAffectedItemsAsync = (a) => scoped(R.affectedItems, "change_order", a);
+  const canCcbAsync = (a) => scoped(R.ccb, "change_order", a);
   const canAdminAsync = (a) => canAsync(R.admin, a);
 
   // ── Meta, health ────────────────────────────────────────────────────────

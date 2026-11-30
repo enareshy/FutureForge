@@ -20,8 +20,11 @@ export function listAffectedItems(db, tenantId, orderRef) {
   return { items: rows.map(publicAffectedItem), total: rows.length, source_module: SOURCE_MODULE, order_id: order.id };
 }
 
+// Access control: affected items belong to a change order and follow its department.
+const AFFECTED_RESOURCE = "iam.change.affected-items";
+
 export async function listAffectedItemsAsync(db, tenantId, orderRef) {
-  const order = await requireOrderRowAsync(db, tenantId, orderRef);
+  const order = await requireOrderRowAsync(db, tenantId, orderRef, { action: "read", resource: AFFECTED_RESOURCE });
   const rows = await queryAllAsync(db, "SELECT * FROM change_affected_items WHERE change_order_id = ? ORDER BY id", [order.id]);
   return { items: rows.map(publicAffectedItem), total: rows.length, source_module: SOURCE_MODULE, order_id: order.id };
 }
@@ -51,7 +54,7 @@ export function addAffectedItem(db, tenantId, orderRef, body = {}, actor = null,
 
 export async function addAffectedItemAsync(db, tenantId, orderRef, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const order = await requireOrderRowAsync(db, tenant, orderRef);
+  const order = await requireOrderRowAsync(db, tenant, orderRef, { action: "create", resource: AFFECTED_RESOURCE });
   const normalized = normalizeAffectedItemInput(body);
   const existing = await queryOneAsync(
     db,
@@ -85,7 +88,7 @@ export function removeAffectedItem(db, tenantId, orderRef, itemRef, actor = null
 
 export async function removeAffectedItemAsync(db, tenantId, orderRef, itemRef, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const order = await requireOrderRowAsync(db, tenant, orderRef);
+  const order = await requireOrderRowAsync(db, tenant, orderRef, { action: "delete", resource: AFFECTED_RESOURCE });
   const id = Number(itemRef);
   const row = await queryOneAsync(db, "SELECT * FROM change_affected_items WHERE id = ? AND change_order_id = ?", [id, order.id]);
   if (!row) throw affectedItemNotFound(itemRef);
