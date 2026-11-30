@@ -240,6 +240,20 @@ test("backfill sends items before revisions with deterministic refs, paged", asy
   assert.equal(summary.failed, 0);
 });
 
+test("a refresh tag makes every record a new event once; the same tag twice is a no-op", async () => {
+  const tables = { pdm_items: [{ ...ITEM_ROW, id: 1, tenant_id: 7 }], pdm_item_revisions: [] };
+  const refs = async (refresh) => {
+    const seen = [];
+    await backfillTenant(null, 7, { refresh, read: fakeRead(tables), send: async (event) => (seen.push(event.event_ref), {}) });
+    return seen;
+  };
+  const plain = await refs("");
+  const tagged = await refs("owners");
+  assert.notDeepEqual(tagged, plain, "the tag changes the event reference, so the AI side projects the record again");
+  assert.deepEqual(await refs("owners"), tagged, "the same tag always yields the same reference");
+  assert.match(tagged[0], /:r-owners$/);
+});
+
 test("backfill is tenant-scoped and a dry run sends nothing", async () => {
   const tables = {
     pdm_items: [{ ...ITEM_ROW, id: 1, tenant_id: 7 }, { ...ITEM_ROW, id: 2, tenant_id: 8 }],

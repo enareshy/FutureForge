@@ -124,6 +124,9 @@ cannot leak another customer's rows:
 * **The policies do not apply to superusers or roles with BYPASSRLS.** A production deployment must connect the API as an
   ordinary application role (and keep the migration / admin role separate). A platform administrator who works across
   tenants in one request is limited to the tenant of that request while the wall is on.
+* In the dev stack `scripts/dev-tenant-wall.sh` does all of this for you (an ordinary `helix_app` role that owns the
+  enterprise tables, the policies, the API and job worker restarted with `DB_TENANT_RLS=on`); `scripts/dev-sync-stack.sh`
+  then keeps starting them that way, and `scripts/dev-tenant-wall.sh off` undoes it.
 * Dedicated databases for regulated customers need no wall (one tenant); the same software runs unchanged.
 
 ## The AI platform
@@ -146,8 +149,11 @@ The AI platform keeps copies of PDM items, BOMs, change orders / requests and qu
   scanner - is unscoped by design;
 * a proposal records the record it is about (`access_type` / `access_id`, migration 0030), so a reader whose department
   cannot open that record does not see the proposal either;
-* **after upgrading, re-run the backfill** (`npm run ai-sync -- backfill`) so existing records get their owner; a record
-  with no recorded owner is visible only to callers who read everywhere.
+* **after upgrading, give existing records their owner**: first `npm run tenant-wall -- backfill --apply` (enterprise
+  records created before the access model have no owning organization; they go to the customer's root), then
+  `npm run ai-sync -- backfill --all-tenants --refresh owners` (`--refresh <tag>` re-sends every record once; without it
+  the backfill treats unchanged records as already known and sends nothing). A record with no recorded owner is visible
+  only to callers who read everywhere.
 
 ## Known limits
 
