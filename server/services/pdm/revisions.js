@@ -13,7 +13,7 @@ import { bumpEpoch, invalidate } from "./cache.js";
 import { recordChange, recordChangeAsync } from "./history.js";
 import { publishPdmEvent, publishPdmEventAsync, pdmEventCode } from "./events.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
-import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync } from "./items.js";
+import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync, requireItemAccessById, accessibleItemIds } from "./items.js";
 import {
   assertRevisionStatus,
   assertRevisionTransition,
@@ -378,9 +378,13 @@ export async function getRevisionRowAsync(db, tenantId, ref, { itemId = null } =
   );
 }
 
+const REVISION_RESOURCE = "iam.pdm.revisions";
+
+// A revision is as visible as its item: reading needs read on the item, changing a revision needs update on it.
 export async function requireRevisionRowAsync(db, tenantId, ref, options = {}) {
   const row = await getRevisionRowAsync(db, tenantId, ref, options);
   if (!row) throw revisionNotFound(ref);
+  await requireItemAccessById(db, tenantId, row.item_id, options.accessAction || "read", REVISION_RESOURCE);
   return row;
 }
 
@@ -396,6 +400,12 @@ export async function listRevisionsAsync(db, { tenantId, itemId, itemRef, status
     const item = await getItemRowAsync(db, tenantId, itemRef);
     if (!item) return { items: [], total: 0, page: 1, page_size: 50, source_module: SOURCE_MODULE };
     resolvedItemId = item.id;
+  }
+  // Only revisions of items the user may read.
+  const visible = await accessibleItemIds(db, tenantId, "read", REVISION_RESOURCE);
+  if (visible) {
+    clauses.push(`item_id IN (${visible.sql})`);
+    params.push(...visible.params);
   }
   if (resolvedItemId != null) {
     clauses.push("item_id = ?");
@@ -438,7 +448,7 @@ async function nextSequenceAsync(db, itemId) {
 
 export async function createRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const item = await requireItemRowAsync(db, tenant, ref);
+  const item = await requireItemRowAsync(db, tenant, ref, { action: "create", resource: REVISION_RESOURCE });
   const normalized = normalizeRevisionInput(body, {});
   const enforceUnique = (await getConfigAsync(db, tenant, "enforce_unique_revision_number")) !== false;
   if (enforceUnique) {
@@ -512,7 +522,7 @@ export async function createRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function updateRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   await assertRevisionEditableAsync(db, tenant, row);
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM revision ${row.revision_ref} was modified by another user`, details));
@@ -549,7 +559,7 @@ export async function updateRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function setRevisionStatusAsync(db, tenantId, ref, status, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   const target = assertRevisionStatus(status);
   assertRevisionTransition(row.status, target, DEFAULT_REVISION_TRANSITIONS);
   const before = publicRevision(row);
@@ -568,7 +578,7 @@ export async function setRevisionStatusAsync(db, tenantId, ref, status, actor = 
 
 export async function reviseRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const source = await requireRevisionRowAsync(db, tenant, ref, options);
+  const source = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   const nextNumber =
     normalizeText(body.revision_number ?? body.revisionNumber ?? "", { max: 60 }) || suggestNextRevisionNumber(source.revision_number);
   const created = await createRevisionAsync(
@@ -616,7 +626,7 @@ export async function reviseRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function deleteRevisionAsync(db, tenantId, ref, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "delete" });
   const before = publicRevision(row);
   await runAsync(db, "DELETE FROM pdm_cad_associations WHERE source_revision_id = ?", [row.id]);
   await runAsync(db, "DELETE FROM pdm_representations WHERE revision_id = ?", [row.id]);

@@ -30,6 +30,7 @@ import {
   Foundation,
   Seed,
 } from "./index.js";
+import { createScopedGuard } from "../access-control/guard.js";
 
 const R = Constants.PDM_RESOURCES;
 
@@ -61,8 +62,10 @@ export function createPdmRouter({ express, db, auth, can, authAsync, canAsync, w
   const canAdmin = (a) => can(R.admin, a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
-  const canItemsAsync = (a) => canAsync(R.items, a);
-  const canRevisionsAsync = (a) => canAsync(R.revisions, a);
+  // Items and revisions are protected records: the guard asks "any scope or share?", the service then decides per record.
+  const scoped = createScopedGuard(db);
+  const canItemsAsync = (a) => scoped(R.items, "pdm_item", a);
+  const canRevisionsAsync = (a) => scoped(R.revisions, "pdm_item", a);
   const canPartsAsync = (a) => canAsync(R.parts, a);
   const canProductsAsync = (a) => canAsync(R.products, a);
   const canDatasetsAsync = (a) => canAsync(R.datasets, a);
@@ -72,9 +75,9 @@ export function createPdmRouter({ express, db, auth, can, authAsync, canAsync, w
   const canRevisionRulesAsync = (a) => canAsync(R.revisionRules, a);
   const canConfigurationRulesAsync = (a) => canAsync(R.configurationRules, a);
   const canBaselineAsync = (a) => canAsync(R.baselines, a);
-  const canWhereUsedAsync = (a) => canAsync(R.whereUsed, a);
+  const canWhereUsedAsync = (a) => scoped(R.whereUsed, "pdm_item", a);
   const canWhereReferencedAsync = (a) => canAsync(R.whereReferenced, a);
-  const canStructureAsync = (a) => canAsync(R.structure, a);
+  const canStructureAsync = (a) => scoped(R.structure, "pdm_item", a);
   const canValidationAsync = (a) => canAsync(R.validation, a);
   const canSearchAsync = (a) => canAsync(R.search, a);
   const canAuditAsync = (a) => canAsync(R.auditTrail, a);

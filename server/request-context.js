@@ -38,3 +38,16 @@ export function memoizeAsync(key, compute) {
   store.set(key, promise);
   return promise;
 }
+
+// Request-scoped values (for example the authenticated actor). The access layer reads the actor from here so that
+// record-level checks cannot be forgotten by a route: anything running inside a request is checked, and anything
+// running outside one (jobs, CLI, seeders, tests that call services directly) is a system context and is not.
+export function setRequestValue(key, value) {
+  const store = storage.getStore();
+  if (store) store.set(`ctx:${key}`, value);
+}
+
+export function getRequestValue(key) {
+  const store = storage.getStore();
+  return store ? store.get(`ctx:${key}`) : undefined;
+}

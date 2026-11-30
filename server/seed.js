@@ -1114,6 +1114,10 @@ function seedMissingCatalog(db) {
     { applicationCode: "iam", code: "iam.pdm.audit", name: "PDM audit trail & lineage", parentCode: "iam.pdm" },
     { applicationCode: "iam", code: "iam.pdm.metrics", name: "PDM metrics & health", parentCode: "iam.pdm" },
     { applicationCode: "iam", code: "iam.pdm.admin", name: "PDM administration & configuration", parentCode: "iam.pdm" },
+    { applicationCode: "iam", code: "iam.access", name: "Access management", kind: "module" },
+    { applicationCode: "iam", code: "iam.access.grants", name: "Direct user access grants", parentCode: "iam.access" },
+    { applicationCode: "iam", code: "iam.access.shares", name: "Record sharing", parentCode: "iam.access" },
+    { applicationCode: "iam", code: "iam.access.explain", name: "Access explanation & review", parentCode: "iam.access" },
     { applicationCode: "iam", code: "iam.change", name: "Change Management service", kind: "module" },
     { applicationCode: "iam", code: "iam.change.overview", name: "Change Management overview & registry", parentCode: "iam.change" },
     { applicationCode: "iam", code: "iam.change.requests", name: "Change requests (ECR)", parentCode: "iam.change" },
@@ -1669,6 +1673,7 @@ function seedMissingCatalog(db) {
     "iam.pdm.metrics",
     "iam.pdm.admin",
   ];
+  const accessResourceCodes = ["iam.access", "iam.access.grants", "iam.access.shares", "iam.access.explain"];
   const changeResourceCodes = [
     "iam.change",
     "iam.change.overview",
@@ -1838,7 +1843,7 @@ function seedMissingCatalog(db) {
     "iam.observability.audit",
     "iam.observability.admin",
   ];
-  for (const code of [...notificationResourceCodes, ...deliveryResourceCodes, ...jobResourceCodes, ...fileResourceCodes, ...searchResourceCodes, ...securityResourceCodes, ...integrationResourceCodes, ...eventResourceCodes, ...numberingResourceCodes, ...versioningResourceCodes, ...referenceResourceCodes, ...contentResourceCodes, ...dataGovernanceResourceCodes, ...dataCatalogResourceCodes, ...dataLifecycleResourceCodes, ...dataExchangeResourceCodes, ...dataMigrationResourceCodes, ...classificationResourceCodes, ...bomResourceCodes, ...pdmResourceCodes, ...changeResourceCodes, ...requirementsResourceCodes, ...requirementPdmResourceCodes, ...requirementManufacturingResourceCodes, ...verificationValidationResourceCodes, ...manufacturingQualityResourceCodes, ...predictiveResourceCodes, ...threadResourceCodes, ...exchangeResourceCodes, ...reportingResourceCodes, ...observabilityResourceCodes]) {
+  for (const code of [...notificationResourceCodes, ...deliveryResourceCodes, ...jobResourceCodes, ...fileResourceCodes, ...searchResourceCodes, ...securityResourceCodes, ...integrationResourceCodes, ...eventResourceCodes, ...numberingResourceCodes, ...versioningResourceCodes, ...referenceResourceCodes, ...contentResourceCodes, ...dataGovernanceResourceCodes, ...dataCatalogResourceCodes, ...dataLifecycleResourceCodes, ...dataExchangeResourceCodes, ...dataMigrationResourceCodes, ...classificationResourceCodes, ...bomResourceCodes, ...pdmResourceCodes, ...accessResourceCodes, ...changeResourceCodes, ...requirementsResourceCodes, ...requirementPdmResourceCodes, ...requirementManufacturingResourceCodes, ...verificationValidationResourceCodes, ...manufacturingQualityResourceCodes, ...predictiveResourceCodes, ...threadResourceCodes, ...exchangeResourceCodes, ...reportingResourceCodes, ...observabilityResourceCodes]) {
     const resource = queryOne(db, "SELECT * FROM resources WHERE code = ?", [code]);
     if (!resource) continue;
     const owners = [platform, iamAdmin].filter(Boolean);

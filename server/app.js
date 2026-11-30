@@ -76,6 +76,7 @@ import * as bom from "./services/bom/index.js";
 import { createBomRouter } from "./services/bom/router-bom.js";
 import * as pdm from "./services/pdm/index.js";
 import { createPdmRouter } from "./services/pdm/router-pdm.js";
+import { createAccessRouter } from "./services/access-control/router-access.js";
 import * as change from "./services/change/index.js";
 import { createChangeRouter } from "./services/change/router-change.js";
 import * as requirements from "./services/requirements/index.js";
@@ -111,7 +112,7 @@ import {
 import { writeAudit, writeAuditAsync } from "./services/audit.js";
 import { effectiveAccess, effectiveAccessAsync } from "./services/access.js";
 import { requirePermission, requirePermissionAsync, requireFeature } from "./middleware.js";
-import { runWithRequestContext } from "./request-context.js";
+import { runWithRequestContext, setRequestValue } from "./request-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -174,6 +175,7 @@ function requireAuth(db) {
     );
     if (!user || user.status !== "active") return next(new HttpError(403, "Account is not active"));
     req.actor = user;
+    setRequestValue("actor", user);
     req.sessionToken = token;
     req.sessionRow = session;
     try {
@@ -229,6 +231,7 @@ function requireAuthAsync(db) {
       );
       if (!user || user.status !== "active") return next(new HttpError(403, "Account is not active"));
       req.actor = user;
+      setRequestValue("actor", user);
       req.sessionToken = token;
       req.sessionRow = session;
       req.tenantId = await resolveRequestTenantAsync(db, req);
@@ -10682,6 +10685,11 @@ export function createApp(db) {
   // router's own IAM permission checks. Platform administrators are not exempt.
   app.use("/api/bom", ...entitled("bom"), bomRouter);
   app.use("/api/v1/bom", ...entitled("bom"), bomRouter);
+
+  // ── Access management (user grants, record sharing, explain) ───────────────
+  const accessRouter = createAccessRouter({ express, db, authAsync, wrap });
+  app.use("/api/access", accessRouter);
+  app.use("/api/v1/access", accessRouter);
 
   // ── P1 PDM domain ─────────────────────────────────────────────────────────
   const pdmRouter = createPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap });

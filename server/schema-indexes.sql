@@ -1636,3 +1636,10 @@ CREATE INDEX IF NOT EXISTS idx_workflow_tasks_parent_task_id ON workflow_tasks(p
 CREATE INDEX IF NOT EXISTS idx_workflow_versions_created_by ON workflow_versions(created_by);
 
 CREATE INDEX IF NOT EXISTS idx_workflow_versions_published_by ON workflow_versions(published_by);
+
+CREATE INDEX IF NOT EXISTS idx_access_user_grants_user ON access_user_grants(user_id, permission_id);
+CREATE INDEX IF NOT EXISTS idx_access_user_grants_tenant ON access_user_grants(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_access_user_grants_granted_by ON access_user_grants(granted_by);
+CREATE INDEX IF NOT EXISTS idx_access_record_shares_object ON access_record_shares(tenant_id, object_type, object_id);
+CREATE INDEX IF NOT EXISTS idx_access_record_shares_subject ON access_record_shares(tenant_id, object_type, subject_type, subject_id);
+CREATE INDEX IF NOT EXISTS idx_access_record_shares_granted_by ON access_record_shares(granted_by);

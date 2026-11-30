@@ -18,6 +18,43 @@ import { normalizeItemInput, normalizeText, assertItemStatus, paginate } from ".
 import { itemNotFound, itemConflict, invalidItem, itemObsolete, pdmConflict } from "./errors.js";
 import { SOURCE_MODULE, ITEM_STATUSES } from "./constants.js";
 import { bridgeCreateObject, bridgeCreateObjectAsync } from "./bridge.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+
+// Access control: items are protected records. The actor comes from the request context, so every request
+// path is checked and system contexts (jobs, CLI, direct service calls) are not. See docs/ACCESS_MANAGEMENT.md.
+const ITEM_RESOURCE = "iam.pdm.items";
+const ITEM_OBJECT = "pdm_item";
+
+/** Throws unless the current user may `action` this item (a no-op outside a request). */
+export function guardItem(db, tenantId, row, action = "read", resource = ITEM_RESOURCE) {
+  return guardRecord(db, { tenantId, resource, action, objectType: ITEM_OBJECT, row });
+}
+
+/** Can the current user read this item row? (Traversals use it to leave out items the user may not see.) */
+export async function canReadItemRow(db, tenantId, row) {
+  try {
+    await guardItem(db, tenantId, row, "read");
+    return true;
+  } catch (error) {
+    if (error?.status === 404 || error?.status === 403) return false;
+    throw error;
+  }
+}
+
+/** Load an item by id and require access; for records that hang off an item (revisions, datasets...). */
+export async function requireItemAccessById(db, tenantId, itemId, action = "read", resource = ITEM_RESOURCE) {
+  const row = await queryOneAsync(db, "SELECT * FROM pdm_items WHERE id = ? AND tenant_id = ?", [Number(itemId), Number(tenantId)]);
+  if (!row) throw itemNotFound(itemId);
+  await guardItem(db, tenantId, row, action, resource);
+  return row;
+}
+
+/** `{ sql, params }` selecting the ids of items the current user may `action`, or null in a system context. */
+export async function accessibleItemIds(db, tenantId, action = "read", resource = ITEM_RESOURCE) {
+  const filter = await listFilter(db, { tenantId, resource, objectType: ITEM_OBJECT, action });
+  if (!filter) return null;
+  return { sql: `SELECT id FROM pdm_items WHERE tenant_id = ? AND ${filter.sql}`, params: [Number(tenantId), ...filter.params] };
+}
 
 const UPDATE_COLUMNS = [
   "name",
@@ -270,9 +307,10 @@ export async function getItemRowAsync(db, tenantId, ref) {
   );
 }
 
-export async function requireItemRowAsync(db, tenantId, ref) {
+export async function requireItemRowAsync(db, tenantId, ref, { action = "read", resource = ITEM_RESOURCE } = {}) {
   const row = await getItemRowAsync(db, tenantId, ref);
   if (!row) throw itemNotFound(ref);
+  await guardItem(db, tenantId, row, action, resource);
   return row;
 }
 
@@ -283,6 +321,11 @@ export async function getItemAsync(db, tenantId, ref) {
 export async function listItemsAsync(db, { tenantId, status, itemType, classificationCode, organizationId, plantId, siteId, ownerUserId, q, page, pageSize, sort, order } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  const access = await listFilter(db, { tenantId, resource: ITEM_RESOURCE, objectType: ITEM_OBJECT });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
   if (status) {
     clauses.push("status = ?");
     params.push(assertItemStatus(status));
@@ -341,6 +384,10 @@ export async function countItemsAsync(db, tenantId) {
 export async function createItemAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeItemInput(body, {});
+  // Every item has an owning organization: the one asked for, else the creator's own. The creator must be
+  // allowed to create in it.
+  normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: ITEM_RESOURCE, ownerOrg: normalized.organization_id });
   const enforceUnique = (await getConfigAsync(db, tenant, "enforce_unique_item_number")) !== false;
   if (enforceUnique) {
     const existing = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ?", [tenant, normalized.item_number]);
@@ -407,12 +454,16 @@ export async function createItemAsync(db, tenantId, body = {}, actor = null, ip 
 
 export async function updateItemAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireItemRowAsync(db, tenant, ref);
+  const row = await requireItemRowAsync(db, tenant, ref, { action: "update" });
   if (row.status === "OBSOLETE") throw itemObsolete(row.item_number);
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM item ${row.item_number} was modified by another user`, details));
   const before = publicItem(row);
   const normalized = normalizeItemInput(body, row);
+  // Moving an item to another organization is a creation there: the user must be allowed to own records in it.
+  if (Number(normalized.organization_id) !== Number(row.organization_id)) {
+    await guardCreate(db, { tenantId: tenant, resource: ITEM_RESOURCE, ownerOrg: normalized.organization_id });
+  }
   const enforceUnique = (await getConfigAsync(db, tenant, "enforce_unique_item_number")) !== false;
   if (enforceUnique && normalized.item_number !== row.item_number) {
     const clash = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ? AND id <> ?", [tenant, normalized.item_number, row.id]);
@@ -449,7 +500,7 @@ export async function updateItemAsync(db, tenantId, ref, body = {}, actor = null
 
 export async function setItemStatusAsync(db, tenantId, ref, status, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireItemRowAsync(db, tenant, ref);
+  const row = await requireItemRowAsync(db, tenant, ref, { action: "update" });
   const next = assertItemStatus(status);
   if (!ITEM_STATUSES.includes(next)) throw invalidItem(`Unsupported item status: ${next}`);
   const before = publicItem(row);
@@ -464,7 +515,7 @@ export async function setItemStatusAsync(db, tenantId, ref, status, actor = null
 
 export async function deleteItemAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireItemRowAsync(db, tenant, ref);
+  const row = await requireItemRowAsync(db, tenant, ref, { action: "delete" });
   const revisions = Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM pdm_item_revisions WHERE item_id = ?", [row.id]))?.c || 0);
   if (revisions > 0) throw invalidItem(`Item ${row.item_number} still has ${revisions} revision(s); delete them first or archive the item`, { revisions });
   const before = publicItem(row);

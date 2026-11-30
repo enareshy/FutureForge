@@ -31,6 +31,7 @@ const ClassificationPage = React.lazy(() => import("./pages/ClassificationPage.j
 const BomPage = React.lazy(() => import("./pages/BomPage.jsx"));
 const PdmPage = React.lazy(() => import("./pages/PdmPage.jsx"));
 const ChangeManagementPage = React.lazy(() => import("./pages/ChangeManagementPage.jsx"));
+const AccessManagementPage = React.lazy(() => import("./pages/AccessManagementPage.jsx"));
 const RequirementsPage = React.lazy(() => import("./pages/RequirementsPage.jsx"));
 const RequirementPdmPage = React.lazy(() => import("./pages/RequirementPdmPage.jsx"));
 const RequirementManufacturingPage = React.lazy(() => import("./pages/RequirementManufacturingPage.jsx"));
@@ -237,6 +238,7 @@ const NAV_SECTIONS = [
           { to: "/users", label: "Users", platformOrAdmin: true },
           { to: "/groups", label: "Groups", platformOrAdmin: true },
           { to: "/roles", label: "Roles", platformOrAdmin: true },
+          { to: "/access", label: "Access management", platformOrAdmin: true },
           { to: "/permissions", label: "Permissions", platformOrAdmin: true },
           { to: "/authorization", label: "Authorization", platformOrAdmin: true },
           { to: "/security", label: "Data security", platformOrAdmin: true },
@@ -575,6 +577,7 @@ export default function App() {
         <Route path="/groups" element={<GroupsPage />} />
         <Route path="/groups/:id" element={<GroupDetailPage />} />
         <Route path="/roles" element={<RolesPage />} />
+        <Route path="/access" element={<AccessManagementPage />} />
         <Route path="/roles/:id" element={<RoleDetailPage />} />
         <Route path="/permissions" element={<PermissionsPage />} />
         <Route path="/authorization" element={<AuthorizationPage />} />

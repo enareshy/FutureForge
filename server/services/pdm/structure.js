@@ -8,7 +8,7 @@
 import { queryAll, queryOne } from "../../db.js";
 import { queryAllAsync } from "../../db-async.js";
 import { publicItem } from "./repository.js";
-import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync } from "./items.js";
+import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync, canReadItemRow } from "./items.js";
 import { resolveRevisionRule, resolveRevisionRuleAsync } from "./revision-rules.js";
 import { normalizeText, normalizeUpper } from "./validation.js";
 import { itemNotFound, invalidStructure } from "./errors.js";
@@ -199,6 +199,7 @@ export async function resolveStructureAsync(db, tenantId, { itemId = null, itemR
   const queue = [{ itemId: rootRow.id, level: 0, path: "0" }];
   let truncated = false;
   let visited = 1;
+  let restricted = 0; // components the user may not see: counted, never described
 
   while (queue.length) {
     const current = queue.shift();
@@ -216,6 +217,10 @@ export async function resolveStructureAsync(db, tenantId, { itemId = null, itemR
       }
       const childRow = await getItemRowAsync(db, tenant, childId);
       if (!childRow) continue;
+      if (!(await canReadItemRow(db, tenant, childRow))) {
+        restricted += 1;
+        continue;
+      }
       const childNode = await resolveNodeAsync(db, tenant, childId, { revisionRuleId, ruleCode, context });
       const attributes = parseAttributes(link.attributes_json);
       const childPath = `${current.path}.${nodes.filter((n) => n.parent_item_id === current.itemId && n.level === current.level + 1).length}`;
@@ -242,6 +247,7 @@ export async function resolveStructureAsync(db, tenantId, { itemId = null, itemR
     edges,
     node_count: nodes.length,
     edge_count: edges.length,
+    restricted_count: restricted,
     max_depth: limit,
     truncated,
     resolved_at: new Date().toISOString(),

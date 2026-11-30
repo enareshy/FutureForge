@@ -53,9 +53,12 @@ function ensureEventEvaluationSubscriptions(db, tenantId) {
   let created = 0;
   for (const eventTypeCode of EVENT_EVALUATION_TYPES) {
     if (!getEventTypeRow(db, eventTypeCode)) continue;
-    const code = `dataquality.eval.${eventTypeCode.toLowerCase()}`;
-    const existing = queryOne(db, "SELECT id FROM event_subscriptions WHERE code = ? AND COALESCE(tenant_id, 0) = COALESCE(?, 0)", [code, tenantId]);
-    if (existing) continue;
+    // event_subscriptions.code is unique across the whole database, so the second and later tenants need their own code.
+    // The first tenant keeps the original code (existing databases), later ones get a tenant suffix.
+    const base = `dataquality.eval.${eventTypeCode.toLowerCase()}`;
+    const mine = (candidate) => queryOne(db, "SELECT id FROM event_subscriptions WHERE code = ? AND COALESCE(tenant_id, 0) = COALESCE(?, 0)", [candidate, tenantId]);
+    if (mine(base) || mine(`${base}.t${tenantId}`)) continue;
+    const code = queryOne(db, "SELECT id FROM event_subscriptions WHERE code = ?", [base]) ? `${base}.t${tenantId}` : base;
     createSubscription(
       db,
       {
