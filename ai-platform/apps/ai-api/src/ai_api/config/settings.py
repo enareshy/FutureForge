@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     # Background indexer worker (python -m ai_api.workers.indexer).
     ai_worker_batch_size: int = Field(default=10, ge=1, le=1000)
     ai_worker_poll_seconds: float = Field(default=5.0, gt=0)
+    # Unprompted proposals (see application/services/proposal_scanner.py). Off by default: the AI
+    # raising proposals on its own is an opt-in; they still need a person's approval to take effect.
+    ai_proposal_scanner_enabled: bool = False
+    ai_proposal_scan_interval_seconds: float = Field(default=300.0, ge=30.0)
     # Bounded exponential retry backoff for index jobs. Attempts are persisted
     # with a `next_attempt_at` timestamp so restarts keep the delay.
     ai_job_retry_base_seconds: float = Field(default=5.0, gt=0)

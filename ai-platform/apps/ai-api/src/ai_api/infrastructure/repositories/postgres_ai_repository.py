@@ -1264,6 +1264,21 @@ class PostgresAiRepository:
         )
         return [int(row["tenant_id"]) for row in rows]
 
+    async def list_graph_tenant_ids(
+        self, *, limit: int, after_tenant_id: int = 0
+    ) -> list[int]:
+        rows = await self._db.fetch(
+            """
+            SELECT DISTINCT tenant_id FROM ai.graph_entities
+            WHERE tenant_id > $1
+            ORDER BY tenant_id
+            LIMIT $2
+            """,
+            after_tenant_id,
+            limit,
+        )
+        return [int(row["tenant_id"]) for row in rows]
+
     async def job_metrics(self, *, stale_before: datetime) -> dict[str, Any]:
         status_rows = await self._db.fetch(
             "SELECT status, count(*) AS count FROM ai.jobs GROUP BY status"

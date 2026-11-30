@@ -94,7 +94,7 @@ describe("AiChangeRequestProposer", () => {
 });
 
 describe("AiQualityActionProposer", () => {
-  const issue = { id: 9, entity_type: "nonconformance", stable_key: "ncr-1", name: "Cracked housing", source_ref: "QI-4" };
+  const issue = { id: 9, entity_type: "nonconformance", stable_key: "ncr-1", name: "Cracked housing", properties: { source_ref: "QI-4" } };
   const noRef = { id: 10, entity_type: "quality_issue", stable_key: "ncr-2", name: "No ref" };
 
   it("offers a corrective action only for issues that carry an enterprise reference", async () => {

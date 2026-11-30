@@ -56,6 +56,9 @@ up 8011 || { env "${AI_ENV_COMMON[@]}" POSTGRES_USER=ai_api POSTGRES_PASSWORD=de
   nohup "$PY" -m uvicorn ai_api.main:app --app-dir src --host 127.0.0.1 --port 8011 > "$STATE/ai-api.log" 2>&1 & }
 up 9105 || { env "${AI_ENV_COMMON[@]}" POSTGRES_USER=ai_worker POSTGRES_PASSWORD=dev-ai_worker-pw \
   nohup "$PY" -m ai_api.workers.sync_projector --watch --metrics-port 9105 > "$STATE/projector.log" 2>&1 & }
+up 9106 || { env "${AI_ENV_COMMON[@]}" POSTGRES_USER=ai_worker POSTGRES_PASSWORD=dev-ai_worker-pw \
+  AI_PROPOSAL_SCANNER_ENABLED=true AI_PROPOSAL_SCAN_INTERVAL_SECONDS=60 \
+  nohup "$PY" -m ai_api.workers.proposal_scanner --watch --metrics-port 9106 > "$STATE/scanner.log" 2>&1 & }
 cd "$ROOT"; wait_port 8011
 
 # 5. Per-tenant subscriptions + backfill (both idempotent), then the web console

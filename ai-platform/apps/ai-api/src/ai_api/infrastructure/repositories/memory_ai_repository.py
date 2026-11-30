@@ -1184,6 +1184,16 @@ class InMemoryAiRepository:
         }
         return sorted(t for t in tenant_ids if t > after_tenant_id)[:limit]
 
+    async def list_graph_tenant_ids(
+        self, *, limit: int, after_tenant_id: int = 0
+    ) -> list[int]:
+        tenant_ids = {
+            int(record["tenant_id"])
+            for record in self._graph_entities
+            if record.get("tenant_id") is not None
+        }
+        return sorted(t for t in tenant_ids if t > after_tenant_id)[:limit]
+
     async def job_metrics(self, *, stale_before: datetime) -> dict[str, Any]:
         by_status: dict[str, int] = {}
         overdue = 0

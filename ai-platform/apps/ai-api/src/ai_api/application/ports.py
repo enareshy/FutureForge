@@ -343,6 +343,10 @@ class AiRepository(Protocol):
         self, *, limit: int, after_tenant_id: int = 0
     ) -> list[int]: ...
 
+    async def list_graph_tenant_ids(
+        self, *, limit: int, after_tenant_id: int = 0
+    ) -> list[int]: ...
+
     async def job_metrics(self, *, stale_before: datetime) -> dict[str, Any]: ...
 
     async def list_jobs(

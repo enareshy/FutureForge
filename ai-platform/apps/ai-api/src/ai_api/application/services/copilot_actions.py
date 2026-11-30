@@ -102,11 +102,16 @@ class CopilotActionService:
         evidence: list[dict[str, Any]] | None = None,
         conversation_id: int | None = None,
         message_id: int | None = None,
+        system_requester: str | None = None,
     ) -> dict[str, Any]:
+        # ``system_requester`` names a non-human proposer (the proposal scanner). It carries no
+        # enterprise
+        # user id, so it can never be mistaken for a person and never approves anything.
         if not self.settings.ai_copilot_actions_enabled:
             raise FeatureUnavailableError("controlled actions are disabled")
         tenant_id = require_tenant(principal)
-        actor_id = require_actor_id(principal)
+        actor_id = None if system_requester else require_actor_id(principal)
+        requester_name = system_requester or principal.username
         action_type = (action_type or "").strip()
         target = (target or "").strip()
         summary = (summary or "").strip()
@@ -142,7 +147,7 @@ class CopilotActionService:
                 "operation_hash": digest,
                 "risk_class": "controlled_mutation",
                 "requested_by": actor_id,
-                "requested_by_name": principal.username,
+                "requested_by_name": requester_name,
                 "request_id": request_id_var.get(),
                 "expires_at": expires_at,
             },

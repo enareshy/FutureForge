@@ -330,3 +330,22 @@ UI: *Propose a change request for approval* on the Requests tab; *Quality issues
 panel (an issue is offered only if the graph entity carries its enterprise `issue_ref`). Both use the shared
 approve / reject / apply queue. Same guarantees as slice 1: nothing is written until an approved proposal is applied,
 and then with the applying user's own permissions.
+
+### Slice 3: unprompted proposals (the proposal scanner)
+
+`workers/proposal_scanner.py` (`--once` / `--watch`, compose service `proposal-scanner`) raises proposals on its own
+from the synced graph. **Opt-in:** it does nothing unless `AI_PROPOSAL_SCANNER_ENABLED=true`
+(`AI_PROPOSAL_SCAN_INTERVAL_SECONDS`, default 300). It only proposes: approval and applying stay with people.
+
+| Rule | Raises |
+|---|---|
+| Open change order (DRAFT / IN_REVIEW) with an affected part that is used by an item not on the order | `change.add_affected_item` for that item (max 5 per order) |
+| HIGH / CRITICAL open quality issue with no corrective action | `quality.create_corrective_action` |
+
+Properties: proposals are attributed to `ai-assistant` with **no enterprise user id**, so they can never be mistaken
+for a person's, and an `ai-assistant` principal holds only read permissions. Duplicates are suppressed by the
+operation hash, so a rejected proposal is not raised again. A run is capped at 25 proposals. Tenants are enumerated
+under `system_scope()` (`list_graph_tenant_ids`) and each scan runs under `tenant_scope()`.
+
+Also fixed here: a quality issue's graph entity now carries the enterprise `issue_ref` in `properties.source_ref`,
+which the corrective-action proposer needs; existing entities pick it up the next time the issue is synced.
