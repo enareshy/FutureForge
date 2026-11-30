@@ -54,6 +54,13 @@ data:
   AI_EVENT_BATCH_SIZE: "20"
   AI_EVENT_POLL_SECONDS: "5"
   AI_AGENT_WORKER_BATCH_SIZE: "5"
+  # Enterprise -> AI event sync (docs/AI_SYNC_DESIGN.md). Off in the base; an overlay turns it on.
+  # The shared secret (AI_SYNC_SECRET) lives in ai-api-secrets, never here.
+  AI_SYNC_ENABLED: "false"
+  AI_SYNC_TOLERANCE_SECONDS: "300"
+  # Unprompted proposals; they still need a person to approve and apply them.
+  AI_PROPOSAL_SCANNER_ENABLED: "false"
+  AI_PROPOSAL_SCAN_INTERVAL_SECONDS: "300"
   AI_RECONCILE_ENABLED: "true"
   AI_RECONCILE_DRY_RUN: "false"
   AI_RECONCILE_PURGE_ORPHANS: "false"

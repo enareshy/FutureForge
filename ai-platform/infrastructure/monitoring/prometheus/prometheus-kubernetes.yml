@@ -60,3 +60,9 @@ scrape_configs:
       - targets: ["ai-agent-worker.enterprise-ai.svc.cluster.local:9100"]
         labels:
           worker: agent
+      - targets: ["ai-sync-projector.enterprise-ai.svc.cluster.local:9100"]
+        labels:
+          worker: sync-projector
+      - targets: ["ai-proposal-scanner.enterprise-ai.svc.cluster.local:9100"]
+        labels:
+          worker: proposal-scanner

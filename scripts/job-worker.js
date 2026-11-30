@@ -26,6 +26,7 @@ import { registerAuditHandlers, runAuditMaintenance } from "../server/services/a
 import { registerIntegrationHandlers, runIntegrationMaintenance } from "../server/services/integration/jobs.js";
 import { registerEventHandlers, runEventMaintenance } from "../server/services/events/jobs.js";
 import { registerAiSyncHandler } from "../server/services/ai-sync/index.js";
+import { reconcileAiSyncTenants } from "../server/services/ai-sync/reconcile.js";
 import { registerNumberingHandlers, runNumberingMaintenance } from "../server/services/numbering/jobs.js";
 import { registerVersioningHandlers, runVersioningMaintenance } from "../server/services/versioning/jobs.js";
 import { registerReferenceHandlers } from "../server/services/reference/jobs.js";
@@ -436,6 +437,34 @@ const eventMaintenance = setInterval(async () => {
   }
 }, eventMaintenanceMs);
 eventMaintenance.unref?.();
+
+// Keep every tenant synced to the AI platform: subscribe new tenants (and event types registered later),
+// backfill them, and repair gaps the first time a tenant is seen after a restart. No-op unless
+// AI_SYNC_ENABLED=true. Runs once at startup, then on a timer; one slow tenant never blocks the others.
+const aiSyncState = { checked: new Set(), retry: new Set() };
+let aiSyncRunning = false;
+async function reconcileAiSync() {
+  if (aiSyncRunning) return;
+  aiSyncRunning = true;
+  try {
+    const result = await reconcileAiSyncTenants(db, aiSyncState, { log });
+    if (result.enabled && (result.subscribed.length || result.backfilled.length || result.failed.length)) {
+      log(result.failed.length ? "warn" : "info", "AI sync reconciled", {
+        tenants: result.tenants,
+        subscribed: result.subscribed,
+        backfilled: result.backfilled,
+        failed: result.failed,
+      });
+    }
+  } catch (error) {
+    log("warn", "AI sync reconcile failed", { error: error.message });
+  } finally {
+    aiSyncRunning = false;
+  }
+}
+const aiSyncReconcile = setInterval(reconcileAiSync, positive(process.env.AI_SYNC_RECONCILE_MS, 300000));
+aiSyncReconcile.unref?.();
+setTimeout(reconcileAiSync, 5000).unref?.();
 
 // Periodic numbering housekeeping: expire reservations that outlived their
 // timeout and prune stale idempotency records so replays stay bounded.

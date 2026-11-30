@@ -16,6 +16,8 @@ WORKERS = {
     "ai-reconciler": "ai_api.workers.reconciler",
     "ai-indexer": "ai_api.workers.indexer",
     "ai-agent-worker": "ai_api.workers.agent",
+    "ai-sync-projector": "ai_api.workers.sync_projector",
+    "ai-proposal-scanner": "ai_api.workers.proposal_scanner",
 }
 
 
@@ -168,7 +170,7 @@ def _render(target: str) -> list[dict]:
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
 
 
-@pytest.mark.parametrize("target", ["base", "overlays/production"])
+@pytest.mark.parametrize("target", ["base", "overlays/production", "overlays/staging"])
 def test_effective_render_contains_workers(target: str) -> None:
     rendered = _render(target)
     deployments = {

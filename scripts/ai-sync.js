@@ -13,13 +13,15 @@ import { readAiSyncConfig } from "../server/services/ai-sync/config.js";
 import { backfillTenant } from "../server/services/ai-sync/backfill.js";
 import { compareDrift, enterpriseCounts, fetchAiDrift, formatDriftReport } from "../server/services/ai-sync/drift.js";
 import { ensureAiSyncSubscriptions } from "../server/services/ai-sync/index.js";
+import { listTenantIds } from "../server/services/ai-sync/reconcile.js";
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const options = { command, tenants: [], dryRun: false, pageSize: 200 };
+  const options = { command, tenants: [], allTenants: false, dryRun: false, pageSize: 200 };
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === "--tenant") options.tenants.push(Number(rest[(i += 1)]));
+    else if (arg === "--all-tenants") options.allTenants = true;
     else if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--page-size") options.pageSize = Number(rest[(i += 1)]);
     else throw new Error(`Unknown argument: ${arg}`);
@@ -38,12 +40,14 @@ try {
 } catch (error) {
   fail(error.message);
 }
-if (!["subscribe", "backfill", "drift"].includes(options.command)) fail("usage: ai-sync.js <subscribe|backfill|drift> --tenant <id> [--dry-run] [--page-size N]");
-if (!options.tenants.length || options.tenants.some((id) => !Number.isInteger(id) || id <= 0)) fail("--tenant <positive integer> is required");
+if (!["subscribe", "backfill", "drift"].includes(options.command)) fail("usage: ai-sync.js <subscribe|backfill|drift> (--tenant <id> | --all-tenants) [--dry-run] [--page-size N]");
+if (options.allTenants && options.tenants.length) fail("use either --all-tenants or --tenant, not both");
+if (!options.allTenants && (!options.tenants.length || options.tenants.some((id) => !Number.isInteger(id) || id <= 0))) fail("--tenant <positive integer> (or --all-tenants) is required");
 if (!Number.isInteger(options.pageSize) || options.pageSize < 1 || options.pageSize > 5000) fail("--page-size must be between 1 and 5000");
 
 const db = openDatabase();
 migrate(db); // no-op when the schema is current; guarantees the tables the commands read exist
+if (options.allTenants) options.tenants = listTenantIds(db);
 
 if (options.command === "subscribe") {
   for (const tenantId of options.tenants) {
