@@ -39,8 +39,18 @@ class SyncService:
 
         with tenant_scope(tenant_id):
             counts = await self._inbox.status_counts(tenant_id)
+            oldest = await self._inbox.oldest_pending_seconds(tenant_id)
+            failed_reasons = await self._inbox.reason_counts(tenant_id, "failed", 5)
         pending = counts.get("received", 0) + counts.get("processing", 0)
-        return {"counts": counts, "pending": pending, "failed": counts.get("failed", 0)}
+        return {
+            "counts": counts,
+            "pending": pending,
+            "failed": counts.get("failed", 0),
+            # How long the oldest unprojected event has waited: a growing value means the
+            # projector is down or stuck, which counts alone do not show.
+            "oldest_pending_seconds": None if oldest is None else round(oldest, 1),
+            "failed_reasons": failed_reasons,
+        }
 
     async def drift(self, tenant_id: int) -> dict[str, object]:
         """What the AI platform holds from the enterprise, plus why anything was not projected.

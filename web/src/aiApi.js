@@ -585,6 +585,7 @@ export const ai = {
   graphTraceability: (id, body) =>
     aiApi(`/graph/entities/${id}/traceability`, { method: "POST", body }),
   graphIngest: (body) => aiApi("/graph/ingest", { method: "POST", body }),
+  syncStatus: () => aiApi("/sync/status"),
 
   productStats: () => aiApi("/products/stats"),
   productItems: (params) => aiApi(`/products/items${qs(params)}`),

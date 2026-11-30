@@ -28,6 +28,9 @@ class SyncInbox(Protocol):
 
     async def status_counts(self, tenant_id: int) -> dict[str, int]: ...
 
+    async def oldest_pending_seconds(self, tenant_id: int) -> float | None:
+        """Age of the oldest event not yet projected; ``None`` when nothing is waiting."""
+
     async def reason_counts(
         self, tenant_id: int, status: str, limit: int = 10
     ) -> list[dict[str, Any]]:

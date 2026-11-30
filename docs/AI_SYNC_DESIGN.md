@@ -349,3 +349,28 @@ under `system_scope()` (`list_graph_tenant_ids`) and each scan runs under `tenan
 
 Also fixed here: a quality issue's graph entity now carries the enterprise `issue_ref` in `properties.source_ref`,
 which the corrective-action proposer needs; existing entities pick it up the next time the issue is synced.
+
+## Operating it (health, rotation, switches)
+
+**Health.** Change Management -> Overview shows an *AI platform* panel: events waiting, failed, applied and skipped;
+how long the oldest unprojected event has waited (`oldest_pending_seconds` from `GET /api/v1/ai/sync/status`); the top
+failure reasons; and every AI proposal awaiting a decision (including failed ones). The sync badge is amber while it
+catches up and red when anything failed or the oldest event has waited more than 5 minutes (the projector is
+probably stopped: check the `sync-projector` worker and `GET :9105/readyz`).
+
+**Rotating `AI_SYNC_SECRET`** (no event is lost or rejected at any step):
+
+1. Generate the new secret.
+2. AI API: set `AI_SYNC_SECRET=<new>` and `AI_SYNC_SECRET_PREVIOUS=<old>`; restart. It now accepts either.
+3. Enterprise API and worker: set `AI_SYNC_SECRET=<new>`; restart. New events are signed with the new secret.
+4. Watch the panel until nothing is waiting (events signed with the old secret still verify).
+5. AI API: remove `AI_SYNC_SECRET_PREVIOUS`; restart.
+
+**Switches.** `AI_SYNC_ENABLED=false` on the enterprise side stops forwarding (events produced meanwhile are covered by
+`ai-sync backfill` later); `AI_PROPOSAL_SCANNER_ENABLED=false` stops unprompted proposals; `AI_COPILOT_ACTIONS_ENABLED=false`
+blocks proposing and applying altogether. Existing proposals are never applied by any of these switches.
+
+**When something is wrong.** Red badge with failures: read the failure reasons, fix the cause, and re-run `ai-sync
+backfill --tenant N` (idempotent). A proposal that ends `failed` shows the enterprise's reason class (for example
+`ConflictError` = already on the order, `AuthorizationError` = the applying user lacks the permission); it is not
+retried, so propose it again if it still makes sense.

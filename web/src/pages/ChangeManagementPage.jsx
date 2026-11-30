@@ -5,6 +5,7 @@ import { DataState } from "../components/states/States.jsx";
 import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
 import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
+import AiHealthPanel from "../components/AiHealthPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -284,6 +285,8 @@ export default function ChangeManagementPage() {
             <div className="panel grow"><h3>Notices</h3><div className="mono">{health?.counts?.notices ?? "-"}</div></div>
             <div className="panel grow"><h3>Affected items</h3><div className="mono">{health?.counts?.affected_items ?? "-"}</div></div>
           </div>
+
+          <AiHealthPanel onApplied={refresh} />
 
           <div className="panel">
             <div className="stack-row" style={{ justifyContent: "space-between" }}>
