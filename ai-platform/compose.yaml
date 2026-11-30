@@ -449,6 +449,22 @@ services:
       start_period: 30s
     stop_grace_period: 60s
 
+  # Raises unprompted proposals (affected-item and corrective-action suggestions) for people to approve.
+  # Does nothing unless AI_PROPOSAL_SCANNER_ENABLED=true; it never approves or applies anything.
+  proposal-scanner:
+    <<: *worker-common
+    command:
+      ["python", "-m", "ai_api.workers.proposal_scanner", "--watch", "--metrics-port", "9100"]
+    ports:
+      - "127.0.0.1:${PROPOSAL_SCANNER_METRICS_PORT:-9106}:9100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 60s
+
   agent:
     <<: *worker-common
     command:

@@ -318,6 +318,8 @@ class QualityService:
                 "issue_key": issue_key,
                 "issue_type": issue_type,
                 "severity": severity,
+                # The enterprise reference, so the UI and proposals can name the issue.
+                **({"source_ref": payload.source_ref} if payload.source_ref else {}),
             },
         )
         if graph_entity_id is not None:
