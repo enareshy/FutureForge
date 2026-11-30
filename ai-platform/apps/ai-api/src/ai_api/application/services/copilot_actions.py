@@ -58,6 +58,9 @@ ACTION_EXECUTED = "executed"
 ACTION_FAILED = "failed"
 
 _DECIDABLE = frozenset({ACTION_APPROVED, ACTION_REJECTED})
+# Statuses of an action that is still in flight: proposing the same thing again just returns it.
+_OPEN_STATUSES = frozenset({ACTION_PROPOSED, ACTION_APPROVED, "executing"})
+_MAX_REPROPOSALS = 20
 
 
 class ActionExecutor(Protocol):
@@ -68,14 +71,22 @@ class ActionExecutor(Protocol):
     ) -> dict[str, Any]: ...
 
 
-def operation_hash(action_type: str, target: str, arguments: dict[str, Any]) -> str:
-    """Deterministic binding of the exact proposed operation."""
+def operation_hash(
+    action_type: str, target: str, arguments: dict[str, Any], attempt: int = 0
+) -> str:
+    """Deterministic binding of the exact proposed operation.
 
-    payload = {
+    ``attempt`` is 0 for the first proposal. A person who proposes the same operation again after
+    the earlier one finished (failed, rejected, expired or executed) starts a new attempt, which
+    gets its own hash and so its own approval."""
+
+    payload: dict[str, Any] = {
         "action_type": action_type,
         "target": target,
         "arguments": arguments,
     }
+    if attempt:
+        payload["attempt"] = attempt
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -120,6 +131,12 @@ class CopilotActionService:
                 "an action proposal requires a type, target and summary"
             )
         arguments = dict(arguments or {})
+        human_only = getattr(self.executor, "human_only", None)
+        if system_requester and callable(human_only) and human_only(action_type):
+            raise AuthorizationError(
+                "this kind of action can only be proposed by a person",
+                details={"action_type": action_type},
+            )
         # A type the executor knows is checked now, so a bad proposal never reaches a reviewer.
         # Unknown types stay inert and fail closed at execution, as before.
         supports = getattr(self.executor, "supports", None)
@@ -127,6 +144,18 @@ class CopilotActionService:
             self.executor.validate(action_type, target, arguments)  # type: ignore[union-attr]
         digest = operation_hash(action_type, target, arguments)
         existing = await self.repository.get_copilot_action_by_hash(tenant_id, digest)
+        attempt = 0
+        # Only a person may re-propose a finished operation; the scanner stays fully de-duplicated
+        # so it can never re-raise something a person rejected.
+        while (
+            existing is not None
+            and not system_requester
+            and existing.get("status") not in _OPEN_STATUSES
+            and attempt < _MAX_REPROPOSALS
+        ):
+            attempt += 1
+            digest = operation_hash(action_type, target, arguments, attempt)
+            existing = await self.repository.get_copilot_action_by_hash(tenant_id, digest)
         if existing is not None:
             return {**existing, "duplicate": True}
 

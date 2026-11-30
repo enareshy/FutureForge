@@ -203,11 +203,11 @@ def test_the_executor_refuses_types_it_does_not_know() -> None:
     _, transport = _enterprise()
     executor = EnterpriseActionExecutor(get_settings(), transport=transport)
     assert executor.supports(ACTION_CHANGE_ADD_AFFECTED_ITEM)
-    assert not executor.supports("change.release_order")
+    assert not executor.supports("change.cancel_order")
     with pytest.raises(FeatureUnavailableError):
         _run(
             executor.execute(
-                _principal(9, "a"), {"action_type": "change.release_order", "target": "x"}
+                _principal(9, "a"), {"action_type": "change.cancel_order", "target": "x"}
             )
         )
     with pytest.raises(AuthorizationError):
@@ -352,3 +352,183 @@ def test_the_enterprise_refusal_of_a_new_action_is_not_retried() -> None:
     with pytest.raises(ConflictError):
         _approve_and_run(service, proposed["id"])
     assert len(calls) == 1
+
+
+# --- approve / release a change order -----------------------------------------------------------
+
+
+def _order_enterprise(current_status: str, *, post_status: int = 200, post_body=None):
+    """GET returns the order in ``current_status``; POST answers ``post_status``."""
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"status": current_status})
+        return httpx.Response(post_status, json=post_body if post_body is not None else {})
+
+    return calls, httpx.MockTransport(handler)
+
+
+def test_approving_an_order_in_review_posts_the_decision_with_the_reason() -> None:
+    calls, transport = _order_enterprise("IN_REVIEW", post_body={"status": "APPROVED"})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service,
+        "change.approve_order",
+        change_order_target(REF),
+        {"order_ref": REF, "reason": "Reviewed with the CCB"},
+    )
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {"order_ref": REF, "status": "APPROVED", "decision": "APPROVED"}
+    get, post = calls
+    assert get.method == "GET" and get.url.path == f"/api/v1/change/orders/{REF}"
+    assert post.url.path == f"/api/v1/change/orders/{REF}/decide"
+    assert post.headers["authorization"] == "Bearer approver-session"
+    assert json.loads(post.content) == {"decision": "APPROVED", "reason": "Reviewed with the CCB"}
+
+
+def test_releasing_an_approved_order_posts_to_release() -> None:
+    calls, transport = _order_enterprise("APPROVED", post_body={"status": "RELEASED"})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service, "change.release_order", change_order_target(REF), {"order_ref": REF}
+    )
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {"order_ref": REF, "status": "RELEASED"}
+    assert calls[-1].url.path == f"/api/v1/change/orders/{REF}/release"
+
+
+@pytest.mark.parametrize(
+    ("action_type", "arguments", "current"),
+    [
+        ("change.approve_order", {"order_ref": REF, "reason": "ok"}, "DRAFT"),
+        ("change.approve_order", {"order_ref": REF, "reason": "ok"}, "RELEASED"),
+        ("change.release_order", {"order_ref": REF}, "IN_REVIEW"),
+        ("change.release_order", {"order_ref": REF}, "CANCELLED"),
+    ],
+)
+def test_a_stale_approval_does_not_act_on_an_order_that_moved_on(
+    action_type: str, arguments: dict[str, Any], current: str
+) -> None:
+    calls, transport = _order_enterprise(current)
+    service = _service(transport)
+    proposed = _propose_generic(service, action_type, change_order_target(REF), arguments)
+    with pytest.raises(ConflictError):
+        _approve_and_run(service, proposed["id"])
+    assert [c.method for c in calls] == ["GET"], "nothing is written when the status is wrong"
+    stored = _run(service.get(_principal(9, "approver"), proposed["id"]))
+    assert (stored["status"], stored["error_class"]) == ("failed", "ConflictError")
+
+
+@pytest.mark.parametrize(
+    ("action_type", "arguments"),
+    [
+        ("change.approve_order", {"order_ref": REF}),
+        ("change.approve_order", {"order_ref": REF, "reason": "  "}),
+        ("change.approve_order", {"order_ref": REF, "reason": "ok", "decision": "REJECTED"}),
+        ("change.release_order", {"order_ref": REF, "effective": "now"}),
+        ("change.release_order", {"order_ref": "../x"}),
+    ],
+)
+def test_malformed_order_decisions_are_rejected_at_proposal(
+    action_type: str, arguments: dict[str, Any]
+) -> None:
+    _, transport = _order_enterprise("IN_REVIEW")
+    with pytest.raises(ValidationError):
+        _propose_generic(_service(transport), action_type, change_order_target(REF), arguments)
+
+
+def test_the_enterprise_refusing_the_decision_is_reported_and_not_retried() -> None:
+    calls, transport = _order_enterprise("IN_REVIEW", post_status=403, post_body={"error": "no"})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service,
+        "change.approve_order",
+        change_order_target(REF),
+        {"order_ref": REF, "reason": "ok"},
+    )
+    with pytest.raises(ConflictError):
+        _approve_and_run(service, proposed["id"])
+    assert [c.method for c in calls] == ["GET", "POST"]
+    stored = _run(service.get(_principal(9, "approver"), proposed["id"]))
+    assert stored["error_class"] == "AuthorizationError"
+
+
+@pytest.mark.parametrize("action_type", ["change.approve_order", "change.release_order"])
+def test_the_ai_can_never_propose_an_approval_or_a_release_on_its_own(action_type: str) -> None:
+    _, transport = _order_enterprise("IN_REVIEW")
+    service = _service(transport)
+    with pytest.raises(AuthorizationError):
+        _run(
+            service.propose(
+                _principal(1, "x"),
+                action_type=action_type,
+                target=change_order_target(REF),
+                summary="x",
+                arguments={"order_ref": REF, "reason": "r"},
+                system_requester="ai-assistant",
+            )
+        )
+    # …but a person can.
+    assert (
+        _propose_generic(
+            service, action_type, change_order_target(REF), {"order_ref": REF, "reason": "r"}
+        )
+        if action_type == "change.approve_order"
+        else _propose_generic(service, action_type, change_order_target(REF), {"order_ref": REF})
+    )
+
+
+# --- re-proposing -------------------------------------------------------------------------------
+
+
+def test_a_person_can_propose_again_after_the_first_attempt_failed() -> None:
+    calls, transport = _order_enterprise("IN_REVIEW")  # release needs APPROVED: the first try fails
+    service = _service(transport)
+    first = _propose_generic(
+        service, "change.release_order", change_order_target(REF), {"order_ref": REF}
+    )
+    with pytest.raises(ConflictError):
+        _approve_and_run(service, first["id"])
+    assert _run(service.get(_principal(9, "a"), first["id"]))["status"] == "failed"
+
+    # While an attempt is still open, proposing again just returns it.
+    second = _propose_generic(
+        service, "change.release_order", change_order_target(REF), {"order_ref": REF}
+    )
+    assert second["id"] != first["id"] and second["duplicate"] is False
+    again = _propose_generic(
+        service, "change.release_order", change_order_target(REF), {"order_ref": REF}
+    )
+    assert again["id"] == second["id"] and again["duplicate"] is True
+    assert second["operation_hash"] != first["operation_hash"]
+
+
+def test_the_scanner_can_never_re_raise_a_finished_proposal() -> None:
+    _, transport = _enterprise()
+    service = _service(transport)
+    args = {"order_ref": REF, "object_type": "pdm_item", "object_id": "DEMO-X"}
+    first = _run(
+        service.propose(
+            _principal(1, "x"),
+            action_type=ACTION_CHANGE_ADD_AFFECTED_ITEM,
+            target=change_order_target(REF),
+            summary="x",
+            arguments=args,
+            system_requester="ai-assistant",
+        )
+    )
+    _run(service.reject(_principal(9, "approver"), first["id"], "no"))
+    again = _run(
+        service.propose(
+            _principal(1, "x"),
+            action_type=ACTION_CHANGE_ADD_AFFECTED_ITEM,
+            target=change_order_target(REF),
+            summary="x",
+            arguments=args,
+            system_requester="ai-assistant",
+        )
+    )
+    assert again["id"] == first["id"] and again["duplicate"] is True
