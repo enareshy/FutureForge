@@ -8,11 +8,29 @@
 // route uses either the sync or the async layer, never both.
 import { Constants, Configuration, Foundation, Methods, TestCases, TestProcedures, TestExecutions, TestResults, Evidence, Coverage, Waivers, Retest, Deviation, RevisionImpact, Jobs, Subscriptions, Audit } from "./index.js";
 
+import { createScopedGuard } from "../access-control/guard.js";
+import { requireRequirementRowAsync } from "../requirements/requirements.js";
+
 const R = Constants.VV_RESOURCES;
 
 export function createVerificationValidationRouter({ express, db, auth, can, authAsync, canAsync, wrap }) {
   const router = express.Router();
   const tenantOf = (req) => req.tenantId ?? null;
+
+  // Requirement-anchored routes: the door asks "any scope or share on requirements?" and the guard below decides for the
+  // one requirement (or the allocation's requirement) the route is about. Aggregates and master data stay global.
+  const scoped = createScopedGuard(db);
+  const requirementGuard = async (req, _res, next) => {
+    try {
+      await requireRequirementRowAsync(db, tenantOf(req), req.params.ref, { action: req.method === "GET" ? "read" : "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const canCoverageReq = (a) => scoped(R.coverage, "requirement", a);
+  const canImpactReq = (a) => scoped(R.impact, "requirement", a);
+  const canTraceReq = (a) => scoped(R.traceability, "requirement", a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
   const canAdminAsync = (a) => canAsync(R.admin, a);
@@ -392,13 +410,13 @@ export function createVerificationValidationRouter({ express, db, auth, can, aut
   router.get(
     "/requirements/:ref/coverage",
     authAsync,
-    canCoverageAsync("read"),
+    canCoverageReq("read"), requirementGuard,
     wrap(async (req, res) => res.json(await Coverage.computeRequirementCoverageAsync(db, tenantOf(req), req.params.ref, { rule: query(req).rule })))
   );
   router.post(
     "/requirements/:ref/coverage/recalculate",
     authAsync,
-    canCoverageAsync("update"),
+    canCoverageReq("update"), requirementGuard,
     wrap(async (req, res) => res.json(await Coverage.recalculateRequirementAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip)))
   );
   router.post(
@@ -516,13 +534,13 @@ export function createVerificationValidationRouter({ express, db, auth, can, aut
   router.get(
     "/requirements/:ref/impact",
     authAsync,
-    canImpactAsync("read"),
+    canImpactReq("read"), requirementGuard,
     wrap(async (req, res) => res.json(await RevisionImpact.analyzeRequirementImpactAsync(db, tenantOf(req), req.params.ref, { maxDepth: query(req).maxDepth ?? query(req).max_depth, asOf: query(req).asOf }, req.actor, req.ip)))
   );
   router.get(
     "/requirements/:ref/trace",
     authAsync,
-    canTraceAsync("read"),
+    canTraceReq("read"), requirementGuard,
     wrap(async (req, res) => res.json(await RevisionImpact.traceRequirementAsync(db, tenantOf(req), req.params.ref, { direction: query(req).direction, maxDepth: query(req).maxDepth ?? query(req).max_depth, asOf: query(req).asOf }, req.actor)))
   );
 

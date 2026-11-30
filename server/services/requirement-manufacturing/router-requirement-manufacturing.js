@@ -8,11 +8,49 @@
 // path. A route uses either the sync or the async layer, never both.
 import { Constants, Foundation, Configuration, Allocations, Targets, TransformationTrace, ProcessLinkage, Coverage, Matrix, Impact, Jobs } from "./index.js";
 
+import { createScopedGuard } from "../access-control/guard.js";
+import { requireRequirementRowAsync } from "../requirements/requirements.js";
+
 const R = Constants.REQUIREMENT_MANUFACTURING_RESOURCES;
 
 export function createRequirementManufacturingRouter({ express, db, auth, can, authAsync, canAsync, wrap }) {
   const router = express.Router();
   const tenantOf = (req) => req.tenantId ?? null;
+
+  // Requirement-anchored routes: the door asks "any scope or share on requirements?" and the guard below decides for the
+  // one requirement (or the allocation's requirement) the route is about. Aggregates and master data stay global.
+  const scoped = createScopedGuard(db);
+  const requirementGuard = async (req, _res, next) => {
+    try {
+      await requireRequirementRowAsync(db, tenantOf(req), req.params.ref, { action: req.method === "GET" ? "read" : "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const allocationCreateGuard = async (req, _res, next) => {
+    try {
+      const ref = req.body?.requirement_id ?? req.body?.requirement_ref ?? req.body?.requirementId;
+      if (ref !== undefined && ref !== null && ref !== "") await requireRequirementRowAsync(db, tenantOf(req), ref, { action: "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const allocationGuard = async (req, _res, next) => {
+    try {
+      const allocation = await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref);
+      await requireRequirementRowAsync(db, tenantOf(req), allocation.requirement_id, { action: req.method === "GET" ? "read" : "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const canAllocationsReq = (a) => scoped(R.allocations, "requirement", a);
+  const canCoverageReq = (a) => scoped(R.coverage, "requirement", a);
+  const canCtqReq = (a) => scoped(R.ctq, "requirement", a);
+  const canImpactReq = (a) => scoped(R.impact, "requirement", a);
+  const canTraceabilityReq = (a) => scoped(R.traceability, "requirement", a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
   const canAdminAsync = (a) => canAsync(R.admin, a);
@@ -90,7 +128,8 @@ export function createRequirementManufacturingRouter({ express, db, auth, can, a
   router.post(
     "/allocations",
     authAsync,
-    canAllocationsAsync("create"),
+    canAllocationsReq("create"),
+    allocationCreateGuard,
     wrap(async (req, res) => {
       const result = await Allocations.createAllocationAsync(db, tenantOf(req), req.body, req.actor, req.ip);
       res.status(201).json({ ...result.allocation, created: result.created, reactivated: result.reactivated });
@@ -102,12 +141,12 @@ export function createRequirementManufacturingRouter({ express, db, auth, can, a
     canAllocationsAsync("create"),
     wrap(async (req, res) => res.status(201).json(await Allocations.createAllocationsAsync(db, tenantOf(req), req.body, req.actor, req.ip)))
   );
-  router.get("/allocations/:ref", authAsync, canAllocationsAsync("read"), wrap(async (req, res) => res.json(await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref))));
-  router.delete("/allocations/:ref", authAsync, canAllocationsAsync("delete"), wrap(async (req, res) => res.json(await Allocations.removeAllocationAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
+  router.get("/allocations/:ref", authAsync, canAllocationsReq("read"), allocationGuard, wrap(async (req, res) => res.json(await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref))));
+  router.delete("/allocations/:ref", authAsync, canAllocationsReq("delete"), allocationGuard, wrap(async (req, res) => res.json(await Allocations.removeAllocationAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
 
   // ── Forward / reverse navigation ────────────────────────────────────────
-  router.get("/requirements/:ref/allocations", authAsync, canAllocationsAsync("read"), wrap(async (req, res) => res.json(await Allocations.listRequirementAllocationsAsync(db, tenantOf(req), req.params.ref))));
-  router.get("/requirements/:ref/coverage", authAsync, canCoverageAsync("read"), wrap(async (req, res) => res.json(await Allocations.allocationCoverageAsync(db, tenantOf(req), req.params.ref))));
+  router.get("/requirements/:ref/allocations", authAsync, canAllocationsReq("read"), requirementGuard, wrap(async (req, res) => res.json(await Allocations.listRequirementAllocationsAsync(db, tenantOf(req), req.params.ref))));
+  router.get("/requirements/:ref/coverage", authAsync, canCoverageReq("read"), requirementGuard, wrap(async (req, res) => res.json(await Allocations.allocationCoverageAsync(db, tenantOf(req), req.params.ref))));
   router.get(
     "/targets/requirements",
     authAsync,
@@ -291,7 +330,7 @@ export function createRequirementManufacturingRouter({ express, db, auth, can, a
   router.get(
     "/requirements/:ref/ctq",
     authAsync,
-    canCtqAsync("read"),
+    canCtqReq("read"), requirementGuard,
     wrap(async (req, res) => res.json(await Coverage.requirementCtqsAsync(db, tenantOf(req), req.params.ref, { includeNonCtq: req.query.includeNonCtq === "true" })))
   );
   router.get(
@@ -395,7 +434,7 @@ export function createRequirementManufacturingRouter({ express, db, auth, can, a
   router.get(
     "/requirements/:ref/impact",
     authAsync,
-    canImpactAsync("read"),
+    canImpactReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await Impact.analyzeRequirementImpactAsync(
@@ -435,7 +474,7 @@ export function createRequirementManufacturingRouter({ express, db, auth, can, a
   router.get(
     "/requirements/:ref/gaps",
     authAsync,
-    canTraceabilityAsync("read"),
+    canTraceabilityReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await Matrix.manufacturingGapsAsync(db, tenantOf(req), {
