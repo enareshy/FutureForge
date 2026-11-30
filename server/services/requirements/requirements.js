@@ -35,6 +35,11 @@ import {
   hierarchyCycle,
 } from "./errors.js";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES, IMMUTABLE_STATUSES } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+
+// Access control: a requirement is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const REQ_RESOURCE = "iam.requirements.items";
+const REQ_OBJECT = "requirement";
 import { requireTypeRow, requireTypeRowAsync } from "./types.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
 import { emitObjectIndexChange, emitObjectIndexChangeAsync } from "../search/hooks.js";
@@ -173,9 +178,10 @@ export function requireRequirementRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireRequirementRowAsync(db, tenantId, ref) {
+export async function requireRequirementRowAsync(db, tenantId, ref, { action = "read", resource = REQ_RESOURCE } = {}) {
   const row = await getRequirementRowAsync(db, tenantId, ref);
   if (!row) throw requirementNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: REQ_OBJECT, row });
   return row;
 }
 
@@ -196,7 +202,10 @@ export function listRequirements(db, opts = {}) {
 }
 
 export async function listRequirementsAsync(db, opts = {}) {
-  const { where, params } = requirementFilters(opts);
+  const filtered = requirementFilters(opts);
+  const access = await listFilter(db, { tenantId: opts.tenantId, resource: REQ_RESOURCE, objectType: REQ_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page: currentPage } = paginate({ page: opts.page, pageSize: opts.pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM requirements ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM requirements ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -241,7 +250,8 @@ export function listChildren(db, tenantId, requirementId) {
 export async function listChildrenAsync(db, tenantId, requirementId) {
   const tenant = Number(tenantId);
   const parent = await requireRequirementRowAsync(db, tenant, requirementId);
-  const rows = await queryAllAsync(db, "SELECT * FROM requirements WHERE tenant_id = ? AND parent_id = ? ORDER BY requirement_number", [tenant, parent.id]);
+  const access = await listFilter(db, { tenantId: tenant, resource: REQ_RESOURCE, objectType: REQ_OBJECT });
+  const rows = await queryAllAsync(db, `SELECT * FROM requirements WHERE tenant_id = ? AND parent_id = ? ${access ? `AND ${access.sql}` : ""} ORDER BY requirement_number`, [tenant, parent.id, ...(access ? access.params : [])]);
   return rows.map(publicRequirement);
 }
 
@@ -334,6 +344,9 @@ export function createRequirement(db, tenantId, body = {}, actor = null, ip = nu
 export async function createRequirementAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeRequirementInput(body, {});
+  // Every requirement has an owning organization: the one asked for, else the creator's own.
+  normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: REQ_RESOURCE, ownerOrg: normalized.organization_id });
   if (!normalized.title && !normalized.name) throw invalidRequirement("title is required");
   const typeCode = normalized.requirement_type;
   if (!typeCode) throw invalidRequirement("requirement_type is required");
@@ -484,7 +497,7 @@ export function updateRequirement(db, tenantId, ref, body = {}, actor = null, ip
 
 export async function updateRequirementAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "update" });
   if (IMMUTABLE_STATUSES.includes(row.status)) throw requirementImmutable(row.requirement_ref, row.status);
   const normalizedType = normalizeText(body.requirement_type ?? body.requirementType ?? row.requirement_type, { max: 64 }).toLowerCase();
   if (normalizedType !== row.requirement_type) await requireTypeRowAsync(db, tenant, normalizedType);
@@ -495,6 +508,10 @@ export async function updateRequirementAsync(db, tenantId, ref, body = {}, actor
     if (parentId) await requireRequirementRowAsync(db, tenant, parentId);
   }
   const { before, patch } = applyUpdate(db, tenant, row, body, actor, ip, { async: true });
+  // Moving a requirement to another organization is a creation there.
+  if (patch.organization_id !== undefined && Number(patch.organization_id) !== Number(row.organization_id)) {
+    await guardCreate(db, { tenantId: tenant, resource: REQ_RESOURCE, ownerOrg: patch.organization_id });
+  }
   await updateRowAsync(db, "requirements", row.id, patch, { columns: UPDATE_COLUMNS });
   const updated = await queryOneAsync(db, "SELECT * FROM requirements WHERE id = ?", [row.id]);
   await recordRequirementHistoryAsync(db, { tenantId: tenant, organizationId: updated.organization_id, entityType: "REQUIREMENT", entityId: row.id, entityRef: row.requirement_ref, action: "UPDATED", version: updated.version, status: updated.status, before, after: publicRequirement(updated), actor, ip });
@@ -523,7 +540,7 @@ export function deleteRequirement(db, tenantId, ref, actor = null, ip = null) {
 
 export async function deleteRequirementAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "delete" });
   if (!DELETABLE_STATUSES.includes(row.status)) throw requirementImmutable(row.requirement_ref, row.status);
   const hasChildren = await queryOneAsync(db, "SELECT id FROM requirements WHERE tenant_id = ? AND parent_id = ? LIMIT 1", [tenant, row.id]);
   if (hasChildren) throw requirementsConflict("Remove or re-parent child requirements before deleting this requirement", { requirement_id: row.id });
@@ -730,7 +747,7 @@ export function reviseRequirement(db, tenantId, ref, body = {}, actor = null, ip
 
 export async function reviseRequirementAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "update" });
   if (row.status === "OBSOLETE" || row.status === "WITHDRAWN") {
     throw requirementImmutable(row.requirement_ref, row.status);
   }
@@ -840,7 +857,7 @@ export function transitionRequirement(db, tenantId, ref, targetStatus, { reason 
 
 export async function transitionRequirementAsync(db, tenantId, ref, targetStatus, { reason = "", actor = null, ip = null } = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "update" });
   const target = assertRequirementTransition(row.status, targetStatus);
   if (["IN_REVIEW", "APPROVED", "RELEASED"].includes(target)) {
     if (!row.title && !row.name) throw invalidRequirement("title is required before submission");
@@ -891,7 +908,7 @@ export function setVerificationStatus(db, tenantId, ref, status, actor = null, i
 
 export async function setVerificationStatusAsync(db, tenantId, ref, status, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "update" });
   const target = normalizeText(status, { max: 30 }).toUpperCase();
   const patch = { verification_status: target, version: bumpVersion(row), updated_by: actor?.id ?? null };
   await updateRowAsync(db, "requirements", row.id, patch, { columns: ["verification_status", "version", "updated_by"] });
@@ -915,7 +932,7 @@ export function setValidationStatus(db, tenantId, ref, status, actor = null, ip 
 
 export async function setValidationStatusAsync(db, tenantId, ref, status, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequirementRowAsync(db, tenant, ref);
+  const row = await requireRequirementRowAsync(db, tenant, ref, { action: "update" });
   const target = normalizeText(status, { max: 30 }).toUpperCase();
   const patch = { validation_status: target, version: bumpVersion(row), updated_by: actor?.id ?? null };
   await updateRowAsync(db, "requirements", row.id, patch, { columns: ["validation_status", "version", "updated_by"] });

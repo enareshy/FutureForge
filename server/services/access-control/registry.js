@@ -32,3 +32,4 @@ registerObjectType("change_order", { table: "change_orders", resource: "iam.chan
 registerObjectType("change_notice", { table: "change_notices", resource: "iam.change.notices", label: "Change notice (ECN)" });
 registerObjectType("quality_issue", { table: "quality_issues", resource: "iam.manufacturing-quality.issues", label: "Quality issue" });
 registerObjectType("quality_action", { table: "quality_corrective_actions", resource: "iam.manufacturing-quality.corrective-actions", label: "Corrective action" });
+registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });

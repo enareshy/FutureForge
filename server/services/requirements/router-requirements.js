@@ -7,6 +7,7 @@
 // `authAsync`/`canAsync` + `*Async` service twins, while the pure-vocabulary
 // `/meta` route stays on the sync `auth`/`can` path.
 import { Constants, Validation, Requirements, Types, Relationships, Baselines, ValidationRules, Configuration, Foundation, Seed } from "./index.js";
+import { createScopedGuard } from "../access-control/guard.js";
 
 const R = Constants.REQUIREMENTS_RESOURCES;
 
@@ -15,7 +16,9 @@ export function createRequirementsRouter({ express, db, auth, can, authAsync, ca
   const tenantOf = (req) => req.tenantId ?? null;
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
-  const canItemsAsync = (a) => canAsync(R.items, a);
+  // Requirements are protected records: the guard asks "any scope or share?" and the services decide per record.
+  const scoped = createScopedGuard(db);
+  const canItemsAsync = (a) => scoped(R.items, "requirement", a);
   const canTypesAsync = (a) => canAsync(R.types, a);
   const canRelationshipsAsync = (a) => canAsync(R.relationships, a);
   const canHierarchyAsync = (a) => canAsync(R.hierarchy, a);
