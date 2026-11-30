@@ -16,6 +16,7 @@ hash of the token (the raw token is never stored).
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from dataclasses import dataclass
 
@@ -37,6 +38,7 @@ class EnterpriseIdentity:
     organization_id: int | None
     roles: tuple[str, ...]
     permissions: tuple[str, ...]
+    access_scope: str | None = None
 
 
 class EnterpriseIdentityClient:
@@ -77,6 +79,7 @@ class EnterpriseIdentityClient:
 
                 roles = self._roles(me)
                 permissions = await self._permissions(client, user["id"], headers)
+                access_scope = await self._access_scope(client, headers)
         except AuthenticationError:
             raise
         except httpx.HTTPError as exc:
@@ -98,6 +101,7 @@ class EnterpriseIdentityClient:
             ),
             roles=roles,
             permissions=permissions,
+            access_scope=access_scope,
         )
 
     async def _get(
@@ -109,6 +113,25 @@ class EnterpriseIdentityClient:
         if response.status_code >= 400:
             raise AuthenticationError("enterprise identity request failed")
         return response.json()
+
+    async def _access_scope(self, client: httpx.AsyncClient, headers: dict[str, str]) -> str:
+        """The caller's department read scope, as the enterprise computes it.
+
+        Fails closed: when it cannot be read the caller is scoped to nothing, so no synced
+        enterprise record is shown rather than all of them.
+        """
+
+        try:
+            response = await client.get("/api/v1/access/scope", headers=headers)
+            if response.status_code == 200:
+                payload = response.json()
+                if isinstance(payload, dict) and isinstance(payload.get("types"), dict):
+                    scope = {"types": payload["types"]}
+                    return json.dumps(scope, separators=(",", ":"), sort_keys=True)
+            logger.warning("identity.access_scope_unavailable", status=response.status_code)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("identity.access_scope_error", error=str(exc))
+        return json.dumps({"types": {}}, separators=(",", ":"))
 
     async def _permissions(
         self, client: httpx.AsyncClient, user_id: object, headers: dict[str, str]
@@ -160,6 +183,7 @@ class EnterpriseIdentityProvider:
             permissions=frozenset(identity.permissions),
             roles=frozenset(identity.roles),
             auth_source="enterprise",
+            access_scope=identity.access_scope,
         )
         if self._ttl:
             self._cache[key] = (now + self._ttl, principal)

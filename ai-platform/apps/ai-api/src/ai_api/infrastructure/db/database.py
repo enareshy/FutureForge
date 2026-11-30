@@ -300,10 +300,12 @@ class PostgresDatabase:
         await conn.execute(
             """
             SELECT set_config('ai.tenant_id', $1, true),
-                   set_config('ai.system_access', $2, true)
+                   set_config('ai.system_access', $2, true),
+                   set_config('ai.access_scope', $3, true)
             """,
             tenant,
             system,
+            context.access_scope,
         )
 
     async def _run(self, query: str, args: tuple[Any, ...], method: str) -> Any:

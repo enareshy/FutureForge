@@ -640,3 +640,29 @@ def quality_inspection_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
             "source_ref": _text(snapshot, "inspection_ref") or None,
         },
     }
+
+
+# --- Department access ---------------------------------------------------------------------
+# The owning organization of a synced record travels in its snapshot. The projector stores it in
+# ``ai.record_access`` so the database can apply the caller's department scope (migration 0029).
+ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
+    (ITEM_EVENTS, "pdm_item"),
+    (BOM_EVENTS, "bom_header"),
+    (CHANGE_REQUEST_EVENTS, "change_request"),
+    (CHANGE_ORDER_EVENTS, "change_order"),
+    (QUALITY_ISSUE_EVENTS, "quality_issue"),
+    (QUALITY_ACTION_EVENTS, "quality_action"),
+)
+
+
+def access_owner(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str, int | None] | None:
+    """``(object_type, enterprise id, owner organization)`` of a governed record, else None."""
+
+    for events, object_type in ACCESS_TYPE_BY_EVENT_GROUP:
+        if event_type in events:
+            if snapshot.get("id") is None:
+                return None
+            org = snapshot.get("organization_id")
+            owner = int(org) if isinstance(org, (int, str)) and str(org).isdigit() else None
+            return object_type, str(snapshot["id"]), owner
+    return None

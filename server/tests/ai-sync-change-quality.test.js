@@ -20,7 +20,7 @@ const ITEM = (n, t = "PART") => ({ item_number: n, item_type: t });
 
 test("change request and order snapshots expose only allowlisted fields", () => {
   const request = changeRequestSnapshot(REQUEST_ROW);
-  assert.deepEqual(Object.keys(request).sort(), ["category", "description", "id", "priority", "reason", "request_number", "request_ref", "status", "title", "updated_at", "version"]);
+  assert.deepEqual(Object.keys(request).sort(), ["category", "description", "id", "organization_id", "priority", "reason", "request_number", "request_ref", "status", "title", "updated_at", "version"]);
   assert.ok(!("requested_by" in request) && !("metadata_json" in request));
   const order = changeOrderSnapshot(ORDER_ROW, { request_number: "ECR-7" });
   assert.equal(order.request_number, "ECR-7");

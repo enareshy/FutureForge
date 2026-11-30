@@ -22,6 +22,9 @@ class Principal:
     permissions: frozenset[str] = frozenset()
     roles: frozenset[str] = frozenset()
     auth_source: str = "unknown"
+    # The caller's department read scope as JSON (enterprise GET /access/scope). None = not
+    # scoped (system identities, workers). The database applies it to synced records (0029).
+    access_scope: str | None = None
 
 
 class Policy:

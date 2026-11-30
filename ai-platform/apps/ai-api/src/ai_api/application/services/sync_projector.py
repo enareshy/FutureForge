@@ -47,6 +47,7 @@ from ai_api.domain.sync_projection import (
     SOURCE_SYSTEM,
     Deferred,
     Unprojectable,
+    access_owner,
     bom_header_fields,
     bom_line_fields,
     bom_number_of,
@@ -232,6 +233,19 @@ class SyncProjector:
             await self._upsert_bom_substitute(tenant_id, principal, snapshot)
         elif event_type in (BOM_LINE_REMOVED, BOM_SUBSTITUTE_REMOVED):
             await self._remove_bom_line(tenant_id, principal, snapshot)
+        await self._record_owner(tenant_id, event_type, snapshot)
+
+    async def _record_owner(
+        self, tenant_id: int, event_type: str, snapshot: dict[str, Any]
+    ) -> None:
+        """Remember who owns the record, so department scope can be applied to it (0029)."""
+
+        owner = access_owner(event_type, snapshot)
+        if owner is None:
+            return
+        object_type, object_id, organization_id = owner
+        await self._repository.record_owner(tenant_id, object_type, object_id, organization_id)
+        await self._repository.link_graph_access(tenant_id, object_type, object_id)
 
     async def _archive_item(
         self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]

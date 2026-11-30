@@ -5532,6 +5532,45 @@ class PostgresAiRepository:
             item_id,
         )
 
+    # Which domain table (or graph entity type) stands for each governed record.
+    _GRAPH_FROM = (
+        "UPDATE ai.graph_entities g SET access_type = $3, access_id = $2 FROM ai.{table} p "
+        "WHERE p.tenant_id = $1 AND p.external_id = $2 "
+        "AND p.source_system = 'helix-enterprise' AND p.graph_entity_id = g.id"
+    )
+    _GRAPH_DIRECT = (
+        "UPDATE ai.graph_entities SET access_type = $3, access_id = $2 "
+        "WHERE tenant_id = $1 AND entity_type = '{entity}' AND external_id = $2 "
+        "AND source_system = 'helix-enterprise'"
+    )
+    _GRAPH_ACCESS_SQL: dict[str, str] = {
+        "pdm_item": _GRAPH_FROM.format(table="product_items"),
+        "bom_header": _GRAPH_FROM.format(table="bom_headers"),
+        "quality_issue": _GRAPH_FROM.format(table="quality_issues"),
+        "quality_action": _GRAPH_FROM.format(table="quality_actions"),
+        "change_request": _GRAPH_DIRECT.format(entity="change_request"),
+        "change_order": _GRAPH_DIRECT.format(entity="engineering_change"),
+    }
+
+    async def record_owner(
+        self, tenant_id: int, object_type: str, object_id: str, organization_id: int | None
+    ) -> None:
+        await self._db.execute(
+            "INSERT INTO ai.record_access (tenant_id, object_type, object_id, organization_id) "
+            "VALUES ($1, $2, $3, $4) "
+            "ON CONFLICT (tenant_id, object_type, object_id) "
+            "DO UPDATE SET organization_id = EXCLUDED.organization_id, updated_at = now()",
+            tenant_id,
+            object_type,
+            object_id,
+            organization_id,
+        )
+
+    async def link_graph_access(self, tenant_id: int, object_type: str, object_id: str) -> None:
+        sql = self._GRAPH_ACCESS_SQL.get(object_type)
+        if sql is not None:
+            await self._db.execute(sql, tenant_id, object_id, object_type)
+
     async def get_product_item_by_key(
         self, tenant_id: int, item_type: str, item_key: str
     ) -> dict[str, Any] | None:
