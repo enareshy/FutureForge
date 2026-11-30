@@ -19,6 +19,7 @@ import pg from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { statementTimeout, poolMax } from "./db-config.js";
 import { analyze, flatten, numberPlaceholders, reviveRow } from "./db.js";
+import { getRequestValue } from "./request-context.js";
 
 // Match the worker's result shaping exactly: int8 (OID 20) and numeric (1700)
 // arrive as strings by default, while the rest of the code base expects numbers.
@@ -81,12 +82,42 @@ function mapError(err) {
   return err;
 }
 
-function execute(db, sql, params) {
+// Tenant wall (database row-level security, opt-in with DB_TENANT_RLS=on; see services/tenant-wall.js). While a request
+// runs, the database session carries `app.tenant_id`, and the row-level policies installed by the tenant-wall script
+// then hide every other tenant's rows even if a query forgets its tenant_id filter. Outside a request (jobs, scripts,
+// seeders) the setting is empty and the policies let everything through. Pool clients cache the value they last set, so
+// the common case (same tenant again) costs no extra round trip.
+export const tenantWallEnabled = () => /^(1|true|on|yes)$/i.test(String(process.env.DB_TENANT_RLS || ""));
+const wallTenant = () => {
+  const value = getRequestValue("tenant_wall");
+  return value === undefined || value === null || value === "" ? "" : String(Number(value));
+};
+
+async function execute(db, sql, params) {
   const tx = txStorage.getStore();
-  const runner = tx ? tx.client : poolFor(db);
-  return Promise.resolve(runner.query(sql, params)).catch((err) => {
+  if (tx) {
+    return Promise.resolve(tx.client.query(sql, params)).catch((err) => {
+      throw mapError(err);
+    });
+  }
+  if (!tenantWallEnabled()) {
+    return Promise.resolve(poolFor(db).query(sql, params)).catch((err) => {
+      throw mapError(err);
+    });
+  }
+  const client = await poolFor(db).connect();
+  try {
+    const wanted = wallTenant();
+    if ((client.__wallTenant ?? "") !== wanted) {
+      await client.query("SELECT set_config('app.tenant_id', $1, false)", [wanted]);
+      client.__wallTenant = wanted;
+    }
+    return await client.query(sql, params);
+  } catch (err) {
     throw mapError(err);
-  });
+  } finally {
+    client.release();
+  }
 }
 
 export function queryAllAsync(db, sql, params = []) {
@@ -171,6 +202,7 @@ export async function transactionAsync(db, fn) {
   const context = { client, depth: 0, db };
   try {
     await client.query("BEGIN");
+    if (tenantWallEnabled()) await client.query("SELECT set_config('app.tenant_id', $1, true)", [wallTenant()]);
     const result = await txStorage.run(context, () => fn(context));
     // A statement that failed and was swallowed by a caller-level try/catch
     // leaves PostgreSQL in an aborted transaction; probe before COMMIT so the

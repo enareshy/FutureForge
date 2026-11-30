@@ -103,6 +103,29 @@ Do not switch a route guard before the service enforces records: the scoped guar
 | AI platform (search, answers, graph, proposals) | to do: carry the owning organization and shares in the sync and apply the same rule |
 | Database row-level security for the tenant wall (enterprise tables) | to do |
 
+## Summaries, metrics and overviews
+
+Aggregate endpoints (metrics, summaries, readiness, recurrence, gaps, overviews, health, configuration) count records across
+every department, so they are deliberately **tenant-wide**: they need the permission held across the whole customer
+(leadership and administrators). Department users see their own records through the lists. This is a decision, not a gap:
+a per-department variant of each aggregate would be a new feature, not an enforcement fix.
+
+## Tenant wall (database row-level security)
+
+The application filters every query by `tenant_id`. The tenant wall adds a database-enforced backstop so a forgotten filter
+cannot leak another customer's rows:
+
+* `npm run tenant-wall -- enable` installs a `tenant_wall` policy on every table with a `tenant_id` column (`status` and
+  `disable` also exist); `npm run tenant-wall -- backfill [--apply]` gives records that have no owning organization the
+  customer's root organization (dry run by default).
+* Start the API with `DB_TENANT_RLS=on`: each request then carries its tenant on the database session
+  (`app.tenant_id`, see `server/db-async.js`). Jobs, scripts and seeders carry none and see everything.
+* Rows with no tenant stay visible (shared catalogues); `organizations` shows a tenant its own root and what is below it.
+* **The policies do not apply to superusers or roles with BYPASSRLS.** A production deployment must connect the API as an
+  ordinary application role (and keep the migration / admin role separate). A platform administrator who works across
+  tenants in one request is limited to the tenant of that request while the wall is on.
+* Dedicated databases for regulated customers need no wall (one tenant); the same software runs unchanged.
+
 ## Known limits
 
 * A record with **no** owning organization is visible only to users whose grant is held everywhere in the tenant. New records
