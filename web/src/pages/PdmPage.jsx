@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { pdm } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
+import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -394,6 +395,8 @@ export default function PdmPage() {
               <button className="btn" disabled={busy} onClick={createRevision}>Create revision</button>
             </div>
           ) : null}
+
+          {selectedItemRow ? <RecordSharingPanel objectType="pdm_item" objectId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
 
           <div className="panel">
             <h3>Revisions ({itemRevisions.length})</h3>

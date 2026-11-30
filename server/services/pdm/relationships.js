@@ -17,6 +17,16 @@ import { normalizeRelationshipInput, paginate } from "./validation.js";
 import { relationshipNotFound, relationshipConflict, invalidRelationship } from "./errors.js";
 import { SOURCE_MODULE, RELATIONSHIP_TYPES } from "./constants.js";
 import { bridgeCreateRelationship, bridgeCreateRelationshipAsync } from "./bridge.js";
+import { requireItemAccessById, accessibleItemIds } from "./items.js";
+
+// Linking items together changes the source item (its structure) and exposes the target: the user must be able to
+// modify the one and see the other. Only item-to-item ends are access-controlled here; other object types are
+// governed by their own modules. A no-op outside a request.
+const REL_RESOURCE = "iam.pdm.items";
+async function guardRelationshipEnds(db, tenant, sourceType, sourceId, targetType, targetId, sourceAction = "update") {
+  if (String(sourceType).toUpperCase() === "ITEM" && Number.isInteger(Number(sourceId))) await requireItemAccessById(db, tenant, sourceId, sourceAction, REL_RESOURCE);
+  if (String(targetType).toUpperCase() === "ITEM" && Number.isInteger(Number(targetId))) await requireItemAccessById(db, tenant, targetId, "read", REL_RESOURCE);
+}
 
 export function relationshipDefinition(code) {
   return RELATIONSHIP_TYPES.find((entry) => entry.code === String(code || "").toUpperCase()) || null;
@@ -267,6 +277,14 @@ export async function getRelationshipAsync(db, tenantId, ref) {
 export async function listRelationshipsAsync(db, { tenantId, relationshipType, sourceType, sourceId, targetType, targetId, status, page, pageSize } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  // Leave out links that touch an item the user may not read.
+  const visible = await accessibleItemIds(db, tenantId, "read", REL_RESOURCE);
+  if (visible) {
+    clauses.push(`(source_type <> 'ITEM' OR source_id IN (SELECT CAST(id AS TEXT) FROM (${visible.sql}) v1))`);
+    params.push(...visible.params);
+    clauses.push(`(target_type <> 'ITEM' OR target_id IN (SELECT CAST(id AS TEXT) FROM (${visible.sql}) v2))`);
+    params.push(...visible.params);
+  }
   if (relationshipType) {
     clauses.push("relationship_type = ?");
     params.push(String(relationshipType).toUpperCase());
@@ -347,6 +365,7 @@ export async function createRelationshipAsync(db, tenantId, body = {}, actor = n
   const tenant = Number(tenantId);
   const normalized = normalizeRelationshipInput(body);
   if (!relationshipDefinition(normalized.relationship_type)) throw invalidRelationship(`Unknown relationship type: ${normalized.relationship_type}`);
+  await guardRelationshipEnds(db, tenant, normalized.source_type, normalized.source_id, normalized.target_type, normalized.target_id);
   const duplicate = await queryOneAsync(
     db,
     "SELECT id FROM pdm_relationships WHERE tenant_id = ? AND relationship_type = ? AND source_type = ? AND source_id = ? AND target_type = ? AND target_id = ?",
@@ -411,6 +430,7 @@ export async function createRelationshipAsync(db, tenantId, body = {}, actor = n
 export async function updateRelationshipAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireRelationshipRowAsync(db, tenant, ref);
+  await guardRelationshipEnds(db, tenant, row.source_type, row.source_id, row.target_type, row.target_id);
   const before = publicRelationship(row);
   const normalized = normalizeRelationshipInput({ ...rowToInput(row), ...body });
   await updateRowAsync(
@@ -439,6 +459,7 @@ export async function updateRelationshipAsync(db, tenantId, ref, body = {}, acto
 export async function deleteRelationshipAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireRelationshipRowAsync(db, tenant, ref);
+  await guardRelationshipEnds(db, tenant, row.source_type, row.source_id, row.target_type, row.target_id);
   const before = publicRelationship(row);
   await removeReferenceAsync(db, tenant, { source_type: "RELATIONSHIP", source_id: String(row.id), target_type: "OBJECT", target_id: row.target_id, category: "RELATIONSHIP" });
   await runAsync(db, "DELETE FROM pdm_relationships WHERE id = ?", [row.id]);

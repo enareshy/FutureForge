@@ -22,6 +22,13 @@ vi.mock("../api.js", () => ({
   },
   objects: { list: vi.fn() },
   search: { global: vi.fn(), history: vi.fn(), saved: vi.fn(), meta: vi.fn() },
+  access: { shares: vi.fn(async () => ({ items: [] })) },
+  iam: {
+    users: vi.fn(async () => ({ items: [] })),
+    groups: vi.fn(async () => ({ items: [] })),
+    roles: vi.fn(async () => ({ items: [] })),
+    orgs: vi.fn(async () => ({ items: [] })),
+  },
 }));
 vi.mock("../aiApi.js", async (importActual) => {
   const actual = await importActual();

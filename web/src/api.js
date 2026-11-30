@@ -3478,3 +3478,21 @@ export const predictiveIntelligence = {
 
   monitoring: () => api("/api/v1/predictive-intelligence/monitoring"),
 };
+
+// Access management: direct user grants, record sharing and the "why can this user do this?" explanation.
+// Server side: server/services/access-control (docs/ACCESS_MANAGEMENT.md).
+export const access = {
+  objectTypes: () => api("/api/v1/access/object-types"),
+  userGrants: (userId) => api(`/api/v1/access/user-grants${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`),
+  createUserGrant: (body) => api("/api/v1/access/user-grants", { method: "POST", body }),
+  deleteUserGrant: (id) => api(`/api/v1/access/user-grants/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  shares: (objectType, objectId) =>
+    api(`/api/v1/access/shares?objectType=${encodeURIComponent(objectType)}&objectId=${encodeURIComponent(objectId)}`),
+  createShare: (body) => api("/api/v1/access/shares", { method: "POST", body }),
+  deleteShare: (id) => api(`/api/v1/access/shares/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  explain: (params) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params || {})) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    return api(`/api/v1/access/explain?${query.toString()}`);
+  },
+};

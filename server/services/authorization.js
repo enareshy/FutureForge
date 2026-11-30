@@ -1,4 +1,4 @@
-import { queryAll, queryOne } from "../db.js";
+import { queryAll, queryOne, nowIso } from "../db.js";
 import { queryAllAsync, queryOneAsync } from "../db-async.js";
 import { HttpError, assertAction } from "../validation.js";
 import { effectiveAccess, effectiveAccessAsync } from "./access.js";
@@ -13,6 +13,30 @@ const DENY_REASONS = {
   unmatched: "No matching allow grant",
   explicit_deny: "Explicit deny",
 };
+
+// Direct per-user grants (access_user_grants): a permission given to one user outside any role. They take part in the
+// same decision as role grants, with the same organization scoping and the same "deny wins" rule.
+function directGrantQuery(ancestryIds) {
+  return `SELECT g.effect, g.organization_id AS grant_organization_id, p.code AS permission_code
+            FROM access_user_grants g JOIN permissions p ON p.id = g.permission_id
+           WHERE g.user_id = ? AND p.action = ? AND p.resource_id IN (${ancestryIds.map(() => "?").join(",")})
+             AND (g.valid_from IS NULL OR g.valid_from <= ?) AND (g.valid_to IS NULL OR g.valid_to > ?)`;
+}
+
+function directGrantMatches(rows, applicableOrgs, target, resourceIds) {
+  return rows
+    .filter((g) => applicableOrgs.has(g.grant_organization_id))
+    .map((g) => ({
+      effect: g.effect,
+      roleId: null,
+      roleCode: "(direct grant)",
+      permissionCode: g.permission_code,
+      grantOrganizationId: g.grant_organization_id,
+      assignmentOrganizationId: 0,
+      inheritedRole: false,
+      inheritedResource: resourceIds.size > 0 && !resourceIds.has(target.id),
+    }));
+}
 
 function contextOrg(context) {
   if (!context) return 0;
@@ -47,7 +71,9 @@ export function checkPermission(db, user, resource, action, context = {}) {
   const applicableOrgs = new Set(ancestorOrganizationIds(db, orgId));
 
   const access = effectiveAccess(db, principal.id);
-  if (!access.roles.length) {
+  const nowTs = nowIso();
+  const directRows = queryAll(db, directGrantQuery([...resourceIds]), [principal.id, action, ...resourceIds, nowTs, nowTs]);
+  if (!access.roles.length && !directRows.length) {
     return denied("unmatched", {
       user: principal.id,
       resource: target.code,
@@ -62,17 +88,19 @@ export function checkPermission(db, user, resource, action, context = {}) {
   // every grant the roles hold and discarding most of them in JavaScript. For
   // broad roles (e.g. platform admin) this avoids materialising thousands of
   // irrelevant grants on every permission check.
-  const grants = queryAll(
-    db,
-    `SELECT rp.role_id, rp.permission_id, rp.effect, rp.organization_id AS grant_organization_id,
-            p.action, p.resource_id, p.code AS permission_code
-     FROM role_permissions rp
-     JOIN permissions p ON p.id = rp.permission_id
-     WHERE rp.role_id IN (${roleIds.map(() => "?").join(",")})
-       AND p.action = ?
-       AND p.resource_id IN (${ancestryIds.map(() => "?").join(",")})`,
-    [...roleIds, action, ...ancestryIds]
-  );
+  const grants = roleIds.length
+    ? queryAll(
+        db,
+        `SELECT rp.role_id, rp.permission_id, rp.effect, rp.organization_id AS grant_organization_id,
+                p.action, p.resource_id, p.code AS permission_code
+         FROM role_permissions rp
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.role_id IN (${roleIds.map(() => "?").join(",")})
+           AND p.action = ?
+           AND p.resource_id IN (${ancestryIds.map(() => "?").join(",")})`,
+        [...roleIds, action, ...ancestryIds]
+      )
+    : [];
 
   const matches = [];
   const rolesById = new Map();
@@ -101,6 +129,7 @@ export function checkPermission(db, user, resource, action, context = {}) {
     }
   }
 
+  matches.push(...directGrantMatches(directRows, applicableOrgs, target, resourceIds));
   const denies = matches.filter((m) => m.effect === "deny");
   if (denies.length) {
     return {
@@ -169,7 +198,9 @@ export async function checkPermissionAsync(db, user, resource, action, context =
   const applicableOrgs = new Set(await ancestorOrganizationIdsAsync(db, orgId));
 
   const access = await effectiveAccessAsync(db, principal.id);
-  if (!access.roles.length) {
+  const nowTs = nowIso();
+  const directRows = await queryAllAsync(db, directGrantQuery([...resourceIds]), [principal.id, action, ...resourceIds, nowTs, nowTs]);
+  if (!access.roles.length && !directRows.length) {
     return denied("unmatched", {
       user: principal.id,
       resource: target.code,
@@ -180,17 +211,19 @@ export async function checkPermissionAsync(db, user, resource, action, context =
 
   const roleIds = [...new Set(access.roles.map((r) => r.id))];
   const ancestryIds = [...resourceIds];
-  const grants = await queryAllAsync(
-    db,
-    `SELECT rp.role_id, rp.permission_id, rp.effect, rp.organization_id AS grant_organization_id,
-            p.action, p.resource_id, p.code AS permission_code
-     FROM role_permissions rp
-     JOIN permissions p ON p.id = rp.permission_id
-     WHERE rp.role_id IN (${roleIds.map(() => "?").join(",")})
-       AND p.action = ?
-       AND p.resource_id IN (${ancestryIds.map(() => "?").join(",")})`,
-    [...roleIds, action, ...ancestryIds]
-  );
+  const grants = roleIds.length
+    ? await queryAllAsync(
+        db,
+        `SELECT rp.role_id, rp.permission_id, rp.effect, rp.organization_id AS grant_organization_id,
+                p.action, p.resource_id, p.code AS permission_code
+         FROM role_permissions rp
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.role_id IN (${roleIds.map(() => "?").join(",")})
+           AND p.action = ?
+           AND p.resource_id IN (${ancestryIds.map(() => "?").join(",")})`,
+        [...roleIds, action, ...ancestryIds]
+      )
+    : [];
 
   const matches = [];
   const rolesById = new Map();
@@ -219,6 +252,7 @@ export async function checkPermissionAsync(db, user, resource, action, context =
     }
   }
 
+  matches.push(...directGrantMatches(directRows, applicableOrgs, target, resourceIds));
   const denies = matches.filter((m) => m.effect === "deny");
   if (denies.length) {
     return {

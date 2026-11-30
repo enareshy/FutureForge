@@ -8,7 +8,7 @@
 import { queryAll } from "../../db.js";
 import { queryAllAsync } from "../../db-async.js";
 import { publicItem, publicRevision } from "./repository.js";
-import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync } from "./items.js";
+import { getItemRow, requireItemRow, getItemRowAsync, requireItemRowAsync, canReadItemRow } from "./items.js";
 import { getRevisionRow, getRevisionRowAsync } from "./revisions.js";
 import { resolveRevisionRule, resolveRevisionRuleAsync } from "./revision-rules.js";
 import { publishPdmEvent, publishPdmEventAsync, pdmEventCode } from "./events.js";
@@ -229,6 +229,7 @@ export async function whereUsedAsync(db, tenantId, ref, { revisionId = null, rev
   const queue = [{ itemId: itemRow.id, level: 0, path: "0" }];
   let visited = 1;
   let truncated = false;
+  let restricted = 0; // consumers the user may not see: counted, never described
 
   while (queue.length) {
     const current = queue.shift();
@@ -247,6 +248,10 @@ export async function whereUsedAsync(db, tenantId, ref, { revisionId = null, rev
       if (!Number.isInteger(parentId)) continue;
       const parentRow = await getItemRowAsync(db, tenant, parentId);
       if (!parentRow) continue;
+      if (!(await canReadItemRow(db, tenant, parentRow))) {
+        restricted += 1;
+        continue;
+      }
       const parentRevision = await safeResolveRevisionAsync(db, tenant, parentId, { revisionRuleId, ruleCode, context });
       const already = nodes.some((node) => node.item_id === parentId);
       const childPath = `${current.path}<${link.id}`;
@@ -276,6 +281,7 @@ export async function whereUsedAsync(db, tenantId, ref, { revisionId = null, rev
     external_consumers: external,
     node_count: nodes.length,
     edge_count: edges.length,
+    restricted_count: restricted,
     truncated,
     max_depth: limit,
     recursive: Boolean(recursive),
