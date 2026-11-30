@@ -19,6 +19,10 @@ import { requireRepresentationRow, requireRepresentationRowAsync } from "./repre
 import { normalizeDesignDataInput, normalizeText, paginate } from "./validation.js";
 import { designDataNotFound, invalidDesignData, pdmConflict } from "./errors.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: design data is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.pdm.design-data";
+const OBJECT_TYPE = "pdm_design_data";
 
 const UPDATE_COLUMNS = [
   "code",
@@ -208,9 +212,10 @@ export async function getDesignDataRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM pdm_design_data WHERE tenant_id = ? AND (design_data_ref = ? OR lower(code) = lower(?))", [Number(tenantId), String(ref), String(ref)]);
 }
 
-export async function requireDesignDataRowAsync(db, tenantId, ref) {
+export async function requireDesignDataRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getDesignDataRowAsync(db, tenantId, ref);
   if (!row) throw designDataNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -246,6 +251,11 @@ export async function listDesignDataAsync(db, { tenantId, itemId, revisionId, da
     const like = `%${normalizeText(q, { max: 120 })}%`;
     params.push(like, like, like, like);
   }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM pdm_design_data ${where}`, params))?.c || 0);
@@ -274,6 +284,8 @@ export async function createDesignDataAsync(db, tenantId, body = {}, actor = nul
   const { item, revision, itemId } = await resolveContextAsync(db, tenant, normalized);
   if (normalized.dataset_id != null) await requireDatasetRowAsync(db, tenant, normalized.dataset_id);
   if (normalized.representation_id != null) await requireRepresentationRowAsync(db, tenant, normalized.representation_id);
+  const ownerOrganization = item?.organization_id ?? revision?.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -284,7 +296,7 @@ export async function createDesignDataAsync(db, tenantId, body = {}, actor = nul
     [
       designDataRef(normalized.code || revision?.revision_ref || item?.item_number || ""),
       tenant,
-      item?.organization_id ?? revision?.organization_id ?? null,
+      ownerOrganization ?? null,
       itemId,
       revision?.id ?? null,
       normalized.dataset_id,
@@ -313,7 +325,7 @@ export async function createDesignDataAsync(db, tenantId, body = {}, actor = nul
 
 export async function updateDesignDataAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDesignDataRowAsync(db, tenant, ref);
+  const row = await requireDesignDataRowAsync(db, tenant, ref, { action: "update" });
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM design data ${row.design_data_ref} was modified by another user`, details));
   const before = publicDesignData(row);
@@ -351,7 +363,7 @@ export async function updateDesignDataAsync(db, tenantId, ref, body = {}, actor 
 
 export async function deleteDesignDataAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDesignDataRowAsync(db, tenant, ref);
+  const row = await requireDesignDataRowAsync(db, tenant, ref, { action: "delete" });
   const before = publicDesignData(row);
   await runAsync(db, "DELETE FROM pdm_design_data WHERE id = ?", [row.id]);
   bumpEpoch(tenant);

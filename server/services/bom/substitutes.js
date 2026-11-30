@@ -15,6 +15,10 @@ import { requireLineRow, requireLineRowAsync } from "./lines.js";
 import { normalizeText, normalizeUpper, toInt, toNumber, paginate } from "./validation.js";
 import { substituteNotFound, substituteConflict, invalidSubstitute } from "./errors.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a substitute is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.bom.lines";
+const OBJECT_TYPE = "bom_substitute";
 
 const UPDATE_COLUMNS = ["substitute_object_id", "substitute_object_type", "substitute_group", "priority", "ratio", "status", "notes", "metadata_json"];
 
@@ -178,9 +182,10 @@ export async function getSubstituteRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM bom_substitutes WHERE id = ? AND tenant_id = ?", [Number(ref), Number(tenantId)]);
 }
 
-export async function requireSubstituteRowAsync(db, tenantId, ref) {
+export async function requireSubstituteRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getSubstituteRowAsync(db, tenantId, ref);
   if (!row) throw substituteNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -206,6 +211,11 @@ export async function listSubstitutesAsync(db, { tenantId, revisionId, lineId, s
   if (status) {
     clauses.push("status = ?");
     params.push(normalizeUpper(status, { max: 40 }));
+  }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
   }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 100, maxPageSize: 1000 });
@@ -252,6 +262,8 @@ export async function addSubstituteAsync(db, tenantId, revisionId, body = {}, ac
     [revision.id, lineRow?.id ?? null, normalized.substitute_object_id, normalized.substitute_group]
   );
   if (duplicate) throw substituteConflict({ substitute_object_id: normalized.substitute_object_id, group: normalized.substitute_group });
+  const ownerOrganization = revision.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -259,7 +271,7 @@ export async function addSubstituteAsync(db, tenantId, revisionId, body = {}, ac
        (tenant_id, organization_id, bom_revision_id, line_id, primary_object_id, substitute_object_id, substitute_object_type,
         substitute_group, priority, ratio, status, notes, metadata_json, created_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [tenant, revision.organization_id, revision.id, lineRow?.id ?? null, lineRow?.child_object_id ?? normalized.primary_object_id ?? null,
+    [tenant, ownerOrganization, revision.id, lineRow?.id ?? null, lineRow?.child_object_id ?? normalized.primary_object_id ?? null,
       normalized.substitute_object_id, normalized.substitute_object_type, normalized.substitute_group, normalized.priority, normalized.ratio,
       normalized.status, normalized.notes, JSON.stringify(normalized.metadata || {}), actor?.id ?? null, ts, ts]
   );
@@ -273,7 +285,7 @@ export async function addSubstituteAsync(db, tenantId, revisionId, body = {}, ac
 
 export async function updateSubstituteAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireSubstituteRowAsync(db, tenant, ref);
+  const row = await requireSubstituteRowAsync(db, tenant, ref, { action: "update" });
   const before = publicSubstitute(row);
   const normalized = normalizeSubstituteInput(body, row);
   await updateRowAsync(
@@ -301,7 +313,7 @@ export async function updateSubstituteAsync(db, tenantId, ref, body = {}, actor 
 
 export async function removeSubstituteAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireSubstituteRowAsync(db, tenant, ref);
+  const row = await requireSubstituteRowAsync(db, tenant, ref, { action: "delete" });
   const before = publicSubstitute(row);
   await runAsync(db, "DELETE FROM bom_substitutes WHERE id = ?", [row.id]);
   bumpEpoch(tenant);

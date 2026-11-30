@@ -18,6 +18,10 @@ import { requireItemRow, requireItemRowAsync } from "./items.js";
 import { normalizeBaselineInput, normalizeText, normalizeUpper, assertBaselineStatus, paginate } from "./validation.js";
 import { baselineNotFound, baselineConflict, baselineImmutable, invalidBaseline } from "./errors.js";
 import { SOURCE_MODULE, IMMUTABLE_BASELINE_STATUSES } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a PDM baseline is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.pdm.baselines";
+const OBJECT_TYPE = "pdm_baseline";
 
 export function getBaselineRow(db, tenantId, ref) {
   const id = Number(ref);
@@ -309,9 +313,10 @@ export async function getBaselineRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM pdm_baselines WHERE tenant_id = ? AND (baseline_ref = ? OR lower(baseline_number) = lower(?))", [Number(tenantId), String(ref), String(ref)]);
 }
 
-export async function requireBaselineRowAsync(db, tenantId, ref) {
+export async function requireBaselineRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getBaselineRowAsync(db, tenantId, ref);
   if (!row) throw baselineNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -334,6 +339,11 @@ export async function listBaselinesAsync(db, { tenantId, status, itemId, q, page
     clauses.push("(baseline_number ILIKE ? OR name ILIKE ? OR description ILIKE ?)");
     const like = `%${normalizeText(q, { max: 120 })}%`;
     params.push(like, like, like);
+  }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
   }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
@@ -377,6 +387,8 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
   const normalized = normalizeBaselineInput(body, {});
   if (await queryOneAsync(db, "SELECT id FROM pdm_baselines WHERE tenant_id = ? AND baseline_number = ?", [tenant, normalized.baseline_number])) throw baselineConflict(normalized.baseline_number);
   if (normalized.item_id != null) normalized.item_id = (await requireItemRowAsync(db, tenant, normalized.item_id)).id;
+  const ownerOrganization = body.organization_id ?? body.organizationId ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -387,7 +399,7 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
     [
       baselineRef(normalized.baseline_number),
       tenant,
-      body.organization_id ?? body.organizationId ?? null,
+      ownerOrganization ?? null,
       normalized.baseline_number,
       normalized.name,
       normalized.description,
@@ -419,7 +431,7 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
 
 export async function updateBaselineAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBaselineRowAsync(db, tenant, ref);
+  const row = await requireBaselineRowAsync(db, tenant, ref, { action: "update" });
   assertBaselineMutable(row);
   const before = publicBaseline(row);
   const normalized = normalizeBaselineInput(body, row);
@@ -461,7 +473,7 @@ export async function retireBaselineAsync(db, tenantId, ref, actor = null, ip = 
 
 async function transitionBaselineAsync(db, tenantId, ref, status, actor, ip) {
   const tenant = Number(tenantId);
-  const row = await requireBaselineRowAsync(db, tenant, ref);
+  const row = await requireBaselineRowAsync(db, tenant, ref, { action: "update" });
   const next = assertBaselineStatus(status);
   if (IMMUTABLE_BASELINE_STATUSES.includes(String(row.status).toUpperCase()) && next !== "RETIRED") throw baselineImmutable(row.baseline_ref || row.id, row.status);
   const before = publicBaseline(row);
@@ -491,7 +503,7 @@ async function transitionBaselineAsync(db, tenantId, ref, status, actor, ip) {
 
 export async function deleteBaselineAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBaselineRowAsync(db, tenant, ref);
+  const row = await requireBaselineRowAsync(db, tenant, ref, { action: "delete" });
   assertBaselineMutable(row);
   const before = publicBaseline(row);
   await runAsync(db, "DELETE FROM pdm_baseline_members WHERE baseline_id = ?", [row.id]);
@@ -541,7 +553,7 @@ async function addMembersInternalAsync(db, tenantId, baselineId, members) {
 
 export async function addBaselineMemberAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const baseline = await requireBaselineRowAsync(db, tenant, ref);
+  const baseline = await requireBaselineRowAsync(db, tenant, ref, { action: "update" });
   assertBaselineMutable(baseline);
   if (!body.member_type && !body.memberType) throw invalidBaseline("member_type is required");
   await addMembersInternalAsync(db, tenant, baseline.id, [body]);
@@ -554,7 +566,7 @@ export async function addBaselineMemberAsync(db, tenantId, ref, body = {}, actor
 
 export async function removeBaselineMemberAsync(db, tenantId, ref, memberId, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const baseline = await requireBaselineRowAsync(db, tenant, ref);
+  const baseline = await requireBaselineRowAsync(db, tenant, ref, { action: "update" });
   assertBaselineMutable(baseline);
   const member = await queryOneAsync(db, "SELECT * FROM pdm_baseline_members WHERE id = ? AND baseline_id = ?", [Number(memberId), baseline.id]);
   if (!member) throw baselineNotFound(`member ${memberId}`);
