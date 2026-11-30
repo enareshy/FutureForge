@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Staging overlay: production-like posture (AI_ENV=staging is validated as strictly as production) with
+# enterprise -> AI sync and the proposal scanner switched ON, so everything created in the enterprise application is
+# available to the AI platform. Smaller than production.
+#
+# Before applying: create ai-api-secrets with AI_SYNC_SECRET (see base/secret.example.yaml) and set the same value as
+# AI_SYNC_SECRET on the enterprise API and job worker, with AI_SYNC_ENABLED=true and AI_SYNC_URL pointing at
+# https://<staging-ai-host>/api/v1/ai/sync/events. Tenants are subscribed and backfilled automatically by the job
+# worker; see docs/AI_SYNC_DESIGN.md ("Enabling sync in an environment").
+namespace: enterprise-ai
+
+resources:
+  - ../../base
+
+images:
+  - name: enterprise-ai-platform/ai-api
+    newTag: "0.1.0"
+  - name: enterprise-ai-platform/web-ai
+    newTag: "0.1.0"
+
+replicas:
+  - name: ai-api
+    count: 2
+  - name: web
+    count: 1
+
+patches:
+  - path: configmap-patch.yaml
+    target:
+      kind: ConfigMap
+      name: ai-api-config
+
+commonAnnotations:
+  platform.monkeycode.ai/environment: "staging"

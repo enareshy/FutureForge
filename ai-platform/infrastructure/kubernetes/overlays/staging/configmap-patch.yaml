@@ -1,0 +1,16 @@
+# Staging posture. AI_ENV=staging enforces the production safety checks (real LLM provider, telemetry on, metrics
+# token, non-owner database roles), so those values are explicit here. Set LLM_PROVIDER to the provider your
+# organisation is licensed to use and provide its credentials through ai-api-secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-api-config
+data:
+  AI_ENV: "staging"
+  LLM_PROVIDER: "openai"
+  OTEL_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability.svc.cluster.local:4317"
+  OTEL_SERVICE_NAME: "ai-api"
+  # Enterprise -> AI sync and unprompted proposals are on in staging.
+  AI_SYNC_ENABLED: "true"
+  AI_PROPOSAL_SCANNER_ENABLED: "true"

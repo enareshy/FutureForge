@@ -7,7 +7,11 @@
 #   reconciler     - one replica; no global scheduler lease yet, and purge
 #                    must not race;
 #   indexer        - one replica; queued jobs are selected without SKIP LOCKED;
-#   agent          - one replica by default (lease/fence safe to scale later).
+#   agent          - one replica by default (lease/fence safe to scale later);
+#   sync projector - one replica; it applies enterprise events in inbox order and a
+#                    second replica would race on ordering (docs/AI_SYNC_DESIGN.md);
+#   proposal scanner - one replica; it only proposes, and does nothing unless
+#                    AI_PROPOSAL_SCANNER_ENABLED=true.
 # See docs/WORKER_DEPLOYMENT.md before changing any of these.
 ---
 apiVersion: apps/v1
@@ -445,6 +449,230 @@ spec:
             limits:
               cpu: "1"
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-sync-projector
+  labels:
+    app.kubernetes.io/name: ai-sync-projector
+    app.kubernetes.io/part-of: enterprise-ai-platform
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/worker: sync-projector
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-sync-projector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-sync-projector
+        app.kubernetes.io/part-of: enterprise-ai-platform
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/worker: sync-projector
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-worker
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sync-projector
+          image: enterprise-ai-platform/ai-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - ai_api.workers.sync_projector
+            - --watch
+            - --metrics-port
+            - "9100"
+          ports:
+            - name: metrics
+              containerPort: 9100
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: ai-api-config
+            - secretRef:
+                name: ai-api-secrets
+          env:
+            - name: POSTGRES_USER
+              value: ai_worker
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-api-secrets
+                  key: AI_WORKER_POSTGRES_PASSWORD
+            - name: AI_DB_ROLE_PROFILE
+              value: worker
+            - name: AI_DB_EXPECTED_ROLE
+              value: ai_worker
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-proposal-scanner
+  labels:
+    app.kubernetes.io/name: ai-proposal-scanner
+    app.kubernetes.io/part-of: enterprise-ai-platform
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/worker: proposal-scanner
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-proposal-scanner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-proposal-scanner
+        app.kubernetes.io/part-of: enterprise-ai-platform
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/worker: proposal-scanner
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: ai-worker
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proposal-scanner
+          image: enterprise-ai-platform/ai-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - ai_api.workers.proposal_scanner
+            - --watch
+            - --metrics-port
+            - "9100"
+          ports:
+            - name: metrics
+              containerPort: 9100
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: ai-api-config
+            - secretRef:
+                name: ai-api-secrets
+          env:
+            - name: POSTGRES_USER
+              value: ai_worker
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-api-secrets
+                  key: AI_WORKER_POSTGRES_PASSWORD
+            - name: AI_DB_ROLE_PROFILE
+              value: worker
+            - name: AI_DB_EXPECTED_ROLE
+              value: ai_worker
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

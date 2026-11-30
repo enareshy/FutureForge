@@ -61,9 +61,8 @@ up 9106 || { env "${AI_ENV_COMMON[@]}" POSTGRES_USER=ai_worker POSTGRES_PASSWORD
   nohup "$PY" -m ai_api.workers.proposal_scanner --watch --metrics-port 9106 > "$STATE/scanner.log" 2>&1 & }
 cd "$ROOT"; wait_port 8011
 
-# 5. Per-tenant subscriptions + backfill (both idempotent), then the web console
-TENANTS="${AI_SYNC_TENANTS:-1}"
-for t in $TENANTS; do node scripts/ai-sync.js subscribe --tenant "$t" >/dev/null; node scripts/ai-sync.js backfill --tenant "$t" >/dev/null; done
+# 5. Subscriptions and backfill for every tenant (including ones created later) are handled automatically by the job
+#    worker started above; nothing to run here. Then the web console.
 up 5173 || { AI_API_PROXY_TARGET=http://127.0.0.1:8011 API_PROXY_TARGET=http://127.0.0.1:3001 nohup node node_modules/vite/bin/vite.js > "$STATE/vite.log" 2>&1 & }
 wait_port 5173
 echo "Console http://127.0.0.1:5173  (admin / HelixAdmin!42)   logs: .dev-sync/"

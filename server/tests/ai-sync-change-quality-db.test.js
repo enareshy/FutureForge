@@ -12,6 +12,7 @@ import { Foundation as MfqFoundation, Quality } from "../services/manufacturing-
 import { snapshotFor } from "../services/ai-sync/snapshots.js";
 import { enterpriseCounts } from "../services/ai-sync/drift.js";
 import { aiForwardHandler } from "../services/ai-sync/index.js";
+import { listTenantIds } from "../services/ai-sync/reconcile.js";
 
 // Database-backed checks for the change and quality snapshot readers and the drift counts: they run real
 // queries against the change, quality and PDM tables, which the unit tests cannot cover.
@@ -173,6 +174,13 @@ describe("AI sync change/quality snapshots against the real tables", () => {
     );
     assert.equal(captured.order_number, order.order_number);
     assert.equal(captured.request_number, request.request_number);
+  });
+
+  test("the reconcile step finds every tenant to keep in sync", () => {
+    const tenants = listTenantIds(db);
+    assert.ok(tenants.includes(tenant));
+    assert.ok(tenants.every((id) => Number.isInteger(id) && id > 0));
+    assert.deepEqual(tenants, [...tenants].sort((x, y) => x - y));
   });
 
   test("enterprise drift counts include the new records", () => {

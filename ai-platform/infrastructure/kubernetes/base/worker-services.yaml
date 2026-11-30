@@ -85,3 +85,41 @@ spec:
       port: 9100
       targetPort: metrics
       protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-sync-projector
+  labels:
+    app.kubernetes.io/name: ai-sync-projector
+    app.kubernetes.io/part-of: enterprise-ai-platform
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/worker: sync-projector
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ai-sync-projector
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-proposal-scanner
+  labels:
+    app.kubernetes.io/name: ai-proposal-scanner
+    app.kubernetes.io/part-of: enterprise-ai-platform
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/worker: proposal-scanner
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ai-proposal-scanner
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+      protocol: TCP
