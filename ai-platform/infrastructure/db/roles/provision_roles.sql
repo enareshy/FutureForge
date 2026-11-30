@@ -197,9 +197,18 @@ $$;
 GRANT EXECUTE ON FUNCTION ai.current_tenant_id() TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
 GRANT EXECUTE ON FUNCTION ai.tenant_isolation_allows(bigint) TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
 GRANT EXECUTE ON FUNCTION ai.system_access() TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
--- Department access (migration 0029).
-GRANT EXECUTE ON FUNCTION ai.access_scope() TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
-GRANT EXECUTE ON FUNCTION ai.access_allows(text, text) TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
+-- Department access (migration 0029). On a fresh install this script first runs before 0029 exists, so the
+-- grants apply only once the functions do; the refresh after the last migration covers them.
+DO $$
+BEGIN
+  IF to_regprocedure('ai.access_scope()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION ai.access_scope() TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
+  END IF;
+  IF to_regprocedure('ai.access_allows(text, text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION ai.access_allows(text, text) TO ai_api, ai_worker, ai_backup, ai_restore, ai_migrate;
+  END IF;
+END
+$$;
 -- Trigger functions run on DML. They carry no caller-supplied SQL and must be
 -- executable by the roles that write the protected tables. ai_backup only
 -- reads and does not need them.
