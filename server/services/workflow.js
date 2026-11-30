@@ -33,6 +33,8 @@ export {
   publicGraph,
 } from "./workflow/validation.js";
 
+export { assertInstanceAccessAsync, assertTaskAccessAsync, assertApprovalAccessAsync } from "./workflow/access.js";
+
 export {
   publicDefinition,
   publicVersion,

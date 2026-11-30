@@ -33,6 +33,9 @@ registerObjectType("change_notice", { table: "change_notices", resource: "iam.ch
 registerObjectType("quality_issue", { table: "quality_issues", resource: "iam.manufacturing-quality.issues", label: "Quality issue" });
 registerObjectType("quality_action", { table: "quality_corrective_actions", resource: "iam.manufacturing-quality.corrective-actions", label: "Corrective action" });
 registerObjectType("file", { table: "files", resource: "iam.files.details", label: "File" });
+registerObjectType("workflow_instance", { table: "workflow_instances", resource: "iam.workflow.instances", label: "Workflow instance" });
+registerObjectType("workflow_task", { table: "workflow_tasks", resource: "iam.workflow.tasks", label: "Workflow task" });
+registerObjectType("workflow_approval", { table: "workflow_approvals", resource: "iam.workflow.approvals", label: "Workflow approval" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 
 // Search. Index documents carry their owning organization; a hit is shown only if the caller could open the record.

@@ -1,4 +1,6 @@
 import { queryAll, queryOne, run, nowIso, transaction } from "../../db.js";
+import { guardCreate } from "../access-control/engine.js";
+import { visibleClause } from "./access.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { HttpError, requireFields, pagination } from "../../validation.js";
 import { writeAudit, writeAuditAsync } from "../audit.js";
@@ -912,6 +914,11 @@ export async function listInstancesAsync(db, query = {}, tenantId) {
     const like = `%${query.q}%`;
     params.push(like, like);
   }
+  const visible = await visibleClause(db, "instance", tenantId);
+  if (visible) {
+    where.push(visible.sql);
+    params.push(...visible.params);
+  }
   const clause = `WHERE ${where.join(" AND ")}`;
   const total = (await queryOneAsync(db, `SELECT COUNT(*) AS c FROM workflow_instances i ${clause}`, params)).c;
   const items = (
@@ -1115,6 +1122,8 @@ export async function startInstanceAsync(db, body = {}, actor = null, tenantId =
   const objectId = body.object_id ?? body.objectId ?? null;
   const context = body.context && typeof body.context === "object" ? { ...body.context } : {};
   if (objectId && context.object_id === undefined) context.object_id = objectId;
+  // Department access: the starter must be allowed to start workflows in the owning organization.
+  await guardCreate(db, { tenantId, resource: "iam.workflow.instances", ownerOrg: body.organization_id ?? body.organizationId ?? actor?.organization_id ?? null });
   const ts = nowIso();
   let instanceId;
   await transactionAsync(db, async () => {

@@ -2642,11 +2642,15 @@ export function createApp(db) {
     })
   );
 
+  // Workflow instances, tasks and approvals are protected records (see services/workflow/access.js).
+  const wfScopedGuard = createScopedGuard(db);
+  const wfScoped = (resource, objectType, action) => wfScopedGuard(resource, objectType, action);
+
   // --- Instances ----------------------------------------------------------
   app.get(
     "/api/workflow-instances",
     authAsync,
-    canWorkflowInstancesAsync("read"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "read"),
     wrap(async (req, res) => {
       res.json(await workflow.listInstancesAsync(db, req.query, req.tenantId));
     })
@@ -2655,7 +2659,7 @@ export function createApp(db) {
   app.post(
     "/api/workflow-instances",
     authAsync,
-    canWorkflowInstancesAsync("create"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "create"),
     wrap(async (req, res) => {
       res.status(201).json(await workflow.startInstanceAsync(db, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
@@ -2664,8 +2668,9 @@ export function createApp(db) {
   app.get(
     "/api/workflow-instances/:id",
     authAsync,
-    canWorkflowInstancesAsync("read"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "read"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json(await workflow.getInstanceAsync(db, req.params.id, req.tenantId));
     })
   );
@@ -2673,8 +2678,9 @@ export function createApp(db) {
   app.get(
     "/api/workflow-instances/:id/nodes",
     authAsync,
-    canWorkflowInstancesAsync("read"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "read"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json({ items: await workflow.instanceNodesAsync(db, req.params.id, req.tenantId) });
     })
   );
@@ -2682,8 +2688,9 @@ export function createApp(db) {
   app.get(
     "/api/workflow-instances/:id/history",
     authAsync,
-    canWorkflowInstancesAsync("read"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "read"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json(await workflow.instanceHistoryAsync(db, req.params.id, req.tenantId, req.query));
     })
   );
@@ -2691,8 +2698,9 @@ export function createApp(db) {
   app.post(
     "/api/workflow-instances/:id/cancel",
     authAsync,
-    canWorkflowInstancesAsync("execute"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(
         await workflow.cancelInstanceAsync(db, req.params.id, {
           reason: req.body?.reason || req.body?.comments || "",
@@ -2706,8 +2714,9 @@ export function createApp(db) {
   app.post(
     "/api/workflow-instances/:id/pause",
     authAsync,
-    canWorkflowInstancesAsync("execute"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.pauseInstanceAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2715,8 +2724,9 @@ export function createApp(db) {
   app.post(
     "/api/workflow-instances/:id/resume",
     authAsync,
-    canWorkflowInstancesAsync("execute"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.resumeInstanceAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2724,8 +2734,9 @@ export function createApp(db) {
   app.post(
     "/api/workflow-instances/:id/retry",
     authAsync,
-    canWorkflowInstancesAsync("execute"),
+    wfScoped("iam.workflow.instances", "workflow_instance", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertInstanceAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.retryInstanceAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2734,7 +2745,7 @@ export function createApp(db) {
   app.get(
     "/api/tasks",
     authAsync,
-    canWorkflowTasksAsync("read"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "read"),
     wrap(async (req, res) => {
       res.json(await workflow.listTasksAsync(db, req.query, req.tenantId, req.actor, { scope: req.query.scope || "mine" }));
     })
@@ -2743,8 +2754,9 @@ export function createApp(db) {
   app.get(
     "/api/tasks/:id",
     authAsync,
-    canWorkflowTasksAsync("read"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "read"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json(await workflow.getTaskAsync(db, req.params.id, req.tenantId, req.actor));
     })
   );
@@ -2752,8 +2764,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/complete",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.completeTaskAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2761,8 +2774,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/assign",
     authAsync,
-    canWorkflowTasksAsync("update"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "update"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "update");
       res.json(await workflow.assignTaskAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2770,8 +2784,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/claim",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.claimTaskAsync(db, req.params.id, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2779,8 +2794,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/delegate",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.delegateTaskAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2788,8 +2804,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/status",
     authAsync,
-    canWorkflowTasksAsync("update"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "update"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "update");
       res.json(await workflow.updateTaskStatusAsync(db, req.params.id, req.body?.status, req.actor, req.tenantId, clientIp(req)));
     })
   );
@@ -2797,8 +2814,9 @@ export function createApp(db) {
   app.get(
     "/api/tasks/:id/comments",
     authAsync,
-    canWorkflowTasksAsync("read"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "read"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json({ items: await workflow.listCommentsAsync(db, req.params.id, req.tenantId) });
     })
   );
@@ -2806,8 +2824,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/comments",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.status(201).json(await workflow.addCommentAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId));
     })
   );
@@ -2815,8 +2834,9 @@ export function createApp(db) {
   app.get(
     "/api/tasks/:id/attachments",
     authAsync,
-    canWorkflowTasksAsync("read"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "read"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json({ items: await workflow.listAttachmentsAsync(db, req.params.id, req.tenantId) });
     })
   );
@@ -2824,8 +2844,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/attachments",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.status(201).json(await workflow.addAttachmentAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId));
     })
   );
@@ -2833,8 +2854,9 @@ export function createApp(db) {
   app.post(
     "/api/tasks/:id/subtasks",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.status(201).json(await workflow.addSubtaskAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId));
     })
   );
@@ -2842,8 +2864,9 @@ export function createApp(db) {
   app.patch(
     "/api/tasks/:id/subtasks/:subtaskId",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.updateSubtaskAsync(db, req.params.id, req.params.subtaskId, req.body || {}, req.actor, req.tenantId));
     })
   );
@@ -2851,8 +2874,9 @@ export function createApp(db) {
   app.delete(
     "/api/tasks/:id/subtasks/:subtaskId",
     authAsync,
-    canWorkflowTasksAsync("execute"),
+    wfScoped("iam.workflow.tasks", "workflow_task", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertTaskAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.deleteSubtaskAsync(db, req.params.id, req.params.subtaskId, req.actor, req.tenantId));
     })
   );
@@ -2861,7 +2885,7 @@ export function createApp(db) {
   app.get(
     "/api/workflow-approvals",
     authAsync,
-    canWorkflowApprovalsAsync("read"),
+    wfScoped("iam.workflow.approvals", "workflow_approval", "read"),
     wrap(async (req, res) => {
       res.json(await workflow.listApprovalsAsync(db, req.query, req.tenantId, req.actor, { scope: req.query.scope || "mine" }));
     })
@@ -2870,8 +2894,9 @@ export function createApp(db) {
   app.get(
     "/api/workflow-approvals/:id",
     authAsync,
-    canWorkflowApprovalsAsync("read"),
+    wfScoped("iam.workflow.approvals", "workflow_approval", "read"),
     wrap(async (req, res) => {
+      await workflow.assertApprovalAccessAsync(db, req.params.id, req.tenantId, "read");
       res.json(await workflow.getApprovalAsync(db, req.params.id, req.tenantId, req.actor));
     })
   );
@@ -2879,14 +2904,16 @@ export function createApp(db) {
   app.post(
     "/api/workflow-approvals/:id/decision",
     authAsync,
-    canWorkflowApprovalsAsync("execute"),
+    wfScoped("iam.workflow.approvals", "workflow_approval", "execute"),
     wrap(async (req, res) => {
+      await workflow.assertApprovalAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(await workflow.decideApprovalAsync(db, req.params.id, req.body || {}, req.actor, req.tenantId, clientIp(req)));
     })
   );
 
   const approvalDecision = (decision) =>
     wrap(async (req, res) => {
+      await workflow.assertApprovalAccessAsync(db, req.params.id, req.tenantId, "execute");
       res.json(
         await workflow.decideApprovalAsync(db, req.params.id, { ...(req.body || {}), decision }, req.actor, req.tenantId, clientIp(req))
       );
@@ -2901,12 +2928,12 @@ export function createApp(db) {
     })
   );
 
-  app.post("/api/workflow-approvals/:id/approve", authAsync, canWorkflowApprovalsAsync("execute"), approvalDecision("approve"));
-  app.post("/api/workflow-approvals/:id/reject", authAsync, canWorkflowApprovalsAsync("execute"), approvalDecision("reject"));
+  app.post("/api/workflow-approvals/:id/approve", authAsync, wfScoped("iam.workflow.approvals", "workflow_approval", "execute"), approvalDecision("approve"));
+  app.post("/api/workflow-approvals/:id/reject", authAsync, wfScoped("iam.workflow.approvals", "workflow_approval", "execute"), approvalDecision("reject"));
   app.post(
     "/api/workflow-approvals/:id/request-changes",
     authAsync,
-    canWorkflowApprovalsAsync("execute"),
+    wfScoped("iam.workflow.approvals", "workflow_approval", "execute"),
     approvalDecision("request_changes")
   );
 
