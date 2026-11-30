@@ -448,7 +448,13 @@ export default function ChangeManagementPage() {
                 </tbody>
               </table>
 
-              <AiChangeImpactPanel orderNumber={selectedOrderRow.order_number} status={selectedOrderRow.status} />
+              <AiChangeImpactPanel
+                orderNumber={selectedOrderRow.order_number}
+                orderRef={selectedOrderRow.order_ref}
+                status={selectedOrderRow.status}
+                affectedItems={affectedItems}
+                onApplied={async () => setAffectedItems((await change.affectedItems(selectedOrderRow.order_ref)).items || [])}
+              />
 
               <h4>Impact suggestion (BOM where-used)</h4>
               <div className="stack-row">

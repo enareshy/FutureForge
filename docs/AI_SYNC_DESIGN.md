@@ -292,3 +292,27 @@ read-only and on demand (one button), so deployments without the AI platform or 
 **One command:** `bash scripts/dev-sync-stack.sh` does all of the above idempotently (database container, API, worker,
 roles and migrations, AI API, projector in watch mode, subscriptions, backfill, Vite with the AI proxy pointed at the
 dev AI API). State and logs live in the git-ignored `.dev-sync/`. Set `AI_SYNC_TENANTS="1 2"` for more tenants.
+
+## Closing the loop (slice 1: propose, approve, apply)
+
+The Copilot action lifecycle already existed (propose -> approve by someone else -> execute, with permission
+re-checks, a replay guard and audit) but no executor was configured, so approved actions could never reach the
+enterprise. Slice 1 adds the executor and the first allowlisted action.
+
+| | |
+|---|---|
+| Action | `change.add_affected_item`, target `change_order:<order_ref>`; arguments `order_ref`, `object_type` (`pdm_item`), `object_id`, `disposition`, `notes` |
+| Proposal | validated up front (`enterprise_actions.py`): malformed or unexpected arguments never reach a reviewer; proposals are inert |
+| Approval | a different person (superusers excepted), as before |
+| Execution | `POST /api/v1/change/orders/:ref/affected-items` with the **executing user's own session token**, so the enterprise applies its own permissions, order-status rules and audit; the AI holds no enterprise credential |
+| Safety | allowlist (unknown types fail closed); operation hash binds what was approved; a replay returns 409; enterprise refusals (403/409/422) mark the action `failed` and are not retried |
+| Round trip | the new affected item is forwarded by the normal sync, so the AI graph reflects it within about a minute |
+
+**UI.** Under the AI impact analysis on Change Management: *Suggested changes* lists assemblies that consume an
+affected part (graph where-used) and are not yet on the order or already proposed; **Propose adding** records a
+proposal; proposals for the order show Approve / Reject (reason required) / Apply, and applying refreshes the
+order's affected items. Items need a real item number (`properties.item_key`); graph keys are lower-cased and are
+never sent to the enterprise.
+
+Not in slice 1: creating change requests, releasing or approving orders, quality actions, bulk proposals, and
+AI-initiated (unprompted) proposals. Each is a new entry in the executor's allowlist with its own validation.

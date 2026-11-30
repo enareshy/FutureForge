@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ai } from "../aiApi.js";
 import ErrorNotice from "./ErrorNotice.jsx";
+import AiChangeProposals from "./AiChangeProposals.jsx";
 
 // "What does this change touch?" for one change order, answered by the AI platform's knowledge graph.
 //
@@ -51,7 +52,7 @@ function viaText(item) {
   return rels.length ? rels.join(" → ") : "-";
 }
 
-export default function AiChangeImpactPanel({ orderNumber, status }) {
+export default function AiChangeImpactPanel({ orderNumber, orderRef, status, affectedItems, onApplied }) {
   // phase: idle | loading | ready | not_synced
   const [phase, setPhase] = useState("idle");
   const [error, setError] = useState(null);
@@ -159,6 +160,15 @@ export default function AiChangeImpactPanel({ orderNumber, status }) {
               </div>
             ))
           )}
+          {orderRef ? (
+            <AiChangeProposals
+              orderRef={orderRef}
+              orderEditable={["DRAFT", "IN_REVIEW"].includes(String(status).toUpperCase())}
+              affected={result.affected || []}
+              affectedItems={affectedItems}
+              onApplied={onApplied}
+            />
+          ) : null}
         </>
       ) : null}
     </section>
