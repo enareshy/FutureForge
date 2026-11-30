@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { requirements } from "../api.js";
+import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -399,6 +400,8 @@ export default function RequirementsPage() {
               </tbody>
             </table>
           </div>
+
+          {selected ? <RecordSharingPanel objectType="requirement" objectId={selected.id} label={`requirement ${selected.requirement_number || selected.requirement_ref}`} /> : null}
 
           {selected ? (
             <div className="panel">
