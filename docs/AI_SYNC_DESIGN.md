@@ -255,6 +255,27 @@ requirements/V&V events (PR 2 onwards, see above).
 - A permanently down AI platform must not slow enterprise writes: delivery is asynchronous (outbox), so it
   only grows the delivery backlog, which retention already bounds.
 
+## Dev run-book (verified 2026-11-30)
+
+Sync was enabled on an isolated dev stack: a dedicated `pgvector/pgvector:pg16` container (host port 5433), the
+enterprise API (:3001) plus `scripts/job-worker.js`, the AI API (:8011) and the projector. Order that worked on a
+fresh database:
+
+1. Start the enterprise API against the new database once (it migrates and seeds).
+2. Apply AI migrations up to 0018, run `provision_roles.sql` as the superuser, set the `ai_api`, `ai_worker` and
+   `ai_migrate` passwords, apply the rest as `ai_migrate` with session role `ai_owner`, then re-run `provision_roles.sql`
+   so the grants cover `ai.sync_inbox` (0027/0028). `scripts/migrate.sh` needs a local `psql`; without one, run the
+   same statements through `psql` inside the database container.
+3. Start the AI API as `ai_api` and the projector as `ai_worker`, both with `AI_SYNC_ENABLED=true` and the shared
+   `AI_SYNC_SECRET`; set `AI_MAX_REQUEST_BYTES=30000000` if settings validation complains.
+4. `npm run ai-sync -- subscribe --tenant 1`, `backfill --tenant 1`, run the projector until `pending` is 0
+   (it takes 10 rows per pass with `--once`), then `drift --tenant 1`.
+
+What it showed: items, change requests/orders and affected items arrived and matched; the seeded demo BOM (no root
+PDM item, parts that are not PDM items) was skipped with reasons the drift report lists. A change created through the
+app reached the AI platform within about a minute via the worker, and the AI change-impact endpoint returned the
+affected part. Unrelated: the worker dead-letters `requirement-pdm.plm-change` deliveries (no handler registered).
+
 ## What PR 5 adds (AI impact panel)
 
 Change Management gets an **AI impact analysis** section under a selected change order's affected items. It is
