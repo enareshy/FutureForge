@@ -19,7 +19,7 @@ import { HttpError } from "../../validation.js";
 import { effectiveAccessAsync } from "../access.js";
 import { ancestorResourcesAsync, findResourceAsync } from "../catalog.js";
 import { groupsForUserAsync } from "../groups.js";
-import { objectTypeInfo } from "./registry.js";
+import { objectTypeInfo, searchTypeInfo } from "./registry.js";
 import { buildOrgIndex, decideRecord, scopeDecision, scopeFromMatches, scopeIsEmpty, shareLevelFor } from "./scope.js";
 
 export const currentActor = () => getRequestValue("actor") || null;
@@ -348,4 +348,34 @@ export async function canReadRecord(db, { tenantId, objectType, resource, row })
     if (error?.status === 404 || error?.status === 403) return false;
     throw error;
   }
+}
+
+/**
+ * Drop search hits the current user could not open. Hits of types that are not protected records pass through
+ * (they stay governed by the search layer's own permission check). No actor = system context = unfiltered.
+ */
+export async function filterSearchHits(db, rows, { tenantId }) {
+  if (!currentActor() || !rows.length) return rows;
+  const byType = new Map();
+  for (const row of rows) {
+    const info = searchTypeInfo(row.object_type);
+    if (!info) continue;
+    if (!byType.has(row.object_type)) byType.set(row.object_type, []);
+    byType.get(row.object_type).push(row);
+  }
+  const hidden = new Set();
+  for (const [searchType, hits] of byType) {
+    const info = searchTypeInfo(searchType);
+    const owner = objectTypeInfo(info.objectType || info.resourceOf);
+    if (!owner) continue;
+    const visible = await filterRows(db, hits, {
+      tenantId,
+      resource: owner.resource,
+      objectType: info.objectType ? owner.type : "__part__",
+      idColumn: "object_id",
+    });
+    const keep = new Set(visible);
+    for (const hit of hits) if (!keep.has(hit)) hidden.add(hit);
+  }
+  return rows.filter((row) => !hidden.has(row));
 }

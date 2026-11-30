@@ -32,4 +32,22 @@ registerObjectType("change_order", { table: "change_orders", resource: "iam.chan
 registerObjectType("change_notice", { table: "change_notices", resource: "iam.change.notices", label: "Change notice (ECN)" });
 registerObjectType("quality_issue", { table: "quality_issues", resource: "iam.manufacturing-quality.issues", label: "Quality issue" });
 registerObjectType("quality_action", { table: "quality_corrective_actions", resource: "iam.manufacturing-quality.corrective-actions", label: "Corrective action" });
+registerObjectType("file", { table: "files", resource: "iam.files.details", label: "File" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
+
+// Search. Index documents carry their owning organization; a hit is shown only if the caller could open the record.
+// `objectType` = the hit is itself a protected record (record shares apply); `resourceOf` = a part of a protected
+// record, which follows the organization of its owner (shares are not looked up for parts).
+const SEARCH_TYPES = new Map();
+export function registerSearchType(searchType, info) {
+  SEARCH_TYPES.set(searchType, info);
+}
+export function searchTypeInfo(searchType) {
+  return SEARCH_TYPES.get(String(searchType)) || null;
+}
+registerSearchType("pdm_item", { objectType: "pdm_item" });
+registerSearchType("bom", { objectType: "bom_header" });
+registerSearchType("requirement", { objectType: "requirement" });
+registerSearchType("pdm_revision", { resourceOf: "pdm_item" });
+registerSearchType("bom_revision", { resourceOf: "bom_header" });
+registerSearchType("bom_line", { resourceOf: "bom_header" });

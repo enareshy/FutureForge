@@ -1,4 +1,5 @@
 import { queryAll, queryOne, run, nowIso, randomUuid, transaction } from "../../db.js";
+import { listFilter } from "../access-control/engine.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { HttpError, pagination } from "../../validation.js";
 import { checkPermission, checkPermissionAsync } from "../authorization.js";
@@ -588,11 +589,14 @@ export async function fileFacetsAsync(db, query = {}, actor, tenantId) {
 async function visibilityClauseAsync(db, actor, scope) {
   if (!actor?.id) return { sql: "1 = 0", params: [] };
   if (await isPlatformAdminAsync(db, actor.id)) return null;
-  if ((await checkPermissionAsync(db, actor, "iam.files.browser", "read", {})).allowed === true) return null;
+  // Department access: files of the caller's departments (and shared ones) are visible; other files only through
+  // ownership or an explicit file permission below. No ambient actor = system context = everything.
+  const access = await listFilter(db, { tenantId: scope, resource: "iam.files.browser", objectType: "file", orgColumn: "f.organization_id", idColumn: "f.id" });
+  if (!access) return null;
   const { userId, groupIds, roleIds } = await principalsForActorAsync(db, actor);
   const owner = ["f.owner_id = ?", [userId]];
   const acl = [
-    "(f.id IN (SELECT resource_id FROM file_permissions WHERE resource_type = 'file' AND effect = 'allow' AND (expires_at IS NULL OR expires_at > ?) AND tenant_id = ? AND permission IN ('view_metadata','view_content') AND (principal_type = 'user' AND principal_id = ? OR principal_type = 'group' AND principal_id IN ({groups}) OR principal_type = 'role' AND principal_id IN ({roles}) OR principal_type = 'tenant' AND principal_id IS NULL))",
+    "(f.id IN (SELECT resource_id FROM file_permissions WHERE resource_type = 'file' AND effect = 'allow' AND (expires_at IS NULL OR expires_at > ?) AND tenant_id = ? AND permission IN ('view_metadata','view_content') AND (principal_type = 'user' AND principal_id = ? OR principal_type = 'group' AND principal_id IN ({groups}) OR principal_type = 'role' AND principal_id IN ({roles}) OR principal_type = 'tenant' AND principal_id IS NULL)))",
     "(f.folder_id IS NOT NULL AND f.folder_id IN (SELECT resource_id FROM file_permissions WHERE resource_type = 'folder' AND effect = 'allow' AND (expires_at IS NULL OR expires_at > ?) AND tenant_id = ? AND permission IN ('view_metadata','view_content') AND (principal_type = 'user' AND principal_id = ? OR principal_type = 'group' AND principal_id IN ({groups}) OR principal_type = 'role' AND principal_id IN ({roles}) OR principal_type = 'tenant' AND principal_id IS NULL)))",
   ];
   const groupPlaceholders = groupIds.size ? [...groupIds].map(() => "?").join(",") : "NULL";
@@ -601,13 +605,14 @@ async function visibilityClauseAsync(db, actor, scope) {
     nowIso(), scope, userId, ...groupIds, ...roleIds,
   ];
   const clauses = [
+    `(${access.sql})`,
     owner[0],
     acl[0].replace("{groups}", groupPlaceholders).replace("{roles}", rolePlaceholders),
     acl[1].replace("{groups}", groupPlaceholders).replace("{roles}", rolePlaceholders),
   ];
   return {
     sql: `(${clauses.join(" OR ")})`,
-    params: [owner[1][0], ...aclParams(), ...aclParams()],
+    params: [...access.params, owner[1][0], ...aclParams(), ...aclParams()],
   };
 }
 

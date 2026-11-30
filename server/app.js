@@ -1,3 +1,4 @@
+import { createScopedGuard } from "./services/access-control/guard.js";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import helmet from "helmet";
@@ -6355,11 +6356,15 @@ export function createApp(db) {
     })
   );
 
+  // Files are protected records: the door asks "any scope or share?" and the file services decide per file.
+  const fileScopedGuard = createScopedGuard(db);
+  const fileScoped = (resource, action) => fileScopedGuard(resource, "file", action);
+
   // ── Uploads (single, multipart/chunked, resumable) ──
   app.get(
     "/api/files/uploads",
     authAsync,
-    canAsync("iam.files.uploads", "read"),
+    fileScoped("iam.files.uploads", "read"),
     wrap(async (req, res) => {
       res.json(await files.listUploadsAsync(db, req.query, req.actor, fileTenant(req)));
     })
@@ -6368,7 +6373,7 @@ export function createApp(db) {
   app.post(
     "/api/files/uploads",
     authAsync,
-    canAsync("iam.files.uploads", "create"),
+    fileScoped("iam.files.uploads", "create"),
     wrap(async (req, res) => {
       res.status(201).json(await files.initiateUploadAsync(db, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6377,7 +6382,7 @@ export function createApp(db) {
   app.get(
     "/api/files/uploads/:uploadId",
     authAsync,
-    canAsync("iam.files.uploads", "read"),
+    fileScoped("iam.files.uploads", "read"),
     wrap(async (req, res) => {
       res.json(await files.getUploadAsync(db, req.params.uploadId, req.actor, fileTenant(req)));
     })
@@ -6386,7 +6391,7 @@ export function createApp(db) {
   app.put(
     "/api/files/uploads/:uploadId/chunks/:index",
     authAsync,
-    canAsync("iam.files.uploads", "create"),
+    fileScoped("iam.files.uploads", "create"),
     rawBody,
     wrap(async (req, res) => {
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body?.data || "", "base64");
@@ -6397,7 +6402,7 @@ export function createApp(db) {
   app.post(
     "/api/files/uploads/:uploadId/complete",
     authAsync,
-    canAsync("iam.files.uploads", "create"),
+    fileScoped("iam.files.uploads", "create"),
     rawBody,
     wrap(async (req, res) => {
       const payload = Buffer.isBuffer(req.body) ? { buffer: req.body } : (req.body || {});
@@ -6408,7 +6413,7 @@ export function createApp(db) {
   app.post(
     "/api/files/uploads/:uploadId/abort",
     authAsync,
-    canAsync("iam.files.uploads", "create"),
+    fileScoped("iam.files.uploads", "create"),
     wrap(async (req, res) => {
       res.json(await files.abortUploadAsync(db, req.params.uploadId, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6418,7 +6423,7 @@ export function createApp(db) {
   app.post(
     "/api/files/upload",
     authAsync,
-    canAsync("iam.files.uploads", "create"),
+    fileScoped("iam.files.uploads", "create"),
     rawBody,
     wrap(async (req, res) => {
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body?.data || "", "base64");
@@ -6661,7 +6666,7 @@ export function createApp(db) {
   app.get(
     "/api/files",
     authAsync,
-    canAsync("iam.files.browser", "read"),
+    fileScoped("iam.files.browser", "read"),
     wrap(async (req, res) => {
       res.json(
         await files.listFilesAsync(db, req.query, req.actor, fileTenant(req), { platformAll: await filePlatformAllAsync(req) })
@@ -6672,7 +6677,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference",
     authAsync,
-    canAsync("iam.files.details", "read"),
+    fileScoped("iam.files.details", "read"),
     wrap(async (req, res) => {
       res.json(await files.getFileAsync(db, req.params.reference, req.actor, fileTenant(req)));
     })
@@ -6681,13 +6686,13 @@ export function createApp(db) {
   const updateFileHandlerAsync = async (req, res) => {
     res.json(await files.updateFileMetadataAsync(db, req.params.reference, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
   };
-  app.put("/api/files/:reference", authAsync, canAsync("iam.files.details", "update"), wrap(updateFileHandlerAsync));
-  app.patch("/api/files/:reference", authAsync, canAsync("iam.files.details", "update"), wrap(updateFileHandlerAsync));
+  app.put("/api/files/:reference", authAsync, fileScoped("iam.files.details", "update"), wrap(updateFileHandlerAsync));
+  app.patch("/api/files/:reference", authAsync, fileScoped("iam.files.details", "update"), wrap(updateFileHandlerAsync));
 
   app.delete(
     "/api/files/:reference",
     authAsync,
-    canAsync("iam.files.details", "delete"),
+    fileScoped("iam.files.details", "delete"),
     wrap(async (req, res) => {
       res.json(await files.deleteFileAsync(db, req.params.reference, req.body || req.query || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6696,7 +6701,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/restore",
     authAsync,
-    canAsync("iam.files.details", "update"),
+    fileScoped("iam.files.details", "update"),
     wrap(async (req, res) => {
       res.json(await files.restoreFileAsync(db, req.params.reference, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6705,7 +6710,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/move",
     authAsync,
-    canAsync("iam.files.details", "update"),
+    fileScoped("iam.files.details", "update"),
     wrap(async (req, res) => {
       const body = req.body || {};
       res.json(
@@ -6717,7 +6722,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/events",
     authAsync,
-    canAsync("iam.files.details", "read"),
+    fileScoped("iam.files.details", "read"),
     wrap(async (req, res) => {
       const file = (await files.getFileAsync(db, req.params.reference, req.actor, fileTenant(req))).file;
       res.json(await files.listFileEventsAsync(db, { fileId: file.id, eventType: req.query.eventType, limit: req.query.limit }));
@@ -6737,7 +6742,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/processing",
     authAsync,
-    canAsync("iam.files.details", "read"),
+    fileScoped("iam.files.details", "read"),
     wrap(async (req, res) => {
       res.json(await files.getProcessingStatusAsync(db, req.params.reference, req.actor, fileTenant(req)));
     })
@@ -6746,7 +6751,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/processing/requeue",
     authAsync,
-    canAsync("iam.files.details", "update"),
+    fileScoped("iam.files.details", "update"),
     wrap(async (req, res) => {
       res.json(
         await files.requeueProcessingAsync(
@@ -6765,7 +6770,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/versions",
     authAsync,
-    canAsync("iam.files.versions", "read"),
+    fileScoped("iam.files.versions", "read"),
     wrap(async (req, res) => {
       res.json(await files.listVersionsAsync(db, req.params.reference, req.query, fileTenant(req)));
     })
@@ -6774,7 +6779,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/versions",
     authAsync,
-    canAsync("iam.files.versions", "create"),
+    fileScoped("iam.files.versions", "create"),
     wrap(async (req, res) => {
       res.status(201).json(
         await files.createVersionAsync(
@@ -6790,7 +6795,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/versions/:version",
     authAsync,
-    canAsync("iam.files.versions", "read"),
+    fileScoped("iam.files.versions", "read"),
     wrap(async (req, res) => {
       res.json(await files.getVersionAsync(db, req.params.reference, req.params.version, fileTenant(req)));
     })
@@ -6799,7 +6804,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/versions/:version/restore",
     authAsync,
-    canAsync("iam.files.versions", "create"),
+    fileScoped("iam.files.versions", "create"),
     wrap(async (req, res) => {
       res.status(201).json(
         await files.restoreVersionAsync(
@@ -6816,7 +6821,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/versions/:version/download",
     authAsync,
-    canAsync("iam.files.details", "read"),
+    fileScoped("iam.files.details", "read"),
     wrap(async (req, res) => {
       res.json(fileDownloadResponse(await files.versionDownloadAsync(db, req.params.reference, req.params.version, req.actor, fileTenant(req))));
     })
@@ -6825,7 +6830,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/download",
     authAsync,
-    canAsync("iam.files.details", "read"),
+    fileScoped("iam.files.details", "read"),
     wrap(async (req, res) => {
       res.json(fileDownloadResponse(await files.versionDownloadAsync(db, req.params.reference, null, req.actor, fileTenant(req))));
     })
@@ -6835,7 +6840,7 @@ export function createApp(db) {
   app.get(
     "/api/files/:reference/lock",
     authAsync,
-    canAsync("iam.files.locks", "read"),
+    fileScoped("iam.files.locks", "read"),
     wrap(async (req, res) => {
       res.json(await files.getLockAsync(db, req.params.reference, req.actor, fileTenant(req)));
     })
@@ -6844,7 +6849,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/checkout",
     authAsync,
-    canAsync("iam.files.locks", "execute"),
+    fileScoped("iam.files.locks", "execute"),
     wrap(async (req, res) => {
       res.status(201).json(await files.checkOutFileAsync(db, req.params.reference, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6853,7 +6858,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/checkin",
     authAsync,
-    canAsync("iam.files.locks", "execute"),
+    fileScoped("iam.files.locks", "execute"),
     wrap(async (req, res) => {
       res.json(await files.checkInFileAsync(db, req.params.reference, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6862,7 +6867,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/lock/release",
     authAsync,
-    canAsync("iam.files.locks", "execute"),
+    fileScoped("iam.files.locks", "execute"),
     wrap(async (req, res) => {
       res.json(await files.releaseLockAsync(db, req.params.reference, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6871,7 +6876,7 @@ export function createApp(db) {
   app.post(
     "/api/files/:reference/lock/force-release",
     authAsync,
-    canAsync("iam.files.locks", "execute"),
+    fileScoped("iam.files.locks", "execute"),
     wrap(async (req, res) => {
       res.json(await files.forceReleaseLockAsync(db, req.params.reference, req.body || {}, req.actor, fileTenant(req), clientIp(req)));
     })
@@ -6910,7 +6915,7 @@ export function createApp(db) {
   app.get(
     "/api/file-locks",
     authAsync,
-    canAsync("iam.files.locks", "read"),
+    fileScoped("iam.files.locks", "read"),
     wrap(async (req, res) => {
       res.json(await files.listLocksAsync(db, req.query, req.actor, fileTenant(req)));
     })
@@ -6922,6 +6927,9 @@ export function createApp(db) {
   // suggestions, saved searches, history, permission-aware filtering, index
   // administration, configuration and exports.
   const searchTenant = (req) => req.tenantId || -1;
+  // Search is open to anyone who may read in any department; hits are then filtered per record (access-control/engine.js).
+  const searchScoped = createScopedGuard(db);
+  const searchGuard = (resource) => searchScoped(resource, null, "read");
 
   function searchInput(req) {
     return req.method === "GET" ? { ...req.query } : { ...(req.body || {}) };
@@ -6930,7 +6938,7 @@ export function createApp(db) {
   app.get(
     "/api/search/meta",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json({
         ...search.vocabulary,
@@ -6944,7 +6952,7 @@ export function createApp(db) {
   app.post(
     "/api/search",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.searchAsync(db, req.body || {}, req.actor, { tenantId: searchTenant(req) }));
     })
@@ -6953,7 +6961,7 @@ export function createApp(db) {
   app.get(
     "/api/search",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.searchAsync(db, searchInput(req), req.actor, { tenantId: searchTenant(req) }));
     })
@@ -6962,7 +6970,7 @@ export function createApp(db) {
   app.get(
     "/api/search/suggestions",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getSuggestionsAsync(db, searchInput(req), req.actor, { tenantId: searchTenant(req) }));
     })
@@ -6971,7 +6979,7 @@ export function createApp(db) {
   app.get(
     "/api/search/facets",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getFacetsAsync(db, searchInput(req), req.actor, { tenantId: searchTenant(req) }));
     })
@@ -6980,7 +6988,7 @@ export function createApp(db) {
   app.post(
     "/api/search/advanced",
     authAsync,
-    canAsync("iam.search.advanced", "read"),
+    searchGuard("iam.search.advanced"),
     wrap(async (req, res) => {
       res.json(await search.advancedSearchAsync(db, req.body || {}, req.actor, { tenantId: searchTenant(req) }));
     })
@@ -6989,7 +6997,7 @@ export function createApp(db) {
   app.post(
     "/api/search/by-type/:objectType",
     authAsync,
-    canAsync("iam.search.advanced", "read"),
+    searchGuard("iam.search.advanced"),
     wrap(async (req, res) => {
       res.json(
         await search.searchByTypeAsync(db, req.params.objectType, req.body || {}, req.actor, {
@@ -7002,7 +7010,7 @@ export function createApp(db) {
   app.post(
     "/api/search/by-attributes",
     authAsync,
-    canAsync("iam.search.advanced", "read"),
+    searchGuard("iam.search.advanced"),
     wrap(async (req, res) => {
       const body = req.body || {};
       res.json(
@@ -7016,7 +7024,7 @@ export function createApp(db) {
   app.post(
     "/api/search/by-relationship",
     authAsync,
-    canAsync("iam.search.advanced", "read"),
+    searchGuard("iam.search.advanced"),
     wrap(async (req, res) => {
       const body = req.body || {};
       res.json(
@@ -7401,7 +7409,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/meta",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getMetaAsync(db, req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7410,7 +7418,7 @@ export function createApp(db) {
   app.post(
     "/api/v1/search",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.searchObjectsAsync(db, req.body || {}, req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7428,7 +7436,7 @@ export function createApp(db) {
   app.post(
     "/api/v1/search/count",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.countObjectsAsync(db, req.body || {}, req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7437,7 +7445,7 @@ export function createApp(db) {
   app.post(
     "/api/v1/search/bulk",
     authAsync,
-    canAsync("iam.search.advanced", "read"),
+    searchGuard("iam.search.advanced"),
     wrap(async (req, res) => {
       res.json(await search.bulkSearchAsync(db, req.body || {}, req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7446,7 +7454,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/objects",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(
         await search.listSearchObjectsAsync(db, req.actor, {
@@ -7460,7 +7468,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/objects/:objectType",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getSearchObjectAsync(db, req.params.objectType, req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7469,7 +7477,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/facets",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getObjectFacetsAsync(db, v1SearchInput(req), req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7478,7 +7486,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/suggestions",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(await search.getObjectSuggestionsAsync(db, v1SearchInput(req), req.actor, { tenantId: v1SearchTenant(req) }));
     })
@@ -7755,7 +7763,7 @@ export function createApp(db) {
   app.get(
     "/api/v1/search/content-text",
     authAsync,
-    canAsync("iam.search.global", "read"),
+    searchGuard("iam.search.global"),
     wrap(async (req, res) => {
       res.json(
         await search.getObjectExtractedTextAsync(db, req.actor, {
