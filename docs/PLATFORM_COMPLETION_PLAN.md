@@ -1,0 +1,92 @@
+# Platform completion plan
+
+Agreed 2026-11-30. Goal: **complete the platform first**, then build modules (MES first, others later) on top of it.
+Work starts 2026-12-01. Each item is its own small pull request, tested, merged to `main` when CI is green (merge commits).
+Dev environment only: there is no staging or production yet.
+
+Companion documents: `PLATFORM_SIZING_AND_ORCHESTRATION.md` (sizing, cells, availability, decisions), `ACCESS_MANAGEMENT.md`
+(department access, tenant wall, AI side), `AI_SYNC_DESIGN.md`. The architecture review deck summarizes status.
+
+## Ordering rule
+
+Ordered by **what blocks new modules**, not by Partial versus Missing. A partial item is done early only when it blocks
+others (the digital thread access check); partial items that depend on later work are done with that work (Kafka intake with MES
+execution, per-customer AI quotas with licensing and metering).
+
+## Phase 1 - module base  (start here)
+
+Why first: every later module needs it, and it removes the one partial that blocks the rest.
+
+- [ ] **Parity checklist.** Turn the MES functional requirements (FR-001 to FR-034, in `Projects\MOM`) into a checklist: each one
+      mapped to the enterprise feature that replaces it, with a test. Gate for removing the old MES stack.
+- [ ] **Module manifest.** One registration point per module: permissions resources, navigation, search types, events, numbering,
+      workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
+- [ ] **Per-customer module licensing.** Tenant-level entitlements (which modules a customer has), enforced in the API, the web
+      navigation and the AI tool catalogue. Replaces "editions per install" as the unit for modules (editions stay for installs).
+- [ ] **Usage metering per module** (hooks and storage; billing itself comes later).
+- [ ] **Digital thread access rules** (partial today): a link is shown only when the caller can see both ends; traversal, paths,
+      impact and matrices respect department access.
+- [ ] **Scaffold and test harness for new modules** (generator from the manifest, standard access test) and a short module-builder guide.
+
+## Phase 2 - packaging and operations
+
+- [ ] Kubernetes chart for the whole product (enterprise API, job worker, web, AI services) with profiles `shared`, `dedicated`, `onprem`.
+- [ ] Configuration-driven adapters: database, object storage, queue, secrets, AI gateway (AWS in cloud, local on-prem).
+- [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
+- [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
+- [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.
+- [ ] Monitoring and alerting stack for the enterprise side (partial today: in-app only); autoscaling.
+- [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.
+- [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.
+
+## Phase 3 - MES core (native modules, same database, `mes_` tables, same access rules)
+
+- [ ] Factory, area, floor, resource master data (own data model); departments inside factories use the PDM department model.
+- [ ] Process plans and operations, linked to BOM / MBOM / BOP.
+- [ ] Work orders (planning) and scheduling.
+- [ ] MES objects registered in the digital thread; MES in the AI sync.
+
+## Phase 4 - MES execution
+
+- [ ] Production execution and as-built genealogy.
+- [ ] Inventory: stock, material requests, returns.
+- [ ] Quality additions on the existing quality module (quality books, signatures, dimensional measurements).
+- [ ] Kafka intake for machine events and manual operator inputs (partial today); time-series store (TimescaleDB behind an adapter).
+- [ ] Shop-floor screens; analytics; MES-aware AI answers and actions.
+- [ ] Run the parity checklist; only then discuss removing the separate MES (see below).
+
+## Phase 5 - harden
+
+- [ ] Compliance evidence automation (ISO 27001, SOC 2, DPDP Act, CERT-In directions: confirm scope with counsel).
+- [ ] Offline signed bundle and installer for on-prem (air-gapped), local AI model packaging.
+- [ ] Warm-standby disaster recovery option in Hyderabad.
+- [ ] Languages and localization; shop-floor terminals and mobile.
+- [ ] PLM extras: program and project management, supplier collaboration, cost and compliance (substances), service lifecycle.
+
+## Decisions already made
+
+- One enterprise product; PDM, PLM, MES and later modules; customers choose and pay per module.
+- MES is merged natively into this platform and **the same database**; separate `mes_` tables, tenant and department rules identical
+  to PDM. Factory structure is its own data model; departments inside factories use the department model.
+- The existing MES (`Projects\MOM`, `MES-Platform`, database `mes_platform`, the `mes-*` containers) stays untouched until the
+  parity checklist passes. **Removal is a later step on the owner's word only:** list the exact scope first, delete nothing else.
+  `mes_platform` holds test data, nothing to migrate.
+- Regulated customers: dedicated database, same software; placement is either its own AWS account or its own namespace and
+  database in a shared account (support both). Defense: on-prem, air-gapped, no FIPS.
+- 99.9% availability per cell; India regions (Mumbai primary, Hyderabad backups); shared cells for small and medium customers.
+- AI: Claude on Amazon Bedrock with the India geographic inference profile (never the global profile); local model on-prem.
+- Time series: TimescaleDB as a separate store behind an adapter; relational MES data stays in the main database.
+
+## Still open
+
+- Recovery targets (assumed: at most 5 minutes of data, 60 minutes to recover inside a region).
+- On-prem: customer hardware, whether we or the customer operates it (plan supports both Kubernetes shapes).
+- Cost model; which compliance certificates come first.
+- To verify before pinning: Bedrock model and profile IDs for India; TimescaleDB hosting for AWS India.
+- When the old MES is removed.
+
+## How to resume
+
+Start with the first unchecked item of Phase 1. Dev stack: `scripts/dev-sync-stack.sh` (everything), `scripts/dev-tenant-wall.sh` (API
+as an ordinary role with the tenant wall on). Local server tests: throwaway Postgres on port 55432 (see memory notes), AI tests with
+the `ai-platform/.venv`. Merge each PR when its checks are green.
