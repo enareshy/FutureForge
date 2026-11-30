@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -252,7 +253,29 @@ async def test_status_reports_the_callers_tenant_backlog(inbox: InMemorySyncInbo
         body = client.get("/api/v1/ai/sync/status").json()
     finally:
         _APP.dependency_overrides.pop(get_principal, None)
-    assert body == {"counts": {"received": 2}, "pending": 2, "failed": 0}
+    assert body["counts"] == {"received": 2}
+    assert (body["pending"], body["failed"]) == (2, 0)
+    assert body["failed_reasons"] == []
+    assert 0 <= body["oldest_pending_seconds"] < 60
+
+
+async def test_status_shows_how_long_the_oldest_event_has_waited_and_why_rows_failed(
+    inbox: InMemorySyncInbox,
+) -> None:
+    client = _status_client(inbox, frozenset({"*:*"}))
+    try:
+        assert client.get("/api/v1/ai/sync/status").json()["oldest_pending_seconds"] is None
+        _post(client, _event(event_ref="W-1"))
+        _post(client, _event(event_ref="W-2"))
+        inbox._rows[(7, "W-1")]["received_at"] -= timedelta(minutes=10)  # noqa: SLF001
+        row = inbox._rows[(7, "W-2")]  # noqa: SLF001
+        await inbox.finish(7, row["id"], "failed", "schema mismatch")
+        body = client.get("/api/v1/ai/sync/status").json()
+    finally:
+        _APP.dependency_overrides.pop(get_principal, None)
+    assert 590 <= body["oldest_pending_seconds"] <= 700
+    assert body["failed"] == 1
+    assert body["failed_reasons"] == [{"reason": "schema mismatch", "count": 1}]
 
 
 def test_status_requires_a_read_capability(inbox: InMemorySyncInbox) -> None:

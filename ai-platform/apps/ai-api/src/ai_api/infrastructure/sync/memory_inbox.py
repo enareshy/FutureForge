@@ -80,6 +80,16 @@ class InMemorySyncInbox:
                 counts[row["status"]] = counts.get(row["status"], 0) + 1
         return counts
 
+    async def oldest_pending_seconds(self, tenant_id: int) -> float | None:
+        waiting = [
+            row["received_at"]
+            for (tenant, _ref), row in self._rows.items()
+            if tenant == tenant_id and row["status"] in ("received", "processing")
+        ]
+        if not waiting:
+            return None
+        return max(0.0, (datetime.now(UTC) - min(waiting)).total_seconds())
+
     async def reason_counts(
         self, tenant_id: int, status: str, limit: int = 10
     ) -> list[dict[str, Any]]:

@@ -7,7 +7,7 @@ import ErrorNotice from "./ErrorNotice.jsx";
 //
 //   <AiActionQueue actionType="change.create_request" matches={(a) => true} onApplied={refresh} reloadToken={n} />
 
-export default function AiActionQueue({ actionType, matches, onApplied, reloadToken, title = "AI proposals" }) {
+export default function AiActionQueue({ actionType, statuses, matches, onApplied, reloadToken, title = "AI proposals" }) {
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState(null);
@@ -15,8 +15,12 @@ export default function AiActionQueue({ actionType, matches, onApplied, reloadTo
 
   const load = useCallback(async () => {
     const page = await ai.assistantActions({ limit: 100 });
-    setItems((page?.items || []).filter((a) => a.action_type === actionType && (!matches || matches(a))));
-  }, [actionType, matches]);
+    setItems(
+      (page?.items || []).filter(
+        (a) => (!actionType || a.action_type === actionType) && (!statuses || statuses.includes(a.status)) && (!matches || matches(a)),
+      ),
+    );
+  }, [actionType, statuses, matches]);
 
   useEffect(() => {
     load().catch(setError);
@@ -59,7 +63,7 @@ export default function AiActionQueue({ actionType, matches, onApplied, reloadTo
             <tbody>
               {items.map((a) => (
                 <tr key={a.id}>
-                  <td>{a.summary}</td>
+                  <td>{a.summary}{a.requested_by_name === "ai-assistant" ? <span className="badge"> raised by AI</span> : null}</td>
                   <td className="mono">{a.status}{a.status === "failed" && a.error_class ? ` (${a.error_class})` : ""}</td>
                   <td>{a.requested_by_name || "-"}</td>
                   <td>

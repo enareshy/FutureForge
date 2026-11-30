@@ -136,9 +136,7 @@ async def test_snapshot_round_trips(inbox) -> None:
     snapshot = {"item_number": "PT-1", "status": "RELEASED", "attributes": {"k": [1, 2]}}
     with tenant_scope(TENANT_A):
         await store.record(TENANT_A, _event("SNAP-1", snapshot=snapshot))
-        row = await db.fetchrow(
-            "SELECT snapshot FROM ai.sync_inbox WHERE event_ref = $1", "SNAP-1"
-        )
+        row = await db.fetchrow("SELECT snapshot FROM ai.sync_inbox WHERE event_ref = $1", "SNAP-1")
     assert row["snapshot"] == snapshot
 
 
@@ -192,3 +190,20 @@ async def test_has_newer_projected_only_counts_later_projected_rows(inbox) -> No
         assert await store.has_newer_projected(TENANT_A, "change_order", "other", older) is False
     with tenant_scope(TENANT_B):  # RLS: another tenant never sees these rows
         assert await store.has_newer_projected(TENANT_A, "change_order", "42", older) is False
+
+
+async def test_oldest_pending_age_counts_only_unprojected_rows(inbox) -> None:
+    store, db = inbox
+    with tenant_scope(TENANT_A):
+        assert await store.oldest_pending_seconds(TENANT_A) is None
+        await store.record(TENANT_A, _event("L-1"))
+        await db.execute(
+            "UPDATE ai.sync_inbox SET received_at = now() - interval '10 minutes'"
+            " WHERE event_ref = $1",
+            "L-1",
+        )
+        waiting = await store.oldest_pending_seconds(TENANT_A)
+        await store.finish(TENANT_A, await _row_id(db, "L-1"), "projected")
+        done = await store.oldest_pending_seconds(TENANT_A)
+    assert waiting is not None and 590 <= waiting <= 700
+    assert done is None

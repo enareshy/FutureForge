@@ -147,6 +147,17 @@ class PostgresSyncInbox:
         )
         return [{"reason": row["reason"], "count": int(row["n"])} for row in rows]
 
+    async def oldest_pending_seconds(self, tenant_id: int) -> float | None:
+        value = await self._db.fetchval(
+            """
+            SELECT EXTRACT(EPOCH FROM (now() - min(received_at)))::float8
+              FROM ai.sync_inbox
+             WHERE tenant_id = $1 AND status IN ('received', 'processing')
+            """,
+            tenant_id,
+        )
+        return None if value is None else float(value)
+
     async def status_counts(self, tenant_id: int) -> dict[str, int]:
         rows = await self._db.fetch(
             "SELECT status, count(*) AS n FROM ai.sync_inbox WHERE tenant_id = $1 GROUP BY status",
