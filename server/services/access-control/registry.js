@@ -36,6 +36,13 @@ registerObjectType("file", { table: "files", resource: "iam.files.details", labe
 registerObjectType("workflow_instance", { table: "workflow_instances", resource: "iam.workflow.instances", label: "Workflow instance" });
 registerObjectType("workflow_task", { table: "workflow_tasks", resource: "iam.workflow.tasks", label: "Workflow task" });
 registerObjectType("workflow_approval", { table: "workflow_approvals", resource: "iam.workflow.approvals", label: "Workflow approval" });
+registerObjectType("pdm_dataset", { table: "pdm_datasets", resource: "iam.pdm.datasets", label: "PDM dataset" });
+registerObjectType("pdm_representation", { table: "pdm_representations", resource: "iam.pdm.representations", label: "PDM representation" });
+registerObjectType("pdm_design_data", { table: "pdm_design_data", resource: "iam.pdm.design-data", label: "PDM design data" });
+registerObjectType("pdm_cad_association", { table: "pdm_cad_associations", resource: "iam.pdm.cad", label: "PDM CAD association" });
+registerObjectType("pdm_baseline", { table: "pdm_baselines", resource: "iam.pdm.baselines", label: "PDM baseline" });
+registerObjectType("bom_baseline", { table: "bom_baselines", resource: "iam.bom.baseline", label: "BOM baseline" });
+registerObjectType("bom_substitute", { table: "bom_substitutes", resource: "iam.bom.lines", label: "BOM substitute" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 
 // Search. Index documents carry their owning organization; a hit is shown only if the caller could open the record.

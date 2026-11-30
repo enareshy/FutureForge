@@ -20,6 +20,10 @@ import { recordReference, recordReferenceAsync, removeReference, removeReference
 import { normalizeCadAssociationInput, normalizeText, paginate } from "./validation.js";
 import { cadAssociationNotFound, cadAssociationConflict, invalidCadAssociation, pdmConflict } from "./errors.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a CAD association is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.pdm.cad";
+const OBJECT_TYPE = "pdm_cad_association";
 
 const UPDATE_COLUMNS = [
   "item_id",
@@ -251,9 +255,10 @@ export async function getCadAssociationRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM pdm_cad_associations WHERE tenant_id = ? AND association_ref = ?", [Number(tenantId), String(ref)]);
 }
 
-export async function requireCadAssociationRowAsync(db, tenantId, ref) {
+export async function requireCadAssociationRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getCadAssociationRowAsync(db, tenantId, ref);
   if (!row) throw cadAssociationNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -292,6 +297,11 @@ export async function listCadAssociationsAsync(db, { tenantId, itemId, sourceRev
     clauses.push("(application ILIKE ? OR source_object_id ILIKE ? OR association_ref ILIKE ?)");
     const like = `%${normalizeText(q, { max: 120 })}%`;
     params.push(like, like, like);
+  }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
   }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
@@ -348,6 +358,8 @@ export async function createCadAssociationAsync(db, tenantId, body = {}, actor =
       await updateRowAsync(db, "pdm_cad_associations", existingPrimary.id, { is_primary: 0, version: 1 }, { columns: ["is_primary", "version"] });
     }
   }
+  const ownerOrganization = item?.organization_id ?? revision?.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -358,7 +370,7 @@ export async function createCadAssociationAsync(db, tenantId, body = {}, actor =
     [
       cadAssociationRef(revision?.id ?? item?.item_number ?? ""),
       tenant,
-      item?.organization_id ?? revision?.organization_id ?? null,
+      ownerOrganization ?? null,
       item?.id ?? null,
       revision?.id ?? null,
       normalized.source_object_id,
@@ -396,7 +408,7 @@ export async function createCadAssociationAsync(db, tenantId, body = {}, actor =
 
 export async function updateCadAssociationAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireCadAssociationRowAsync(db, tenant, ref);
+  const row = await requireCadAssociationRowAsync(db, tenant, ref, { action: "update" });
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM CAD association ${row.association_ref} was modified by another user`, details));
   const before = publicCadAssociation(row);
@@ -438,7 +450,7 @@ export async function updateCadAssociationAsync(db, tenantId, ref, body = {}, ac
 
 export async function deleteCadAssociationAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireCadAssociationRowAsync(db, tenant, ref);
+  const row = await requireCadAssociationRowAsync(db, tenant, ref, { action: "delete" });
   const before = publicCadAssociation(row);
   await removeReferenceAsync(db, tenant, { source_type: "CAD_ASSOCIATION", source_id: String(row.id), target_type: "DATASET", target_id: String(row.dataset_id), category: "CAD" });
   await runAsync(db, "DELETE FROM pdm_cad_associations WHERE id = ?", [row.id]);

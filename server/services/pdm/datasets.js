@@ -18,6 +18,10 @@ import { normalizeDatasetInput, normalizeText, assertDatasetStatus, paginate } f
 import { datasetNotFound, datasetConflict, invalidDataset, datasetImmutable, pdmConflict } from "./errors.js";
 import { SOURCE_MODULE, DATASET_STATUSES } from "./constants.js";
 import { bridgeCreateObject, bridgeCreateObjectAsync } from "./bridge.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a dataset is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.pdm.datasets";
+const OBJECT_TYPE = "pdm_dataset";
 
 const UPDATE_COLUMNS = [
   "name",
@@ -276,9 +280,10 @@ export async function getDatasetRowAsync(db, tenantId, ref) {
   );
 }
 
-export async function requireDatasetRowAsync(db, tenantId, ref) {
+export async function requireDatasetRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getDatasetRowAsync(db, tenantId, ref);
   if (!row) throw datasetNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -310,6 +315,11 @@ export async function listDatasetsAsync(db, { tenantId, itemId, revisionId, data
     const like = `%${normalizeText(q, { max: 120 })}%`;
     params.push(like, like, like, like);
   }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const allowedSort = ["id", "dataset_number", "name", "dataset_type", "status", "updated_at", "created_at"];
@@ -336,6 +346,8 @@ export async function createDatasetAsync(db, tenantId, body = {}, actor = null, 
   const revision = normalized.revision_id != null ? await requireRevisionRowAsync(db, tenant, normalized.revision_id) : null;
   if (revision && item && Number(revision.item_id) !== Number(item.id)) throw invalidDataset("The revision does not belong to the item");
   const itemId = normalized.item_id ?? revision?.item_id ?? null;
+  const ownerOrganization = item?.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -346,7 +358,7 @@ export async function createDatasetAsync(db, tenantId, body = {}, actor = null, 
     [
       datasetRef(normalized.dataset_number),
       tenant,
-      item?.organization_id ?? null,
+      ownerOrganization ?? null,
       itemId,
       revision?.id ?? null,
       normalized.dataset_number,
@@ -387,7 +399,7 @@ export async function createDatasetAsync(db, tenantId, body = {}, actor = null, 
 
 export async function updateDatasetAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDatasetRowAsync(db, tenant, ref);
+  const row = await requireDatasetRowAsync(db, tenant, ref, { action: "update" });
   if (IMMUTABLE.includes(String(row.status).toUpperCase())) throw datasetImmutable(row.dataset_ref, row.status);
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM dataset ${row.dataset_number} was modified by another user`, details));
@@ -430,7 +442,7 @@ export async function updateDatasetAsync(db, tenantId, ref, body = {}, actor = n
 // domain stores only references and metadata, never the payload.
 export async function linkDatasetContentAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDatasetRowAsync(db, tenant, ref);
+  const row = await requireDatasetRowAsync(db, tenant, ref, { action: "update" });
   const contentId = normalizeText(body.content_id ?? body.contentId ?? "", { max: 200 });
   if (!contentId) throw invalidDataset("content_id is required to link dataset content");
   await updateRowAsync(
@@ -458,7 +470,7 @@ export async function linkDatasetContentAsync(db, tenantId, ref, body = {}, acto
 
 export async function setDatasetStatusAsync(db, tenantId, ref, status, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDatasetRowAsync(db, tenant, ref);
+  const row = await requireDatasetRowAsync(db, tenant, ref, { action: "update" });
   const next = assertDatasetStatus(status);
   if (!DATASET_STATUSES.includes(next)) throw invalidDataset(`Unsupported dataset status: ${next}`);
   const before = publicDataset(row);
@@ -472,7 +484,7 @@ export async function setDatasetStatusAsync(db, tenantId, ref, status, actor = n
 
 export async function deleteDatasetAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireDatasetRowAsync(db, tenant, ref);
+  const row = await requireDatasetRowAsync(db, tenant, ref, { action: "delete" });
   if (IMMUTABLE.includes(String(row.status).toUpperCase())) throw datasetImmutable(row.dataset_ref, row.status);
   const before = publicDataset(row);
   await runAsync(db, "DELETE FROM pdm_cad_associations WHERE dataset_id = ?", [row.id]);

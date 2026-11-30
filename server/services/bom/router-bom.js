@@ -68,12 +68,12 @@ export function createBomRouter({ express, db, auth, can, authAsync, canAsync, w
   const canRevisionsAsync = (a) => scoped(R.revisions, "bom_header", a);
   const canLinesAsync = (a) => scoped(R.lines, "bom_header", a);
   const canStructureAsync = (a) => scoped(R.structure, "bom_header", a);
-  const canCompareAsync = (a) => canAsync(R.compare, a);
+  const canCompareAsync = (a) => scoped(R.compare, "bom_header", a);
   const canWhereUsedAsync = (a) => scoped(R.whereUsed, "bom_header", a);
-  const canRollupAsync = (a) => canAsync(R.rollup, a);
+  const canRollupAsync = (a) => scoped(R.rollup, "bom_header", a);
   const canTransformationAsync = (a) => canAsync(R.transformation, a);
   const canValidationAsync = (a) => canAsync(R.validation, a);
-  const canBaselineAsync = (a) => canAsync(R.baseline, a);
+  const canBaselineAsync = (a) => scoped(R.baseline, "bom_baseline", a);
   const canAuditAsync = (a) => canAsync(R.auditTrail, a);
   const canMetricsAsync = (a) => canAsync(R.metrics, a);
   const canSearchAsync = (a) => canAsync(R.search, a);

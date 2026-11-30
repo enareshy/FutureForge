@@ -68,13 +68,13 @@ export function createPdmRouter({ express, db, auth, can, authAsync, canAsync, w
   const canRevisionsAsync = (a) => scoped(R.revisions, "pdm_item", a);
   const canPartsAsync = (a) => canAsync(R.parts, a);
   const canProductsAsync = (a) => canAsync(R.products, a);
-  const canDatasetsAsync = (a) => canAsync(R.datasets, a);
-  const canRepresentationsAsync = (a) => canAsync(R.representations, a);
-  const canDesignDataAsync = (a) => canAsync(R.designData, a);
-  const canCadAsync = (a) => canAsync(R.cad, a);
+  const canDatasetsAsync = (a) => scoped(R.datasets, "pdm_dataset", a);
+  const canRepresentationsAsync = (a) => scoped(R.representations, "pdm_representation", a);
+  const canDesignDataAsync = (a) => scoped(R.designData, "pdm_design_data", a);
+  const canCadAsync = (a) => scoped(R.cad, "pdm_cad_association", a);
   const canRevisionRulesAsync = (a) => canAsync(R.revisionRules, a);
   const canConfigurationRulesAsync = (a) => canAsync(R.configurationRules, a);
-  const canBaselineAsync = (a) => canAsync(R.baselines, a);
+  const canBaselineAsync = (a) => scoped(R.baselines, "pdm_baseline", a);
   const canWhereUsedAsync = (a) => scoped(R.whereUsed, "pdm_item", a);
   const canWhereReferencedAsync = (a) => canAsync(R.whereReferenced, a);
   const canStructureAsync = (a) => scoped(R.structure, "pdm_item", a);

@@ -18,6 +18,10 @@ import { requireDatasetRow, requireDatasetRowAsync } from "./datasets.js";
 import { normalizeRepresentationInput, normalizeText, paginate } from "./validation.js";
 import { representationNotFound, invalidRepresentation, pdmConflict } from "./errors.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a representation is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.pdm.representations";
+const OBJECT_TYPE = "pdm_representation";
 
 const UPDATE_COLUMNS = [
   "name",
@@ -203,9 +207,10 @@ export async function getRepresentationRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM pdm_representations WHERE tenant_id = ? AND representation_ref = ?", [Number(tenantId), String(ref)]);
 }
 
-export async function requireRepresentationRowAsync(db, tenantId, ref) {
+export async function requireRepresentationRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getRepresentationRowAsync(db, tenantId, ref);
   if (!row) throw representationNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -241,6 +246,11 @@ export async function listRepresentationsAsync(db, { tenantId, itemId, revisionI
     const like = `%${normalizeText(q, { max: 120 })}%`;
     params.push(like, like);
   }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM pdm_representations ${where}`, params))?.c || 0);
@@ -267,6 +277,8 @@ export async function createRepresentationAsync(db, tenantId, body = {}, actor =
   const itemId = item?.id ?? revision?.item_id ?? null;
   const defaultType = String((await getConfigAsync(db, tenant, "default_representation_type")) || "3D").toUpperCase();
   const representationType = body.representation_type || body.representationType || body.type ? normalized.representation_type : defaultType;
+  const ownerOrganization = item?.organization_id ?? revision?.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const result = await runAsync(
     db,
@@ -277,7 +289,7 @@ export async function createRepresentationAsync(db, tenantId, body = {}, actor =
     [
       representationRef(revision?.revision_number ?? item?.item_number ?? ""),
       tenant,
-      item?.organization_id ?? revision?.organization_id ?? null,
+      ownerOrganization ?? null,
       itemId,
       revision?.id ?? null,
       normalized.source_object_id,
@@ -306,7 +318,7 @@ export async function createRepresentationAsync(db, tenantId, body = {}, actor =
 
 export async function updateRepresentationAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRepresentationRowAsync(db, tenant, ref);
+  const row = await requireRepresentationRowAsync(db, tenant, ref, { action: "update" });
   assertVersion(row, body.version ?? body.expected_version ?? body.expectedVersion, (details) =>
     pdmConflict(`PDM representation ${row.representation_ref} was modified by another user`, details));
   const before = publicRepresentation(row);
@@ -343,7 +355,7 @@ export async function updateRepresentationAsync(db, tenantId, ref, body = {}, ac
 
 export async function deleteRepresentationAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRepresentationRowAsync(db, tenant, ref);
+  const row = await requireRepresentationRowAsync(db, tenant, ref, { action: "delete" });
   const before = publicRepresentation(row);
   await runAsync(db, "DELETE FROM pdm_representations WHERE id = ?", [row.id]);
   bumpEpoch(tenant);

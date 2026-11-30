@@ -18,6 +18,10 @@ import { getConfig, getConfigAsync } from "./configuration.js";
 import { normalizeText, normalizeUpper, toBool, toInt, paginate } from "./validation.js";
 import { baselineNotFound, baselineConflict, invalidBaseline, baselineImmutable } from "./errors.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+// Access control: a BOM baseline is a protected record owned by an organization (docs/ACCESS_MANAGEMENT.md).
+const RESOURCE = "iam.bom.baseline";
+const OBJECT_TYPE = "bom_baseline";
 
 export function getBaselineRow(db, tenantId, ref) {
   const id = Number(ref);
@@ -179,9 +183,10 @@ export async function getBaselineRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM bom_baselines WHERE tenant_id = ? AND (baseline_ref = ? OR lower(baseline_number) = lower(?))", [Number(tenantId), String(ref), String(ref)]);
 }
 
-export async function requireBaselineRowAsync(db, tenantId, ref) {
+export async function requireBaselineRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getBaselineRowAsync(db, tenantId, ref);
   if (!row) throw baselineNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
   return row;
 }
 
@@ -209,6 +214,11 @@ export async function listBaselinesAsync(db, { tenantId, bomId, bomRef, revision
   if (status) {
     clauses.push("status = ?");
     params.push(normalizeUpper(status));
+  }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
   }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
@@ -257,6 +267,8 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
   const snapshot = await flatStructureAsync(db, tenant, revision.id, { includeInactive: true });
   const status = normalizeUpper(body.status ?? "DRAFT");
   const immutable = toBool(body.immutable, toBool(await getConfigAsync(db, tenant, "baseline_immutable"), true));
+  const ownerOrganization = bom.organization_id ?? defaultOwnerOrg(null);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
   const insert = await runAsync(
     db,
@@ -264,7 +276,7 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
        (baseline_ref, tenant_id, organization_id, bom_id, revision_id, baseline_number, name, description, status,
         source_revision_number, immutable, line_count, snapshot_json, created_by, frozen_at, frozen_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [baselineRef(baselineNumber), tenant, bom.organization_id, bom.id, revision.id, baselineNumber,
+    [baselineRef(baselineNumber), tenant, ownerOrganization, bom.id, revision.id, baselineNumber,
       normalizeText(body.name ?? "", { max: 300 }), normalizeText(body.description ?? "", { max: 4000 }), status,
       revision.revision_number, immutable ? 1 : 0, snapshot.length,
       JSON.stringify({ revision_id: revision.id, revision_number: revision.revision_number, line_count: snapshot.length }),
@@ -295,7 +307,7 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
 
 export async function freezeBaselineAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBaselineRowAsync(db, tenant, ref);
+  const row = await requireBaselineRowAsync(db, tenant, ref, { action: "update" });
   if (row.status === "RETIRED") throw baselineImmutable(row.baseline_ref);
   const before = publicBaseline(row);
   const ts = nowIso();
@@ -310,7 +322,7 @@ export async function freezeBaselineAsync(db, tenantId, ref, actor = null, ip = 
 
 export async function deleteBaselineAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBaselineRowAsync(db, tenant, ref);
+  const row = await requireBaselineRowAsync(db, tenant, ref, { action: "delete" });
   if (row.status === "FROZEN" || (toBool(row.immutable, false) && row.status !== "DRAFT")) throw baselineImmutable(row.baseline_ref);
   const before = publicBaseline(row);
   await runAsync(db, "DELETE FROM bom_baseline_lines WHERE baseline_id = ?", [row.id]);
