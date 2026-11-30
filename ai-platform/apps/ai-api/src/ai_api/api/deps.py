@@ -38,6 +38,7 @@ from ai_api.application.services.copilot_context import (
 )
 from ai_api.application.services.copilot_service import CopilotService
 from ai_api.application.services.duplicate_service import DuplicateService
+from ai_api.application.services.enterprise_actions import EnterpriseActionExecutor
 from ai_api.application.services.enterprise_tools import (
     EnterpriseToolClient,
     build_enterprise_tool_client,
@@ -670,6 +671,7 @@ def get_copilot_action_service(
         policy=policy,
         settings=settings,
         permissions=permissions,
+        executor=EnterpriseActionExecutor(settings),
     )
 
 

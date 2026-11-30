@@ -115,6 +115,11 @@ class CopilotActionService:
                 "an action proposal requires a type, target and summary"
             )
         arguments = dict(arguments or {})
+        # A type the executor knows is checked now, so a bad proposal never reaches a reviewer.
+        # Unknown types stay inert and fail closed at execution, as before.
+        supports = getattr(self.executor, "supports", None)
+        if callable(supports) and supports(action_type):
+            self.executor.validate(action_type, target, arguments)  # type: ignore[union-attr]
         digest = operation_hash(action_type, target, arguments)
         existing = await self.repository.get_copilot_action_by_hash(tenant_id, digest)
         if existing is not None:

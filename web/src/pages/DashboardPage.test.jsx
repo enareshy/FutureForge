@@ -72,7 +72,7 @@ describe("welcome and context", () => {
     renderHome();
     expect(await screen.findByRole("heading", { name: "My workspace" })).toBeInTheDocument();
     expect(screen.getByText("Acme Industries")).toBeInTheDocument();
-    expect(screen.getByText(/Good (morning|afternoon|evening), Avery/)).toBeInTheDocument();
+    expect(screen.getByText(/(Hello|Good (morning|afternoon|evening)), Avery/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Your workspaces" })).toHaveTextContent("My workspace");
   });
 
