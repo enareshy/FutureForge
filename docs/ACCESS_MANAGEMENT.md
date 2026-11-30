@@ -100,7 +100,7 @@ Do not switch a route guard before the service enforces records: the scoped guar
 | PDM sub-resources: datasets, representations, design data, CAD associations, baselines | protected, each as its own record type owned by its item's department (a standalone baseline by its creator's); shares and deny apply per record; revision-nested routes follow the revision. Where-referenced, revision / configuration rules and validation stay tenant-wide |
 | BOM extras: baselines, substitutes, rollup, compare | baselines and substitutes are protected records owned by their BOM's department; rollup and compare run on revisions the caller can read (a hidden revision answers 404). Transformation definitions, variants and effectivity setup stay tenant-wide |
 | MES operations, files, search, workflow | to do |
-| AI platform (search, answers, graph, product, BOM, quality) | protected for synced records by database row-level policies driven by the caller's scope (see "The AI platform" below); agent executions and scanner proposals are the remaining slice |
+| AI platform (search, answers, graph, product, BOM, quality, proposals, background agent runs) | protected for synced records by database row-level policies driven by the caller's scope (see "The AI platform" below) |
 | Database row-level security for the tenant wall (enterprise tables) | to do |
 
 ## Summaries, metrics and overviews
@@ -141,7 +141,11 @@ The AI platform keeps copies of PDM items, BOMs, change orders / requests and qu
 * hide beats allow, shares open single records, a caller without a permission on a record type sees none of that type;
 * records created inside the AI platform (not synced from the enterprise) are not governed by this rule;
 * if the scope cannot be read, the caller is scoped to nothing (fail closed);
-* work with no caller scope - the sync projector, workers, the proposal scanner - is unscoped by design;
+* a background agent run keeps the scope of the person who started it (stored with the run when it starts, so rights
+  changed meanwhile apply only to the next run); work with no caller scope - the sync projector, schedules, the proposal
+  scanner - is unscoped by design;
+* a proposal records the record it is about (`access_type` / `access_id`, migration 0030), so a reader whose department
+  cannot open that record does not see the proposal either;
 * **after upgrading, re-run the backfill** (`npm run ai-sync -- backfill`) so existing records get their owner; a record
   with no recorded owner is visible only to callers who read everywhere.
 
@@ -151,6 +155,4 @@ The AI platform keeps copies of PDM items, BOMs, change orders / requests and qu
   always get an owner; older ones may not.
 * A hidden consumer in where-used / structure is *counted* but not described; a part's existence in a hidden department is
   otherwise not revealed.
-* Asynchronous AI work started by a person (agent executions in the worker) does not carry that person's scope yet, and
-  proposals raised by the scanner are not filtered per recipient; both are the next AI-side slice.
 * Roles are global rows; a customer-specific role needs a tenant-scoped role catalog (not built).

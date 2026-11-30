@@ -212,3 +212,37 @@ async def test_another_tenants_scope_never_widens_access(db) -> None:
             await database.fetch("SELECT id FROM ai.product_items WHERE tenant_id = $1", TENANT)
             == []
         )
+
+
+async def test_proposals_about_hidden_records_are_hidden(db) -> None:
+    database, _ = db
+    with system_scope():
+        for ref, access_id in (("A", "501"), ("B", "503"), ("C", None)):
+            await database.execute(
+                "INSERT INTO ai.copilot_actions (tenant_id, action_type, target, summary, operation_hash, "
+                "access_type, access_id) VALUES ($1, 'x', 't', $2, $3, $4, $5)",
+                TENANT,
+                f"proposal {ref}",
+                f"da-hash-{ref}",
+                "pdm_item" if access_id else None,
+                access_id,
+            )
+    try:
+        scope = _scope(pdm_item={"allow_orgs": [ENG]})
+        with tenant_scope(TENANT, access_scope=scope):
+            seen = await database.fetch(
+                "SELECT summary FROM ai.copilot_actions WHERE tenant_id = $1", TENANT
+            )
+        assert sorted(r["summary"] for r in seen) == ["proposal A", "proposal C"]
+        with tenant_scope(TENANT):
+            assert (
+                len(
+                    await database.fetch(
+                        "SELECT id FROM ai.copilot_actions WHERE tenant_id = $1", TENANT
+                    )
+                )
+                == 3
+            )
+    finally:
+        with system_scope():
+            await database.execute("DELETE FROM ai.copilot_actions WHERE tenant_id = $1", TENANT)

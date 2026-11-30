@@ -68,6 +68,13 @@ class ScanResult:
     errors: list[str] = field(default_factory=list)
 
 
+def _access(object_type: str, record: dict[str, Any]) -> tuple[str, str] | None:
+    """The (type, enterprise id) a proposal is about, so the reader's department scope applies."""
+
+    external = record.get("external_id")
+    return (object_type, str(external)) if external else None
+
+
 def _item_key(entity: dict[str, Any]) -> str:
     return str((entity.get("properties") or {}).get("item_key") or "").strip()
 
@@ -109,6 +116,7 @@ class ProposalScanner:
         summary: str,
         expected_effect: str,
         arguments: dict[str, Any],
+        access: tuple[str, str] | None = None,
     ) -> None:
         if result.proposed >= MAX_PER_RUN:
             return
@@ -120,6 +128,7 @@ class ProposalScanner:
             expected_effect=expected_effect,
             arguments=arguments,
             system_requester=SCANNER_NAME,
+            access=access,
         )
         if outcome.get("duplicate"):
             result.duplicates += 1
@@ -178,6 +187,7 @@ class ProposalScanner:
                             "notes": f"Raised by the AI assistant: uses {via}, "
                             "which this change affects.",
                         },
+                        access=_access("change_order", order),
                     )
 
     # --- Rule 2: serious open quality issues without a corrective action -----------------------
@@ -227,4 +237,5 @@ class ProposalScanner:
                         "title": f"Investigate and correct: {title}"[:200],
                         "action_type": "CORRECTIVE",
                     },
+                    access=_access("quality_issue", issue),
                 )

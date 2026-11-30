@@ -2458,9 +2458,9 @@ class PostgresAiRepository:
                     (tenant_id, conversation_id, message_id, action_type, target,
                      summary, arguments, expected_effect, evidence,
                      operation_hash, risk_class, status, requested_by,
-                     requested_by_name, request_id, expires_at)
+                     requested_by_name, request_id, expires_at, access_type, access_id)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'proposed',
-                        $12, $13, $14, $15)
+                        $12, $13, $14, $15, $16, $17)
                 RETURNING {self._ACTION_COLUMNS}
                 """,
                 tenant_id,
@@ -2478,6 +2478,8 @@ class PostgresAiRepository:
                 data.get("requested_by_name"),
                 data.get("request_id"),
                 data.get("expires_at"),
+                data.get("access_type"),
+                data.get("access_id"),
             )
         except asyncpg.UniqueViolationError:
             return None

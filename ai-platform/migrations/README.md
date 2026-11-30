@@ -47,6 +47,7 @@ Applied history for this repository:
 | 0027 | `0027_enterprise_sync_inbox.sql` | Inbox for events forwarded by the enterprise backend (`ai.forward` -> `POST /sync/events`): tenant-scoped (RLS), idempotent on `(tenant_id, event_ref)`; projection into graph/product/BOM/quality is a later slice |
 | 0028 | `0028_sync_projection.sql` | Projection bookkeeping for `ai.sync_inbox`: `snapshot`, `attempts`, `claimed_at` lease and a `processing` status for the sync projector worker |
 | 0029 | `0029_department_access.sql` | Department-level access to synced enterprise records: `ai.record_access` (owning organization), graph entity `access_type/access_id`, `ai.access_allows()` and RESTRICTIVE read policies on product items, BOM headers, quality issues/actions, their children and graph entities/relationships; inert unless the API sets `ai.access_scope` |
+| 0030 | `0030_proposal_access.sql` | `access_type` / `access_id` on `ai.copilot_actions` and a RESTRICTIVE read policy, so proposals about records the reader may not open are hidden (department access, see 0029) |
 
 `0019` has a deployment prerequisite: run
 `infrastructure/db/roles/provision_roles.sql` as a superuser first. The

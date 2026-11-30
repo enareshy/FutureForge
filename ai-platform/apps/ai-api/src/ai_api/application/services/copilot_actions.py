@@ -114,7 +114,10 @@ class CopilotActionService:
         conversation_id: int | None = None,
         message_id: int | None = None,
         system_requester: str | None = None,
+        access: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
+        # ``access`` = (record type, enterprise id) the proposal is about, so the reader's
+        # department scope can hide it (migration 0030).
         # ``system_requester`` names a non-human proposer (the proposal scanner). It carries no
         # enterprise
         # user id, so it can never be mistaken for a person and never approves anything.
@@ -179,6 +182,8 @@ class CopilotActionService:
                 "requested_by_name": requester_name,
                 "request_id": request_id_var.get(),
                 "expires_at": expires_at,
+                "access_type": access[0] if access else None,
+                "access_id": access[1] if access else None,
             },
         )
         if created is None:

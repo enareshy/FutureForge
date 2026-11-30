@@ -197,7 +197,9 @@ async def _drain(service: AgentExecutionService, settings: Settings, worker_id: 
             execution_id=execution["id"],
             status=execution["status"],
         )
-        with tenant_scope(execution["tenant_id"]):
+        # The person who started the run keeps their department scope while it runs here.
+        caller = (execution.get("plan") or {}).get("caller") or {}
+        with tenant_scope(execution["tenant_id"], access_scope=caller.get("access_scope")):
             await service.run_claimed(execution)
         processed += 1
     return processed
