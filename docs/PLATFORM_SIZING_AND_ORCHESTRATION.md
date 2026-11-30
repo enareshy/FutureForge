@@ -126,7 +126,18 @@ directions (incident reporting, in-country log retention). Confirm scope with co
   consumes them. On-prem cells carry their own broker. The existing separate MES containers (TimescaleDB, Redis, Redpanda, the
   NestJS services) are not part of the target deployment; nothing is removed until the product owner decides. The data in the
   existing `mes_platform` database is test data and is not migrated.
-* TimescaleDB is **not** available on Amazon RDS: use native PostgreSQL partitioning for time series, or Timescale in the cell.
+* **Time series use TimescaleDB.** High-volume machine and sensor data goes to a separate time-series store (TimescaleDB:
+  hypertables, compression, continuous aggregates, retention) behind an adapter; everything relational in MES stays in the main
+  database. Reason for the split: telemetry volume must not compete with transactions or threaten the 99.9% target. Where it runs:
+  inside the cell on Kubernetes or a VM with backups to object storage (the same way on-prem), or a managed offering if one is
+  verified for the Indian regions. Amazon RDS for PostgreSQL has historically not offered the TimescaleDB extension - to be
+  re-verified against AWS's current extension list before the AWS layout is final. Small installs may use plain partitioned
+  PostgreSQL through the same adapter.
+* **Cross-linking and traceability** across PDM, PLM, MES and quality use the existing digital thread (`server/services/thread`,
+  `server/services/traceability`): domains Requirement -> Design -> Part -> EBOM -> MBOM -> BOP -> Manufacturing -> Quality are
+  already defined with typed links (used-in, transformed-to, realized-as, executed-in). MES records (factory, resource, work
+  order, operation execution, as-built record, inventory lot) become providers in that thread, and the thread itself must apply
+  the department access rules (a link is shown only when the caller can see both ends).
 
 ## 8. Build plan
 
