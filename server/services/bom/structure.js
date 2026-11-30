@@ -9,6 +9,7 @@ import { publicLine } from "./repository.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
 import { circularStructure, depthExceeded, revisionNotFound } from "./errors.js";
 import { MAX_STRUCTURE_DEPTH } from "./constants.js";
+import { requireRecordById } from "../access-control/engine.js";
 
 export function linesForRevision(db, revisionId, { includeInactive = true } = {}) {
   const statuses = includeInactive ? "" : "AND line_status = 'ACTIVE'";
@@ -162,6 +163,9 @@ export async function linesForRevisionAsync(db, revisionId, { includeInactive = 
 }
 
 export async function buildTreeAsync(db, tenantId, revisionId, options = {}) {
+  // The structure of a revision is as visible as its BOM header.
+  const revisionRow = await queryOneAsync(db, "SELECT bom_id FROM bom_revisions WHERE id = ? AND tenant_id = ?", [Number(revisionId), Number(tenantId)]);
+  if (revisionRow) await requireRecordById(db, { tenantId, objectType: "bom_header", id: revisionRow.bom_id, resource: "iam.bom.structure", action: "read" });
   const config = {
     max_depth: options.maxDepth ?? (await getConfigAsync(db, tenantId, "max_structure_depth")),
     include_inactive: options.includeInactive ?? true,

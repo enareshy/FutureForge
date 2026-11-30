@@ -10,6 +10,11 @@ import { recordChange, recordChangeAsync, listHistory, listHistoryAsync } from "
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeNoticeInput, normalizeText, assertNoticeTransition, paginate } from "./validation.js";
 import { noticeNotFound, noticeConflict, invalidNotice, changeConflict } from "./errors.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
+
+// Access control: a notice is a protected record; it is created in its order's organization.
+const NOTICE_RESOURCE = "iam.change.notices";
+const NOTICE_OBJECT = "change_notice";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES } from "./constants.js";
 import { requireOrderRow, requireOrderRowAsync } from "./orders.js";
 import { createRelationship, createRelationshipAsync } from "./relationships.js";
@@ -48,9 +53,10 @@ export function requireNoticeRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireNoticeRowAsync(db, tenantId, ref) {
+export async function requireNoticeRowAsync(db, tenantId, ref, { action = "read", resource = NOTICE_RESOURCE } = {}) {
   const row = await getNoticeRowAsync(db, tenantId, ref);
   if (!row) throw noticeNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: NOTICE_OBJECT, row });
   return row;
 }
 
@@ -85,7 +91,10 @@ export function listNotices(db, { tenantId, status, changeOrderId, page, pageSiz
 }
 
 export async function listNoticesAsync(db, { tenantId, status, changeOrderId, page, pageSize } = {}) {
-  const { where, params } = noticeFilters({ tenantId, status, changeOrderId });
+  const filtered = noticeFilters({ tenantId, status, changeOrderId });
+  const access = await listFilter(db, { tenantId, resource: NOTICE_RESOURCE, objectType: NOTICE_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM change_notices ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM change_notices ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -134,7 +143,8 @@ export function createNotice(db, tenantId, body = {}, actor = null, ip = null) {
 export async function createNoticeAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeNoticeInput(body, {});
-  const order = await requireOrderRowAsync(db, tenant, normalized.change_order_id);
+  const order = await requireOrderRowAsync(db, tenant, normalized.change_order_id, { action: "create", resource: NOTICE_RESOURCE });
+  await guardCreate(db, { tenantId: tenant, resource: NOTICE_RESOURCE, ownerOrg: normalized.organization_id ?? order.organization_id });
   if (order.status !== "RELEASED") throw invalidNotice(`Change order ${order.order_number} must be RELEASED before a notice can be issued`, { status: order.status });
   const noticeNumber = normalizeText(body.notice_number ?? body.noticeNumber, { max: 60 }) || (await nextNumberAsync(db, { objectType: NUMBERING_OBJECT_TYPES.NOTICE }, actor, { tenantId: tenant }));
   if (!noticeNumber) throw invalidNotice("Unable to generate a notice number; register an active ECN numbering scheme");
@@ -198,7 +208,7 @@ export function issueNotice(db, tenantId, ref, actor = null, ip = null) {
 
 export async function issueNoticeAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireNoticeRowAsync(db, tenant, ref);
+  const row = await requireNoticeRowAsync(db, tenant, ref, { action: "update" });
   return publicNotice(await transitionNoticeAsync(db, tenant, row, "ISSUED", actor, ip, "ChangeNoticeIssued", { issued_at: nowIso(), issued_by: actor?.id ?? null }));
 }
 
@@ -210,7 +220,7 @@ export function acknowledgeNotice(db, tenantId, ref, actor = null, ip = null) {
 
 export async function acknowledgeNoticeAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireNoticeRowAsync(db, tenant, ref);
+  const row = await requireNoticeRowAsync(db, tenant, ref, { action: "update" });
   return publicNotice(await transitionNoticeAsync(db, tenant, row, "ACKNOWLEDGED", actor, ip, "ChangeNoticeAcknowledged", { acknowledged_at: nowIso() }));
 }
 

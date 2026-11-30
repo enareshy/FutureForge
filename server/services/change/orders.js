@@ -28,6 +28,12 @@ import { planOrderDecision, isBarredRequester } from "./decisions.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeOrderInput, normalizeText, assertOrderTransition, paginate } from "./validation.js";
 import { orderNotFound, orderConflict, invalidOrder, orderImmutable, noAffectedItems, changeConflict, orderStatusInvalid, selfDecision } from "./errors.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
+
+// Access control: a change order is a protected record owned by an organization; its affected items and notices follow it.
+const ORDER_RESOURCE = "iam.change.orders";
+const ORDER_OBJECT = "change_order";
+const CCB_RESOURCE = "iam.change.ccb";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES } from "./constants.js";
 import { getAffectedItemRows, recordAffectedItemResult, getAffectedItemRowsAsync, recordAffectedItemResultAsync } from "./affected-items.js";
 
@@ -85,9 +91,10 @@ export function requireOrderRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireOrderRowAsync(db, tenantId, ref) {
+export async function requireOrderRowAsync(db, tenantId, ref, { action = "read", resource = ORDER_RESOURCE } = {}) {
   const row = await getOrderRowAsync(db, tenantId, ref);
   if (!row) throw orderNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: ORDER_OBJECT, row });
   return row;
 }
 
@@ -108,7 +115,10 @@ export function listOrders(db, { tenantId, status, changeRequestId, q, page, pag
 }
 
 export async function listOrdersAsync(db, { tenantId, status, changeRequestId, q, page, pageSize } = {}) {
-  const { where, params } = orderFilters({ tenantId, status, changeRequestId, q });
+  const filtered = orderFilters({ tenantId, status, changeRequestId, q });
+  const access = await listFilter(db, { tenantId, resource: ORDER_RESOURCE, objectType: ORDER_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM change_orders ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM change_orders ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -157,6 +167,11 @@ export function createOrder(db, tenantId, body = {}, actor = null, ip = null) {
 export async function createOrderAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeOrderInput(body, {});
+  // Every order has an owning organization: the one asked for, else the creator's own.
+  normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: ORDER_RESOURCE, ownerOrg: normalized.organization_id });
+  // An order may only be raised from a request the user can see.
+  if (normalized.change_request_id) await requireRecordById(db, { tenantId: tenant, objectType: "change_request", id: normalized.change_request_id, resource: "iam.change.requests", action: "read" });
   if (!normalized.title) throw invalidOrder("title is required");
   const orderNumber = normalizeText(body.order_number ?? body.orderNumber, { max: 60 }) || (await nextNumberAsync(db, { objectType: NUMBERING_OBJECT_TYPES.ORDER }, actor, { tenantId: tenant }));
   if (!orderNumber) throw invalidOrder("Unable to generate an order number; register an active ECO numbering scheme");
@@ -224,11 +239,14 @@ export function updateOrder(db, tenantId, ref, body = {}, actor = null, ip = nul
 
 export async function updateOrderAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref);
+  const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
   if (IMMUTABLE_STATUSES.includes(row.status)) throw orderImmutable(row.order_ref, row.status);
   assertVersion(row, body.version ?? body.expected_version, (details) => changeConflict(`Change order ${row.order_number} was modified by another user`, details));
   const before = publicOrder(row);
   const normalized = normalizeOrderInput(body, row);
+  if (Number(normalized.organization_id) !== Number(row.organization_id)) {
+    await guardCreate(db, { tenantId: tenant, resource: ORDER_RESOURCE, ownerOrg: normalized.organization_id });
+  }
   await updateRowAsync(
     db,
     "change_orders",
@@ -254,7 +272,7 @@ export async function updateOrderAsync(db, tenantId, ref, body = {}, actor = nul
 export async function decideOrderAsync(db, tenantId, ref, decision, actor = null, ip = null, reason = null) {
   const tenant = Number(tenantId);
   const plan = planOrderDecision(decision, reason);
-  const row = await requireOrderRowAsync(db, tenant, ref);
+  const row = await requireOrderRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
   const origin = row.change_request_id ? await queryOneAsync(db, "SELECT requested_by, created_by FROM change_requests WHERE id = ? AND tenant_id = ?", [row.change_request_id, tenant]) : null;
   if (isBarredRequester(actor, [row.requested_by, row.created_by, origin?.requested_by, origin?.created_by])) {
     await recordDecisionDeniedAsync(db, { entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, decision: plan.decision, reason: "self_decision", actor, ip });
@@ -306,7 +324,7 @@ export function submitOrder(db, tenantId, ref, actor = null, ip = null) {
 
 export async function submitOrderAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref);
+  const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
   return publicOrder(await transitionOrderAsync(db, tenant, row, "IN_REVIEW", actor, ip, "ChangeOrderSubmitted"));
 }
 
@@ -318,7 +336,7 @@ export function cancelOrder(db, tenantId, ref, actor = null, ip = null) {
 
 export async function cancelOrderAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref);
+  const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
   return publicOrder(await transitionOrderAsync(db, tenant, row, "CANCELLED", actor, ip, "ChangeOrderCancelled"));
 }
 
@@ -455,7 +473,7 @@ export function releaseOrder(db, tenantId, ref, actor = null, ip = null) {
 
 export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref);
+  const row = await requireOrderRowAsync(db, tenant, ref, { action: "execute" });
   if (row.status !== "APPROVED") throw invalidOrder(`Change order ${row.order_number} must be APPROVED before it can be released`, { status: row.status });
   const affectedItems = await getAffectedItemRowsAsync(db, row.id);
   if (!affectedItems.length) throw noAffectedItems(row.order_ref);

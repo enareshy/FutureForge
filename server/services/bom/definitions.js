@@ -22,6 +22,22 @@ import {
 } from "./validation.js";
 import { bomNotFound, bomConflict, invalidBom, bomObsolete } from "./errors.js";
 import { SOURCE_MODULE, BOM_STATUSES } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById, accessibleIds } from "../access-control/engine.js";
+
+// Access control: a BOM header is a protected record owned by an organization; its revisions and lines follow it.
+// The user comes from the request context; system contexts (jobs, CLI, direct service calls) are not checked.
+const BOM_RESOURCE = "iam.bom.boms";
+const BOM_OBJECT = "bom_header";
+
+/** Load a header by id and require access (for revisions, lines and other records that hang off a BOM). */
+export function requireBomAccessById(db, tenantId, bomId, action = "read", resource = BOM_RESOURCE) {
+  return requireRecordById(db, { tenantId, objectType: BOM_OBJECT, id: bomId, resource, action, notFound: bomNotFound });
+}
+
+/** `{ sql, params }` selecting the ids of BOM headers the current user may `action`, or null in a system context. */
+export function visibleBomIds(db, tenantId, action = "read", resource = BOM_RESOURCE) {
+  return accessibleIds(db, { tenantId, objectType: BOM_OBJECT, resource, action });
+}
 
 const UPDATE_COLUMNS = [
   "name",
@@ -225,9 +241,10 @@ export async function getBomRowAsync(db, tenantId, ref) {
   );
 }
 
-export async function requireBomRowAsync(db, tenantId, ref) {
+export async function requireBomRowAsync(db, tenantId, ref, { action = "read", resource = BOM_RESOURCE } = {}) {
   const row = await getBomRowAsync(db, tenantId, ref);
   if (!row) throw bomNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: BOM_OBJECT, row });
   return row;
 }
 
@@ -238,6 +255,11 @@ export async function getBomAsync(db, tenantId, ref) {
 export async function listBomsAsync(db, { tenantId, status, bomType, organizationId, plantId, siteId, ownerUserId, q, page, pageSize, sort, order } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  const access = await listFilter(db, { tenantId, resource: BOM_RESOURCE, objectType: BOM_OBJECT });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
   if (status) {
     clauses.push("status = ?");
     params.push(assertBomStatus(status));
@@ -286,6 +308,9 @@ export async function listBomAuditAsync(db, { tenantId, entityId = null, entityR
 export async function createBomAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeBomInput(body, {});
+  // Every BOM has an owning organization: the one asked for, else the creator's own; the creator must be allowed there.
+  normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: BOM_RESOURCE, ownerOrg: normalized.organization_id });
   const existing = await queryOneAsync(db, "SELECT id FROM bom_headers WHERE tenant_id = ? AND bom_number = ?", [tenant, normalized.bom_number]);
   if (existing) throw bomConflict(normalized.bom_number);
   const ts = nowIso();
@@ -326,10 +351,14 @@ export async function createBomAsync(db, tenantId, body = {}, actor = null, ip =
 
 export async function updateBomAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBomRowAsync(db, tenant, ref);
+  const row = await requireBomRowAsync(db, tenant, ref, { action: "update" });
   if (row.status === "OBSOLETE") throw bomObsolete(row.bom_number);
   const before = publicBom(row);
   const normalized = normalizeBomInput(body, row);
+  // Moving a BOM to another organization is a creation there.
+  if (Number(normalized.organization_id) !== Number(row.organization_id)) {
+    await guardCreate(db, { tenantId: tenant, resource: BOM_RESOURCE, ownerOrg: normalized.organization_id });
+  }
   await updateRowAsync(
     db,
     "bom_headers",
@@ -359,7 +388,7 @@ export async function updateBomAsync(db, tenantId, ref, body = {}, actor = null,
 
 export async function setBomStatusAsync(db, tenantId, ref, status, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBomRowAsync(db, tenant, ref);
+  const row = await requireBomRowAsync(db, tenant, ref, { action: "update" });
   const next = assertBomStatus(status);
   if (!BOM_STATUSES.includes(next)) throw invalidBom(`Unsupported BOM status: ${next}`);
   const before = publicBom(row);
@@ -373,7 +402,7 @@ export async function setBomStatusAsync(db, tenantId, ref, status, actor = null,
 
 export async function deleteBomAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireBomRowAsync(db, tenant, ref);
+  const row = await requireBomRowAsync(db, tenant, ref, { action: "delete" });
   const revisions = Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM bom_revisions WHERE bom_id = ?", [row.id]))?.c || 0);
   if (revisions > 0) throw invalidBom(`BOM ${row.bom_number} still has ${revisions} revision(s); delete them first or archive the BOM`, { revisions });
   const before = publicBom(row);

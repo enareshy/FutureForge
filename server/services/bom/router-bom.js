@@ -34,6 +34,7 @@ import {
   Seed,
   Errors,
 } from "./index.js";
+import { createScopedGuard } from "../access-control/guard.js";
 
 const R = Constants.BOM_RESOURCES;
 
@@ -60,12 +61,15 @@ export function createBomRouter({ express, db, auth, can, authAsync, canAsync, w
   const canAdmin = (a) => can(R.admin, a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
-  const canBomsAsync = (a) => canAsync(R.boms, a);
-  const canRevisionsAsync = (a) => canAsync(R.revisions, a);
-  const canLinesAsync = (a) => canAsync(R.lines, a);
-  const canStructureAsync = (a) => canAsync(R.structure, a);
+  // BOM headers, revisions, lines, structure and where-used are protected records: the guard asks "any scope or share?"
+  // and the services decide per record.
+  const scoped = createScopedGuard(db);
+  const canBomsAsync = (a) => scoped(R.boms, "bom_header", a);
+  const canRevisionsAsync = (a) => scoped(R.revisions, "bom_header", a);
+  const canLinesAsync = (a) => scoped(R.lines, "bom_header", a);
+  const canStructureAsync = (a) => scoped(R.structure, "bom_header", a);
   const canCompareAsync = (a) => canAsync(R.compare, a);
-  const canWhereUsedAsync = (a) => canAsync(R.whereUsed, a);
+  const canWhereUsedAsync = (a) => scoped(R.whereUsed, "bom_header", a);
   const canRollupAsync = (a) => canAsync(R.rollup, a);
   const canTransformationAsync = (a) => canAsync(R.transformation, a);
   const canValidationAsync = (a) => canAsync(R.validation, a);

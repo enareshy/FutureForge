@@ -2,7 +2,7 @@
 
 Who can see, change and delete which record. One rule, enforced in one place, used by every module.
 
-Status: **PDM items, revisions, structure, where-used and item relationships are protected** (PR 1). Other modules are
+Status: **PDM items, revisions, structure, where-used, item relationships and BOMs, change management and quality issues / actions are protected**. Other modules are
 being moved over one at a time; the table at the end says which.
 
 ## The model
@@ -88,8 +88,11 @@ Do not switch a route guard before the service enforces records: the scoped guar
 | Module | Status |
 |---|---|
 | PDM items, revisions, structure, where-used, relationships | protected |
+| BOM headers, revisions, lines, structure, where-used | protected (other BOM areas - compare, rollup, transformation, baselines, variants, substitutes, effectivity - still need the global permission) |
 | PDM datasets, representations, design data, CAD, baselines | to do (still need the global permission) |
-| BOM, change management, requirements, quality / MES, files, search, workflow | to do |
+| Change requests, orders, notices, affected items, CCB decisions | protected (a CCB decision needs the right on the order's department; overview, health, configuration and impact summaries still need the global permission) |
+| Quality issues, corrective actions | protected (an action is owned by its issue's department; metrics, summaries, readiness, recurrence and gap endpoints aggregate across departments and still need the global permission). Inspections keep their own organization scoping from the inspection-governance work |
+| Requirements, MES operations, files, search, workflow | to do |
 | AI platform (search, answers, graph, proposals) | to do: carry the owning organization and shares in the sync and apply the same rule |
 | Database row-level security for the tenant wall (enterprise tables) | to do |
 

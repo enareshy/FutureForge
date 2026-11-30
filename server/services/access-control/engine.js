@@ -318,3 +318,34 @@ export async function hasAnyAccess(db, actor, { tenantId, resource, objectType, 
   );
   return Boolean(row);
 }
+
+// ── Generic helpers for modules (so each module needs only a few lines) ──────────────────────────────────────────
+
+/** Load a registered record by id and require access; `notFound(id)` builds the module's own "not found" error. */
+export async function requireRecordById(db, { tenantId, objectType, id, resource, action = "read", notFound }) {
+  const info = objectTypeInfo(objectType);
+  if (!info) throw new Error(`unregistered access-controlled type ${objectType}`);
+  const row = await queryOneAsync(db, `SELECT * FROM ${info.table} WHERE ${info.idColumn} = ? AND ${info.tenantColumn} = ?`, [Number(id), Number(tenantId)]);
+  if (!row) throw notFound ? notFound(id) : new HttpError(404, "Not found");
+  await guardRecord(db, { tenantId, resource, action, objectType, row });
+  return row;
+}
+
+/** `{ sql, params }` selecting the ids of records of this type the current user may `action`, or null in a system context. */
+export async function accessibleIds(db, { tenantId, objectType, resource, action = "read" }) {
+  const info = objectTypeInfo(objectType);
+  const filter = await listFilter(db, { tenantId, resource, objectType, action, orgColumn: info.orgColumn, idColumn: info.idColumn });
+  if (!filter) return null;
+  return { sql: `SELECT ${info.idColumn} FROM ${info.table} WHERE ${info.tenantColumn} = ? AND ${filter.sql}`, params: [Number(tenantId), ...filter.params] };
+}
+
+/** Can the current user read this already-loaded record? Never throws for access reasons (traversals use it). */
+export async function canReadRecord(db, { tenantId, objectType, resource, row }) {
+  try {
+    await guardRecord(db, { tenantId, resource, action: "read", objectType, row });
+    return true;
+  } catch (error) {
+    if (error?.status === 404 || error?.status === 403) return false;
+    throw error;
+  }
+}

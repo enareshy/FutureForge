@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { manufacturingQuality as mq, objects } from "../api.js";
+import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import { DataState } from "../components/states/States.jsx";
 import QualityTransitionDialog from "../components/QualityTransitionDialog.jsx";
 import InspectionsPanel from "./InspectionsPanel.jsx";
@@ -422,6 +423,7 @@ export default function ManufacturingQualityPage() {
           {selectedIssue ? (
             <div className="panel">
               <h3>Update — {selectedIssue.code}</h3>
+              <RecordSharingPanel objectType="quality_issue" objectId={selectedIssue.id} label={`issue ${selectedIssue.code}`} />
               <p>Status: <Badge tone={statusTone(selectedIssue.status)}>{selectedIssue.status}</Badge></p>
               <div className="inline" role="group" aria-label="Status actions">
                 {(selectedIssue.allowed_transitions || []).map((t) => (

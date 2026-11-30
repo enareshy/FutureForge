@@ -15,6 +15,12 @@ import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeRequestInput, normalizeText, assertRequestTransition, paginate } from "./validation.js";
 import { requestNotFound, requestConflict, invalidRequest, requestImmutable, changeConflict } from "./errors.js";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES } from "./constants.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
+
+// Access control: a change request is a protected record owned by an organization (see docs/ACCESS_MANAGEMENT.md).
+const REQUEST_RESOURCE = "iam.change.requests";
+const REQUEST_OBJECT = "change_request";
+const CCB_RESOURCE = "iam.change.ccb";
 import { createRelationship, createRelationshipAsync } from "./relationships.js";
 import { createOrder, createOrderAsync } from "./orders.js";
 
@@ -72,9 +78,10 @@ export function requireRequestRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireRequestRowAsync(db, tenantId, ref) {
+export async function requireRequestRowAsync(db, tenantId, ref, { action = "read", resource = REQUEST_RESOURCE } = {}) {
   const row = await getRequestRowAsync(db, tenantId, ref);
   if (!row) throw requestNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: REQUEST_OBJECT, row });
   return row;
 }
 
@@ -95,7 +102,10 @@ export function listRequests(db, { tenantId, status, category, q, page, pageSize
 }
 
 export async function listRequestsAsync(db, { tenantId, status, category, q, page, pageSize } = {}) {
-  const { where, params } = requestFilters({ tenantId, status, category, q });
+  const filtered = requestFilters({ tenantId, status, category, q });
+  const access = await listFilter(db, { tenantId, resource: REQUEST_RESOURCE, objectType: REQUEST_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM change_requests ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM change_requests ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -144,6 +154,9 @@ export function createRequest(db, tenantId, body = {}, actor = null, ip = null) 
 export async function createRequestAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const normalized = normalizeRequestInput(body, {});
+  // Every request has an owning organization: the one asked for, else the creator's own.
+  normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: REQUEST_RESOURCE, ownerOrg: normalized.organization_id });
   if (!normalized.title) throw invalidRequest("title is required");
   const requestNumber = normalizeText(body.request_number ?? body.requestNumber, { max: 60 }) || (await nextNumberAsync(db, { objectType: NUMBERING_OBJECT_TYPES.REQUEST }, actor, { tenantId: tenant }));
   if (!requestNumber) throw invalidRequest("Unable to generate a request number; register an active ECR numbering scheme");
@@ -211,11 +224,14 @@ export function updateRequest(db, tenantId, ref, body = {}, actor = null, ip = n
 
 export async function updateRequestAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
   if (IMMUTABLE_STATUSES.includes(row.status)) throw requestImmutable(row.request_ref, row.status);
   assertVersion(row, body.version ?? body.expected_version, (details) => changeConflict(`Change request ${row.request_number} was modified by another user`, details));
   const before = publicRequest(row);
   const normalized = normalizeRequestInput(body, row);
+  if (Number(normalized.organization_id) !== Number(row.organization_id)) {
+    await guardCreate(db, { tenantId: tenant, resource: REQUEST_RESOURCE, ownerOrg: normalized.organization_id });
+  }
   await updateRowAsync(
     db,
     "change_requests",
@@ -267,7 +283,7 @@ export function submitRequest(db, tenantId, ref, actor = null, ip = null) {
 
 export async function submitRequestAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
   const updated = await transitionRequestAsync(db, tenant, row, "SUBMITTED", actor, ip, "ChangeRequestSubmitted");
   return publicRequest(updated);
 }
@@ -281,7 +297,7 @@ export function withdrawRequest(db, tenantId, ref, actor = null, ip = null) {
 
 export async function withdrawRequestAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
   const updated = await transitionRequestAsync(db, tenant, row, "WITHDRAWN", actor, ip, "ChangeRequestScreened");
   return publicRequest(updated);
 }
@@ -306,7 +322,7 @@ export function screenRequest(db, tenantId, ref, decision, notes, actor = null, 
 export async function screenRequestAsync(db, tenantId, ref, decision, notes, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const plan = planRequestDecision(decision, notes);
-  const row = await requireRequestRowAsync(db, tenant, ref);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
   if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
     await recordDecisionDeniedAsync(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: plan.decision, reason: "self_decision", actor, ip });
     throw selfDecision();
@@ -344,7 +360,7 @@ export function promoteRequest(db, tenantId, ref, body = {}, actor = null, ip = 
 
 export async function promoteRequestAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
   if (row.status !== "APPROVED") throw invalidRequest(`Change request ${row.request_number} must be APPROVED before it can be promoted`, { status: row.status });
   const order = await createOrderAsync(
     db,

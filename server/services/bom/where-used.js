@@ -8,6 +8,11 @@ import { queryAllAsync, queryOneAsync } from "../../db-async.js";
 import { publicLine } from "./repository.js";
 import { paginate, normalizeUpper } from "./validation.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { accessibleIds } from "../access-control/engine.js";
+
+// Where-used shows lines of BOMs: only those of headers the user may read, with a count of what was left out.
+const WHEREUSED_RESOURCE = "iam.bom.whereused";
+const visibleHeaders = (db, tenantId) => accessibleIds(db, { tenantId, objectType: "bom_header", resource: WHEREUSED_RESOURCE, action: "read" });
 
 export function whereUsed(db, { tenantId, objectId, objectType = null, bomType = null, revisionStatus = null, includeObsolete = false, page = null, pageSize = null } = {}) {
   const clauses = ["l.tenant_id = ?", "l.child_object_id = ?"];
@@ -43,7 +48,7 @@ export function whereUsed(db, { tenantId, objectId, objectType = null, bomType =
     revision: { id: row.bom_revision_id, revision_ref: row.revision_ref, revision_number: row.revision_number, status: row.revision_status, bom_id: row.bom_id },
     bom: { id: row.bom_id, bom_ref: row.bom_ref, bom_number: row.bom_number, name: row.bom_name, bom_type: row.bom_type, status: row.bom_status },
   }));
-  return { items, total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
+  return { items, total, restricted_count: 0, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
 }
 
 export function uses(db, { tenantId, bomId = null, bomRef = null, revisionId = null, parentObjectId = null, includeInactive = true, page = null, pageSize = null } = {}) {
@@ -147,12 +152,20 @@ export async function whereUsedAsync(db, { tenantId, objectId, objectType = null
   } else if (!includeObsolete) {
     clauses.push("l.line_status != 'OBSOLETE'");
   }
+  const unfilteredWhere = `WHERE ${clauses.join(" AND ")}`;
+  const unfilteredParams = [...params];
+  const visible = await visibleHeaders(db, tenantId);
+  if (visible) {
+    clauses.push(`h.id IN (${visible.sql})`);
+    params.push(...visible.params);
+  }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const base = `FROM bom_lines l
     JOIN bom_revisions r ON r.id = l.bom_revision_id
     JOIN bom_headers h ON h.id = r.bom_id`;
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 100, maxPageSize: 1000 });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c ${base} ${where}`, params))?.c || 0);
+  const restricted = visible ? Math.max(0, Number((await queryOneAsync(db, `SELECT COUNT(*) AS c ${base} ${unfilteredWhere}`, unfilteredParams))?.c || 0) - total) : 0;
   const rows = await queryAllAsync(
     db,
     `SELECT l.*, r.revision_number, r.status AS revision_status, r.revision_ref, r.bom_id, h.bom_number, h.name AS bom_name, h.bom_type, h.status AS bom_status, h.bom_ref
@@ -164,7 +177,7 @@ export async function whereUsedAsync(db, { tenantId, objectId, objectType = null
     revision: { id: row.bom_revision_id, revision_ref: row.revision_ref, revision_number: row.revision_number, status: row.revision_status, bom_id: row.bom_id },
     bom: { id: row.bom_id, bom_ref: row.bom_ref, bom_number: row.bom_number, name: row.bom_name, bom_type: row.bom_type, status: row.bom_status },
   }));
-  return { items, total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
+  return { items, total, restricted_count: restricted, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
 }
 
 async function resolveBomIdAsync(db, tenantId, bomRef) {
@@ -186,6 +199,11 @@ export async function usesAsync(db, { tenantId, bomId = null, bomRef = null, rev
     params.push(String(parentObjectId));
   }
   if (!includeInactive) clauses.push("l.line_status = 'ACTIVE'");
+  const visible = await visibleHeaders(db, tenantId);
+  if (visible) {
+    clauses.push(`r.bom_id IN (${visible.sql})`);
+    params.push(...visible.params);
+  }
   const where = `WHERE ${clauses.join(" AND ")}`;
   const base = "FROM bom_lines l JOIN bom_revisions r ON r.id = l.bom_revision_id";
   const { limit, offset, page: currentPage } = paginate({ page, pageSize }, { defaultPageSize: 100, maxPageSize: 1000 });
@@ -238,11 +256,12 @@ export async function multiLevelWhereUsedAsync(db, tenantId, objectId, { objectT
 
 export async function componentUsageSummaryAsync(db, tenantId, objectId, options = {}) {
   const result = await whereUsedAsync(db, { tenantId, objectId, pageSize: 1 });
+  const visible = await visibleHeaders(db, tenantId);
   const rows = await queryAllAsync(
     db,
     `SELECT h.bom_type, COUNT(*) AS c FROM bom_lines l JOIN bom_revisions r ON r.id = l.bom_revision_id JOIN bom_headers h ON h.id = r.bom_id
-     WHERE l.tenant_id = ? AND l.child_object_id = ? ${options.bomType ? "AND h.bom_type = ?" : ""} GROUP BY h.bom_type`,
-    options.bomType ? [Number(tenantId), String(objectId), normalizeUpper(options.bomType)] : [Number(tenantId), String(objectId)]
+     WHERE l.tenant_id = ? AND l.child_object_id = ? ${options.bomType ? "AND h.bom_type = ?" : ""} ${visible ? `AND h.id IN (${visible.sql})` : ""} GROUP BY h.bom_type`,
+    [Number(tenantId), String(objectId), ...(options.bomType ? [normalizeUpper(options.bomType)] : []), ...(visible ? visible.params : [])]
   );
   return { object_id: String(objectId), total_usages: result.total, by_bom_type: Object.fromEntries(rows.map((row) => [row.bom_type, Number(row.c)])) };
 }

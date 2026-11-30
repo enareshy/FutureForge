@@ -280,7 +280,9 @@ describe("Quality Engineer and Quality Manager roles (PostgreSQL)", () => {
       const tenantWide = newIssue();
       for (const [rec, ok] of [[inPlant, true], [inLine, true], [elsewhere, false], [tenantWide, false]]) {
         const res = await call("POST", `/issues/${rec.code}/transition`, mgr.token, { action: "cancel", version: rec.version, reason: "Raised against the wrong product" });
-        assert.equal(res.status, ok ? 200 : 403, `${rec.code} ok=${ok} got ${res.status}`);
+        // A record outside the user's organizations is hidden from them, so it answers "not found" (404), not "forbidden":
+        // the existence of other departments' issues is not revealed (docs/ACCESS_MANAGEMENT.md).
+        assert.equal(res.status, ok ? 200 : 404, `${rec.code} ok=${ok} got ${res.status}`);
         assert.equal(queryOne(db, "SELECT status FROM quality_issues WHERE id = ?", [rec.id]).status, ok ? "CANCELLED" : "OPEN");
       }
     });
@@ -291,9 +293,9 @@ describe("Quality Engineer and Quality Manager roles (PostgreSQL)", () => {
       const mgr = await login(person("scoped", ["quality.manager"], { orgId: plant }));
       const elsewhere = newIssue({ organization_id: sibling });
       const res = await call("POST", `/issues/${elsewhere.code}/transition`, mgr.token, { action: "cancel", version: elsewhere.version, reason: "Raised against the wrong product", organization_id: plant });
-      assert.equal(res.status, 403);
+      assert.equal(res.status, 404, "the issue is in another organization, so it is hidden from this user");
       const viaPut = await call("PUT", `/issues/${elsewhere.code}`, mgr.token, { status: "CANCELLED", version: elsewhere.version, reason: "Raised against the wrong product", organization_id: plant });
-      assert.ok([403].includes(viaPut.status), String(viaPut.status));
+      assert.ok([403, 404].includes(viaPut.status), String(viaPut.status));
       assert.equal(queryOne(db, "SELECT status FROM quality_issues WHERE id = ?", [elsewhere.id]).status, "OPEN");
     });
 

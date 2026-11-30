@@ -11,6 +11,13 @@ vi.mock("../api.js", () => ({
     updateIssue: vi.fn(), transitionIssue: vi.fn(), updateCorrectiveAction: vi.fn(), transitionCorrectiveAction: vi.fn(),
   },
   objects: { list: vi.fn() },
+  access: { shares: vi.fn(async () => ({ items: [] })) },
+  iam: {
+    users: vi.fn(async () => ({ items: [] })),
+    groups: vi.fn(async () => ({ items: [] })),
+    roles: vi.fn(async () => ({ items: [] })),
+    orgs: vi.fn(async () => ({ items: [] })),
+  },
 }));
 
 import { manufacturingQuality as mq, objects } from "../api.js";

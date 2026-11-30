@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { bom } from "../api.js";
+import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 
@@ -438,6 +439,8 @@ export default function BomPage() {
               </select>
             </label>
           </div>
+
+          {selectedBomRow ? <RecordSharingPanel objectType="bom_header" objectId={selectedBomRow.id} label={`BOM ${selectedBomRow.bom_number}`} /> : null}
 
           {selectedBomRow ? (
             <div className="panel">
