@@ -316,3 +316,17 @@ never sent to the enterprise.
 
 Not in slice 1: creating change requests, releasing or approving orders, quality actions, bulk proposals, and
 AI-initiated (unprompted) proposals. Each is a new entry in the executor's allowlist with its own validation.
+
+### Slice 2: create a change request, create a corrective action
+
+The executor is now a registry of `ActionSpec`s (validate, path, body, result), so each new write is declarative.
+
+| Action | Target | Arguments | Enterprise call |
+|---|---|---|---|
+| `change.create_request` | `change_requests` | `title`, `description`, `category`, `priority`, `reason` (enums checked) | `POST /change/requests` |
+| `quality.create_corrective_action` | `quality_issue:<issue_ref>` | `issue_ref`, `title`, `description`, `action_type` | `POST /manufacturing-quality/corrective-actions` |
+
+UI: *Propose a change request for approval* on the Requests tab; *Quality issues linked to this change* in the impact
+panel (an issue is offered only if the graph entity carries its enterprise `issue_ref`). Both use the shared
+approve / reject / apply queue. Same guarantees as slice 1: nothing is written until an approved proposal is applied,
+and then with the applying user's own permissions.

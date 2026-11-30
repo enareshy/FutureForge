@@ -4,6 +4,7 @@ import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
 import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
+import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -335,6 +336,8 @@ export default function ChangeManagementPage() {
             </div>
             <button className="btn" disabled={busy || !requestForm.title} onClick={createRequest}>Create</button>
           </div>
+
+          <AiChangeRequestProposer onApplied={refresh} />
 
           <div className="panel">
             <h3>Change requests ({requests.length})</h3>

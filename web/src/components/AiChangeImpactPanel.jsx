@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ai } from "../aiApi.js";
 import ErrorNotice from "./ErrorNotice.jsx";
 import AiChangeProposals from "./AiChangeProposals.jsx";
+import AiQualityActionProposer from "./AiQualityActionProposer.jsx";
 
 // "What does this change touch?" for one change order, answered by the AI platform's knowledge graph.
 //
@@ -160,6 +161,7 @@ export default function AiChangeImpactPanel({ orderNumber, orderRef, status, aff
               </div>
             ))
           )}
+          <AiQualityActionProposer affected={result.affected || []} />
           {orderRef ? (
             <AiChangeProposals
               orderRef={orderRef}
