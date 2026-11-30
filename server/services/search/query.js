@@ -2,6 +2,7 @@
 // configured provider, applies permission filtering, ranks and highlights
 // results, and records search history / audit.
 import { writeAudit } from "../audit.js";
+import { filterSearchHits } from "../access-control/engine.js";
 import { isPlatformAdmin, isPlatformAdminAsync } from "../tenants.js";
 import { descendantOrganizationIds, descendantOrganizationIdsAsync } from "../orgs.js";
 import { HttpError } from "../../validation.js";
@@ -425,6 +426,8 @@ export async function runSearchAsync(db, input, actor, options = {}) {
       platformAdmin,
     });
   }
+  // Department access: hits of protected records (items, BOMs, requirements...) must be openable by the caller.
+  authorized = await filterSearchHits(db, authorized, { tenantId });
 
   // Effectivity-aware applicability is applied after authorisation so counts,
   // facets and highlights only ever reflect applicable + authorized objects.

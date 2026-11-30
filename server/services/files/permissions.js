@@ -3,6 +3,7 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { HttpError } from "../../validation.js";
 import { checkPermission, checkPermissionAsync } from "../authorization.js";
 import { isPlatformAdmin, isPlatformAdminAsync } from "../tenants.js";
+import { currentActor, decide } from "../access-control/engine.js";
 import { findFileRow, findFolderRow, findFileRowAsync, findFolderRowAsync, publicPermission, assertTenant } from "./repository.js";
 import { auditFile, auditFileAsync } from "./events.js";
 import { assertFilePermission, assertPrincipalType, assertPermissionEffect, FILE_PERMISSIONS } from "./validation.js";
@@ -239,6 +240,18 @@ export async function canAccessAsync(db, resource, actor, permission, { tenantId
 
   const [iamResource, action] = RESOURCE_PERMISSION_MAP[permission] || [];
   if (!iamResource) return false;
+  // Department access: the file's owning organization decides, plus any record share (access-control/engine.js).
+  if (currentActor()) {
+    const decision = await decide(db, actor, {
+      tenantId: resource.tenant_id,
+      resource: iamResource,
+      action,
+      objectType: resourceType === "file" ? "file" : null,
+      objectId: resourceType === "file" ? resource.id : null,
+      ownerOrg: resource.organization_id,
+    });
+    return decision.allowed === true;
+  }
   return (await checkPermissionAsync(db, actor, iamResource, action, { organizationId: resource.organization_id })).allowed === true;
 }
 

@@ -4,6 +4,8 @@
 import { checkPermission, checkPermissionAsync } from "../authorization.js";
 import { objectTypeRow, objectTypeRowAsync } from "./repository.js";
 import { isPlatformAdmin, isPlatformAdminAsync } from "../tenants.js";
+import { searchTypeInfo } from "../access-control/registry.js";
+import { currentActor } from "../access-control/engine.js";
 
 function decisionCache() {
   return new Map();
@@ -98,6 +100,12 @@ export async function filterAuthorizedDocumentsAsync(db, actor, documents, optio
   const typeDecisions = new Map();
   const result = [];
   for (const doc of documents) {
+    // Protected records are decided per record by the access layer (access-control/engine.js filterSearchHits), which
+    // also covers the permission itself; asking the per-organization question here would hide a department's own data.
+    if (currentActor() && searchTypeInfo(doc.object_type)) {
+      result.push(doc);
+      continue;
+    }
     if (!typeDecisions.has(doc.object_type)) {
       typeDecisions.set(
         doc.object_type,

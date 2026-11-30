@@ -1,4 +1,5 @@
 import { queryAll, queryOne, run, nowIso, randomUuid, transaction } from "../../db.js";
+import { currentActor, guardCreate } from "../access-control/engine.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { HttpError, pagination } from "../../validation.js";
 import { isPlatformAdmin, isPlatformAdminAsync, assertTenantScope, assertTenantScopeAsync } from "../tenants.js";
@@ -422,10 +423,14 @@ export async function initiateUploadAsync(db, body = {}, actor, tenantId, ip) {
   }
   if (folderId) await assertAccessAsync(db, await findFolderRowAsync(db, folderId, scope), actor, "upload", { tenantId: scope });
   if (!(await isPlatformAdminAsync(db, actor?.id))) {
-    const uploadGrant = await checkPermissionAsync(db, actor, "iam.files.uploads", "create", {
-      organizationId: body.organization_id ?? body.organizationId ?? actor?.organization_id ?? null,
-    });
-    if (!uploadGrant.allowed) throw new HttpError(403, "Not authorized to upload files");
+    const ownerOrganization = body.organization_id ?? body.organizationId ?? actor?.organization_id ?? null;
+    if (currentActor()) {
+      // Department access: the uploader must be allowed to create files in the owning organization.
+      await guardCreate(db, { tenantId: scope, resource: "iam.files.uploads", ownerOrg: ownerOrganization });
+    } else {
+      const uploadGrant = await checkPermissionAsync(db, actor, "iam.files.uploads", "create", { organizationId: ownerOrganization });
+      if (!uploadGrant.allowed) throw new HttpError(403, "Not authorized to upload files");
+    }
   }
 
   const uploadId = randomUuid();
