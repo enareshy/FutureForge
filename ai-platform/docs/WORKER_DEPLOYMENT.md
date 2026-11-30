@@ -12,6 +12,8 @@ operational limits.
 | `ai-reconciler` | `ai_api.workers.reconciler --watch` | 1 | 300s | No global lease yet; single replica, `purge_orphans=false` |
 | `ai-indexer` | `ai_api.workers.indexer --watch` | 1 | 300s | Job lease exists, but queued selection is not atomic; one indexer only |
 | `ai-agent-worker` | `ai_api.workers.agent --watch` | 1 | 300s | `FOR UPDATE SKIP LOCKED` claim + lease/generation fencing; safe to scale after verification |
+| `ai-sync-projector` | `ai_api.workers.sync_projector --watch` | 1 | 60s | Applies enterprise events in inbox order; a second replica would race on ordering, so one only. Idle unless sync is enabled |
+| `ai-proposal-scanner` | `ai_api.workers.proposal_scanner --watch` | 1 | 60s | Only proposes (never approves or applies); does nothing unless `AI_PROPOSAL_SCANNER_ENABLED=true` |
 
 All run the `enterprise-ai-platform/ai-api` image with an explicit module
 command. Starting a worker never starts the HTTP API or its lifespan hooks.
@@ -40,7 +42,7 @@ kubectl -n enterprise-ai delete job ai-db-migrate --ignore-not-found
 kubectl apply -k infrastructure/kubernetes/overlays/production
 kubectl -n enterprise-ai wait --for=condition=complete job/ai-db-migrate --timeout=180s
 
-for d in ai-event-consumer ai-reconciler ai-indexer ai-agent-worker; do
+for d in ai-event-consumer ai-reconciler ai-indexer ai-agent-worker ai-sync-projector ai-proposal-scanner; do
   kubectl -n enterprise-ai rollout status "deploy/$d" --timeout=180s
 done
 ```
