@@ -8,11 +8,52 @@
 // path. A route uses either the sync or the async layer, never both.
 import { Constants, Foundation, Configuration, Targets, Allocations, Changes, ChangeInitiation, Products, BomProjection, Documents, Compatibility, Impact, PlmSync, PlmMetrics, Synchronization, Jobs, Integration } from "./index.js";
 
+import { createScopedGuard } from "../access-control/guard.js";
+import { requireRequirementRowAsync } from "../requirements/requirements.js";
+
 const R = Constants.REQUIREMENT_PDM_RESOURCES;
 
 export function createRequirementPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap }) {
   const router = express.Router();
   const tenantOf = (req) => req.tenantId ?? null;
+
+  // Requirement-anchored routes: the door asks "any scope or share on requirements?" and the guard below decides for the
+  // one requirement (or the allocation's requirement) the route is about. Aggregates and master data stay global.
+  const scoped = createScopedGuard(db);
+  const requirementGuard = async (req, _res, next) => {
+    try {
+      await requireRequirementRowAsync(db, tenantOf(req), req.params.ref, { action: req.method === "GET" ? "read" : "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const allocationCreateGuard = async (req, _res, next) => {
+    try {
+      const ref = req.body?.requirement_id ?? req.body?.requirement_ref ?? req.body?.requirementId;
+      if (ref !== undefined && ref !== null && ref !== "") await requireRequirementRowAsync(db, tenantOf(req), ref, { action: "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const allocationGuard = async (req, _res, next) => {
+    try {
+      const allocation = await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref);
+      await requireRequirementRowAsync(db, tenantOf(req), allocation.requirement_id, { action: req.method === "GET" ? "read" : "update" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  const canAllocationsReq = (a) => scoped(R.allocations, "requirement", a);
+  const canChangeInitiationReq = (a) => scoped(R.changeInitiation, "requirement", a);
+  const canChangesReq = (a) => scoped(R.changes, "requirement", a);
+  const canCompatibilityReq = (a) => scoped(R.compatibility, "requirement", a);
+  const canCoverageReq = (a) => scoped(R.coverage, "requirement", a);
+  const canDocumentsReq = (a) => scoped(R.documents, "requirement", a);
+  const canImpactReq = (a) => scoped(R.impact, "requirement", a);
+  const canPlmReq = (a) => scoped(R.plm, "requirement", a);
 
   const canOverviewAsync = (a) => canAsync(R.overview, a);
   const canAllocationsAsync = (a) => canAsync(R.allocations, a);
@@ -89,27 +130,28 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/allocations",
     authAsync,
-    canAllocationsAsync("create"),
+    canAllocationsReq("create"),
+    allocationCreateGuard,
     wrap(async (req, res) => {
       const result = await Allocations.createAllocationAsync(db, tenantOf(req), req.body, req.actor, req.ip);
       res.status(201).json({ ...result.allocation, created: result.created, reactivated: result.reactivated });
     })
   );
-  router.get("/allocations/:ref", authAsync, canAllocationsAsync("read"), wrap(async (req, res) => res.json(await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref))));
-  router.delete("/allocations/:ref", authAsync, canAllocationsAsync("delete"), wrap(async (req, res) => res.json(await Allocations.removeAllocationAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
+  router.get("/allocations/:ref", authAsync, canAllocationsReq("read"), allocationGuard, wrap(async (req, res) => res.json(await Allocations.getAllocationAsync(db, tenantOf(req), req.params.ref))));
+  router.delete("/allocations/:ref", authAsync, canAllocationsReq("delete"), allocationGuard, wrap(async (req, res) => res.json(await Allocations.removeAllocationAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
   router.post("/allocations/:ref/check", authAsync, canCompatibilityAsync("execute"), wrap(async (req, res) => res.json(await Compatibility.checkAllocationAsync(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/allocations/:ref/synchronize", authAsync, canSynchronizationAsync("execute"), wrap(async (req, res) => res.json(await Synchronization.synchronizeAllocationAsync(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   // ── Requirement-scoped views ────────────────────────────────────────────
-  router.get("/requirements/:ref/allocations", authAsync, canAllocationsAsync("read"), wrap(async (req, res) => res.json(await Allocations.listRequirementAllocationsAsync(db, tenantOf(req), req.params.ref))));
-  router.get("/requirements/:ref/coverage", authAsync, canCoverageAsync("read"), wrap(async (req, res) => res.json(await Allocations.allocationCoverageAsync(db, tenantOf(req), req.params.ref))));
-  router.get("/requirements/:ref/compatibilities", authAsync, canCompatibilityAsync("read"), wrap(async (req, res) => res.json(await Compatibility.checkRequirementCompatibilitiesAsync(db, tenantOf(req), req.params.ref, req.query, req.actor, req.ip))));
+  router.get("/requirements/:ref/allocations", authAsync, canAllocationsReq("read"), requirementGuard, wrap(async (req, res) => res.json(await Allocations.listRequirementAllocationsAsync(db, tenantOf(req), req.params.ref))));
+  router.get("/requirements/:ref/coverage", authAsync, canCoverageReq("read"), requirementGuard, wrap(async (req, res) => res.json(await Allocations.allocationCoverageAsync(db, tenantOf(req), req.params.ref))));
+  router.get("/requirements/:ref/compatibilities", authAsync, canCompatibilityReq("read"), requirementGuard, wrap(async (req, res) => res.json(await Compatibility.checkRequirementCompatibilitiesAsync(db, tenantOf(req), req.params.ref, req.query, req.actor, req.ip))));
 
   // ── Requirement -> Product / Lifecycle projections ──────────────────────
   router.get(
     "/requirements/:ref/products",
     authAsync,
-    canAllocationsAsync("read"),
+    canAllocationsReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(await Products.listRequirementProductsAsync(db, tenantOf(req), req.params.ref, { status: req.query.status }))
     )
@@ -133,7 +175,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/structures",
     authAsync,
-    canPlmAsync("read"),
+    canPlmReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await BomProjection.listRequirementStructuresAsync(db, tenantOf(req), req.params.ref, {
@@ -149,7 +191,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/structure-coverage",
     authAsync,
-    canPlmAsync("read"),
+    canPlmReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await BomProjection.structureCoverageAsync(db, tenantOf(req), req.params.ref, {
@@ -187,7 +229,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/documents",
     authAsync,
-    canDocumentsAsync("read"),
+    canDocumentsReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await Documents.requirementDocumentsAsync(db, tenantOf(req), req.params.ref, {
@@ -203,13 +245,13 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/requirements/:ref/impact-analysis",
     authAsync,
-    canImpactAsync("execute"),
+    canImpactReq("execute"), requirementGuard,
     wrap(async (req, res) => res.json(await Impact.analyzeRequirementImpactAsync(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip)))
   );
   router.get(
     "/requirements/:ref/impact-analysis",
     authAsync,
-    canImpactAsync("read"),
+    canImpactReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await Impact.analyzeRequirementImpactAsync(
@@ -226,7 +268,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/requirements/:ref/impact-analysis/job",
     authAsync,
-    canImpactAsync("execute"),
+    canImpactReq("execute"), requirementGuard,
     wrap(async (req, res) => res.status(202).json(await Jobs.submitImpactAnalysisAsync(db, tenantOf(req), { ...(req.body || {}), requirement_id: req.params.ref }, req.actor, req.ip)))
   );
 
@@ -234,7 +276,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/changes",
     authAsync,
-    canChangesAsync("read"),
+    canChangesReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await Changes.listRequirementChangesAsync(db, tenantOf(req), req.params.ref, {
@@ -248,7 +290,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/requirements/:ref/changes",
     authAsync,
-    canChangesAsync("create"),
+    canChangesReq("create"), requirementGuard,
     wrap(async (req, res) => {
       const result = await Changes.linkChangeAsync(db, tenantOf(req), { ...req.body, requirement_id: req.params.ref }, req.actor, req.ip);
       res.status(result.created ? 201 : 200).json({ ...result.link, created: result.created, reactivated: result.reactivated });
@@ -274,7 +316,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/change-initiation",
     authAsync,
-    canChangeInitiationAsync("read"),
+    canChangeInitiationReq("read"), requirementGuard,
     wrap(async (req, res) =>
       res.json(
         await ChangeInitiation.evaluateRequirementChangeInitiationAsync(db, tenantOf(req), req.params.ref, {
@@ -288,7 +330,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/requirements/:ref/change-initiation",
     authAsync,
-    canChangeInitiationAsync("execute"),
+    canChangeInitiationReq("execute"), requirementGuard,
     wrap(async (req, res) => {
       const result = await ChangeInitiation.initiateChangeRequestAsync(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip);
       res.status(result.created ? 201 : 200).json(result);
@@ -297,7 +339,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.post(
     "/requirements/:ref/change-initiation/job",
     authAsync,
-    canChangeInitiationAsync("execute"),
+    canChangeInitiationReq("execute"), requirementGuard,
     wrap(async (req, res) =>
       res.status(202).json(await Jobs.submitChangeInitiationAsync(db, tenantOf(req), { ...(req.body || {}), requirement_id: req.params.ref }, req.actor, req.ip))
     )
@@ -305,7 +347,7 @@ export function createRequirementPdmRouter({ express, db, auth, can, authAsync, 
   router.get(
     "/requirements/:ref/change-chain",
     authAsync,
-    canChangeInitiationAsync("read"),
+    canChangeInitiationReq("read"), requirementGuard,
     wrap(async (req, res) => res.json(await ChangeInitiation.requirementChangeChainAsync(db, tenantOf(req), req.params.ref)))
   );
 
