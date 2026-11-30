@@ -25,10 +25,20 @@ wait_port 5433; sleep 3
 export PGHOST=127.0.0.1 PGPORT=5433 PGUSER=helix PGPASSWORD=helix PGDATABASE=helix PORT=3001
 export AI_SYNC_ENABLED=true AI_SYNC_SECRET="$SECRET" AI_SYNC_URL=http://127.0.0.1:8011/api/v1/ai/sync/events
 
-# 2. Enterprise API (migrates + seeds on first start) and job worker
-up 3001 || { nohup node server/index.js > "$STATE/api.log" 2>&1 & }
+# 2. Enterprise API (migrates + seeds on first start) and job worker.
+#    With the tenant wall on (scripts/dev-tenant-wall.sh writes .dev-sync/wall) they run as an ordinary database role
+#    with DB_TENANT_RLS=on; schema changes and grants are applied first with the admin role.
+APP_ENV=()
+if [ -f "$STATE/wall" ]; then
+  node -e "import('./server/db.js').then(async (m) => { const db = m.openDatabase(); m.migrate(db); db.close(); })"
+  as_super_pre() { docker exec -i "$PG" psql -w -q -v ON_ERROR_STOP=1 -U helix -d helix "$@"; }
+  as_super_pre < scripts/dev-app-role.sql
+  node scripts/tenant-wall.js enable >/dev/null
+  APP_ENV=(PGUSER=helix_app PGPASSWORD=dev-helix_app-pw DB_TENANT_RLS=on)
+fi
+up 3001 || { env "${APP_ENV[@]}" nohup node server/index.js > "$STATE/api.log" 2>&1 & }
 wait_port 3001
-[ -f "$STATE/worker.pid" ] && kill -0 "$(cat "$STATE/worker.pid")" 2>/dev/null || { nohup node scripts/job-worker.js > "$STATE/worker.log" 2>&1 & echo $! > "$STATE/worker.pid"; }
+[ -f "$STATE/worker.pid" ] && kill -0 "$(cat "$STATE/worker.pid")" 2>/dev/null || { env "${APP_ENV[@]}" nohup node scripts/job-worker.js > "$STATE/worker.log" 2>&1 & echo $! > "$STATE/worker.pid"; }
 
 # 3. AI roles + migrations (only when something is pending)
 as_super() { docker exec -i "$PG" psql -w -q -v ON_ERROR_STOP=1 -U helix -d helix "$@"; }

@@ -26,11 +26,12 @@ function readPage(db, table, tenantId, afterId, limit) {
   ]);
 }
 
-function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "pdm" }) {
+function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "pdm", refresh = "" }) {
   // Rows without a version column (substitutes) are versioned by their last update, so a change is a new event.
   const version = row.version ?? String(row.updated_at || "1").replace(/\s+/g, "T");
   return {
-    event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${version}`,
+    // `refresh` is an operator-chosen tag that makes every event new once (see `--refresh`): the same tag twice is a no-op.
+    event_ref: `backfill:${tenantId}:${kind}:${row.id}:v${version}${refresh ? `:r-${refresh}` : ""}`,
     event_type_code: eventType,
     event_version: 1,
     tenant_id: tenantId,
@@ -46,7 +47,7 @@ function syntheticEvent({ tenantId, kind, row, eventType, objectType, module = "
 export async function backfillTenant(
   db,
   tenantId,
-  { config, pageSize = 200, dryRun = false, send, read = readPage, resolveItem, resolveBom, resolveUser, onProgress = () => {} } = {}
+  { config, pageSize = 200, dryRun = false, refresh = "", send, read = readPage, resolveItem, resolveBom, resolveUser, onProgress = () => {} } = {}
 ) {
   const deliver = send || ((event, snapshot) => forwardEvent(event, {}, config, { snapshot }));
   const summary = {
@@ -100,7 +101,7 @@ export async function backfillTenant(
     if (!page.length) break;
     for (const row of page) {
       items.set(row.id, row);
-      const event = syntheticEvent({ tenantId, kind: "item", row, eventType: "PdmItemUpdated", objectType: "pdm_item" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "item", row, eventType: "PdmItemUpdated", objectType: "pdm_item" });
       if (!(await push(event, itemSnapshot(row), "items"))) return summary;
       afterId = row.id;
     }
@@ -116,6 +117,7 @@ export async function backfillTenant(
       const item = items.get(row.item_id);
       if (!item) continue; // orphaned revision: nothing sensible to project
       const event = syntheticEvent({
+        refresh,
         tenantId,
         kind: "revision",
         row,
@@ -136,7 +138,7 @@ export async function backfillTenant(
     for (const row of page) {
       afterId = row.id;
       headers.set(row.id, row);
-      const event = syntheticEvent({ tenantId, kind: "bom", row, eventType: "BomUpdated", objectType: "bom", module: "bom" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "bom", row, eventType: "BomUpdated", objectType: "bom", module: "bom" });
       if (!(await push(event, bomSnapshot(row), "boms"))) return summary;
     }
     onProgress({ ...summary });
@@ -153,7 +155,7 @@ export async function backfillTenant(
       if (!header) continue;
       const rootItem = resolve(row.object_id);
       bomRevisions.set(row.id, { row, header, rootItem });
-      const event = syntheticEvent({ tenantId, kind: "bomrev", row, eventType: "BomRevisionRevised", objectType: "bom_revision", module: "bom" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "bomrev", row, eventType: "BomRevisionRevised", objectType: "bom_revision", module: "bom" });
       if (!(await push(event, bomRevisionSnapshot(row, header, rootItem), "bom_revisions"))) return summary;
     }
     onProgress({ ...summary });
@@ -174,7 +176,7 @@ export async function backfillTenant(
         parent: resolve(row.parent_object_id),
         child: resolve(row.child_object_id),
       });
-      const event = syntheticEvent({ tenantId, kind: "bomline", row, eventType: "BomLineUpdated", objectType: "bom_line", module: "bom" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "bomline", row, eventType: "BomLineUpdated", objectType: "bom_line", module: "bom" });
       if (!(await push(event, snapshot, "bom_lines"))) return summary;
     }
     onProgress({ ...summary });
@@ -198,7 +200,7 @@ export async function backfillTenant(
         primaryLineRef: line?.line_ref ?? null,
         substitute: resolve(row.substitute_object_id),
       });
-      const event = syntheticEvent({ tenantId, kind: "bomsub", row, eventType: "BomSubstituteAdded", objectType: "bom_substitute", module: "bom" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "bomsub", row, eventType: "BomSubstituteAdded", objectType: "bom_substitute", module: "bom" });
       if (!(await push(event, snapshot, "bom_substitutes"))) return summary;
     }
     onProgress({ ...summary });
@@ -213,7 +215,7 @@ export async function backfillTenant(
     for (const row of page) {
       afterId = row.id;
       requests.set(row.id, row);
-      const event = syntheticEvent({ tenantId, kind: "chreq", row, eventType: "ChangeRequestCreated", objectType: "change_request", module: "change" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "chreq", row, eventType: "ChangeRequestCreated", objectType: "change_request", module: "change" });
       if (!(await push(event, changeRequestSnapshot(row), "change_requests"))) return summary;
     }
     onProgress({ ...summary });
@@ -227,7 +229,7 @@ export async function backfillTenant(
     for (const row of page) {
       afterId = row.id;
       orders.set(row.id, row);
-      const event = syntheticEvent({ tenantId, kind: "chord", row, eventType: "ChangeOrderCreated", objectType: "change_order", module: "change" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "chord", row, eventType: "ChangeOrderCreated", objectType: "change_order", module: "change" });
       if (!(await push(event, changeOrderSnapshot(row, requests.get(row.change_request_id) || null), "change_orders"))) return summary;
     }
     onProgress({ ...summary });
@@ -245,7 +247,7 @@ export async function backfillTenant(
         item: (d, t, ref) => resolve(ref),
         bom: (d, t, ref) => resolveBomCached(ref),
       });
-      const event = syntheticEvent({ tenantId, kind: "chaff", row, eventType: "ChangeAffectedItemAdded", objectType: AFFECTED_ITEM_OBJECT_TYPE, module: "change" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "chaff", row, eventType: "ChangeAffectedItemAdded", objectType: AFFECTED_ITEM_OBJECT_TYPE, module: "change" });
       event.source_object_id = affectedItemObjectId(order.id, row.object_type, row.object_id);
       if (!(await push(event, affectedItemSnapshot(order, row, target), "change_affected"))) return summary;
     }
@@ -265,7 +267,7 @@ export async function backfillTenant(
         product: row.product_object_id == null ? null : resolve(row.product_object_id),
         component: row.component_object_id == null ? null : resolve(row.component_object_id),
       });
-      const event = syntheticEvent({ tenantId, kind: "qissue", row, eventType: "QualityIssueStatusChanged", objectType: "quality_issue", module: "manufacturing-quality" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "qissue", row, eventType: "QualityIssueStatusChanged", objectType: "quality_issue", module: "manufacturing-quality" });
       if (!(await push(event, snapshot, "quality_issues"))) return summary;
     }
     onProgress({ ...summary });
@@ -279,7 +281,7 @@ export async function backfillTenant(
     for (const row of page) {
       afterId = row.id;
       const snapshot = correctiveActionSnapshot(row, { issueCode: issueCodes.get(row.quality_issue_id) ?? null, owner: userName(row.owner_user_id) });
-      const event = syntheticEvent({ tenantId, kind: "qaction", row, eventType: "CorrectiveActionChanged", objectType: "quality_corrective_action", module: "manufacturing-quality" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "qaction", row, eventType: "CorrectiveActionChanged", objectType: "quality_corrective_action", module: "manufacturing-quality" });
       if (!(await push(event, snapshot, "quality_actions"))) return summary;
     }
     onProgress({ ...summary });
@@ -297,7 +299,7 @@ export async function backfillTenant(
         issueCode: issueCodes.get(row.quality_issue_id) ?? null,
         performer: userName(row.performed_by),
       });
-      const event = syntheticEvent({ tenantId, kind: "qinsp", row, eventType: "QualityInspectionStatusChanged", objectType: "quality_inspection", module: "manufacturing-quality" });
+      const event = syntheticEvent({ refresh, tenantId, kind: "qinsp", row, eventType: "QualityInspectionStatusChanged", objectType: "quality_inspection", module: "manufacturing-quality" });
       if (!(await push(event, snapshot, "quality_inspections"))) return summary;
     }
     onProgress({ ...summary });

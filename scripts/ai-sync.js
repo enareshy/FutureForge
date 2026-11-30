@@ -3,7 +3,9 @@
 //   node scripts/ai-sync.js subscribe --tenant 1            create the event subscriptions for a tenant (idempotent)
 //   node scripts/ai-sync.js drift     --tenant 1            compare enterprise counts with what the AI platform holds;
 //                                                           exits 1 on failed/pending events or AI holding more than the enterprise
-//   node scripts/ai-sync.js backfill  --tenant 1 [--dry-run] [--page-size 200]
+//   node scripts/ai-sync.js backfill  --tenant 1 [--dry-run] [--page-size 200] [--refresh <tag>]
+//                                                           --refresh <tag> sends every record again once (same tag = no-op), e.g. after
+//                                                           the snapshot gained a field such as the owning organization
 //                                                           send the tenant's current PDM items/revisions and BOMs to the AI platform
 //
 // Environment: the usual PG* / DATABASE_URL settings, plus for `backfill`
@@ -17,13 +19,14 @@ import { listTenantIds } from "../server/services/ai-sync/reconcile.js";
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const options = { command, tenants: [], allTenants: false, dryRun: false, pageSize: 200 };
+  const options = { command, tenants: [], allTenants: false, dryRun: false, pageSize: 200, refresh: "" };
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === "--tenant") options.tenants.push(Number(rest[(i += 1)]));
     else if (arg === "--all-tenants") options.allTenants = true;
     else if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--page-size") options.pageSize = Number(rest[(i += 1)]);
+    else if (arg === "--refresh") options.refresh = String(rest[(i += 1)] || "").replace(/[^A-Za-z0-9_-]/g, "");
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return options;
@@ -82,6 +85,7 @@ if (options.command === "subscribe") {
       config,
       pageSize: options.pageSize,
       dryRun: options.dryRun,
+      refresh: options.refresh,
       onProgress: (s) => process.stdout.write(`\r tenant ${tenantId}: ${s.sent} sent, ${s.failed} failed`),
     });
     process.stdout.write("\n");
