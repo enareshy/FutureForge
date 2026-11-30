@@ -1,4 +1,5 @@
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
+import { visibleClause } from "./access.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { HttpError, requireFields, pagination } from "../../validation.js";
 import { writeAudit, writeAuditAsync } from "../audit.js";
@@ -985,6 +986,13 @@ export async function listTasksAsync(db, query = {}, tenantId, actor, { scope = 
     where.push("(t.title ILIKE ? OR t.description ILIKE ? OR t.code ILIKE ?)");
     const like = `%${query.q}%`;
     params.push(like, like, like);
+  }
+  if (scope !== "mine") {
+    const visible = await visibleClause(db, "task", tenantId);
+    if (visible) {
+      where.push(visible.sql);
+      params.push(...visible.params);
+    }
   }
   const clause = `WHERE ${where.join(" AND ")}`;
   const sortable = {

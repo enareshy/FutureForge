@@ -1,4 +1,5 @@
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
+import { visibleClause } from "./access.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { HttpError, pagination } from "../../validation.js";
 import { writeAudit, writeAuditAsync } from "../audit.js";
@@ -500,6 +501,13 @@ export async function listApprovalsAsync(db, query = {}, tenantId, actor, { scop
   if (query.nodeKey || query.node_key) {
     where.push("a.node_key = ?");
     params.push(String(query.nodeKey || query.node_key));
+  }
+  if (scope !== "mine") {
+    const visible = await visibleClause(db, "approval", tenantId);
+    if (visible) {
+      where.push(visible.sql);
+      params.push(...visible.params);
+    }
   }
   const clause = `WHERE ${where.join(" AND ")}`;
   const total = (await queryOneAsync(db, `SELECT COUNT(*) AS c FROM workflow_approvals a ${clause}`, params)).c;
