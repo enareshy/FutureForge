@@ -26,3 +26,4 @@ export function listObjectTypes() {
 
 // Modules.
 registerObjectType("pdm_item", { table: "pdm_items", resource: "iam.pdm.items", label: "PDM item" });
+registerObjectType("bom_header", { table: "bom_headers", resource: "iam.bom.boms", label: "Bill of materials" });

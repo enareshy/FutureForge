@@ -15,6 +15,9 @@ import { publishBomEvent, publishBomEventAsync, bomEventCode } from "./events.js
 import { createRelationship, createRelationshipAsync } from "../objects.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
 import { requireRevisionRow, requireRevisionRowAsync, assertRevisionOpenForLines } from "./revisions.js";
+import { visibleBomIds } from "./definitions.js";
+
+const LINE_RESOURCE = "iam.bom.lines";
 import { assertNoCycle, assertNoCycleAsync } from "./structure.js";
 import { normalizeQuantityValue, requireUnit } from "./units.js";
 import {
@@ -380,9 +383,11 @@ export async function getLineRowAsync(db, tenantId, ref) {
   return queryOneAsync(db, "SELECT * FROM bom_lines WHERE tenant_id = ? AND line_ref = ?", [Number(tenantId), String(ref)]);
 }
 
-export async function requireLineRowAsync(db, tenantId, ref) {
+// A line is as visible as its BOM header (through its revision).
+export async function requireLineRowAsync(db, tenantId, ref, { action = "read" } = {}) {
   const row = await getLineRowAsync(db, tenantId, ref);
   if (!row) throw lineNotFound(ref);
+  await requireRevisionRowAsync(db, tenantId, row.bom_revision_id, { accessAction: action, accessResource: LINE_RESOURCE });
   return row;
 }
 
@@ -395,6 +400,12 @@ export async function getLineAsync(db, tenantId, ref) {
 export async function listLinesAsync(db, { tenantId, revisionId, usage, optional, variantId, variantCode, findNumber, lineStatus, includeInactive = true, q, page, pageSize, sort, order } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  // Only lines of BOMs the user may read.
+  const visible = await visibleBomIds(db, tenantId, "read", LINE_RESOURCE);
+  if (visible) {
+    clauses.push(`bom_revision_id IN (SELECT id FROM bom_revisions WHERE bom_id IN (${visible.sql}))`);
+    params.push(...visible.params);
+  }
   if (revisionId != null) {
     clauses.push("bom_revision_id = ?");
     params.push(Number(revisionId));
@@ -530,7 +541,7 @@ async function resolveSequenceAsync(db, revisionId, requested) {
 
 export async function addLineAsync(db, tenantId, revisionId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const revision = await requireRevisionRowAsync(db, tenant, revisionId);
+  const revision = await requireRevisionRowAsync(db, tenant, revisionId, { accessAction: "create", accessResource: LINE_RESOURCE });
   assertRevisionOpenForLines(revision);
   await assertLineCapacityAsync(db, tenant, revision.id);
   const normalized = normalizeLineInput(body, {}, {
@@ -581,7 +592,7 @@ export async function addLineAsync(db, tenantId, revisionId, body = {}, actor = 
 
 export async function updateLineAsync(db, tenantId, revisionId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const revision = await requireRevisionRowAsync(db, tenant, revisionId);
+  const revision = await requireRevisionRowAsync(db, tenant, revisionId, { accessAction: "update", accessResource: LINE_RESOURCE });
   assertRevisionOpenForLines(revision);
   const row = await requireLineRowAsync(db, tenant, ref);
   if (Number(row.bom_revision_id) !== Number(revision.id)) throw lineNotFound(ref);
@@ -640,7 +651,7 @@ export async function updateLineAsync(db, tenantId, revisionId, ref, body = {}, 
 
 export async function removeLineAsync(db, tenantId, revisionId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const revision = await requireRevisionRowAsync(db, tenant, revisionId);
+  const revision = await requireRevisionRowAsync(db, tenant, revisionId, { accessAction: "delete", accessResource: LINE_RESOURCE });
   assertRevisionOpenForLines(revision);
   const row = await requireLineRowAsync(db, tenant, ref);
   if (Number(row.bom_revision_id) !== Number(revision.id)) throw lineNotFound(ref);
@@ -657,7 +668,7 @@ export async function removeLineAsync(db, tenantId, revisionId, ref, actor = nul
 
 export async function reorderLinesAsync(db, tenantId, revisionId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const revision = await requireRevisionRowAsync(db, tenant, revisionId);
+  const revision = await requireRevisionRowAsync(db, tenant, revisionId, { accessAction: "update", accessResource: LINE_RESOURCE });
   assertRevisionOpenForLines(revision);
   const order = Array.isArray(body) ? body : body.lines ?? body.order ?? [];
   if (!Array.isArray(order)) throw invalidLine("order must be an array of {id, sequence}");
@@ -686,7 +697,7 @@ export async function reorderLinesAsync(db, tenantId, revisionId, body = {}, act
 // Replaces the per-line attribute set (bom_line_attributes).
 export async function setLineAttributesAsync(db, tenantId, lineId, attributes = [], actor = null) {
   const tenant = Number(tenantId);
-  const row = await requireLineRowAsync(db, tenant, lineId);
+  const row = await requireLineRowAsync(db, tenant, lineId, { action: "update" });
   if (!Array.isArray(attributes)) throw invalidLine("attributes_list must be an array");
   await runAsync(db, "DELETE FROM bom_line_attributes WHERE line_id = ?", [row.id]);
   const ts = nowIso();

@@ -13,7 +13,9 @@ import { invalidate } from "./cache.js";
 import { recordChange, recordChangeAsync } from "./history.js";
 import { publishBomEvent, publishBomEventAsync, bomEventCode } from "./events.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
-import { getBomRow, requireBomRow, getBomRowAsync, requireBomRowAsync } from "./definitions.js";
+import { getBomRow, requireBomRow, getBomRowAsync, requireBomRowAsync, requireBomAccessById, visibleBomIds } from "./definitions.js";
+
+const REVISION_RESOURCE = "iam.bom.revisions";
 import {
   assertRevisionStatus,
   assertRevisionTransition,
@@ -122,9 +124,12 @@ export async function getRevisionRowAsync(db, tenantId, ref, { bomId = null } = 
   );
 }
 
+// A revision is as visible as its BOM header: reading needs read on the header, changing needs update (or the
+// action named in `options.accessAction`, on the permission area `options.accessResource`).
 export async function requireRevisionRowAsync(db, tenantId, ref, options = {}) {
   const row = await getRevisionRowAsync(db, tenantId, ref, options);
   if (!row) throw revisionNotFound(ref);
+  await requireBomAccessById(db, tenantId, row.bom_id, options.accessAction || "read", options.accessResource || REVISION_RESOURCE);
   return row;
 }
 
@@ -144,6 +149,12 @@ export async function listRevisionsAsync(db, { tenantId, bomId, bomRef, status, 
   if (resolvedBomId != null) {
     clauses.push("bom_id = ?");
     params.push(resolvedBomId);
+  }
+  // Only revisions of BOMs the user may read.
+  const visible = await visibleBomIds(db, tenantId, "read", REVISION_RESOURCE);
+  if (visible) {
+    clauses.push(`bom_id IN (${visible.sql})`);
+    params.push(...visible.params);
   }
   if (status) {
     clauses.push("status = ?");
@@ -398,7 +409,7 @@ async function setCurrentRevisionIfUnsetAsync(db, header, revisionRow, actor) {
 
 export async function createRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const header = await requireBomRowAsync(db, tenant, ref);
+  const header = await requireBomRowAsync(db, tenant, ref, { action: "create", resource: REVISION_RESOURCE });
   const normalized = normalizeRevisionInput(body, {});
   const existing = await queryOneAsync(db, "SELECT id FROM bom_revisions WHERE bom_id = ? AND revision_number = ?", [header.id, normalized.revision_number]);
   if (existing) throw revisionConflict(header.id, normalized.revision_number);
@@ -448,7 +459,7 @@ export async function createRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function updateRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   assertRevisionEditable(row);
   const before = publicRevision(row);
   const normalized = normalizeRevisionInput(body, row);
@@ -481,7 +492,7 @@ export async function updateRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function setRevisionStatusAsync(db, tenantId, ref, status, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   const target = assertRevisionStatus(status);
   const config = { transitions: DEFAULT_REVISION_TRANSITIONS };
   assertRevisionTransition(row.status, target, config.transitions);
@@ -501,7 +512,7 @@ export async function setRevisionStatusAsync(db, tenantId, ref, status, actor = 
 
 export async function reviseRevisionAsync(db, tenantId, ref, body = {}, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const source = await requireRevisionRowAsync(db, tenant, ref, options);
+  const source = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "update" });
   const header = await queryOneAsync(db, "SELECT * FROM bom_headers WHERE id = ?", [source.bom_id]);
   const nextNumber = normalizeText(body.revision_number ?? body.revisionNumber ?? `${source.revision_number}.NEXT`, { max: 60 }) || `${source.revision_number}.NEXT`;
   const created = await createRevisionAsync(db, tenant, header.id, {
@@ -569,7 +580,7 @@ export async function reviseRevisionAsync(db, tenantId, ref, body = {}, actor = 
 
 export async function deleteRevisionAsync(db, tenantId, ref, actor = null, ip = null, options = {}) {
   const tenant = Number(tenantId);
-  const row = await requireRevisionRowAsync(db, tenant, ref, options);
+  const row = await requireRevisionRowAsync(db, tenant, ref, { ...options, accessAction: "delete" });
   const before = publicRevision(row);
   await runAsync(db, "DELETE FROM bom_lines WHERE bom_revision_id = ?", [row.id]);
   await runAsync(db, "DELETE FROM bom_substitutes WHERE bom_revision_id = ?", [row.id]);
