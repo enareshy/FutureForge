@@ -12,6 +12,7 @@
     "test:web:watch": "vitest",
     "worker": "node scripts/job-worker.js",
     "ai-sync": "node scripts/ai-sync.js",
+    "tenant-wall": "node scripts/tenant-wall.js",
     "seed": "node server/seed.js"
   },
   "dependencies": {

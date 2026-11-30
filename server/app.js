@@ -181,6 +181,7 @@ function requireAuth(db) {
     req.sessionRow = session;
     try {
       req.tenantId = resolveRequestTenant(db, req);
+      setRequestValue("tenant_wall", req.tenantId);
     } catch (err) {
       return next(err);
     }
@@ -236,6 +237,7 @@ function requireAuthAsync(db) {
       req.sessionToken = token;
       req.sessionRow = session;
       req.tenantId = await resolveRequestTenantAsync(db, req);
+      setRequestValue("tenant_wall", req.tenantId);
       req.authenticated = true;
       next();
     } catch (err) {
