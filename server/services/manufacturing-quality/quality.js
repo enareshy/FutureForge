@@ -55,6 +55,14 @@ import {
 } from "./errors.js";
 import { shortId, issueRef, inspectionRef, actionRef } from "./refs.js";
 import * as Gov from "./governance.js";
+import { guardRecord, guardCreate, listFilter, defaultOwnerOrg } from "../access-control/engine.js";
+
+// Access control: issues and corrective actions are protected records owned by an organization; an action is owned by its
+// issue's organization. Inspections have their own organization scoping (inspection-authz.js) and are left to it.
+const ISSUE_RESOURCE = "iam.manufacturing-quality.issues";
+const ISSUE_OBJECT = "quality_issue";
+const ACTION_RESOURCE = "iam.manufacturing-quality.corrective-actions";
+const ACTION_OBJECT = "quality_action";
 import { authorizeCreateInspection, authorizeCreateInspectionAsync } from "./inspection-authz.js";
 import { prepareInspectionCreation } from "./inspection-write-rules.js";
 import { getOrganization, getOrganizationAsync } from "../orgs.js";
@@ -371,7 +379,10 @@ export function listQualityIssues(db, opts = {}) {
 }
 
 export async function listQualityIssuesAsync(db, opts = {}) {
-  const { where, params } = issueFilters(opts);
+  const filtered = issueFilters(opts);
+  const access = await listFilter(db, { tenantId: opts.tenantId, resource: ISSUE_RESOURCE, objectType: ISSUE_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page } = paginate({ page: opts.page, pageSize: opts.pageSize }, { defaultPageSize: DEFAULT_PAGE_SIZE, maxPageSize: MAX_PAGE_SIZE });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM quality_issues ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM quality_issues ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -400,9 +411,10 @@ export function requireIssueRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireIssueRowAsync(db, tenantId, ref) {
+export async function requireIssueRowAsync(db, tenantId, ref, { action = "read", resource = ISSUE_RESOURCE } = {}) {
   const row = await getIssueRowAsync(db, tenantId, ref);
   if (!row) throw issueNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: ISSUE_OBJECT, row });
   return row;
 }
 
@@ -411,7 +423,9 @@ export function getQualityIssue(db, tenantId, ref) {
 }
 
 export async function getQualityIssueAsync(db, tenantId, ref) {
-  return publicIssue(await getIssueRowAsync(db, tenantId, ref));
+  const row = await getIssueRowAsync(db, tenantId, ref);
+  if (row) await guardRecord(db, { tenantId, resource: ISSUE_RESOURCE, action: "read", objectType: ISSUE_OBJECT, row });
+  return publicIssue(row);
 }
 
 export function createQualityIssue(db, tenantId, body = {}, actor = null, ip = null) {
@@ -475,9 +489,14 @@ export function createQualityIssue(db, tenantId, body = {}, actor = null, ip = n
 export async function createQualityIssueAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   Gov.assertInitialStatus("issue", body);
-  await Gov.authorizeCreateAsync(db, "issue", body, actor);
-  body = { ...body, detected_by: actor?.id ?? null };
+  // Resolve the owning organization first so the module's own permission check and the department check agree on it.
+  const ownerOrg = defaultOwnerOrg(body.organization_id);
+  await Gov.authorizeCreateAsync(db, "issue", { ...body, organization_id: ownerOrg }, actor);
+  body = { ...body, organization_id: ownerOrg, detected_by: actor?.id ?? null };
   const input = await normalizeIssueInputAsync(db, tenant, body);
+  // Every issue has an owning organization: the one asked for, else the creator's own; the creator must be allowed there.
+  input.organization_id = defaultOwnerOrg(input.organization_id);
+  await guardCreate(db, { tenantId: tenant, resource: ISSUE_RESOURCE, ownerOrg: input.organization_id });
   if (!input.title) throw invalidMq("title is required");
   const providedCode = normalizeText(body.code, { max: 64 }) || issueRef(shortId());
   if (await queryOneAsync(db, "SELECT id FROM quality_issues WHERE tenant_id = ? AND lower(code) = lower(?)", [tenant, providedCode])) {
@@ -556,7 +575,7 @@ export function updateQualityIssue(db, tenantId, ref, body = {}, actor = null, i
 
 export async function updateQualityIssueAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireIssueRowAsync(db, tenant, ref);
+  const row = await requireIssueRowAsync(db, tenant, ref, { action: "update" });
   const move = Gov.statusMoveRequest("issue", row, body);
   if (move) return publicIssue(await Gov.transitionRowAsync(db, "issue", row, move.name, Gov.inputFrom(body), actor, ip));
   await Gov.guardPlainEditAsync(db, "issue", row, actor, ip);
@@ -900,7 +919,10 @@ export function listCorrectiveActions(db, opts = {}) {
 }
 
 export async function listCorrectiveActionsAsync(db, opts = {}) {
-  const { where, params } = actionFilters(opts);
+  const filtered = actionFilters(opts);
+  const access = await listFilter(db, { tenantId: opts.tenantId, resource: ACTION_RESOURCE, objectType: ACTION_OBJECT });
+  const where = access ? `${filtered.where} AND ${access.sql}` : filtered.where;
+  const params = access ? [...filtered.params, ...access.params] : filtered.params;
   const { limit, offset, page } = paginate({ page: opts.page, pageSize: opts.pageSize }, { defaultPageSize: DEFAULT_PAGE_SIZE, maxPageSize: MAX_PAGE_SIZE });
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM quality_corrective_actions ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM quality_corrective_actions ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
@@ -929,9 +951,10 @@ export function requireActionRow(db, tenantId, ref) {
   return row;
 }
 
-export async function requireActionRowAsync(db, tenantId, ref) {
+export async function requireActionRowAsync(db, tenantId, ref, { action = "read", resource = ACTION_RESOURCE } = {}) {
   const row = await getActionRowAsync(db, tenantId, ref);
   if (!row) throw actionNotFound(ref);
+  await guardRecord(db, { tenantId, resource, action, objectType: ACTION_OBJECT, row });
   return row;
 }
 
@@ -1019,7 +1042,9 @@ export function createCorrectiveAction(db, tenantId, body = {}, actor = null, ip
 
 export async function createCorrectiveActionAsync(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const issueRow = await requireIssueRowAsync(db, tenant, body.quality_issue_id ?? body.quality_issue_ref ?? body.issue_ref);
+  const issueRow = await requireIssueRowAsync(db, tenant, body.quality_issue_id ?? body.quality_issue_ref ?? body.issue_ref, { action: "create", resource: ACTION_RESOURCE });
+  // An action is owned by its issue's organization; the creator must be allowed to create corrective actions there.
+  await guardCreate(db, { tenantId: tenant, resource: ACTION_RESOURCE, ownerOrg: issueRow.organization_id });
   Gov.assertInitialStatus("action", body);
   body = Gov.withoutServerFields("action", { ...body, organization_id: issueRow.organization_id ?? null });
   await Gov.authorizeCreateAsync(db, "action", body, actor);
@@ -1100,7 +1125,7 @@ export function updateCorrectiveAction(db, tenantId, ref, body = {}, actor = nul
 
 export async function updateCorrectiveActionAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await requireActionRowAsync(db, tenant, ref);
+  const row = await requireActionRowAsync(db, tenant, ref, { action: "update" });
   const move = Gov.statusMoveRequest("action", row, body);
   if (move) return publicAction(await Gov.transitionRowAsync(db, "action", row, move.name, Gov.inputFrom(body), actor, ip));
   await Gov.guardPlainEditAsync(db, "action", row, actor, ip);

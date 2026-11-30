@@ -6,6 +6,7 @@ import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
 import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 import AiHealthPanel from "../components/AiHealthPanel.jsx";
+import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
 
 const TABS = [
@@ -454,6 +455,8 @@ export default function ChangeManagementPage() {
                   ))}
                 </tbody>
               </table>
+
+              <RecordSharingPanel objectType="change_order" objectId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
               <AiOrderDecisionProposer
                 orderRef={selectedOrderRow.order_ref}

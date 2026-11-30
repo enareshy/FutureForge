@@ -8,6 +8,7 @@
 // route uses either the sync or the async layer, never both.
 import { Constants, Configuration, Foundation, Quality, Readiness } from "./index.js";
 import { issueNotFound } from "./errors.js";
+import { createScopedGuard } from "../access-control/guard.js";
 import * as Governance from "./governance.js";
 import * as InspectionRead from "./inspection-read.js";
 import * as InspectionWrite from "./inspection-write.js";
@@ -30,8 +31,10 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
   const canOverviewAsync = (a) => canAsync(R.overview, a);
   const canAdminAsync = (a) => canAsync(R.admin, a);
   const canAdmin = (a) => can(R.admin, a);
-  const canIssuesAsync = (a) => canAsync(R.issues, a);
-  const canActionsAsync = (a) => canAsync(R.correctiveActions, a);
+  // Issues and corrective actions are protected records: the guard asks "any scope or share?" and the services decide per record.
+  const scoped = createScopedGuard(db);
+  const canIssuesAsync = (a) => scoped(R.issues, "quality_issue", a);
+  const canActionsAsync = (a) => scoped(R.correctiveActions, "quality_action", a);
   const canReadinessAsync = (a) => canAsync(R.readiness, a);
   const canSummariesAsync = (a) => canAsync(R.summaries, a);
   const canMetricsAsync = (a) => canAsync(R.metrics, a);

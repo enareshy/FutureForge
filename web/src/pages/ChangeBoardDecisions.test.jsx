@@ -9,6 +9,13 @@ vi.mock("../api.js", () => ({
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
     screenRequest: vi.fn(), decideOrder: vi.fn(),
   },
+  access: { shares: vi.fn(async () => ({ items: [] })) },
+  iam: {
+    users: vi.fn(async () => ({ items: [] })),
+    groups: vi.fn(async () => ({ items: [] })),
+    roles: vi.fn(async () => ({ items: [] })),
+    orgs: vi.fn(async () => ({ items: [] })),
+  },
 }));
 
 import { change } from "../api.js";
