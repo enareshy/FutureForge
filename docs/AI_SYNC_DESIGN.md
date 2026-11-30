@@ -288,3 +288,7 @@ read-only and on demand (one button), so deployments without the AI platform or 
 - Honest states: not synced yet (with the drift command to run), nothing linked (affected items that are not PDM
   items are never synced), AI copy behind the enterprise status, truncated result, and a retryable error.
 - The existing BOM where-used suggestion stays; it answers a different question (consumers of one object).
+
+**One command:** `bash scripts/dev-sync-stack.sh` does all of the above idempotently (database container, API, worker,
+roles and migrations, AI API, projector in watch mode, subscriptions, backfill, Vite with the AI proxy pointed at the
+dev AI API). State and logs live in the git-ignored `.dev-sync/`. Set `AI_SYNC_TENANTS="1 2"` for more tenants.
