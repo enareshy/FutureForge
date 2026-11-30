@@ -1130,6 +1130,13 @@ class AiRepository(Protocol):
         self, tenant_id: int, item_type: str, item_key: str
     ) -> dict[str, Any] | None: ...
 
+    # --- Department access to synced records (migration 0029) ---------------
+    async def record_owner(
+        self, tenant_id: int, object_type: str, object_id: str, organization_id: int | None
+    ) -> None: ...
+
+    async def link_graph_access(self, tenant_id: int, object_type: str, object_id: str) -> None: ...
+
     async def list_product_items(
         self,
         tenant_id: int,

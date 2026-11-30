@@ -733,7 +733,10 @@ async def get_principal(
     # Keep the database tenant context alive for the whole request, including
     # service calls made after authentication dependencies resolve. The context
     # is task-local and the DB wrapper makes it transaction-local as well.
-    with tenant_scope(principal.tenant_id), session_token_scope(token):
+    with (
+        tenant_scope(principal.tenant_id, access_scope=principal.access_scope),
+        session_token_scope(token),
+    ):
         yield principal
 
 

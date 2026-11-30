@@ -61,6 +61,8 @@ class InMemoryAiRepository:
         self._graph_entity_types: list[dict[str, Any]] = []
         self._graph_relationship_types: list[dict[str, Any]] = []
         self._product_items: list[dict[str, Any]] = []
+        self.record_access: dict[tuple[int, str, str], int | None] = {}
+        self.graph_access_links: set[tuple[int, str, str]] = set()
         self._product_revisions: list[dict[str, Any]] = []
         self._bom_headers: list[dict[str, Any]] = []
         self._bom_lines: list[dict[str, Any]] = []
@@ -4577,6 +4579,16 @@ class InMemoryAiRepository:
             ):
                 return dict(item)
         return None
+
+    async def record_owner(
+        self, tenant_id: int, object_type: str, object_id: str, organization_id: int | None
+    ) -> None:
+        # The in-memory repository does not enforce department scope (a PostgreSQL policy does);
+        # it only remembers the owner so tests can assert what the projector recorded.
+        self.record_access[(tenant_id, object_type, object_id)] = organization_id
+
+    async def link_graph_access(self, tenant_id: int, object_type: str, object_id: str) -> None:
+        self.graph_access_links.add((tenant_id, object_type, object_id))
 
     async def get_product_item_by_key(
         self, tenant_id: int, item_type: str, item_key: str

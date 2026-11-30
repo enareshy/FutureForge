@@ -100,7 +100,7 @@ Do not switch a route guard before the service enforces records: the scoped guar
 | PDM sub-resources: datasets, representations, design data, CAD associations, baselines | protected, each as its own record type owned by its item's department (a standalone baseline by its creator's); shares and deny apply per record; revision-nested routes follow the revision. Where-referenced, revision / configuration rules and validation stay tenant-wide |
 | BOM extras: baselines, substitutes, rollup, compare | baselines and substitutes are protected records owned by their BOM's department; rollup and compare run on revisions the caller can read (a hidden revision answers 404). Transformation definitions, variants and effectivity setup stay tenant-wide |
 | MES operations, files, search, workflow | to do |
-| AI platform (search, answers, graph, proposals) | to do: carry the owning organization and shares in the sync and apply the same rule |
+| AI platform (search, answers, graph, product, BOM, quality) | protected for synced records by database row-level policies driven by the caller's scope (see "The AI platform" below); agent executions and scanner proposals are the remaining slice |
 | Database row-level security for the tenant wall (enterprise tables) | to do |
 
 ## Summaries, metrics and overviews
@@ -126,10 +126,31 @@ cannot leak another customer's rows:
   tenants in one request is limited to the tenant of that request while the wall is on.
 * Dedicated databases for regulated customers need no wall (one tenant); the same software runs unchanged.
 
+## The AI platform
+
+The AI platform keeps copies of PDM items, BOMs, change orders / requests and quality issues / actions (see
+`docs/AI_SYNC_DESIGN.md`). It applies the same department rule to them:
+
+* each synced record's **owning organization** travels in its snapshot and is stored in `ai.record_access`
+  (migration 0029); graph entities remember which record they stand for;
+* on every request the AI API fetches the caller's own scope from the enterprise (`GET /api/v1/access/scope`: owning
+  organizations, shared and hidden record ids per record type) and sets it for the database transaction
+  (`ai.access_scope`); **PostgreSQL row-level policies** then hide synced records the caller may not open, in search,
+  answers, graph traversals, product / BOM / quality screens and Copilot context alike. Revisions, BOM lines and root
+  causes follow their parent; a graph edge is shown only when both ends are visible;
+* hide beats allow, shares open single records, a caller without a permission on a record type sees none of that type;
+* records created inside the AI platform (not synced from the enterprise) are not governed by this rule;
+* if the scope cannot be read, the caller is scoped to nothing (fail closed);
+* work with no caller scope - the sync projector, workers, the proposal scanner - is unscoped by design;
+* **after upgrading, re-run the backfill** (`npm run ai-sync -- backfill`) so existing records get their owner; a record
+  with no recorded owner is visible only to callers who read everywhere.
+
 ## Known limits
 
 * A record with **no** owning organization is visible only to users whose grant is held everywhere in the tenant. New records
   always get an owner; older ones may not.
 * A hidden consumer in where-used / structure is *counted* but not described; a part's existence in a hidden department is
   otherwise not revealed.
+* Asynchronous AI work started by a person (agent executions in the worker) does not carry that person's scope yet, and
+  proposals raised by the scanner are not filtered per recipient; both are the next AI-side slice.
 * Roles are global rows; a customer-specific role needs a tenant-scoped role catalog (not built).

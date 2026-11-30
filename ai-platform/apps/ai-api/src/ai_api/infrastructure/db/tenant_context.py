@@ -46,6 +46,7 @@ _SYSTEM_SCOPE_PROFILES = frozenset({"worker", "backup", "migrate"})
 class RlsContext:
     tenant_id: int | None = None
     system: bool = False
+    access_scope: str = ""
 
     @property
     def is_missing(self) -> bool:
@@ -95,14 +96,18 @@ def _assert_system_scope_allowed() -> None:
 
 
 @contextmanager
-def tenant_scope(tenant_id: int | None) -> Iterator[None]:
+def tenant_scope(tenant_id: int | None, access_scope: str | None = None) -> Iterator[None]:
     """Run the enclosed work with exactly one tenant context.
 
     ``None`` deliberately establishes an empty context (fail closed) rather
-    than silently inheriting a system scope.
+    than silently inheriting a system scope. ``access_scope`` is the caller's
+    department read scope (JSON); with it the database hides synced enterprise
+    records the caller may not open (migration 0029). Without it nothing is hidden.
     """
 
-    token = _context.set(RlsContext(tenant_id=_validated_tenant(tenant_id)))
+    token = _context.set(
+        RlsContext(tenant_id=_validated_tenant(tenant_id), access_scope=access_scope or "")
+    )
     try:
         yield
     finally:

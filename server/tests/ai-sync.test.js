@@ -185,7 +185,7 @@ const REVISION_ROW = { id: 21, item_id: 11, revision_ref: "REV-21", revision_num
 
 test("item and revision snapshots expose only the allowlisted fields", () => {
   const item = itemSnapshot(ITEM_ROW);
-  assert.deepEqual(Object.keys(item).sort(), ["description", "id", "item_number", "item_ref", "item_type", "name", "status", "updated_at", "version"]);
+  assert.deepEqual(Object.keys(item).sort(), ["description", "id", "item_number", "item_ref", "item_type", "name", "organization_id", "status", "updated_at", "version"]);
   assert.ok(!("metadata_json" in item) && !("owner_user_id" in item));
   const revision = revisionSnapshot(REVISION_ROW, ITEM_ROW);
   assert.equal(revision.item_number, "PT-100");
@@ -277,7 +277,7 @@ const BOM_LINE_ROW = { id: 31, tenant_id: 7, bom_revision_id: 6, line_ref: "LN-3
 
 test("BOM snapshots expose only allowlisted fields and name their revision context", () => {
   const header = bomSnapshot(BOM_ROW);
-  assert.deepEqual(Object.keys(header).sort(), ["bom_number", "bom_ref", "bom_type", "description", "id", "name", "status", "updated_at", "version"]);
+  assert.deepEqual(Object.keys(header).sort(), ["bom_number", "bom_ref", "bom_type", "description", "id", "name", "organization_id", "status", "updated_at", "version"]);
   const revision = bomRevisionSnapshot(BOM_REV_ROW, BOM_ROW, { item_number: "PUMP-ASM", item_type: "ASSEMBLY" });
   assert.deepEqual([revision.bom_number, revision.revision_number, revision.root_item.item_number], ["EBOM-PUMP", "A1", "PUMP-ASM"]);
   const line = bomLineSnapshot(BOM_LINE_ROW, BOM_REV_ROW, BOM_ROW, { rootItem: { item_number: "PUMP-ASM", item_type: "ASSEMBLY" }, parent: null, child: { item_number: "HOUSING", item_type: "PART" } });

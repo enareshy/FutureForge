@@ -21,6 +21,7 @@ const MAX_EVIDENCE = 50; // evidence is attachments metadata; the AI side keeps 
 export function changeRequestSnapshot(row) {
   return {
     id: row.id,
+    organization_id: row.organization_id ?? null,
     request_ref: row.request_ref || "",
     request_number: row.request_number,
     title: row.title || "",
@@ -37,6 +38,7 @@ export function changeRequestSnapshot(row) {
 export function changeOrderSnapshot(row, request = null) {
   return {
     id: row.id,
+    organization_id: row.organization_id ?? null,
     order_ref: row.order_ref || "",
     order_number: row.order_number,
     title: row.title || "",
@@ -67,6 +69,7 @@ export function affectedItemSnapshot(order, affected, target, { removed = false 
 export function qualityIssueSnapshot(row, { product, component }) {
   return {
     id: row.id,
+    organization_id: row.organization_id ?? null,
     issue_ref: row.issue_ref || "",
     code: row.code,
     title: row.title || "",
@@ -97,6 +100,7 @@ export function correctiveActionSnapshot(row, { issueCode, owner }) {
   const evidence = parseJson(row.evidence_json, []);
   return {
     id: row.id,
+    organization_id: row.organization_id ?? null,
     action_ref: row.action_ref || "",
     code: row.code,
     title: row.title || "",

@@ -26,6 +26,7 @@ const BOM_REVISION_EVENTS = new Set(["BomRevisionCreated", "BomRevisionRevised",
 export function itemSnapshot(row) {
   return {
     id: row.id,
+    organization_id: row.organization_id ?? null,
     item_ref: row.item_ref || "",
     item_number: row.item_number,
     name: row.name || "",
@@ -84,6 +85,7 @@ export { resolveItemRef };
 export function bomSnapshot(header) {
   return {
     id: header.id,
+    organization_id: header.organization_id ?? null,
     bom_ref: header.bom_ref || "",
     bom_number: header.bom_number,
     name: header.name || "",

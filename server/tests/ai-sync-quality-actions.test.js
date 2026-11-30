@@ -22,7 +22,7 @@ const ITEM = (n, t = "PART") => ({ item_number: n, item_type: t });
 test("a corrective action snapshot exposes allowlisted fields, the issue code and the owner username", () => {
   const snapshot = correctiveActionSnapshot(ACTION_ROW, { issueCode: "NCR-001", owner: "qa.lead" });
   assert.deepEqual(Object.keys(snapshot).sort(), [
-    "action_ref", "action_type", "code", "description", "due_at", "effectiveness", "evidence", "id", "issue_code", "owner",
+    "action_ref", "action_type", "code", "description", "due_at", "effectiveness", "evidence", "id", "issue_code", "organization_id", "owner",
     "status", "title", "updated_at", "version",
   ]);
   assert.equal(snapshot.issue_code, "NCR-001");
