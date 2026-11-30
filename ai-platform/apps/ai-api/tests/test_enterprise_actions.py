@@ -221,3 +221,134 @@ def test_the_executor_refuses_types_it_does_not_know() -> None:
                 },
             )
         )
+
+
+# --- create_request and create_corrective_action -------------------------------------------------
+
+REQUEST_ARGS = {
+    "title": "Housing wall too thin",
+    "description": "Cracks seen at 2 mm",
+    "category": "design",
+    "priority": "high",
+    "reason": "NCR-001",
+}
+ACTION_ARGS = {
+    "issue_ref": "QI-4",
+    "title": "Re-cast housing",
+    "description": "Switch foundry",
+    "action_type": "corrective",
+}
+
+
+def _propose_generic(service, action_type, target, arguments):
+    return _run(
+        service.propose(
+            _principal(1, "requester"),
+            action_type=action_type,
+            target=target,
+            summary="x",
+            arguments=arguments,
+        )
+    )
+
+
+def _approve_and_run(service, action_id, token="approver-session"):
+    approver = _principal(9, "approver")
+    _run(service.approve(approver, action_id, "ok"))
+    with session_token_scope(token):
+        return _run(service.execute(approver, action_id))
+
+
+def test_a_change_request_is_created_with_normalised_fields() -> None:
+    calls, transport = _enterprise(
+        201, {"request_ref": "CHG-ECR-ECR-000009", "request_number": "ECR-000009"}
+    )
+    service = _service(transport)
+    proposed = _propose_generic(service, "change.create_request", "change_requests", REQUEST_ARGS)
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {
+        "request_ref": "CHG-ECR-ECR-000009",
+        "request_number": "ECR-000009",
+        "title": "Housing wall too thin",
+    }
+    (request,) = calls
+    assert request.url.path == "/api/v1/change/requests"
+    assert request.headers["authorization"] == "Bearer approver-session"
+    assert json.loads(request.content) == {
+        "title": "Housing wall too thin",
+        "description": "Cracks seen at 2 mm",
+        "category": "DESIGN",
+        "priority": "HIGH",
+        "reason": "NCR-001",
+    }
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {**REQUEST_ARGS, "title": ""},
+        {**REQUEST_ARGS, "title": "t" * 201},
+        {**REQUEST_ARGS, "category": "WORLD_DOMINATION"},
+        {**REQUEST_ARGS, "priority": "ASAP"},
+        {**REQUEST_ARGS, "status": "APPROVED"},
+    ],
+)
+def test_a_bad_change_request_is_rejected_at_proposal(arguments: dict[str, Any]) -> None:
+    _, transport = _enterprise()
+    with pytest.raises(ValidationError):
+        _propose_generic(_service(transport), "change.create_request", "change_requests", arguments)
+
+
+def test_a_change_request_must_target_change_requests() -> None:
+    _, transport = _enterprise()
+    with pytest.raises(ValidationError):
+        _propose_generic(
+            _service(transport), "change.create_request", "change_order:X", REQUEST_ARGS
+        )
+
+
+def test_a_corrective_action_is_created_on_the_named_issue() -> None:
+    calls, transport = _enterprise(201, {"action_ref": "CA-12", "code": "CAPA-12"})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service, "quality.create_corrective_action", "quality_issue:QI-4", ACTION_ARGS
+    )
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {"issue_ref": "QI-4", "action_ref": "CA-12", "code": "CAPA-12"}
+    (request,) = calls
+    assert request.url.path == "/api/v1/manufacturing-quality/corrective-actions"
+    assert json.loads(request.content) == {
+        "issue_ref": "QI-4",
+        "title": "Re-cast housing",
+        "description": "Switch foundry",
+        "action_type": "CORRECTIVE",
+    }
+
+
+@pytest.mark.parametrize(
+    ("target", "arguments"),
+    [
+        ("quality_issue:QI-5", ACTION_ARGS),
+        ("quality_issue:QI-4", {**ACTION_ARGS, "issue_ref": "../x"}),
+        ("quality_issue:QI-4", {**ACTION_ARGS, "action_type": "DELETE"}),
+        ("quality_issue:QI-4", {**ACTION_ARGS, "title": ""}),
+        ("quality_issue:QI-4", {**ACTION_ARGS, "owner_user_id": 1}),
+    ],
+)
+def test_a_bad_corrective_action_is_rejected_at_proposal(
+    target: str, arguments: dict[str, Any]
+) -> None:
+    _, transport = _enterprise()
+    with pytest.raises(ValidationError):
+        _propose_generic(_service(transport), "quality.create_corrective_action", target, arguments)
+
+
+def test_the_enterprise_refusal_of_a_new_action_is_not_retried() -> None:
+    calls, transport = _enterprise(403, {"error": {"message": "no"}})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service, "quality.create_corrective_action", "quality_issue:QI-4", ACTION_ARGS
+    )
+    with pytest.raises(ConflictError):
+        _approve_and_run(service, proposed["id"])
+    assert len(calls) == 1

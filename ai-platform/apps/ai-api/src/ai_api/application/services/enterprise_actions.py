@@ -12,12 +12,15 @@ the exact operation (see ``copilot_actions.py``). Three properties keep that saf
   approver saw is computed over the same arguments, so nothing is swapped between approval
   and execution.
 
-Slice 1 supports one action: adding an affected item to a change order.
+Supported actions: add an affected item to a change order, create a change request, and
+create a corrective action on a quality issue.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
@@ -34,6 +37,8 @@ from ai_api.security.policies import Principal
 from ai_api.security.request_token import current_session_token
 
 ACTION_CHANGE_ADD_AFFECTED_ITEM = "change.add_affected_item"
+ACTION_CHANGE_CREATE_REQUEST = "change.create_request"
+ACTION_QUALITY_CREATE_CORRECTIVE_ACTION = "quality.create_corrective_action"
 
 _ORDER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _OBJECT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,119}$")
@@ -81,10 +86,134 @@ def normalise_add_affected_item(target: str, arguments: dict[str, Any]) -> dict[
     }
 
 
+_REQUEST_CATEGORIES = frozenset(
+    {"DESIGN", "PROCESS", "DOCUMENTATION", "SUPPLIER", "QUALITY", "OTHER"}
+)
+_REQUEST_PRIORITIES = frozenset({"LOW", "NORMAL", "HIGH", "URGENT"})
+_ACTION_TYPES = frozenset({"CORRECTIVE", "PREVENTIVE", "CONTAINMENT"})
+_ISSUE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+CHANGE_REQUESTS_TARGET = "change_requests"
+
+
+def quality_issue_target(issue_ref: str) -> str:
+    return f"quality_issue:{issue_ref}"
+
+
+def _text(arguments: dict[str, Any], key: str, *, limit: int, required: bool = False) -> str:
+    value = str(arguments.get(key) or "").strip()
+    if required and not value:
+        raise ValidationError(f"{key} is required")
+    if len(value) > limit:
+        raise ValidationError(f"{key} is too long", details={"max": limit})
+    return value
+
+
+def _reject_unknown(arguments: dict[str, Any], allowed: frozenset[str]) -> None:
+    unknown = set(arguments) - allowed - {"required_capabilities"}
+    if unknown:
+        raise ValidationError("unexpected action argument", details={"arguments": sorted(unknown)})
+
+
+def normalise_create_request(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(
+        arguments, frozenset({"title", "description", "category", "priority", "reason"})
+    )
+    if target != CHANGE_REQUESTS_TARGET:
+        raise ValidationError("the action target must be change_requests")
+    category = str(arguments.get("category") or "OTHER").strip().upper()
+    priority = str(arguments.get("priority") or "NORMAL").strip().upper()
+    if category not in _REQUEST_CATEGORIES:
+        raise ValidationError(
+            "unsupported category", details={"allowed": sorted(_REQUEST_CATEGORIES)}
+        )
+    if priority not in _REQUEST_PRIORITIES:
+        raise ValidationError(
+            "unsupported priority", details={"allowed": sorted(_REQUEST_PRIORITIES)}
+        )
+    return {
+        "title": _text(arguments, "title", limit=200, required=True),
+        "description": _text(arguments, "description", limit=2000),
+        "category": category,
+        "priority": priority,
+        "reason": _text(arguments, "reason", limit=1000),
+    }
+
+
+def normalise_create_corrective_action(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(arguments, frozenset({"issue_ref", "title", "description", "action_type"}))
+    issue_ref = str(arguments.get("issue_ref") or "").strip()
+    if not _ISSUE_REF.match(issue_ref):
+        raise ValidationError("issue_ref is missing or malformed")
+    if target != quality_issue_target(issue_ref):
+        raise ValidationError("the action target must be the quality issue named in issue_ref")
+    action_type = str(arguments.get("action_type") or "CORRECTIVE").strip().upper()
+    if action_type not in _ACTION_TYPES:
+        raise ValidationError("unsupported action_type", details={"allowed": sorted(_ACTION_TYPES)})
+    return {
+        "issue_ref": issue_ref,
+        "title": _text(arguments, "title", limit=200, required=True),
+        "description": _text(arguments, "description", limit=2000),
+        "action_type": action_type,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class ActionSpec:
+    """One allowlisted enterprise write: how to validate it, where to send it, what to report."""
+
+    normalise: Callable[[str, dict[str, Any]], dict[str, Any]]
+    path: Callable[[dict[str, Any]], str]
+    body: Callable[[dict[str, Any]], dict[str, Any]]
+    result: Callable[[dict[str, Any], Any], dict[str, Any]]
+    conflict_message: str
+
+
+def _created(created: Any) -> dict[str, Any]:
+    return created if isinstance(created, dict) else {}
+
+
+_SPECS: dict[str, ActionSpec] = {
+    ACTION_CHANGE_ADD_AFFECTED_ITEM: ActionSpec(
+        normalise=normalise_add_affected_item,
+        path=lambda a: f"/api/v1/change/orders/{quote(a['order_ref'], safe='')}/affected-items",
+        body=lambda a: {k: a[k] for k in ("object_type", "object_id", "disposition", "notes")},
+        result=lambda a, c: {
+            "order_ref": a["order_ref"],
+            "object_id": a["object_id"],
+            "disposition": a["disposition"],
+            "affected_item_id": _created(c).get("id"),
+        },
+        conflict_message="that item is already an affected item of the change order",
+    ),
+    ACTION_CHANGE_CREATE_REQUEST: ActionSpec(
+        normalise=normalise_create_request,
+        path=lambda a: "/api/v1/change/requests",
+        body=lambda a: dict(a),
+        result=lambda a, c: {
+            "request_ref": _created(c).get("request_ref"),
+            "request_number": _created(c).get("request_number"),
+            "title": a["title"],
+        },
+        conflict_message="a change request with that number already exists",
+    ),
+    ACTION_QUALITY_CREATE_CORRECTIVE_ACTION: ActionSpec(
+        normalise=normalise_create_corrective_action,
+        path=lambda a: "/api/v1/manufacturing-quality/corrective-actions",
+        body=lambda a: dict(a),
+        result=lambda a, c: {
+            "issue_ref": a["issue_ref"],
+            "action_ref": _created(c).get("action_ref"),
+            "code": _created(c).get("code"),
+        },
+        conflict_message="that corrective action already exists",
+    ),
+}
+
+
 class EnterpriseActionExecutor:
     """``ActionExecutor`` for the allowlisted enterprise write actions."""
 
-    SUPPORTED = frozenset({ACTION_CHANGE_ADD_AFFECTED_ITEM})
+    SUPPORTED = frozenset(_SPECS)
 
     def __init__(
         self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None
@@ -93,38 +222,35 @@ class EnterpriseActionExecutor:
         self._transport = transport
 
     def supports(self, action_type: str) -> bool:
-        return action_type in self.SUPPORTED
+        return action_type in _SPECS
 
     def validate(self, action_type: str, target: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Check a proposal of a supported type up front, so bad ones never reach a reviewer."""
 
-        if action_type == ACTION_CHANGE_ADD_AFFECTED_ITEM:
-            return normalise_add_affected_item(target, arguments)
-        raise ValidationError("unsupported action type", details={"action_type": action_type})
+        spec = _SPECS.get(action_type)
+        if spec is None:
+            raise ValidationError("unsupported action type", details={"action_type": action_type})
+        return spec.normalise(target, arguments)
 
     async def execute(self, principal: Principal, action: dict[str, Any]) -> dict[str, Any]:
-        action_type = str(action.get("action_type") or "")
-        if action_type != ACTION_CHANGE_ADD_AFFECTED_ITEM:
+        spec = _SPECS.get(str(action.get("action_type") or ""))
+        if spec is None:
             # Unknown types never reach the enterprise: the service marks the action failed.
             raise FeatureUnavailableError(
                 "no approved integration executor is configured for this action"
             )
-        args = normalise_add_affected_item(
-            str(action.get("target") or ""), dict(action.get("arguments") or {})
-        )
+        args = spec.normalise(str(action.get("target") or ""), dict(action.get("arguments") or {}))
         token = current_session_token()
         if not token:
             raise AuthorizationError("a session token is required to run an enterprise action")
-        path = f"/api/v1/change/orders/{quote(args['order_ref'], safe='')}/affected-items"
-        body = {k: args[k] for k in ("object_type", "object_id", "disposition", "notes")}
         async with httpx.AsyncClient(
             base_url=self._settings.enterprise_api_base_url.rstrip("/"),
             timeout=self._settings.ai_copilot_tool_timeout_seconds,
             transport=self._transport,
         ) as client:
             response = await client.post(
-                path,
-                json=body,
+                spec.path(args),
+                json=spec.body(args),
                 headers={
                     "Authorization": f"Bearer {token}",
                     "Accept": "application/json",
@@ -135,7 +261,7 @@ class EnterpriseActionExecutor:
         if response.status_code in (401, 403):
             raise AuthorizationError("the enterprise refused this change for the executing user")
         if response.status_code == 409:
-            raise ConflictError("that item is already an affected item of the change order")
+            raise ConflictError(spec.conflict_message)
         if response.status_code in (400, 404, 422):
             raise ValidationError(
                 _enterprise_message(response) or "the enterprise rejected the change"
@@ -143,12 +269,7 @@ class EnterpriseActionExecutor:
         if response.status_code >= 400:
             raise RuntimeError(f"enterprise returned {response.status_code}")
         created = response.json() if response.content else {}
-        return {
-            "order_ref": args["order_ref"],
-            "object_id": args["object_id"],
-            "disposition": args["disposition"],
-            "affected_item_id": created.get("id") if isinstance(created, dict) else None,
-        }
+        return spec.result(args, created)
 
 
 def _enterprise_message(response: httpx.Response) -> str:
