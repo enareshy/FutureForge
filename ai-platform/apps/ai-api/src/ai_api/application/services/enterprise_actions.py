@@ -38,6 +38,8 @@ from ai_api.security.request_token import current_session_token
 
 ACTION_CHANGE_ADD_AFFECTED_ITEM = "change.add_affected_item"
 ACTION_CHANGE_CREATE_REQUEST = "change.create_request"
+ACTION_CHANGE_APPROVE_ORDER = "change.approve_order"
+ACTION_CHANGE_RELEASE_ORDER = "change.release_order"
 ACTION_QUALITY_CREATE_CORRECTIVE_ACTION = "quality.create_corrective_action"
 
 _ORDER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -157,6 +159,26 @@ def normalise_create_corrective_action(target: str, arguments: dict[str, Any]) -
     }
 
 
+def normalise_approve_order(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(arguments, frozenset({"order_ref", "reason"}))
+    order_ref = _order_ref_for(target, arguments)
+    return {"order_ref": order_ref, "reason": _text(arguments, "reason", limit=1000, required=True)}
+
+
+def normalise_release_order(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(arguments, frozenset({"order_ref"}))
+    return {"order_ref": _order_ref_for(target, arguments)}
+
+
+def _order_ref_for(target: str, arguments: dict[str, Any]) -> str:
+    order_ref = str(arguments.get("order_ref") or "").strip()
+    if not _ORDER_REF.match(order_ref):
+        raise ValidationError("order_ref is missing or malformed")
+    if target != change_order_target(order_ref):
+        raise ValidationError("the action target must be the change order named in order_ref")
+    return order_ref
+
+
 @dataclass(frozen=True, slots=True)
 class ActionSpec:
     """One allowlisted enterprise write: how to validate it, where to send it, what to report."""
@@ -166,6 +188,12 @@ class ActionSpec:
     body: Callable[[dict[str, Any]], dict[str, Any]]
     result: Callable[[dict[str, Any], Any], dict[str, Any]]
     conflict_message: str
+    # Decisions that change what is released are re-checked against the order's *current* status,
+    # with the executing user's token, just before the write: an approval given yesterday must
+    # not act on an order that has since moved on.
+    expects_status: str | None = None
+    # Never raised by the AI on its own: a person has to propose it.
+    human_only: bool = False
 
 
 def _created(created: Any) -> dict[str, Any]:
@@ -196,6 +224,31 @@ _SPECS: dict[str, ActionSpec] = {
         },
         conflict_message="a change request with that number already exists",
     ),
+    ACTION_CHANGE_APPROVE_ORDER: ActionSpec(
+        normalise=normalise_approve_order,
+        path=lambda a: f"/api/v1/change/orders/{quote(a['order_ref'], safe='')}/decide",
+        body=lambda a: {"decision": "APPROVED", "reason": a["reason"]},
+        result=lambda a, c: {
+            "order_ref": a["order_ref"],
+            "status": _created(c).get("status"),
+            "decision": "APPROVED",
+        },
+        conflict_message="the change order cannot be approved in its current state",
+        expects_status="IN_REVIEW",
+        human_only=True,
+    ),
+    ACTION_CHANGE_RELEASE_ORDER: ActionSpec(
+        normalise=normalise_release_order,
+        path=lambda a: f"/api/v1/change/orders/{quote(a['order_ref'], safe='')}/release",
+        body=lambda a: {},
+        result=lambda a, c: {
+            "order_ref": a["order_ref"],
+            "status": _created(c).get("status"),
+        },
+        conflict_message="the change order cannot be released in its current state",
+        expects_status="APPROVED",
+        human_only=True,
+    ),
     ACTION_QUALITY_CREATE_CORRECTIVE_ACTION: ActionSpec(
         normalise=normalise_create_corrective_action,
         path=lambda a: "/api/v1/manufacturing-quality/corrective-actions",
@@ -224,6 +277,10 @@ class EnterpriseActionExecutor:
     def supports(self, action_type: str) -> bool:
         return action_type in _SPECS
 
+    def human_only(self, action_type: str) -> bool:
+        spec = _SPECS.get(action_type)
+        return bool(spec and spec.human_only)
+
     def validate(self, action_type: str, target: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Check a proposal of a supported type up front, so bad ones never reach a reviewer."""
 
@@ -248,6 +305,8 @@ class EnterpriseActionExecutor:
             timeout=self._settings.ai_copilot_tool_timeout_seconds,
             transport=self._transport,
         ) as client:
+            if spec.expects_status:
+                await self._require_status(client, token, args, spec.expects_status)
             response = await client.post(
                 spec.path(args),
                 json=spec.body(args),
@@ -270,6 +329,27 @@ class EnterpriseActionExecutor:
             raise RuntimeError(f"enterprise returned {response.status_code}")
         created = response.json() if response.content else {}
         return spec.result(args, created)
+
+    async def _require_status(
+        self, client: httpx.AsyncClient, token: str, args: dict[str, Any], expected: str
+    ) -> None:
+        response = await client.get(
+            f"/api/v1/change/orders/{quote(args['order_ref'], safe='')}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+        if response.status_code in (401, 403):
+            raise AuthorizationError("the enterprise refused this change for the executing user")
+        if response.status_code == 404:
+            raise ValidationError("the change order no longer exists")
+        if response.status_code >= 400:
+            raise RuntimeError(f"enterprise returned {response.status_code}")
+        order = response.json() if response.content else {}
+        current = str((order or {}).get("status") or "").upper()
+        if current != expected:
+            raise ConflictError(
+                f"the change order is {current or 'in an unknown state'}, not {expected}",
+                details={"expected_status": expected, "current_status": current},
+            )
 
 
 def _enterprise_message(response: httpx.Response) -> str:

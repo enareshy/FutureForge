@@ -6,6 +6,7 @@ import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
 import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 import AiHealthPanel from "../components/AiHealthPanel.jsx";
+import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -453,6 +454,13 @@ export default function ChangeManagementPage() {
                   ))}
                 </tbody>
               </table>
+
+              <AiOrderDecisionProposer
+                orderRef={selectedOrderRow.order_ref}
+                orderNumber={selectedOrderRow.order_number}
+                status={selectedOrderRow.status}
+                onApplied={refresh}
+              />
 
               <AiChangeImpactPanel
                 orderNumber={selectedOrderRow.order_number}

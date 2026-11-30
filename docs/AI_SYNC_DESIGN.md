@@ -374,3 +374,25 @@ blocks proposing and applying altogether. Existing proposals are never applied b
 backfill --tenant N` (idempotent). A proposal that ends `failed` shows the enterprise's reason class (for example
 `ConflictError` = already on the order, `AuthorizationError` = the applying user lacks the permission); it is not
 retried, so propose it again if it still makes sense.
+
+### Slice 5: approve and release a change order
+
+| Action | Target | Arguments | Enterprise call | Required status |
+|---|---|---|---|---|
+| `change.approve_order` | `change_order:<order_ref>` | `order_ref`, `reason` (required) | `POST /change/orders/:ref/decide` with `APPROVED` | `IN_REVIEW` |
+| `change.release_order` | `change_order:<order_ref>` | `order_ref` | `POST /change/orders/:ref/release` | `APPROVED` |
+
+These are the most consequential actions, so they carry extra guards on top of the usual ones:
+
+- **Human-proposed only.** The proposal scanner can never raise them (`AuthorizationError`); a person has to propose.
+- **Status pre-flight.** Just before writing, the executor reads the order with the applying user's token and refuses
+  unless it is still in the required status. A proposal approved yesterday cannot act on an order that has since moved
+  on; the action ends `failed` (`ConflictError`) and nothing is written.
+- **Enterprise rules still apply.** The enterprise enforces the CCB / release permissions and its own separation of
+  duties (a requester cannot decide their own order), against the *applying* user. Reject is deliberately not offered.
+- **UI:** *Approval and release by proposal* under the selected order (approval needs a reason).
+
+Also fixed: a finished proposal (failed, rejected, expired or executed) could never be proposed again, because
+proposals are de-duplicated by operation hash. A **person** re-proposing now starts a new attempt (its own hash and
+approval); while an attempt is open it just returns it. The scanner stays fully de-duplicated, so it cannot re-raise
+anything a person rejected.
