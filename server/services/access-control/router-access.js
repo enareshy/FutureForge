@@ -1,5 +1,6 @@
 // REST router for access management. Mounted at /api/access and /api/v1/access.
 //
+//   GET    /scope                              the caller's own effective read scope per record type
 //   GET    /object-types                       record types that can be shared
 //   GET    /user-grants?userId=                direct per-user grants
 //   POST   /user-grants                        grant or deny a permission to one user (optionally scoped and time-limited)
@@ -11,12 +12,16 @@
 //
 // Every route is tenant-scoped and guarded by the iam.access.* permission resources (the customer's administrators).
 import { createScopedGuard } from "./guard.js";
+import { effectiveReadScope } from "./engine.js";
 import { createShare, createUserGrant, deleteShare, deleteUserGrant, explain, listObjectTypes, listShares, listUserGrants } from "./admin.js";
 
 export function createAccessRouter({ express, db, authAsync, wrap }) {
   const router = express.Router();
   const scoped = createScopedGuard(db);
   const tenantOf = (req) => req.tenantId ?? null;
+
+  // The caller's own read scope, for consumers that enforce access themselves (the AI platform). No extra permission needed.
+  router.get("/scope", authAsync, wrap(async (req, res) => res.json(await effectiveReadScope(db, req.actor, tenantOf(req)))));
 
   router.get("/object-types", authAsync, scoped("iam.access.shares", null, "read"), wrap(async (_req, res) => res.json({ items: listObjectTypes() })));
 

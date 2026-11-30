@@ -19,7 +19,7 @@ import { HttpError } from "../../validation.js";
 import { effectiveAccessAsync } from "../access.js";
 import { ancestorResourcesAsync, findResourceAsync } from "../catalog.js";
 import { groupsForUserAsync } from "../groups.js";
-import { objectTypeInfo, searchTypeInfo } from "./registry.js";
+import { listObjectTypes, objectTypeInfo, searchTypeInfo } from "./registry.js";
 import { buildOrgIndex, decideRecord, scopeDecision, scopeFromMatches, scopeIsEmpty, shareLevelFor } from "./scope.js";
 
 export const currentActor = () => getRequestValue("actor") || null;
@@ -378,4 +378,46 @@ export async function filterSearchHits(db, rows, { tenantId }) {
     for (const hit of hits) if (!keep.has(hit)) hidden.add(hit);
   }
   return rows.filter((row) => !hidden.has(row));
+}
+
+/**
+ * The caller's effective read scope per protected record type, for consumers that enforce access themselves (the AI
+ * platform): organizations whose records they may read / are denied, plus individually shared / hidden record ids.
+ * `types` lists only record types whose permission the caller holds in some scope or through a share. Id lists are
+ * capped; `truncated` tells the consumer that some shared ids were left out (it must then not widen access).
+ */
+export async function effectiveReadScope(db, actor, tenantId, { cap = 5000 } = {}) {
+  const [index, ctx] = await Promise.all([orgIndex(db, tenantId), subjectContext(db, actor, tenantId)]);
+  const subject = subjectSql(ctx);
+  const now = nowIso();
+  const types = {};
+  for (const info of listObjectTypes()) {
+    const type = info.type;
+    const scope = await resolveScope(db, actor, tenantId, info.resource, "read");
+    const shareRows = await queryAllAsync(
+      db,
+      `SELECT s.object_id, s.effect, s.can_view, s.can_modify, s.can_delete FROM access_record_shares s
+        WHERE s.tenant_id = ? AND s.object_type = ? AND ${validitySql} AND ${subject.sql}`,
+      [Number(tenantId), type, now, now, ...subject.params]
+    );
+    const allow = new Set();
+    const deny = new Set();
+    for (const row of shareRows) {
+      if (row.effect === "deny" && shareCovers(row, "can_view", "deny")) deny.add(Number(row.object_id));
+      else if (row.effect === "allow" && shareCovers(row, "can_view", "allow")) allow.add(Number(row.object_id));
+    }
+    const everywhere = scope.allowAll || (index.size > 0 && scope.allowOrgs.size >= index.size);
+    const holds = scope.allowAll || scope.allowOrgs.size > 0 || allow.size > 0;
+    if (!holds || scope.denyAll) continue;
+    const allowIds = [...allow].filter((id) => !deny.has(id));
+    types[type] = {
+      allow_all: Boolean(everywhere),
+      allow_orgs: everywhere ? [] : [...scope.allowOrgs].map(Number).sort((a, b) => a - b),
+      deny_orgs: [...scope.denyOrgs].map(Number).sort((a, b) => a - b),
+      allow_ids: allowIds.slice(0, cap),
+      deny_ids: [...deny].slice(0, cap),
+      truncated: allowIds.length > cap || deny.size > cap,
+    };
+  }
+  return { user_id: actor.id, tenant_id: Number(tenantId), types };
 }
