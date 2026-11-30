@@ -16,7 +16,7 @@ Anything marked *assumption* was not stated by the product owner and should be c
 | Compliance | Beyond residency and air-gap, certifications will be needed **later**: design so they can be added without re-architecture |
 | Cost | Not finalized. Design so small customers can share a cell and large / regulated ones get a dedicated one |
 | Modules | **One enterprise product containing every solution (PDM, PLM, MES, future).** A customer chooses modules and pays per module |
-| MES | Runs **inside the same cells and deployment**, not integrated from outside |
+| MES | **An integral module of the same product**, built natively inside it and following exactly the rules PDM and PLM follow (tenant, department access, workflow, files, search, AI sync, per-module licensing). Not an external system. Factory structure (factory / area / floor / resource) is its own master-data model; departments inside factories use the same department model as PDM. Machines and manual inputs feed it through Kafka |
 | AI | Claude on Amazon Bedrock with the **India geographic** inference profile (Mumbai <-> Hyderabad only); a local model on-prem; same gateway |
 
 ## 2. Working estimates (assumptions, to be replaced by measurements)
@@ -111,14 +111,22 @@ directions (incident reporting, in-country log retention). Confirm scope with co
 * The existing deployment catalogue (`server/services/deployment/`, editions and feature entitlements) is **per installation**.
   Per-customer module licensing needs a **tenant-level entitlement** (which modules a customer has paid for) enforced in the API,
   the web navigation and the AI tool catalogue, plus usage metering per module for billing. This is new work.
-* Every module honors the same tenant and department access model. MES must adopt it (tenant id on every record, owning
-  department, the access engine) as PDM, BOM, change and quality already do.
-* MES today is a separate set of containers (TimescaleDB, Redis, Redpanda/Kafka, application services) that is not part of this
-  repository. Bringing it inside means: its services become optional subcharts of the same umbrella chart, switched on per cell and
-  per tenant entitlement; its stores move to managed equivalents (TimescaleDB is **not** available on Amazon RDS, so use native
-  PostgreSQL partitioning, or self-managed Timescale in the cell; Kafka/Redpanda becomes the cell's event bus); its data model gets
-  the tenant and owning-department columns; its APIs sit behind the same gateway and identity. **Open input needed: where the MES
-  source lives and who maintains it.**
+* Every module honors the same tenant and department access model, MES included: each MES record has an owning department
+  (the same organization tree as PDM) and follows the same rules for lists, sharing, hiding and the AI side.
+* **MES is built natively as modules of this product.** The existing MES design documents and schemas (`Projects\MOM`, and the
+  MES-Platform implementation) are the **specification**: bounded contexts, data model, events and API design are carried over.
+  Contexts that duplicate platform services are not rebuilt: identity -> platform IAM, workflow -> workflow engine,
+  document -> files, audit -> audit, notification -> notifications, reporting -> reporting, engineering change -> change
+  management, non-conformance and corrective action -> manufacturing quality. MES-specific contexts to build:
+  factory / area / floor / resource master data, planning (work orders), scheduling, production execution with as-built
+  genealogy, inventory, and time-series analytics. Process plans and operations connect to PDM and BOM.
+* **Factory structure is its own model** (factory, area, floor, resource). Departments exist inside factories and use the
+  department model already used for PDM; MES master data and transactions are owned by a department like any other record.
+* **Shop-floor data arrives over Kafka**: machine events and manual operator inputs both publish to the cell's event bus; MES
+  consumes them. On-prem cells carry their own broker. The existing separate MES containers (TimescaleDB, Redis, Redpanda, the
+  NestJS services) are not part of the target deployment; nothing is removed until the product owner decides. The data in the
+  existing `mes_platform` database is test data and is not migrated.
+* TimescaleDB is **not** available on Amazon RDS: use native PostgreSQL partitioning for time series, or Timescale in the cell.
 
 ## 8. Build plan
 
@@ -128,6 +136,7 @@ directions (incident reporting, in-country log retention). Confirm scope with co
 3. Infrastructure-as-code cell module with the `placement` switch (dedicated account / shared account) and the Mumbai / Hyderabad layout.
 4. Tenant resource fairness (limits, queue weights, pool budgets, AI quotas) and per-tenant metrics, then a load test to replace section 2.
 5. Tenant-level module entitlements and usage metering.
-6. MES inside the cell (after its source and ownership are known).
+6. MES modules, in order: licensing framework (step 5), factory / resource master data, process plans and operations (with BOM),
+   work orders and scheduling, production execution, inventory, quality additions, analytics, screens and AI sync.
 7. Offline signed bundle and on-prem installer.
 8. Compliance evidence automation.
