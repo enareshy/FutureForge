@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { assertTestBaseName } from "./db-guard.js";
 
 // PostgreSQL connection configuration.
@@ -7,6 +8,42 @@ import { assertTestBaseName } from "./db-guard.js";
 // variables are used. The schema (namespace) defaults to `public` but can be
 // overridden with HELIX_DB_SCHEMA for multi-tenant single-database installs.
 
+// TLS to the database, in the vocabulary of libpq's sslmode:
+//
+//   disable      no TLS
+//   require      TLS, certificate not checked (what 1, true and yes always meant here)
+//   verify-ca    TLS, certificate must chain to a trusted CA (hostname not checked)
+//   verify-full  TLS, certificate must chain to a trusted CA and match the host name
+//
+// PGSSLROOTCERT names a PEM file with the CA (for example the RDS bundle); without it the system CAs are used. `prefer` and
+// `allow` mean "TLS if possible" in libpq, but the driver cannot fall back to plain text, so they are treated as `require`:
+// a server without TLS needs an explicit `disable`. An unreadable CA file is an error: a verify mode must never silently
+// verify nothing.
+export const SSL_MODES = ["disable", "require", "verify-ca", "verify-full"];
+
+export function sslMode(raw) {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (value === "" || value === "0" || value === "false" || value === "no" || value === "disable") return "disable";
+  if (["1", "true", "yes", "require", "prefer", "allow"].includes(value)) return "require";
+  if (value === "verify-ca" || value === "verify-full") return value;
+  throw new Error(`Unsupported PGSSL / sslmode '${raw}'. Use one of: ${SSL_MODES.join(", ")}`);
+}
+
+export function sslOptions(mode, rootCertPath = "") {
+  if (mode === "disable") return undefined;
+  if (mode === "require") return { rejectUnauthorized: false };
+  const options = { rejectUnauthorized: true };
+  if (rootCertPath) {
+    try {
+      options.ca = readFileSync(rootCertPath, "utf8");
+    } catch (error) {
+      throw new Error(`PGSSLROOTCERT ${rootCertPath} cannot be read (${error.code || error.message})`);
+    }
+  }
+  if (mode === "verify-ca") options.checkServerIdentity = () => undefined;
+  return options;
+}
+
 function discrete(database) {
   return {
     host: process.env.PGHOST || "127.0.0.1",
@@ -14,9 +51,7 @@ function discrete(database) {
     user: process.env.PGUSER || "helix",
     password: process.env.PGPASSWORD || "helix",
     database,
-    ssl: /^(1|true|yes)$/i.test(String(process.env.PGSSL || ""))
-      ? { rejectUnauthorized: false }
-      : undefined,
+    ssl: sslOptions(sslMode(process.env.PGSSL), process.env.PGSSLROOTCERT || ""),
   };
 }
 
@@ -28,7 +63,11 @@ function fromUrl(url, overrideDatabase) {
     user: decodeURIComponent(parsed.username || ""),
     password: decodeURIComponent(parsed.password || ""),
     database: overrideDatabase || parsed.pathname.replace(/^\//, "") || "helix",
-    ssl: parsed.searchParams.get("sslmode") === "disable" ? undefined : { rejectUnauthorized: false },
+    // A URL without sslmode keeps its long-standing behaviour: TLS without certificate checks.
+    ssl: sslOptions(
+      parsed.searchParams.has("sslmode") ? sslMode(parsed.searchParams.get("sslmode")) : "require",
+      parsed.searchParams.get("sslrootcert") || process.env.PGSSLROOTCERT || ""
+    ),
   };
 }
 

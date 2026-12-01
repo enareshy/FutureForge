@@ -132,3 +132,47 @@ patches:
       kind: Secret
       metadata:
         name: helix-secrets
+  # The database certificate is verified against the cell's CA bundle (for the RDS bundle: kubectl create configmap
+  # helix-db-ca --from-file=ca.pem=global-bundle.pem). A missing bundle stops the pods at start, on purpose.
+  - target:
+      kind: ConfigMap
+      name: helix-config
+    patch: |-
+      - op: replace
+        path: /data/PGSSL
+        value: "verify-full"
+      - op: add
+        path: /data/PGSSLROOTCERT
+        value: "/etc/helix/db-ca/ca.pem"
+  - target:
+      kind: Deployment
+      name: helix-api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: helix-db-ca
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/helix/db-ca
+          readOnly: true
+  - target:
+      kind: Deployment
+      name: helix-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: helix-db-ca
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/helix/db-ca
+          readOnly: true

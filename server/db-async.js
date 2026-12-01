@@ -87,6 +87,12 @@ function mapError(err) {
 // then hide every other tenant's rows even if a query forgets its tenant_id filter. Outside a request (jobs, scripts,
 // seeders) the setting is empty and the policies let everything through. Pool clients cache the value they last set, so
 // the common case (same tenant again) costs no extra round trip.
+// Connection poolers in transaction mode (PgBouncer, RDS Proxy) hand a different server connection to every transaction, so a
+// session-level setting cannot carry the tenant: it would be lost or, worse, left on a connection another client then uses.
+// PG_POOLER=transaction makes the tenant wall travel inside each statement's own transaction instead (set_config with the
+// local flag), at the cost of an extra round trip per statement. Session pooling and direct connections do not need it.
+export const transactionPooler = () => /^transaction$/i.test(String(process.env.PG_POOLER || ""));
+
 export const tenantWallEnabled = () => /^(1|true|on|yes)$/i.test(String(process.env.DB_TENANT_RLS || ""));
 const wallTenant = () => {
   const value = getRequestValue("tenant_wall");
@@ -106,6 +112,20 @@ async function execute(db, sql, params) {
     });
   }
   const client = await poolFor(db).connect();
+  if (transactionPooler()) {
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [wallTenant()]);
+      const result = await client.query(sql, params);
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw mapError(err);
+    } finally {
+      client.release();
+    }
+  }
   try {
     const wanted = wallTenant();
     if ((client.__wallTenant ?? "") !== wanted) {
