@@ -26,7 +26,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
 - [ ] **Usage metering per module** (done: request counters and records/storage snapshots in `tenant_module_usage`, usage API; still to do: scheduled snapshots, AI usage, other modules, billing later) (hooks and storage; billing itself comes later).
 - [ ] **Digital thread access rules** (traversal, impact, dependency and paths now follow department and record access for items, BOMs, requirements and their parts; still to do: trace links between generic business objects, saved snapshots and baselines, background jobs, matrices): a link is shown only when the caller can see both ends; traversal, paths,
       impact and matrices respect department access.
-- [ ] **Scaffold and test harness for new modules** (generator from the manifest, standard access test) and a short module-builder guide.
+- [x] **Scaffold and test harness for new modules** (`scripts/new-module.js`, `server/modules/scaffold.js`, `server/tests/module-contract.js`, `docs/MODULE_BUILDER_GUIDE.md`) (generator from the manifest, standard access test) and a short module-builder guide.
 
 ## Phase 2 - packaging and operations
 

@@ -93,7 +93,9 @@ import { createManufacturingQualityRouter } from "./services/manufacturing-quali
 import * as predictiveIntelligence from "./services/predictive-intelligence/index.js";
 import { createPredictiveRouter } from "./services/predictive-intelligence/router-predictive-intelligence.js";
 import * as deployment from "./services/deployment/index.js";
+import { ensureModuleResources } from "./modules/bootstrap.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
+// scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
 import { createTraceabilityRouter } from "./services/traceability/router-traceability.js";
@@ -473,6 +475,11 @@ export function createApp(db) {
     deployment.ensureDeploymentFoundation(db);
   } catch {
     /* Deployment & Edition foundation is idempotent and must never block application boot */
+  }
+  try {
+    ensureModuleResources(db);
+  } catch {
+    /* Module resources are idempotent and must never block application boot */
   }
   // Audit & History Framework: propagate a request/correlation id on every
   // request and capture failed access attempts automatically.
@@ -10722,6 +10729,8 @@ export function createApp(db) {
   // router's own IAM permission checks. Platform administrators are not exempt.
   app.use("/api/bom", ...entitled("bom"), bomRouter);
   app.use("/api/v1/bom", ...entitled("bom"), bomRouter);
+
+  // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────
   const accessRouter = createAccessRouter({ express, db, authAsync, wrap });
