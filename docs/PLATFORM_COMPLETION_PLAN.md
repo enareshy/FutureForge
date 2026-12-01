@@ -37,6 +37,9 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Done: object storage (`FILE_STORAGE_PROVIDER=s3`, S3 and MinIO; the cloud profiles use it) and AI gateway profiles (Bedrock with the pod
       role, self-hosted model servers on-prem; `ai-platform/docs/configuration.md`). Secrets: files and a secrets directory in both runtimes, mounted in the enterprise profiles and synced from AWS Secrets Manager in the cloud ones. Database: TLS modes with certificate verification (the old `PGSSL=require` silently meant no TLS), transaction-pooler support for the tenant wall. Queue: the Postgres-backed queue stays (no broker) and is documented. Still to do: the AI side of the profiles.
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
+      Done: Terraform cell module (`infrastructure/terraform`): database, files and backup buckets with recovery-region copies, keys, secret, workload roles;
+      the cluster and network for `dedicated-account`; `shared-account` takes an existing cluster. fmt and validate run in CI. Still to do: a real `plan` and
+      `apply` in a sandbox account, cluster add-ons, search and event bus, the AI platform database, Bedrock model ARNs.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
       Done: backup, verify, restore and weekly drill tool with encryption, second-site copy and retention (`ops/backup`, CronJobs in the
       profiles, `docs/BACKUP_AND_RECOVERY.md`). Still to do: point-in-time recovery is the database platform's job (RDS; pgBackRest or WAL-G

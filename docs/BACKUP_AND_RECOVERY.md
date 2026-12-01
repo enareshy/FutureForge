@@ -13,9 +13,11 @@ What is backed up, how often, how a restore is done, and how we know it works. T
 | Restore drill | a backup that cannot be restored | `helix_backup.py drill` weekly (CronJob `helix-restore-drill`) | proves the above |
 | Files | the documents and drawings | S3: bucket versioning plus cross-region replication (configured by the cell's infrastructure); local volume on-prem: set `BACKUP_FILES_DIR` to include it in the backup | as above |
 
-The recovery targets (RPO and RTO) are working numbers for the first cells, not commitments: RPO of minutes with point-in-time
-recovery and 24 hours without; RTO of 4 hours for a standard cell, measured by the drill (`restore_seconds` in each report) and
-to be replaced by the load-test results.
+The recovery targets are working numbers, not commitments, and follow `docs/PLATFORM_SIZING_AND_ORCHESTRATION.md`: inside a region,
+RPO of 5 minutes and RTO of 60 minutes (Multi-AZ failover and point-in-time recovery); after the loss of a region, RPO of 24 hours
+(the last daily backup copied to the recovery region) and RTO of about 4 hours (a restore, measured by the drill: `restore_seconds`
+in each report). A warm standby in the recovery region is an optional add-on that shortens the second figure. The numbers are to
+be replaced by the load-test results.
 
 ## What the daily job does
 
@@ -33,12 +35,17 @@ Two runs never overlap. Nothing secret is written to logs, errors or manifests.
 ## Database roles
 
 ```sql
-CREATE ROLE helix_backup LOGIN PASSWORD '...' ;  GRANT pg_read_all_data TO helix_backup;
+CREATE ROLE helix_backup LOGIN PASSWORD '...' BYPASSRLS;  GRANT pg_read_all_data TO helix_backup;
 CREATE ROLE helix_restore LOGIN PASSWORD '...' CREATEDB;
 ```
 
-`helix_backup` can only read; `helix_restore` can only create scratch databases (it owns what it restores, nothing else).
-Put the passwords in the secret as `BACKUP_PGPASSWORD` and `RESTORE_PGPASSWORD`.
+`helix_backup` can only read. It needs `BYPASSRLS`: with the tenant wall on, `pg_dump` refuses a table whose row-level policy could hide
+rows from its role, and a backup must see every customer's rows. `helix_restore` can only create scratch databases (it owns what it
+restores, nothing else). Put the passwords in the secret as `BACKUP_PGPASSWORD` and `RESTORE_PGPASSWORD`. The full script is
+`ops/db/roles.sql`.
+
+The backup tool refuses a `pg_dump` older than the server, and refuses to restore a dump made by a newer `pg_dump` than the target
+server (it would fail halfway on settings the server does not know). Use the client tools of the server's major version.
 
 ## Restoring
 
