@@ -67,3 +67,57 @@ patches:
           limits:
             cpu: "1"
             memory: 2Gi
+  # Files go to object storage (AWS S3), so the shared volume is not needed in the cloud profiles. Credentials come
+  # from the pod's IAM role (IRSA / pod identity); set the role below. Bucket and prefix are per cell.
+  - target:
+      kind: ConfigMap
+      name: helix-config
+    patch: |-
+      - op: replace
+        path: /data/FILE_STORAGE_PROVIDER
+        value: "s3"
+      - op: add
+        path: /data/FILE_STORAGE_BUCKET
+        value: "replace-with-cell-bucket"
+      - op: add
+        path: /data/FILE_STORAGE_PREFIX
+        value: "files"
+      - op: add
+        path: /data/AWS_REGION
+        value: "ap-south-1"
+      - op: add
+        path: /data/FILE_STORAGE_S3_SSE
+        value: "aws:kms"
+  - target:
+      kind: ServiceAccount
+      name: helix
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/replace-with-cell-files-role"
+  - target:
+      kind: PersistentVolumeClaim
+      name: helix-files
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: helix-files
+  - target:
+      kind: Deployment
+      name: helix-api
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/volumes/1
+      - op: remove
+        path: /spec/template/spec/containers/0/volumeMounts/1
+  - target:
+      kind: Deployment
+      name: helix-worker
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/volumes/1
+      - op: remove
+        path: /spec/template/spec/containers/0/volumeMounts/1
