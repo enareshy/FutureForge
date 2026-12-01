@@ -10,6 +10,9 @@ data:
   # One process per pod: scale with replicas (see docs/PLATFORM_SIZING_AND_ORCHESTRATION.md).
   HELIX_WEB_CONCURRENCY: "1"
   HELIX_TRUST_PROXY: "1"
+  # Per-IP backstop in front of the API. Users of one customer share an office address, so the default of 300 a minute
+  # (5 a second) would refuse a site of 150 people (about 30 a second). Per-tenant fairness is the real control.
+  HELIX_API_RATE_PER_IP_PER_MINUTE: "6000"
   # Database. Host, user and sizing are set per profile; the password comes from the secret.
   PGHOST: "helix-postgres"
   PGPORT: "5432"

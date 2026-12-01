@@ -26,6 +26,7 @@ COPY package.json ./
 COPY server ./server
 COPY scripts ./scripts
 COPY control-plane ./control-plane
+COPY ops/loadtest ./ops/loadtest
 # Runs as the unprivileged "node" user (uid 1000).
 USER node
 EXPOSE 3001

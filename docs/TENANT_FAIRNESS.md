@@ -10,6 +10,7 @@ by the replicas. The figures are working defaults to be replaced by the load-tes
 
 | Resource | Limit | Set with | Default |
 |---|---|---|---|
+| Per-IP backstop (before sign-in) | requests per minute per client address, all routes | `HELIX_API_RATE_PER_IP_PER_MINUTE` | 300 a minute (kept for a single install); the cluster profiles set 6000, because users of one customer share an office address (found by the load test) |
 | API requests | token bucket per tenant: refill per minute, burst | `HELIX_TENANT_RATE_PER_MINUTE`, `HELIX_TENANT_BURST` | 3000 a minute, burst a tenth of the rate (at least 50); `0` turns the rate limit off |
 | Requests running at once (also the tenant's share of the database connections: one request holds at most one) | cap per tenant | `HELIX_TENANT_MAX_INFLIGHT` | 64; `0` turns it off |
 | Per-tenant overrides of the three figures above | JSON by tenant id | `HELIX_TENANT_LIMITS='{"12":{"ratePerMinute":600,"burst":100,"maxInFlight":10}}'` | none |

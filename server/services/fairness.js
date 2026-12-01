@@ -33,6 +33,17 @@ function refusal(message, code, retryAfterSeconds) {
   return err;
 }
 
+/**
+ * The blunt per-IP backstop in front of the whole API (before sign-in). Many users share one address behind a customer's
+ * office NAT or a gateway, so the cluster profiles raise it; the per-tenant limits above are the real fairness control.
+ * HELIX_API_RATE_PER_IP_PER_MINUTE: a positive whole number; anything else keeps the default of 300.
+ */
+export const DEFAULT_IP_LIMIT_PER_MINUTE = 300;
+export function readIpLimit(env = process.env) {
+  const n = Number(env.HELIX_API_RATE_PER_IP_PER_MINUTE);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_IP_LIMIT_PER_MINUTE;
+}
+
 export function readLimits(env = process.env) {
   const ratePerMinute = whole(env.HELIX_TENANT_RATE_PER_MINUTE, DEFAULT_RATE);
   const burst = whole(env.HELIX_TENANT_BURST, Math.max(50, Math.floor(ratePerMinute / 10)));
@@ -175,4 +186,8 @@ export function admitRequest(fairness, req, res) {
   };
   res.once("finish", finish);
   res.once("close", finish);
+  // Under overload a client can give up while its request is still queued: by the time the request is admitted the
+  // response is already closed and neither event will fire again, so the slot would stay taken for ever (found by the
+  // load test: a tenant stuck on "too many requests running at once" with nothing running).
+  if (res.destroyed || res.writableEnded || res.closed) finish();
 }

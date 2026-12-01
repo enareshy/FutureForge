@@ -29,7 +29,7 @@ import * as sessions from "./services/sessions.js";
 import * as providers from "./services/providers.js";
 import * as mfa from "./services/mfa.js";
 import * as tenants from "./services/tenants.js";
-import { admitRequest, createFairness } from "./services/fairness.js";
+import { admitRequest, createFairness, readIpLimit } from "./services/fairness.js";
 import { createMetrics, metricsAuth } from "./services/metrics.js";
 import * as config from "./services/config.js";
 import * as onboarding from "./services/onboarding.js";
@@ -330,7 +330,7 @@ export function createApp(db) {
   // every route, which nothing previously covered.
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 300,
+    limit: readIpLimit(),
     standardHeaders: true,
     legacyHeaders: false,
     // A JSON body (not plain text) so clients can show a proper message; the
