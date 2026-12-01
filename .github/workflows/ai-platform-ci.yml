@@ -353,6 +353,10 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: postgres
       PGDATABASE: postgres
+      # The runner may carry newer client tools; a dump from a newer pg_dump cannot be restored on the 16 server.
+      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
+      PSQL_BIN: /usr/lib/postgresql/16/bin/psql
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

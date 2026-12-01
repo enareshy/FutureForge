@@ -368,6 +368,22 @@ def psql_scalar(cfg: Config, sql: str, *, database: str | None = None) -> str:
     return result.stdout.decode("utf-8", "replace").strip()
 
 
+def major_version(text: str) -> int | None:
+    """16 from '16.4', 'pg_dump (PostgreSQL) 16.4 (Debian 16.4-1)' or '160004' (server_version_num); None when there is no number."""
+    found = re.search(r"[0-9]+", text.replace("(PostgreSQL)", " ").split("(")[0])
+    if found is None:
+        return None
+    value = int(found.group(0))
+    return value // 10000 if value >= 100000 else value
+
+
+def tool_major(cfg: Config, binary: str) -> int | None:
+    try:
+        return major_version(run([binary, "--version"], env=pg_env(), what=f"{binary} version").stdout.decode("utf-8", "replace"))
+    except BackupError:
+        return None
+
+
 def table_counts(cfg: Config, database: str | None = None) -> dict[str, int]:
     schema = cfg.schema or "public"
     counts: dict[str, int] = {}
@@ -465,6 +481,9 @@ def create_backup(cfg: Config, *, now: datetime | None = None) -> dict[str, Any]
             run(dump_command(cfg), env=pg_env(), stdout=handle, what="database dump")
         counts = table_counts(cfg)
         server_version = psql_scalar(cfg, "SHOW server_version")
+        dump_major = tool_major(cfg, cfg.pg_dump)
+        if dump_major is not None and major_version(server_version) is not None and dump_major < major_version(server_version):
+            raise BackupError(f"pg_dump {dump_major} is older than the server ({server_version}); use the client tools of the server's version")
         latest_migration = ""
         if "schema_migrations" in counts:
             latest_migration = psql_scalar(cfg, f'SELECT name FROM "{cfg.schema or "public"}".schema_migrations ORDER BY id DESC LIMIT 1')
@@ -488,6 +507,7 @@ def create_backup(cfg: Config, *, now: datetime | None = None) -> dict[str, Any]
             "database": cfg.database,
             "schema": cfg.schema or "public",
             "server_version": server_version,
+            "pg_dump_major": dump_major,
             "latest_migration": latest_migration,
             "encrypted": bool(cfg.passphrase),
             "table_counts": counts,
@@ -593,6 +613,11 @@ def restore(cfg: Config, destination: Destination, run_id: str | None, target_db
     run_id = resolve_run(destination, run_id)
     manifest = load_manifest(destination, run_id)
     started = time.monotonic()
+    # A dump made by a newer pg_dump than the target server cannot be restored (it uses settings the server does not know).
+    dump_major = manifest.get("pg_dump_major")
+    target_major = major_version(psql_scalar(cfg, "SHOW server_version", database="postgres"))
+    if dump_major and target_major and dump_major > target_major:
+        raise BackupError(f"{run_id} was dumped with pg_dump {dump_major}, which a PostgreSQL {target_major} server cannot restore; use the PostgreSQL {dump_major} server or take backups with pg_dump {target_major}")
     exists = psql_scalar(cfg, f"SELECT 1 FROM pg_database WHERE datname = '{target_db}'", database="postgres")
     if exists:
         raise BackupError(f"database {target_db} already exists; restore never overwrites")

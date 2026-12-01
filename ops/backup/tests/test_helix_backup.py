@@ -29,7 +29,9 @@ def fake_run(files: dict[str, bytes] | None = None):
             stderr = b""
 
         result = Result()
-        if cmd[0].endswith("pg_dump") or cmd[0] == "pg_dump":
+        if "--version" in cmd:
+            result.stdout = b"pg_dump (PostgreSQL) 16.4 (Debian 16.4-1)"
+        elif cmd[0].endswith("pg_dump") or cmd[0] == "pg_dump":
             stdout.write(b"PGDMP-fake-dump-" + os.urandom(16))
             result.stdout = b""
         elif "pg_restore" in cmd[0] and "--list" in cmd:
@@ -362,3 +364,37 @@ def test_the_applications_tls_setting_is_understood_by_libpq(monkeypatch) -> Non
         assert hb.pg_env()["PGSSLMODE"] == expected
     monkeypatch.setenv("PGSSLMODE", "verify-ca")
     assert hb.pg_env()["PGSSLMODE"] == "verify-ca", "an explicit libpq setting is not overridden"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("pg_dump (PostgreSQL) 16.4 (Debian 16.4-1.pgdg120+2)", 16),
+        ("pg_dump (PostgreSQL) 18.1", 18),
+        ("16.4 (Debian 16.4-1.pgdg120+2)", 16),
+        ("17devel", 17),
+        ("160004", 16),
+        ("9.6.24", 9),
+        ("", None),
+        ("pg_dump", None),
+    ],
+)
+def test_major_version(text: str, expected) -> None:
+    assert hb.major_version(text) == expected
+
+
+def test_backup_refuses_a_pg_dump_older_than_the_server(tmp_path: Path, patched, monkeypatch) -> None:
+    monkeypatch.setattr(hb, "tool_major", lambda cfg, binary: 15)
+    monkeypatch.setattr(hb, "psql_scalar", lambda cfg, sql, *, database=None: "16.4")
+    with pytest.raises(hb.BackupError, match="older than the server"):
+        hb.create_backup(make_cfg(tmp_path))
+
+
+def test_restore_refuses_a_dump_from_a_newer_pg_dump_than_the_target_server(tmp_path: Path, patched, monkeypatch) -> None:
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setattr(hb, "tool_major", lambda cfg, binary: 18)
+    manifest = hb.create_backup(cfg)
+    assert manifest["pg_dump_major"] == 18
+    monkeypatch.setattr(hb, "psql_scalar", lambda cfg, sql, *, database=None: "16.4")
+    with pytest.raises(hb.BackupError, match="cannot restore"):
+        hb.restore(cfg, hb.LocalDestination(cfg.destination), manifest["run_id"], "scratch_db", "scratch_db")
