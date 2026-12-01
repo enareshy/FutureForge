@@ -38,6 +38,9 @@ Why first: every later module needs it, and it removes the one partial that bloc
       role, self-hosted model servers on-prem; `ai-platform/docs/configuration.md`). Secrets: files and a secrets directory in both runtimes, mounted in the enterprise profiles and synced from AWS Secrets Manager in the cloud ones. Database: TLS modes with certificate verification (the old `PGSSL=require` silently meant no TLS), transaction-pooler support for the tenant wall. Queue: the Postgres-backed queue stays (no broker) and is documented. Still to do: the AI side of the profiles.
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
+      Done: backup, verify, restore and weekly drill tool with encryption, second-site copy and retention (`ops/backup`, CronJobs in the
+      profiles, `docs/BACKUP_AND_RECOVERY.md`). Still to do: point-in-time recovery is the database platform's job (RDS; pgBackRest or WAL-G
+      on-prem): provisioning belongs to the cell infrastructure item; alerting on a failed drill belongs to monitoring.
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.
 - [ ] Monitoring and alerting stack for the enterprise side (partial today: in-app only); autoscaling.
 - [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.

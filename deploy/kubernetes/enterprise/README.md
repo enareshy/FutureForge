@@ -59,6 +59,13 @@ Before a real apply:
 - **Pool size.** `PG_POOL_MAX` per pod; the database's connection limit must cover pods times that (the sizing document
   has the budget).
 
+## Backups
+
+A daily backup and a weekly restore drill run as CronJobs (`base/backup.yaml`, tool in `ops/backup`). The cloud profiles store to
+S3 and copy to a second region; `onprem` stores on a volume and can copy to a second site. They need two database roles, the
+keys `BACKUP_PGPASSWORD`, `RESTORE_PGPASSWORD` and `BACKUP_ENCRYPTION_PASSPHRASE` in `helix-secrets`, and the bucket names.
+See `docs/BACKUP_AND_RECOVERY.md`.
+
 ## Job queue
 
 Jobs are a durable queue in the same database: workers claim with a guarded update, so any number of workers can run, and a

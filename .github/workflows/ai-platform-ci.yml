@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "ops/**"
       - "ai-platform/**"
       - "server/**"
       - "web/**"
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/ai-platform-ci.yml"
   pull_request:
     paths:
+      - "ops/**"
       - "ai-platform/**"
       - "server/**"
       - "web/**"
@@ -329,6 +331,49 @@ jobs:
             echo "::endgroup::"
           done
 
+  backup-tool:
+    name: backup tool (lint + tests + real database)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      HELIX_BACKUP_IT: "1"
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      # The runner may carry newer client tools; a dump from a newer pg_dump cannot be restored on the 16 server.
+      PG_DUMP_BIN: /usr/lib/postgresql/16/bin/pg_dump
+      PG_RESTORE_BIN: /usr/lib/postgresql/16/bin/pg_restore
+      PSQL_BIN: /usr/lib/postgresql/16/bin/psql
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: PostgreSQL 16 client tools and gpg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
+      - run: python -m pip install pytest boto3 ruff
+      - name: Lint
+        run: ruff check ops/backup
+      - name: Tests (unit, and backup / verify / drill against the PostgreSQL service)
+        run: python -m pytest ops/backup/tests -q
+
   images:
     name: images (build + scan + SBOM)
     runs-on: ubuntu-latest
@@ -374,6 +419,14 @@ jobs:
           push: false
           load: true
           tags: futureforge/enterprise-web:${{ github.sha }}
+      - name: Build enterprise backup image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ops/backup/Dockerfile
+          push: false
+          load: true
+          tags: futureforge/enterprise-backup:${{ github.sha }}
       - name: Validate Compose configuration
         working-directory: ai-platform
         run: docker compose -f compose.yaml config -q
