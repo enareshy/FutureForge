@@ -1,0 +1,13 @@
+# Shared file store. API pods and workers both read and write it, so it needs a ReadWriteMany class (EFS, NFS, ...).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: helix-files
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 100Gi

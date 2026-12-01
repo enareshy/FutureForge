@@ -1,0 +1,73 @@
+# Background job worker: the same image as the API with the worker command. It has no HTTP port; it claims jobs from
+# the database, so replicas can be added or removed freely (leases expire and are reclaimed).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helix-worker
+  labels:
+    app.kubernetes.io/name: helix-worker
+    app.kubernetes.io/part-of: futureforge
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: helix-worker
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: helix-worker
+        app.kubernetes.io/part-of: futureforge
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: helix
+      automountServiceAccountToken: false
+      # JOB_WORKER_DRAIN_MS (30 s) is the graceful shutdown budget.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: futureforge/enterprise-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["node", "scripts/job-worker.js"]
+          envFrom:
+            - configMapRef:
+                name: helix-config
+            - secretRef:
+                name: helix-secrets
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: files
+              mountPath: /data/files
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: files
+          persistentVolumeClaim:
+            claimName: helix-files

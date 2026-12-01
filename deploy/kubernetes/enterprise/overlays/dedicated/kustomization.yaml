@@ -1,0 +1,51 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Profile "dedicated": one customer in its own namespace (and, with the placement switch, its own cloud account).
+# Copy this directory per customer, change the namespace, the ingress host and the counts below. Starting point for a
+# mid-size customer: 4 API pods, 2 workers; a large customer starts near 12 API pods (see the sizing document) and is
+# right-sized after a load test.
+namespace: helix-customer
+
+resources:
+  - ../../base
+
+replicas:
+  - name: helix-api
+    count: 4
+  - name: helix-worker
+    count: 2
+  - name: helix-web
+    count: 2
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: helix-config
+    patch: |-
+      - op: replace
+        path: /data/DB_TENANT_RLS
+        value: "on"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: helix-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 4
+      - op: replace
+        path: /spec/maxReplicas
+        value: 16
+  - target:
+      kind: Deployment
+      name: helix-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi

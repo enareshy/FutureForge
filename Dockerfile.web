@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1.7
+#
+# Enterprise console image: the React bundle served by unprivileged nginx, which also routes API traffic
+# (/api/v1/ai/ to the AI API, everything else under /api/ to the enterprise API).
+#
+#   docker build -f Dockerfile.web -t futureforge/enterprise-web:0.1.0 .
+
+ARG NODE_IMAGE=node:22.22.0-bookworm-slim
+ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.27-alpine
+
+FROM ${NODE_IMAGE} AS builder
+WORKDIR /app
+COPY package.json package-lock.json vite.config.js ./
+RUN npm ci
+COPY web ./web
+RUN npx vite build
+
+FROM ${NGINX_IMAGE} AS runtime
+# Upstreams are injected at start so one image serves every environment. Only these two are substituted.
+ENV API_UPSTREAM=http://helix-api:3001 \
+    AI_API_UPSTREAM=http://ai-api.enterprise-ai.svc.cluster.local:8000 \
+    NGINX_ENVSUBST_FILTER=^(API_UPSTREAM|AI_API_UPSTREAM)$
+COPY deploy/nginx/web.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=builder /app/web/dist /usr/share/nginx/html
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+CMD ["nginx", "-g", "daemon off;"]
