@@ -1,0 +1,24 @@
+# OPTIONAL. Scales the background workers on the queue instead of on CPU, using KEDA (https://keda.sh) and the cell's Prometheus.
+# Not part of the profiles: it needs the KEDA operator, which is a cluster add-on. Apply it per cell after setting the namespace
+# and the Prometheus address. Workers are I/O-bound, so CPU is a poor signal; waiting jobs are the one that matters.
+#
+#   scale up when jobs have been runnable for more than a minute and nobody picks them up,
+#   scale down slowly (workers finish their job first: terminationGracePeriodSeconds on the worker).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: helix-worker
+  namespace: helix-shared
+spec:
+  scaleTargetRef:
+    name: helix-worker
+  minReplicaCount: 4
+  maxReplicaCount: 16
+  cooldownPeriod: 600
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc:9090
+        # Runnable jobs waiting, over all queues, as seen by any pod.
+        query: sum(max by (queue, status) (helix_jobs{status=~"queued|retrying|scheduled"}))
+        threshold: "20"   # one extra worker per 20 waiting jobs

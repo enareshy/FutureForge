@@ -50,6 +50,10 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Still to do: AI token/cost quotas per tenant, per-route limits, cell-wide totals and the alert on a tenant refused for long (monitoring item);
       the figures are working defaults until the load test.
 - [ ] Monitoring and alerting stack for the enterprise side (partial today: in-app only); autoscaling.
+      Done (`docs/MONITORING.md`): token-protected `/metrics` on the API (requests, latency, pool, queue depth and age, workers, per-tenant counters),
+      scrape job, 14 alert rules with `promtool` unit tests in CI (API, tenants, jobs, backups and restore drills, capacity), network policy, optional queue-based
+      worker scaling (KEDA example). Still to do: dashboards and log pipeline, worker-process metrics, a live-cluster run and tuning with the load test,
+      cluster autoscaler / add-ons.
 - [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.
 - [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.
 

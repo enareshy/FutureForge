@@ -1,0 +1,100 @@
+# promtool test rules enterprise-alerts.test.yml   (run from this directory)
+rule_files:
+  - enterprise-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'helix_http_requests_total{module="bom",method="GET",status="5xx"}'
+        values: "0+10x30"
+      - series: 'helix_http_requests_total{module="bom",method="GET",status="2xx"}'
+        values: "0+30x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HelixApiErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "More than 5% of API requests fail with a server error"
+              description: "25% of requests over the last 5 minutes ended in 5xx."
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_http_requests_total{module="bom",method="GET",status="2xx"}'
+        values: "0+30x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HelixApiErrorRate
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_job_workers_alive{pod="helix-api-1"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HelixNoJobWorkers
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No background worker is alive"
+              description: "No job worker has sent a heartbeat for 5 minutes; queued jobs, deliveries and imports are not running."
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_jobs_oldest_waiting_seconds{queue="IMPORT",pod="a"}'
+        values: "1200x20"
+      - series: 'helix_jobs_oldest_waiting_seconds{queue="DEFAULT",pod="a"}'
+        values: "10x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HelixJobBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, queue: IMPORT }
+            exp_annotations:
+              summary: "Queue IMPORT has a job waiting more than 15 minutes"
+              description: "The oldest runnable job in IMPORT has waited 20m 0s: not enough workers, or a stuck handler."
+
+  - interval: 1h
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="helix-backup"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: HelixBackupStale
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No successful database backup in the last 26 hours"
+              description: "The daily helix-backup job has not succeeded (failed, not scheduled, or kube-state-metrics is missing). See docs/BACKUP_AND_RECOVERY.md."
+
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{job_name="helix-restore-drill-2900000",namespace="helix-shared"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HelixRestoreDrillFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: HelixRestoreDrillFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, job_name: helix-restore-drill-2900000, namespace: helix-shared }
+            exp_annotations:
+              summary: "The weekly restore drill failed"
+              description: "A backup could not be restored or its row counts differ (helix-restore-drill-2900000). Treat the backups as unproven until a drill passes."
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_tenant_requests_throttled_rate_total{tenant_id="12"}'
+        values: "0+120x60"
+      - series: 'helix_tenant_requests_throttled_rate_total{tenant_id="13"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: HelixTenantThrottled
+        exp_alerts:
+          - exp_labels: { severity: warning, tenant_id: "12" }
+            exp_annotations:
+              summary: "Tenant 12 has been refused requests for 30 minutes"
+              description: "The tenant keeps hitting its request limit (docs/TENANT_FAIRNESS.md): a runaway integration, or a limit that is too low for this customer."

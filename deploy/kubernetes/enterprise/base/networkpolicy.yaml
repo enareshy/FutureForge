@@ -56,3 +56,27 @@ spec:
       ports:
         - port: 3001
           protocol: TCP
+---
+# Prometheus scrapes /metrics on the API from a monitoring namespace (the AI platform's stack uses "observability").
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-to-api
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: helix-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [monitoring, observability]
+      ports:
+        - port: 3001
+          protocol: TCP
