@@ -128,3 +128,21 @@ async def test_provider_failures_are_normalized_and_do_not_leak_secrets() -> Non
 async def test_health_reports_available_with_injected_client() -> None:
     provider = LiteLLMProvider("openai", client=FakeLiteLLM())
     assert await provider.health() is True
+
+
+async def test_extra_params_reach_the_client_and_no_key_is_sent_for_ambient_auth() -> None:
+    fake = FakeLiteLLM()
+    provider = LiteLLMProvider(
+        "bedrock", extra_params={"aws_region_name": "ap-south-1"}, client=fake
+    )
+    spec = ModelSpec(
+        code="bedrock/apac.anthropic.model",
+        provider_code="bedrock",
+        capability=ModelCapability(kind=ProviderKind.llm),
+    )
+    request = ChatRequest(messages=(Message(Role.user, "hi"),), model=spec.code)
+    await provider.generate(spec, request)
+    params = fake.calls[-1][1]
+    assert params["aws_region_name"] == "ap-south-1"
+    assert "api_key" not in params
+    assert "base_url" not in params

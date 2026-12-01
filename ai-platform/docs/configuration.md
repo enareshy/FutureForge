@@ -72,7 +72,24 @@ guard for stopping after 0018 so roles can be provisioned before 0019.
 | `LLM_PROVIDER` | `mock` | `mock` when no credentials are present |
 | `LLM_API_KEY` | empty | secret, never sent to the browser |
 | `LLM_BASE_URL` / `LLM_CHAT_MODEL` / `LLM_EMBEDDING_MODEL` | empty | provider config |
+| `LLM_AWS_REGION` | empty | region for `LLM_PROVIDER=bedrock` (falls back to `AWS_REGION`) |
 | `LLM_EMBEDDING_DIMENSIONS` | `1536` | must match the embedding model and the vector column |
+
+#### Gateway profiles
+
+The same image runs against any of these; only configuration changes. Model names are LiteLLM names, so they carry the
+provider prefix (`bedrock/...`, `hosted_vllm/...`, `ollama/...`).
+
+| Profile | `LLM_PROVIDER` | Needed in deployed environments | Credentials |
+|---|---|---|---|
+| Cloud, Claude on Bedrock | `bedrock` | `LLM_AWS_REGION` (or `AWS_REGION`), `LLM_CHAT_MODEL` | the pod's IAM role (IRSA); no API key |
+| On-prem / air-gapped | `hosted_vllm`, `ollama`, `vllm`, `lm_studio` | `LLM_BASE_URL`, models | none; the model server runs beside the platform |
+| Hosted API | `openai`, `azure`, ... | `LLM_API_KEY` or `LLM_BASE_URL` | secret |
+| Development | `mock` | nothing | none (refused in deployed environments) |
+
+Deployed environments (`AI_ENV` production or staging) refuse to start when the profile's requirements are missing. The
+embedding model uses the same provider as the chat model. Which Bedrock model ids and inference profile to use in India
+is a value to confirm with AWS before the first deployment; nothing in the code assumes one.
 
 ### Search
 | Variable | Default | Description |
