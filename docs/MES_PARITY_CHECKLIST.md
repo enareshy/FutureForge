@@ -1,0 +1,85 @@
+# MES parity checklist
+
+Gate for retiring the old MES (`Projects\MOM`, `mes_platform`, `mes-*` containers). Nothing is removed until every row is
+**Done**, a person has signed off, and the exact scope to delete has been listed and approved.
+
+Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-037 are "not confirmed in scope" in the spec).
+
+**Status** (checked against the enterprise code on 2026-12-01; *Covered* means a module exists, not that it passes the MES acceptance criteria):
+
+- **Covered** - an enterprise module already does this; parity test still to be written.
+- **Partial** - part exists; the gap is named.
+- **Missing** - nothing yet; the phase that builds it is named.
+
+**Done** is ticked only when the parity test exists and passes in CI. No row is ticked yet.
+
+## Platform and PLM foundation
+
+| FR | Requirement | Status | Enterprise feature that replaces it | Gap / next step | Parity test | Done |
+|---|---|---|---|---|---|---|
+| 001 | Item / entity classification | Covered | classification (`services/classification`, `cla_*`) | Check "Has Expiration" rule is expressible for MES materials | Classify an item, inherit attributes, expiry flag | [ ] |
+| 002 | Attribute and revision rules | Covered | metadata attributes, numbering, versioning | Confirm revision-rule configuration matches spec | Configure rule, create revision, rule enforced | [ ] |
+| 003 | Configurable workflow designer | Covered | workflow engine (`workflow_*`) | none known | Design a workflow, run an instance | [ ] |
+| 004 | ECR/ECN workflow incl. Fast Track | Covered | change management (`change_requests/orders/notices`) | Fast Track path to be verified against the spec's 11 steps | Full ECR to close; Fast Track skips review | [ ] |
+| 005 | User accounts | Covered | users, authentication, MFA, SSO | none | Create user, log in | [ ] |
+| 006 | Role and group access control | Covered | roles, groups, access management | none | Role denies/permits per module | [ ] |
+| 007 | Project (work order) header | Partial | requirement-manufacturing, job management | Work order is a production concept: built with MES core | Create project header, status follows workflow | [ ] |
+| 008 | Project documents | Covered | content/file management, folders | Link documents to a work order once it exists | Attach drawing to project, version it | [ ] |
+| 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
+| 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
+| 011 | BOM line CRUD and controls | Covered | BOM lines, substitutes | Role limit on delete to be confirmed | Add, edit, delete line as allowed role | [ ] |
+| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built comes from production genealogy (FR-034) | Compare as-built to design, raise NC | [ ] |
+
+## Planning and master data (MES core, Phase 3)
+
+| FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
+|---|---|---|---|---|---|---|
+| 013 | Process plan (BOP) | Partial | BOP referenced by manufacturing quality and traceability | No editable process plan object | Create plan with operations from mBOM | [ ] |
+| 014 | Operation routing and resources | Missing | - | Phase 3 | Route with resources feeds scheduling | [ ] |
+| 015 | Digital work instruction delivery | Partial | content management, numbering | Per-operation delivery and step check-off missing (Phase 4) | Operator opens WI, completes steps | [ ] |
+| 016 | Resource master data | Missing | - | Phase 3 | Create machine/tool/operator resource | [ ] |
+| 017 | Resource availability and booking | Missing | - | Phase 3 | Booking conflicts rejected | [ ] |
+| 018 | Factory hierarchy and 3D layout | Missing | - | Phase 3 (hierarchy); layout view later | Build site/area/line/machine tree | [ ] |
+| 024 | Shift-based capacity planning | Missing | - | Phase 3 | Capacity per shift per resource | [ ] |
+| 025 | Interactive scheduling (Gantt) | Missing | - | Phase 3 | Move job, verify, no double-booking | [ ] |
+| 026 | Daily dispatch list | Missing | - | Phase 3; spec says to confirm if Orders = dispatch list | Dispatch list follows schedule | [ ] |
+| 027 | Job readiness and assignment | Partial | background jobs are not production jobs; readiness checks exist in manufacturing quality | Operator/machine/tool/material check is new (Phase 3-4) | Job blocked until all four ready | [ ] |
+
+## Execution, inventory and quality (MES execution, Phase 4)
+
+| FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
+|---|---|---|---|---|---|---|
+| 020 | Inventory by product/BOM | Missing | - | Phase 4 | Required vs on-hand rolls up from mBOM | [ ] |
+| 021 | Material request workflow | Missing | workflow engine can carry it | Phase 4 | Request, approve, issue updates issued qty | [ ] |
+| 022 | Material returns | Missing | - | Phase 4 | Return reverses issue | [ ] |
+| 023 | Barcode/RFID warehouse | Missing | - | Phase 4 | Scan matches transaction; expired flagged | [ ] |
+| 028 | Job start/stop and time capture | Missing | - | Phase 4 | Start, stop, quantities roll up to WIP | [ ] |
+| 029 | Operator utilization | Missing | - | Phase 4 | Utilization from time capture | [ ] |
+| 030 | Dimensional inspection data | Partial | `quality_inspections`, inspection lifecycle | Dimensional measurement capture to confirm | Record measurements against characteristics | [ ] |
+| 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
+| 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
+| 033 | Non-conformance and CAPA link | Partial | manufacturing-quality `quality.js` (non-conformance) | Disposition fields and CAPA linkage to confirm | Raise NC, assign, disposition, close | [ ] |
+| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Genealogy of issued lots missing (Phase 4) | Trace unit to lots and operations | [ ] |
+
+## Reporting and out-of-scope-for-now
+
+| FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
+|---|---|---|---|---|---|---|
+| 019 | Factory-level KPI snapshot | Partial | reporting KPIs/dashboards | MES KPIs need MES data (Phase 4) | KPI snapshot matches source | [ ] |
+| 035 | Operational dashboard and analytics | Partial | reporting dashboards, observability | As above | Dashboard shows MES KPIs | [ ] |
+| 036 | Vendor approval and purchase agreements | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
+| 037 | Service request, as-maintained BOM | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
+
+## Totals (before any parity test)
+
+- Covered: 10 (FR-001 to 006, 008 to 011)
+- Partial: 11 (FR-007, 012, 013, 015, 019, 027, 030 to 033, 035)
+- Missing: 16 (FR-014, 016 to 018, 020 to 026, 028, 029, 034, 036, 037)
+
+## How a row becomes Done
+
+1. The parity test is written against the enterprise module and passes in CI.
+2. The row's gap is closed or recorded as an accepted difference.
+3. The row is ticked here in the same PR.
+
+Open: FR-026 (is Orders the dispatch list?), FR-036 and FR-037 (in scope or not), and whether the 3D layout in FR-018 is required for parity.
