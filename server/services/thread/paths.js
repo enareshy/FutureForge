@@ -184,9 +184,16 @@ async function neighborEdgesAsync(db, tenantId, refs, context) {
   return output;
 }
 
-async function authoredAsync(ref, authorizer) {
+// A node on a path is checked as the node it is (record-level for protected records), once per path search.
+async function authoredAsync(ref, authorizer, scope = null) {
   const parsed = parseNodeRefValue(ref);
-  return (await authorizer.allowsTypeAsync(parsed.objectType, null)) ? true : false;
+  if (!scope) return (await authorizer.allowsTypeAsync(parsed.objectType, null)) ? true : false;
+  if (scope.cache.has(ref)) return scope.cache.get(ref);
+  const resolved = await resolveRefsAsync(scope.db, scope.tenant, [parsed], scope.context);
+  const node = resolved.nodes.get(ref);
+  const allowed = node ? await authorizer.allowsNodeAsync(node) : false;
+  scope.cache.set(ref, allowed);
+  return allowed;
 }
 
 export async function findPathsAsync(db, tenantId, options = {}, actor = null) {
@@ -229,6 +236,7 @@ export async function findPathsAsync(db, tenantId, options = {}, actor = null) {
   if (!(await authorizer.allowsNodeAsync(sourceNode)) || !(await authorizer.allowsNodeAsync(targetNode))) throw nodeNotFound({ ref: sourceKey, reason: "security" });
 
   // Breadth-first shortest path with parent tracking.
+  const pathScope = { db, tenant, context, cache: new Map([[sourceKey, true], [targetKey, true]]) };
   const parent = new Map([[sourceKey, null]]);
   const edgeTo = new Map();
   let frontier = [sourceKey];
@@ -245,7 +253,7 @@ export async function findPathsAsync(db, tenantId, options = {}, actor = null) {
         if (move.direction === "OUT" && direction === "UPSTREAM") continue;
         if (move.direction === "IN" && direction === "DOWNSTREAM") continue;
         if (parent.has(move.next)) continue;
-        const resolved = await authoredAsync(move.next, authorizer);
+        const resolved = await authoredAsync(move.next, authorizer, pathScope);
         if (resolved === false) continue;
         parent.set(move.next, current);
         edgeTo.set(move.next, { edge, direction: move.direction });
@@ -296,7 +304,7 @@ export async function findPathsAsync(db, tenantId, options = {}, actor = null) {
         if (!move || nodePath.includes(move.next)) continue;
         if (move.direction === "OUT" && direction === "UPSTREAM") continue;
         if (move.direction === "IN" && direction === "DOWNSTREAM") continue;
-        if ((await authoredAsync(move.next, authorizer)) === false) continue;
+        if ((await authoredAsync(move.next, authorizer, pathScope)) === false) continue;
         nodePath.push(move.next);
         edgePath.push({ ...edge, traversal_direction: move.direction });
         await walk(move.next, nodePath, edgePath);
