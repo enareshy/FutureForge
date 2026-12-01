@@ -75,6 +75,14 @@ guard for stopping after 0018 so roles can be provisioned before 0019.
 | `LLM_AWS_REGION` | empty | region for `LLM_PROVIDER=bedrock` (falls back to `AWS_REGION`) |
 | `LLM_EMBEDDING_DIMENSIONS` | `1536` | must match the embedding model and the vector column |
 
+#### Secrets from files
+
+Any setting can come from a file instead of an environment variable, so secrets need not sit in the environment:
+`LLM_API_KEY_FILE=/run/secrets/llm_api_key` reads that file as `LLM_API_KEY`; `AI_SECRETS_DIR=/run/secrets/ai` reads every
+file in the directory whose name matches a setting (a mounted Kubernetes secret, a vault agent output). A value set directly
+in the environment wins over a file from the directory; setting both `X` and `X_FILE` is an error. Trailing newlines are
+removed and values are never logged. The enterprise API has the same convention (`HELIX_SECRETS_DIR`, `NAME_FILE`).
+
 #### Gateway profiles
 
 The same image runs against any of these; only configuration changes. Model names are LiteLLM names, so they carry the

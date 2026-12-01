@@ -8,6 +8,7 @@ namespace: helix-shared
 
 resources:
   - ../../base
+  - external-secret.yaml
 
 replicas:
   - name: helix-api
@@ -121,3 +122,13 @@ patches:
         path: /spec/template/spec/volumes/1
       - op: remove
         path: /spec/template/spec/containers/0/volumeMounts/1
+  # The placeholder secret from the base is replaced by the ExternalSecret above.
+  - target:
+      kind: Secret
+      name: helix-secrets
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: helix-secrets
