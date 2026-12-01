@@ -58,8 +58,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "primary" {
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "primary" {
-  for_each = local.bucket_kinds
-  bucket   = aws_s3_bucket.primary[each.key].id
+  for_each   = local.bucket_kinds
+  bucket     = aws_s3_bucket.primary[each.key].id
   depends_on = [aws_s3_bucket_versioning.primary]
 
   rule {

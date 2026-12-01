@@ -3,10 +3,10 @@
 
 locals {
   irsa = {
-    files   = { namespace = var.namespace, service_account = "helix" }                          # API and worker: the files bucket
-    backup  = { namespace = var.namespace, service_account = "helix-backup" }                   # backup and drill jobs: the backup buckets
-    ai      = { namespace = var.ai_namespace, service_account = "ai-api" }                      # AI platform: Bedrock
-    secrets = { namespace = "external-secrets", service_account = "external-secrets" }          # External Secrets Operator: this cell's secret
+    files   = { namespace = var.namespace, service_account = "helix" }                 # API and worker: the files bucket
+    backup  = { namespace = var.namespace, service_account = "helix-backup" }          # backup and drill jobs: the backup buckets
+    ai      = { namespace = var.ai_namespace, service_account = "ai-api" }             # AI platform: Bedrock
+    secrets = { namespace = "external-secrets", service_account = "external-secrets" } # External Secrets Operator: this cell's secret
   }
 }
 
