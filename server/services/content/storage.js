@@ -42,7 +42,7 @@ export class ContentStorageProvider {
 
   async download(key, range = {}) {
     assertStorageKey(key, "content storage key");
-    return this.provider.getStream(key, range);
+    return this.provider.getStreamAsync ? this.provider.getStreamAsync(key, range) : this.provider.getStream(key, range);
   }
 
   async read(key, options = {}) {

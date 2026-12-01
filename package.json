@@ -16,6 +16,8 @@
     "seed": "node server/seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1182.0",
+    "@aws-sdk/lib-storage": "3.1182.0",
     "cors": "^2.8.6",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.0",

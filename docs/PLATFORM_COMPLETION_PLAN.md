@@ -34,6 +34,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Done: enterprise API/worker/web images and Kustomize base with the three profiles (`deploy/kubernetes/enterprise`), validated in CI.
       Still to do: AI services inside the same profiles, egress policies, Helm packaging if wanted, image scanning.
 - [ ] Configuration-driven adapters: database, object storage, queue, secrets, AI gateway (AWS in cloud, local on-prem).
+      Done: object storage (`FILE_STORAGE_PROVIDER=s3`, S3 and MinIO; the cloud profiles use it). Still to do: secrets, queue, AI gateway, database settings.
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.
