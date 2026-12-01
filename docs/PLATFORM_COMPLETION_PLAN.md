@@ -19,7 +19,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
 
 - [ ] **Parity checklist.** Turn the MES functional requirements (FR-001 to FR-034, in `Projects\MOM`) into a checklist: each one
       mapped to the enterprise feature that replaces it, with a test. Gate for removing the old MES stack.
-- [ ] **Module manifest.** One registration point per module: permissions resources, navigation, search types, events, numbering,
+- [ ] **Module manifest** (framework and first three manifests done: `server/modules`; remaining modules, web navigation and scaffold use still to do). One registration point per module: permissions resources, navigation, search types, events, numbering,
       workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
 - [ ] **Per-customer module licensing.** Tenant-level entitlements (which modules a customer has), enforced in the API, the web
       navigation and the AI tool catalogue. Replaces "editions per install" as the unit for modules (editions stay for installs).
