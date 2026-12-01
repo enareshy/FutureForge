@@ -69,20 +69,42 @@ function executionsLastMinute(db, aliases) {
   return row?.c || 0;
 }
 
-function selectCandidate(db, aliases, now) {
-  return queryOne(
-    db,
-    `SELECT * FROM jobs
-      WHERE queue IN (${inClause(aliases)})
-        AND status IN (${inClause(CLAIMABLE_STATUSES)})
-        AND (scheduled_at IS NULL OR scheduled_at <= ?)
+// Fair share between tenants: within the same priority the next job comes from the tenant with the fewest jobs running in
+// this queue (then the oldest), so one tenant's backlog of thousands cannot keep the others waiting. HELIX_JOB_TENANT_MAX_RUNNING
+// (default 0 = off) adds a hard cap per tenant per queue; the cap can leave workers idle when only one tenant has work, which is why it
+// is opt-in. Jobs without a tenant (platform work) are never held back.
+export function tenantRunningCap(env = process.env) {
+  const n = Number(env.HELIX_JOB_TENANT_MAX_RUNNING);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+export function candidateSql(aliases) {
+  const cap = tenantRunningCap();
+  const sql = `SELECT jobs.* FROM jobs
+      LEFT JOIN (
+        SELECT tenant_id, COUNT(*) AS running FROM jobs
+         WHERE status IN ('running', 'cancel_requested') AND queue IN (${inClause(aliases)}) AND tenant_id IS NOT NULL
+         GROUP BY tenant_id
+      ) tenant_share ON tenant_share.tenant_id = jobs.tenant_id
+      WHERE jobs.queue IN (${inClause(aliases)})
+        AND jobs.status IN (${inClause(CLAIMABLE_STATUSES)})
+        AND (jobs.scheduled_at IS NULL OR jobs.scheduled_at <= ?)
+        ${cap > 0 ? `AND (jobs.tenant_id IS NULL OR COALESCE(tenant_share.running, 0) < ${cap})` : ""}
       ORDER BY
-        CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
-        COALESCE(scheduled_at, created_at) ASC,
-        id ASC
-      LIMIT 1`,
-    [...aliases, ...CLAIMABLE_STATUSES, now]
-  );
+        CASE jobs.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
+        COALESCE(tenant_share.running, 0) ASC,
+        COALESCE(jobs.scheduled_at, jobs.created_at) ASC,
+        jobs.id ASC
+      LIMIT 1`;
+  return sql;
+}
+
+function candidateParams(aliases, now) {
+  return [...aliases, ...aliases, ...CLAIMABLE_STATUSES, now];
+}
+
+function selectCandidate(db, aliases, now) {
+  return queryOne(db, candidateSql(aliases), candidateParams(aliases, now));
 }
 
 export function resolveEffectiveTimeout(job, policy) {
@@ -802,19 +824,7 @@ async function executionsLastMinuteAsync(db, aliases) {
 }
 
 async function selectCandidateAsync(db, aliases, now) {
-  return queryOneAsync(
-    db,
-    `SELECT * FROM jobs
-      WHERE queue IN (${inClause(aliases)})
-        AND status IN (${inClause(CLAIMABLE_STATUSES)})
-        AND (scheduled_at IS NULL OR scheduled_at <= ?)
-      ORDER BY
-        CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
-        COALESCE(scheduled_at, created_at) ASC,
-        id ASC
-      LIMIT 1`,
-    [...aliases, ...CLAIMABLE_STATUSES, now]
-  );
+  return queryOneAsync(db, candidateSql(aliases), candidateParams(aliases, now));
 }
 
 async function attemptClaimAsync(db, candidate, policy, workerId, leaseSeconds) {

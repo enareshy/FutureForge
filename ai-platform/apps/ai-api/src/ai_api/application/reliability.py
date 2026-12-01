@@ -123,7 +123,9 @@ class RateLimiter:
         *,
         rate_per_minute: int,
         clock: Callable[[], float] = time.monotonic,
+        scope: str = "provider",
     ) -> None:
+        self._scope = scope
         self._capacity = float(rate_per_minute)
         self._refill_per_second = rate_per_minute / 60.0
         self._tokens = float(rate_per_minute)
@@ -138,5 +140,7 @@ class RateLimiter:
             self._tokens = min(self._capacity, self._tokens + elapsed * self._refill_per_second)
             self._updated_at = now
             if self._tokens < tokens:
-                raise RateLimitError("provider rate limit exceeded", details={"scope": "provider"})
+                raise RateLimitError(
+                    f"{self._scope} rate limit exceeded", details={"scope": self._scope}
+                )
             self._tokens -= tokens
