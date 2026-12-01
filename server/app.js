@@ -873,7 +873,7 @@ export function createApp(db) {
     authAsync,
     wrap(async (req, res) => {
       const [capabilities, tenant] = await Promise.all([
-        workspace.resolveCapabilities(db, req.actor),
+        workspace.resolveCapabilities(db, req.actor, req.tenantId ?? null),
         req.tenantId ? tenants.getTenantAsync(db, req.tenantId) : null,
       ]);
       res.json({
@@ -10711,7 +10711,7 @@ export function createApp(db) {
     if (!deployment.Constants.ENFORCED_MODULE_FEATURES.includes(code)) {
       throw new Error(`'${code}' is not in ENFORCED_MODULE_FEATURES`);
     }
-    return [authAsync, requireFeature(db, code, { strict: true })];
+    return [authAsync, deployment.ModuleLicenses.requireModuleLicense(db, code), requireFeature(db, code, { strict: true })];
   };
 
   // ── P1 BOM Engine ─────────────────────────────────────────────────────────

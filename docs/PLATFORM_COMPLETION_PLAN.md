@@ -21,7 +21,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
       mapped to the enterprise feature that replaces it, with a test. Gate for removing the old MES stack.
 - [ ] **Module manifest** (framework and first three manifests done: `server/modules`; remaining modules, web navigation and scaffold use still to do). One registration point per module: permissions resources, navigation, search types, events, numbering,
       workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
-- [ ] **Per-customer module licensing.** Tenant-level entitlements (which modules a customer has), enforced in the API, the web
+- [ ] **Per-customer module licensing** (server done: `tenant_module_licenses`, gate in front of PDM/BOM/change, admin API under `/api/v1/deployment/tenants/:id/modules`; AI tool catalogue, web navigation and an admin screen still to do). Tenant-level entitlements (which modules a customer has), enforced in the API, the web
       navigation and the AI tool catalogue. Replaces "editions per install" as the unit for modules (editions stay for installs).
 - [ ] **Usage metering per module** (hooks and storage; billing itself comes later).
 - [ ] **Digital thread access rules** (partial today): a link is shown only when the caller can see both ends; traversal, paths,

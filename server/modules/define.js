@@ -22,6 +22,10 @@ const LIST_FIELDS = [
 
 const CODE = /^[a-z][a-z0-9_]*$/;
 
+// "included": available to every customer unless a licence row switches it off.
+// "licensed": available only to customers with an active licence row.
+export const LICENSING_MODES = ["included", "licensed"];
+
 export function defineModule(manifest) {
   const errors = [];
   const m = manifest || {};
@@ -30,7 +34,9 @@ export function defineModule(manifest) {
   if (!m.resourcePrefix || !/^iam\.[a-z][a-z0-9-]*$/.test(m.resourcePrefix)) {
     errors.push("resourcePrefix must look like iam.<module>");
   }
-  const out = { code: m.code, name: m.name, description: m.description || "", resourcePrefix: m.resourcePrefix };
+  const licensing = m.licensing === undefined ? "included" : m.licensing;
+  if (!LICENSING_MODES.includes(licensing)) errors.push(`licensing must be one of ${LICENSING_MODES.join(", ")}`);
+  const out = { code: m.code, name: m.name, description: m.description || "", resourcePrefix: m.resourcePrefix, licensing };
   for (const field of LIST_FIELDS) {
     const value = m[field] === undefined ? [] : m[field];
     if (!Array.isArray(value)) {

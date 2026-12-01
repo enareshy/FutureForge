@@ -12,7 +12,7 @@
 // (authAsync/canAsync + *Async service twins). Only `/meta` (pure vocabulary)
 // and `/foundation/ensure` (idempotent bootstrap, by convention) stay on the
 // synchronous layer.
-import { Constants, Features, Foundation, History, Profile } from "./index.js";
+import { Constants, Features, Foundation, History, Profile, ModuleLicenses } from "./index.js";
 import { checkPermissionAsync } from "../authorization.js";
 
 const R = Constants.DEPLOYMENT_RESOURCES;
@@ -116,6 +116,38 @@ export function createDeploymentRouter({ express, db, auth, authAsync, can, canA
     authAsync,
     canFeaturesAsync("update"),
     wrap(async (req, res) => res.json(await Features.setFeatureAsync(db, req.params.code, req.body || {}, req.actor, req.ip)))
+  );
+
+  // ── Per-customer module licences ───────────────────────────────────────────
+  router.get(
+    "/tenants/:tenantId/modules",
+    authAsync,
+    canFeaturesAsync("read"),
+    wrap(async (req, res) => {
+      const capabilities = await Features.resolveCapabilitiesAsync(db);
+      res.json({
+        licenses: await ModuleLicenses.listTenantLicensesAsync(db, req.params.tenantId),
+        access: await ModuleLicenses.tenantModuleAccess(db, Number(req.params.tenantId), capabilities),
+      });
+    })
+  );
+
+  router.put(
+    "/tenants/:tenantId/modules/:code",
+    authAsync,
+    canFeaturesAsync("update"),
+    wrap(async (req, res) =>
+      res.json(await ModuleLicenses.setTenantLicenseAsync(db, req.params.tenantId, req.params.code, req.body || {}, req.actor, req.ip))
+    )
+  );
+
+  router.delete(
+    "/tenants/:tenantId/modules/:code",
+    authAsync,
+    canFeaturesAsync("update"),
+    wrap(async (req, res) =>
+      res.json(await ModuleLicenses.removeTenantLicenseAsync(db, req.params.tenantId, req.params.code, req.actor, req.ip))
+    )
   );
 
   // ── History & bootstrap ────────────────────────────────────────────────────
