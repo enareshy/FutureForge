@@ -55,6 +55,10 @@ Why first: every later module needs it, and it removes the one partial that bloc
       worker scaling (KEDA example). Still to do: dashboards and log pipeline, worker-process metrics, a live-cluster run and tuning with the load test,
       cluster autoscaler / add-ons.
 - [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.
+      Done (`docs/CONTROL_PLANE.md`, `control-plane/`): cell catalogue, placement (lowest-load shared cell or an empty dedicated one), provisioning in the cell through its API,
+      module entitlements pushed and retried, suspend/resume, routing by customer, per-day usage pulled from cells, retry pass; tested against a real cell API.
+      Still to do: moving a customer between cells, sign-up and billing, customer hostnames and the web app using the route, deploying the service (manifest/Terraform),
+      per-operator admin identity, bootstrapping the cell service account.
 - [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.
 
 ## Phase 3 - MES core (native modules, same database, `mes_` tables, same access rules)

@@ -5,6 +5,7 @@
 #   docker build -t futureforge/enterprise-api:0.1.0 .
 #   API:    node server/index.js          (default)
 #   Worker: node scripts/job-worker.js
+#   SaaS control plane (not part of a cell): node control-plane/index.js
 #
 # One Node process serializes its synchronous database bridge, so scale by replicas, not threads
 # (HELIX_WEB_CONCURRENCY stays 1 in the cluster profiles).
@@ -24,6 +25,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
 COPY scripts ./scripts
+COPY control-plane ./control-plane
 # Runs as the unprivileged "node" user (uid 1000).
 USER node
 EXPOSE 3001
