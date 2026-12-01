@@ -122,6 +122,7 @@ export async function startAccessHarness({ prefix, grants }) {
 
   return {
     db,
+    port,
     tenant,
     ENG,
     DESIGN,
