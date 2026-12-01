@@ -11,8 +11,9 @@ import * as Profile from "./profile.js";
 import * as Features from "./features.js";
 import * as Foundation from "./foundation.js";
 import * as ModuleLicenses from "./module-licenses.js";
+import * as Usage from "./usage.js";
 
-export { Constants, Errors, History, Profile, Features, Foundation, ModuleLicenses };
+export { Constants, Errors, History, Profile, Features, Foundation, ModuleLicenses, Usage };
 
 // Flat, stable SDK surface.
 export const Deployment = {
