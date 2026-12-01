@@ -7,7 +7,7 @@ arrives in a later phase.
 
 from __future__ import annotations
 
-from ai_api.config.settings import Settings
+from ai_api.config.settings import AMBIENT_AUTH_PROVIDERS, Settings
 from ai_api.domain.errors import ConfigurationError, NotFoundError, ValidationError
 from ai_api.domain.models.provider import ModelCapability, ModelSpec, ProviderKind
 from ai_api.infrastructure.providers.litellm_adapter import LiteLLMProvider
@@ -117,10 +117,18 @@ def build_default_registry(settings: Settings) -> ProviderRegistry:
 
     provider_code = settings.llm_provider.strip().lower()
     if provider_code and provider_code != MOCK_PROVIDER:
+        extra_params: dict[str, object] = {}
+        if provider_code in AMBIENT_AUTH_PROVIDERS and settings.effective_aws_region():
+            extra_params["aws_region_name"] = settings.effective_aws_region()
         client = LiteLLMProvider(
             provider_code,
-            api_key=settings.llm_api_key.get_secret_value(),
+            api_key=(
+                ""
+                if provider_code in AMBIENT_AUTH_PROVIDERS
+                else settings.llm_api_key.get_secret_value()
+            ),
             base_url=settings.llm_base_url,
+            extra_params=extra_params,
         )
         if settings.llm_chat_model:
             registry.register_llm(provider_code, client)

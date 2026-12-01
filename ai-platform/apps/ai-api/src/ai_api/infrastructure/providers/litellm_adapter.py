@@ -37,11 +37,15 @@ class LiteLLMProvider:
         *,
         api_key: str = "",
         base_url: str = "",
+        extra_params: dict[str, Any] | None = None,
         client: Any | None = None,
     ) -> None:
         self.code = code
         self._api_key = api_key
         self._base_url = base_url
+        # Provider-specific call parameters that are not secrets (for example
+        # aws_region_name for Bedrock).
+        self._extra_params = dict(extra_params or {})
         self._client = client
 
     def _client_module(self) -> Any:
@@ -62,6 +66,7 @@ class LiteLLMProvider:
             params["api_key"] = self._api_key
         if self._base_url:
             params["base_url"] = self._base_url
+        params.update(self._extra_params)
         return params
 
     async def generate(self, spec: ModelSpec, request: ChatRequest) -> ChatResponse:

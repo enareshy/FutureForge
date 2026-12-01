@@ -172,3 +172,41 @@ def test_module_entrypoint_passes_app_object_not_import_string(monkeypatch) -> N
 
     assert captured["target"] is main_module.app
     assert not isinstance(captured["target"], str)
+
+
+def _no_aws_region(monkeypatch) -> None:
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+
+
+def test_production_accepts_bedrock_with_a_region_and_no_api_key(monkeypatch) -> None:
+    _no_aws_region(monkeypatch)
+    settings = _production(
+        llm_provider="bedrock",
+        llm_api_key=SecretStr(""),
+        llm_base_url="",
+        llm_aws_region="ap-south-1",
+    )
+    assert settings.effective_aws_region() == "ap-south-1"
+
+
+def test_production_bedrock_takes_the_region_from_the_environment(monkeypatch) -> None:
+    _no_aws_region(monkeypatch)
+    monkeypatch.setenv("AWS_REGION", "ap-south-2")
+    settings = _production(llm_provider="bedrock", llm_api_key=SecretStr(""), llm_base_url="")
+    assert settings.effective_aws_region() == "ap-south-2"
+
+
+def test_production_rejects_bedrock_without_a_region(monkeypatch) -> None:
+    _no_aws_region(monkeypatch)
+    with pytest.raises(ValidationError) as excinfo:
+        _production(llm_provider="bedrock", llm_api_key=SecretStr(""), llm_base_url="")
+    assert "LLM_AWS_REGION" in str(excinfo.value)
+
+
+def test_production_self_hosted_model_server_needs_a_base_url() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        _production(llm_provider="ollama", llm_api_key=SecretStr(""), llm_base_url="")
+    assert "self-hosted model server" in str(excinfo.value)
+    settings = _production(llm_provider="hosted_vllm", llm_api_key=SecretStr(""), llm_base_url="http://vllm.models:8000/v1")
+    assert settings.llm_base_url.endswith("/v1")

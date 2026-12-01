@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -14,6 +15,16 @@ def _discover_env_file() -> str:
         if candidate.is_file():
             return str(candidate)
     return ".env"
+
+
+# Providers that authenticate with the workload's own cloud identity (an IAM role), so they
+# need no API key or base URL. They do need a region.
+AMBIENT_AUTH_PROVIDERS = frozenset({"bedrock", "sagemaker"})
+# Self-hosted model servers (on-prem, air-gapped): there is no default endpoint, so the base
+# URL is required.
+BASE_URL_PROVIDERS = frozenset(
+    {"ollama", "ollama_chat", "hosted_vllm", "vllm", "lm_studio", "llamafile"}
+)
 
 
 class Settings(BaseSettings):
@@ -65,6 +76,9 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = ""
+    # Region for providers that use the workload's cloud identity (LLM_PROVIDER=bedrock).
+    # Falls back to AWS_REGION.
+    llm_aws_region: str = ""
     llm_chat_model: str = ""
     llm_embedding_model: str = ""
     llm_embedding_dimensions: int = 1536
@@ -325,6 +339,13 @@ class Settings(BaseSettings):
             )
         return self
 
+    def effective_aws_region(self) -> str:
+        return (
+            self.llm_aws_region.strip()
+            or os.environ.get("AWS_REGION", "").strip()
+            or os.environ.get("AWS_DEFAULT_REGION", "").strip()
+        )
+
     @model_validator(mode="after")
     def _validate_deployed_posture(self) -> Settings:
         """Fail closed on unsafe production/staging configuration.
@@ -350,7 +371,19 @@ class Settings(BaseSettings):
                 "configure a real LiteLLM provider (for example openai) and its "
                 "credentials via LLM_API_KEY or LLM_BASE_URL"
             )
-        if not self.llm_api_key.get_secret_value().strip() and not self.llm_base_url.strip():
+        if provider in AMBIENT_AUTH_PROVIDERS:
+            if not self.effective_aws_region():
+                raise ValueError(
+                    f"LLM_PROVIDER={provider} requires LLM_AWS_REGION (or AWS_REGION) "
+                    f"when AI_ENV={environment}; credentials come from the workload's IAM role"
+                )
+        elif provider in BASE_URL_PROVIDERS:
+            if not self.llm_base_url.strip():
+                raise ValueError(
+                    f"LLM_PROVIDER={provider} is a self-hosted model server and requires "
+                    f"LLM_BASE_URL when AI_ENV={environment}"
+                )
+        elif not self.llm_api_key.get_secret_value().strip() and not self.llm_base_url.strip():
             raise ValueError(
                 f"LLM_PROVIDER={provider} requires LLM_API_KEY or LLM_BASE_URL "
                 f"when AI_ENV={environment}"
