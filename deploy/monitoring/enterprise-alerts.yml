@@ -52,7 +52,7 @@ groups:
   - name: helix-tenants
     rules:
       - alert: HelixTenantThrottled
-        expr: sum by (tenant_id) (rate(helix_tenant_requests_throttled_rate_total[10m]) + rate(helix_tenant_requests_throttled_busy_total[10m])) > 0.1
+        expr: sum by (tenant_id) (rate({__name__=~"helix_tenant_requests_throttled_(rate|busy)_total"}[10m])) > 0.1
         for: 30m
         labels: { severity: warning }
         annotations:
@@ -81,7 +81,7 @@ groups:
       - alert: HelixBackupStale
         expr: |
           (time() - max(kube_cronjob_status_last_successful_time{cronjob="helix-backup"})) > 93600
-          or absent(kube_cronjob_status_last_successful_time{cronjob="helix-backup"})
+          or sum(absent(kube_cronjob_status_last_successful_time{cronjob="helix-backup"}))
         for: 30m
         labels: { severity: critical }
         annotations:
