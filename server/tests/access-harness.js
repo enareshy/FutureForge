@@ -14,6 +14,7 @@
 import http from "node:http";
 import { migrate, openTestDatabase, queryOne, run } from "../db.js";
 import { seedDatabase } from "../seed.js";
+import { ensureModuleResources } from "../modules/bootstrap.js";
 import { createApp } from "../app.js";
 import * as users from "../services/users.js";
 import * as roles from "../services/roles.js";
@@ -67,6 +68,7 @@ export async function startAccessHarness({ prefix, grants }) {
   const db = openTestDatabase();
   migrate(db);
   seedDatabase(db);
+  ensureModuleResources(db); // modules added by the scaffold create their own resources
   const tenant = queryOne(db, "SELECT id FROM organizations WHERE code = 'helix'").id;
   const org = (code, parentId) => {
     run(db, "INSERT INTO organizations (code, name, kind, parent_id, tenant_id, status) VALUES (?, ?, 'department', ?, ?, 'active')", [`${prefix}-${code}`, code, parentId, tenant]);

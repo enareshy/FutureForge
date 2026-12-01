@@ -203,7 +203,15 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
 
   describe("structure: nothing can be reached around the gate", () => {
     test("the enforced list and the mounts agree", () => {
-      assert.deepEqual([...ENFORCED_MODULE_FEATURES].sort(), MODULES.map((m) => m.feature).sort());
+      // The three core modules are covered in detail below; modules added by scripts/new-module.js are enforced the
+      // same way and are covered by their own contract test, so here they only need a strict gate on a mount.
+      const core = MODULES.map((m) => m.feature);
+      for (const feature of core) assert.ok(ENFORCED_MODULE_FEATURES.includes(feature), `${feature} is enforced`);
+      const gated = new Set();
+      for (const layer of app._router.stack) {
+        if (layer.handle?.entitlementGate && layer.handle.strictEntitlement) gated.add(layer.handle.entitlementGate);
+      }
+      for (const feature of ENFORCED_MODULE_FEATURES) assert.ok(gated.has(feature), `${feature} is enforced but no mount is gated by it`);
     });
 
     test("every mount of the three routers is authenticated, then entitlement-gated (strictly), then the router", () => {

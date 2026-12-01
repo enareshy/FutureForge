@@ -26,6 +26,7 @@ export const CATEGORY_LABELS = {
   governance: "Governance & data",
   exchange: "Exchange & integration",
   operations: "Operations",
+  modules: "Product modules",
   topology: "Installation options",
 };
 
