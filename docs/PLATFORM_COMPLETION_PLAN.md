@@ -35,7 +35,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Still to do: AI services inside the same profiles, egress policies, Helm packaging if wanted, image scanning.
 - [ ] Configuration-driven adapters: database, object storage, queue, secrets, AI gateway (AWS in cloud, local on-prem).
       Done: object storage (`FILE_STORAGE_PROVIDER=s3`, S3 and MinIO; the cloud profiles use it) and AI gateway profiles (Bedrock with the pod
-      role, self-hosted model servers on-prem; `ai-platform/docs/configuration.md`). Still to do: secrets, queue, database settings.
+      role, self-hosted model servers on-prem; `ai-platform/docs/configuration.md`). Secrets: files and a secrets directory in both runtimes, mounted in the enterprise profiles and synced from AWS Secrets Manager in the cloud ones. Still to do: queue, database settings, the AI side of the profiles.
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.

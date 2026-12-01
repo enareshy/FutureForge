@@ -30,8 +30,12 @@ kubectl apply -k deploy/kubernetes/enterprise/overlays/dedicated
 
 Before a real apply:
 
-1. Replace `helix-secrets` (the base only holds placeholders). Required: `HELIX_AUTH_SECRET` (the API refuses to start in
-   production without it), `FILE_SIGNING_SECRET`, `PGPASSWORD`; `AI_SYNC_SECRET` if AI sync is on.
+1. Secrets. They are mounted as files at `/run/secrets/helix` and loaded at start (`HELIX_SECRETS_DIR`; any single secret can
+   also be given as `NAME_FILE=/path`), never passed as environment variables. Required keys: `HELIX_AUTH_SECRET` (the API
+   refuses to start in production without it), `FILE_SIGNING_SECRET`, `PGPASSWORD`; `AI_SYNC_SECRET` if AI sync is on.
+   `shared` and `dedicated` fill `helix-secrets` from AWS Secrets Manager through the External Secrets Operator
+   (`external-secret.yaml`: set the Secrets Manager key; the operator and a `ClusterSecretStore` named `aws-secrets-manager`
+   must exist). `onprem` ships a placeholder Secret to replace, or mount a file from the customer's own vault the same way.
 2. Set the database host in the profile (`PGHOST`) and the ingress host and TLS secret.
 3. For the tenant wall: connect as an ordinary database role (not a superuser) and run `npm run tenant-wall` once.
 4. Files. `shared` and `dedicated` store files in S3 (`FILE_STORAGE_PROVIDER=s3`): set `FILE_STORAGE_BUCKET`, `AWS_REGION`
@@ -50,4 +54,4 @@ customer-specific.
 ## Not covered yet
 
 Helm packaging, AI platform inside the same profiles, egress network policies, monitoring and alerts for the enterprise
-side, secrets and queue adapters, and per-tenant fairness. See `docs/PLATFORM_COMPLETION_PLAN.md`, Phase 2.
+side, queue adapter, and per-tenant fairness. See `docs/PLATFORM_COMPLETION_PLAN.md`, Phase 2.

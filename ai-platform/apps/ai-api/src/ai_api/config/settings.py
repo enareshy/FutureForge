@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 
 def _discover_env_file() -> str:
@@ -15,6 +19,58 @@ def _discover_env_file() -> str:
         if candidate.is_file():
             return str(candidate)
     return ".env"
+
+
+_NEWLINES = "\r\n"
+
+
+class FileSecretsSource(PydanticBaseSettingsSource):
+    """Secrets from files, so they need not sit in environment variables.
+
+    ``<FIELD>_FILE=/path`` reads that file as the value of ``<FIELD>`` (Docker/Kubernetes
+    style). ``AI_SECRETS_DIR=/dir`` reads every file named like a field (a mounted Kubernetes
+    secret, a vault agent output). A value set directly in the environment wins over a file
+    from the directory; setting both ``<FIELD>`` and ``<FIELD>_FILE`` is an error. Values are
+    never logged.
+    """
+
+    def get_field_value(self, field, field_name):  # pragma: no cover - unused, see __call__
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, object]:
+        env = os.environ
+        values: dict[str, object] = {}
+        fields = {name.upper(): name for name in self.settings_cls.model_fields}
+
+        directory = env.get("AI_SECRETS_DIR", "").strip()
+        if directory:
+            try:
+                entries = sorted(Path(directory).iterdir())
+            except OSError as exc:
+                raise ValueError(
+                    f"AI_SECRETS_DIR {directory} cannot be read: {exc.strerror}"
+                ) from exc
+            for entry in entries:
+                field = fields.get(entry.name.upper())
+                if field is None or entry.name.startswith(".") or not entry.is_file():
+                    continue
+                if env.get(entry.name.upper()):
+                    continue
+                values[field] = entry.read_text(encoding="utf-8").rstrip(_NEWLINES)
+
+        for env_name, field in fields.items():
+            path = env.get(f"{env_name}_FILE", "").strip()
+            if not path:
+                continue
+            if env.get(env_name):
+                raise ValueError(f"Both {env_name} and {env_name}_FILE are set; use one of them")
+            try:
+                values[field] = Path(path).read_text(encoding="utf-8").rstrip(_NEWLINES)
+            except OSError as exc:
+                raise ValueError(
+                    f"{env_name}_FILE points at {path}, which cannot be read: {exc.strerror}"
+                ) from exc
+        return values
 
 
 # Providers that authenticate with the workload's own cloud identity (an IAM role), so they
@@ -34,6 +90,23 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            env_settings,
+            FileSecretsSource(settings_cls),
+            dotenv_settings,
+            file_secret_settings,
+        )
 
     ai_env: str = "development"
 

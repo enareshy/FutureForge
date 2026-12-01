@@ -45,8 +45,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: helix-config
-            - secretRef:
-                name: helix-secrets
+          env:
+            # Secrets are mounted as files and loaded at start (server/secrets.js), not passed as environment variables.
+            - name: HELIX_SECRETS_DIR
+              value: /run/secrets/helix
           resources:
             requests:
               cpu: 250m
@@ -65,9 +67,17 @@ spec:
               mountPath: /tmp
             - name: files
               mountPath: /data/files
+            - name: secrets
+              mountPath: /run/secrets/helix
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
         - name: files
           persistentVolumeClaim:
             claimName: helix-files
+        # Keep this after "files": the cloud profiles remove the files volume by position.
+        - name: secrets
+          secret:
+            secretName: helix-secrets
+            defaultMode: 0440

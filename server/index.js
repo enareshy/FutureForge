@@ -1,3 +1,4 @@
+import "./secrets-init.js";
 import cluster from "node:cluster";
 import { availableParallelism } from "node:os";
 import {

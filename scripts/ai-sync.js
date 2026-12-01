@@ -10,6 +10,7 @@
 //
 // Environment: the usual PG* / DATABASE_URL settings, plus for `backfill`
 //   AI_SYNC_ENABLED=true  AI_SYNC_URL=https://<ai-host>/api/v1/ai/sync/events  AI_SYNC_SECRET=<shared secret>
+import "../server/secrets-init.js";
 import { openDatabase, migrate } from "../server/db.js";
 import { readAiSyncConfig } from "../server/services/ai-sync/config.js";
 import { backfillTenant } from "../server/services/ai-sync/backfill.js";

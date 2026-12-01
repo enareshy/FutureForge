@@ -18,6 +18,7 @@
 //   JOB_WORKER_DRAIN_MS        graceful shutdown budget (default 30000)
 //   JOB_DEMO_HANDLERS=1        register the bundled demo handlers (local demos only)
 
+import "../server/secrets-init.js";
 import { openDatabase, migrate, acquireBootstrapLock, releaseBootstrapLock } from "../server/db.js";
 import { ensureDefaultQueues, createWorker, registerDemoHandlers } from "../server/services/job-execution.js";
 import { registerFileProcessingHandlers, expireUploads, releaseExpiredLocks } from "../server/services/files.js";
