@@ -1,0 +1,30 @@
+# OPTIONAL. Runs the load tool from inside a cell (docs/LOAD_AND_FAILOVER_TEST.md). Run it against a test cell sized like
+# production, never against a customer's. Create the secret first (accounts of several tenants), then apply, then read the log:
+#   kubectl -n helix-shared create secret generic helix-load-accounts --from-literal=LOAD_ACCOUNTS='[{"username":"...","password":"..."}]'
+#   kubectl -n helix-shared apply -f load-job.example.yaml && kubectl -n helix-shared logs -f job/helix-load-test
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: helix-load-test
+  namespace: helix-shared
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: load
+          image: futureforge/enterprise-api:0.1.0
+          command: ["node", "ops/loadtest/load.js"]
+          args: ["--base", "http://helix-api:3001", "--users", "1500", "--duration", "1800", "--ramp", "300"]
+          envFrom:
+            - secretRef:
+                name: helix-load-accounts
+          resources:
+            requests: { cpu: "1", memory: 512Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }

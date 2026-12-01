@@ -2,13 +2,49 @@ process.env.FILE_STORAGE_PROVIDER = "memory";
 
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createFairness, readLimits } from "../services/fairness.js";
+import { EventEmitter } from "node:events";
+import { admitRequest, createFairness, readIpLimit, readLimits } from "../services/fairness.js";
 import { candidateSql, tenantRunningCap } from "../services/job-execution/engine.js";
 import { startAccessHarness } from "./access-harness.js";
 import { migrate, queryOne, queryAll, run, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import * as j from "../services/jobs.js";
 import * as e from "../services/job-execution.js";
+
+describe("slot release", () => {
+  const fakeRes = (patch = {}) => Object.assign(new EventEmitter(), patch);
+  test("a slot is released on finish, on close, and at once when the client already went away", () => {
+    const f = createFairness({ env: { HELIX_TENANT_MAX_INFLIGHT: "2", HELIX_TENANT_RATE_PER_MINUTE: "0" } });
+    const open = () => f.snapshot().items.find((t) => t.tenant_id === 7)?.in_flight ?? 0;
+    const a = fakeRes();
+    admitRequest(f, { tenantId: 7 }, a);
+    assert.equal(open(), 1);
+    a.emit("finish");
+    a.emit("close"); // both events: released once
+    assert.equal(open(), 0);
+    const b = fakeRes();
+    admitRequest(f, { tenantId: 7 }, b);
+    b.emit("close");
+    assert.equal(open(), 0);
+    // The client timed out while the request was queued: the response is already closed when it is admitted.
+    for (const gone of [{ destroyed: true }, { closed: true }, { writableEnded: true }]) {
+      admitRequest(f, { tenantId: 7 }, fakeRes(gone));
+      assert.equal(open(), 0, JSON.stringify(gone));
+    }
+    // And the limit still holds for live requests.
+    admitRequest(f, { tenantId: 7 }, fakeRes());
+    admitRequest(f, { tenantId: 7 }, fakeRes());
+    assert.throws(() => admitRequest(f, { tenantId: 7 }, fakeRes()), (e) => e.code === "tenant_busy");
+  });
+});
+
+describe("per-IP backstop setting", () => {
+  test("a positive whole number is used; anything else keeps the default of 300", () => {
+    assert.equal(readIpLimit({}), 300);
+    assert.equal(readIpLimit({ HELIX_API_RATE_PER_IP_PER_MINUTE: "6000" }), 6000);
+    for (const bad of ["0", "-5", "abc", "1.5", ""]) assert.equal(readIpLimit({ HELIX_API_RATE_PER_IP_PER_MINUTE: bad }), 300);
+  });
+});
 
 describe("tenant fairness limiter", () => {
   test("a tenant over its burst is refused with a Retry-After, and gets tokens back as time passes", () => {

@@ -60,6 +60,9 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Still to do: moving a customer between cells, sign-up and billing, customer hostnames and the web app using the route, deploying the service (manifest/Terraform),
       per-operator admin identity, bootstrapping the cell service account.
 - [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.
+      Done (`docs/LOAD_AND_FAILOVER_TEST.md`, `ops/loadtest`): load tool and availability probe, the cell test plan (L1-L4, F1-F7) with pass criteria, a run on the dev machine
+      (about 90 req/s per process, database restart 3 s) that found and fixed two defects (a fixed 300/min per-IP cap, a leaked per-tenant in-flight slot).
+      Still to do: run the plan in a deployed cell, a write mix, then replace the sizing estimates and tune limits, alert thresholds and autoscaling with the results.
 
 ## Phase 3 - MES core (native modules, same database, `mes_` tables, same access rules)
 
