@@ -10711,7 +10711,7 @@ export function createApp(db) {
     if (!deployment.Constants.ENFORCED_MODULE_FEATURES.includes(code)) {
       throw new Error(`'${code}' is not in ENFORCED_MODULE_FEATURES`);
     }
-    return [authAsync, deployment.ModuleLicenses.requireModuleLicense(db, code), requireFeature(db, code, { strict: true })];
+    return [authAsync, deployment.Usage.meterModule(db, code), deployment.ModuleLicenses.requireModuleLicense(db, code), requireFeature(db, code, { strict: true })];
   };
 
   // ── P1 BOM Engine ─────────────────────────────────────────────────────────

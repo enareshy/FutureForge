@@ -23,7 +23,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
       workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
 - [ ] **Per-customer module licensing** (server done: `tenant_module_licenses`, gate in front of PDM/BOM/change, admin API under `/api/v1/deployment/tenants/:id/modules`; AI tool catalogue, web navigation and an admin screen still to do). Tenant-level entitlements (which modules a customer has), enforced in the API, the web
       navigation and the AI tool catalogue. Replaces "editions per install" as the unit for modules (editions stay for installs).
-- [ ] **Usage metering per module** (hooks and storage; billing itself comes later).
+- [ ] **Usage metering per module** (done: request counters and records/storage snapshots in `tenant_module_usage`, usage API; still to do: scheduled snapshots, AI usage, other modules, billing later) (hooks and storage; billing itself comes later).
 - [ ] **Digital thread access rules** (partial today): a link is shown only when the caller can see both ends; traversal, paths,
       impact and matrices respect department access.
 - [ ] **Scaffold and test harness for new modules** (generator from the manifest, standard access test) and a short module-builder guide.

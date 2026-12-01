@@ -12,7 +12,7 @@
 // (authAsync/canAsync + *Async service twins). Only `/meta` (pure vocabulary)
 // and `/foundation/ensure` (idempotent bootstrap, by convention) stay on the
 // synchronous layer.
-import { Constants, Features, Foundation, History, Profile, ModuleLicenses } from "./index.js";
+import { Constants, Features, Foundation, History, Profile, ModuleLicenses, Usage } from "./index.js";
 import { checkPermissionAsync } from "../authorization.js";
 
 const R = Constants.DEPLOYMENT_RESOURCES;
@@ -148,6 +148,21 @@ export function createDeploymentRouter({ express, db, auth, authAsync, can, canA
     wrap(async (req, res) =>
       res.json(await ModuleLicenses.removeTenantLicenseAsync(db, req.params.tenantId, req.params.code, req.actor, req.ip))
     )
+  );
+
+  // ── Per-customer module usage ──────────────────────────────────────────────
+  router.get(
+    "/tenants/:tenantId/usage",
+    authAsync,
+    canFeaturesAsync("read"),
+    wrap(async (req, res) => res.json(await Usage.usageSummaryAsync(db, req.params.tenantId, { from: req.query.from, to: req.query.to })))
+  );
+
+  router.post(
+    "/tenants/:tenantId/usage/snapshot",
+    authAsync,
+    canFeaturesAsync("update"),
+    wrap(async (req, res) => res.json(await Usage.snapshotUsageAsync(db, req.params.tenantId)))
   );
 
   // ── History & bootstrap ────────────────────────────────────────────────────
