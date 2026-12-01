@@ -34,7 +34,8 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Done: enterprise API/worker/web images and Kustomize base with the three profiles (`deploy/kubernetes/enterprise`), validated in CI.
       Still to do: AI services inside the same profiles, egress policies, Helm packaging if wanted, image scanning.
 - [ ] Configuration-driven adapters: database, object storage, queue, secrets, AI gateway (AWS in cloud, local on-prem).
-      Done: AI gateway profiles (Bedrock with the pod role, self-hosted model servers on-prem; `docs/configuration.md`).
+      Done: object storage (`FILE_STORAGE_PROVIDER=s3`, S3 and MinIO; the cloud profiles use it) and AI gateway profiles (Bedrock with the pod
+      role, self-hosted model servers on-prem; `ai-platform/docs/configuration.md`). Still to do: secrets, queue, database settings.
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.

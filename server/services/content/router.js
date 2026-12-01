@@ -222,7 +222,9 @@ export function createContentRouter({ express, db, auth, can, authAsync, canAsyn
       res.setHeader("Content-Type", payload.m || "application/octet-stream");
       res.setHeader("Content-Length", String(info.size ?? 0));
       res.setHeader("Content-Disposition", `${payload.d === "inline" ? "inline" : "attachment"}; filename="${filename}"`);
-      provider.getStream(payload.k).pipe(res);
+      // Object stores resolve existence before the first byte, so a missing object is a 404, not a hung response.
+      const body = provider.getStreamAsync ? await provider.getStreamAsync(payload.k) : provider.getStream(payload.k);
+      body.pipe(res);
     })
   );
 

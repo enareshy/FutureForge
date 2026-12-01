@@ -31,5 +31,15 @@ export function storageConfig(overrides = {}) {
     chunkSize: Number(overrides.chunkSize || process.env.FILE_CHUNK_SIZE || DEFAULT_CHUNK_SIZE),
     maxFileSize: Number(overrides.maxFileSize || process.env.FILE_MAX_SIZE_BYTES || 5 * 1024 * 1024 * 1024),
     signedUrlTtlSeconds: Number(overrides.signedUrlTtlSeconds || process.env.FILE_SIGNED_URL_TTL || 900),
+    // Object storage (FILE_STORAGE_PROVIDER=s3): AWS S3 or any S3-compatible store (MinIO, Ceph). Credentials come from the
+    // standard AWS chain, never from here.
+    s3: {
+      prefix: overrides.s3?.prefix ?? process.env.FILE_STORAGE_PREFIX ?? "",
+      region: overrides.s3?.region || process.env.FILE_STORAGE_S3_REGION || process.env.AWS_REGION || undefined,
+      endpoint: overrides.s3?.endpoint || process.env.FILE_STORAGE_S3_ENDPOINT || undefined,
+      forcePathStyle: overrides.s3?.forcePathStyle ?? /^(1|true|yes|on)$/i.test(String(process.env.FILE_STORAGE_S3_FORCE_PATH_STYLE || "")),
+      serverSideEncryption: overrides.s3?.serverSideEncryption ?? process.env.FILE_STORAGE_S3_SSE ?? "",
+      kmsKeyId: overrides.s3?.kmsKeyId ?? process.env.FILE_STORAGE_S3_KMS_KEY_ID ?? "",
+    },
   };
 }

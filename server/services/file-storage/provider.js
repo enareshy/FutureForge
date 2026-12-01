@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { dirname, normalize, resolve, sep } from "node:path";
 import { HttpError } from "../../validation.js";
 import { storageConfig } from "./config.js";
+import { S3StorageProvider } from "./s3-provider.js";
 
 // Storage provider abstraction. Providers return opaque keys; absolute paths
 // never leave this module. The local provider is the default; object-store
@@ -231,10 +232,10 @@ export class MemoryStorageProvider {
     return Readable.from([buffer]);
   }
 
-  async readBuffer(key) {
+  async readBuffer(key, { maxBytes = 0 } = {}) {
     const entry = this.objects.get(key);
     if (!entry) throw new HttpError(404, "Stored object not found");
-    return entry.buffer;
+    return maxBytes && entry.buffer.length > maxBytes ? entry.buffer.subarray(0, maxBytes) : entry.buffer;
   }
 
   async stat(key) {
@@ -283,12 +284,13 @@ const providerCache = new Map();
 export function createStorageProvider(options = {}) {
   const config = storageConfig(options);
   if (config.provider === "memory") return new MemoryStorageProvider({ bucket: config.bucket });
+  if (config.provider === "s3") return new S3StorageProvider({ bucket: config.bucket, ...config.s3 });
   return new LocalStorageProvider({ root: config.root, bucket: config.bucket });
 }
 
 export function getStorageProvider(options = {}) {
   const config = storageConfig(options);
-  const cacheKey = `${config.provider}:${config.root}:${config.bucket}`;
+  const cacheKey = `${config.provider}:${config.root}:${config.bucket}:${config.s3.endpoint || ""}:${config.s3.prefix || ""}`;
   if (!providerCache.has(cacheKey)) {
     providerCache.set(cacheKey, createStorageProvider(options));
   }

@@ -34,8 +34,11 @@ Before a real apply:
    production without it), `FILE_SIGNING_SECRET`, `PGPASSWORD`; `AI_SYNC_SECRET` if AI sync is on.
 2. Set the database host in the profile (`PGHOST`) and the ingress host and TLS secret.
 3. For the tenant wall: connect as an ordinary database role (not a superuser) and run `npm run tenant-wall` once.
-4. A `ReadWriteMany` volume class for `helix-files` (EFS, NFS, ...). Files are on a shared volume until the object-storage
-   adapter exists; that is the next Phase 2 item.
+4. Files. `shared` and `dedicated` store files in S3 (`FILE_STORAGE_PROVIDER=s3`): set `FILE_STORAGE_BUCKET`, `AWS_REGION`
+   and the IAM role annotation on the service account (credentials come from the pod's role, never from a secret). `onprem`
+   keeps the shared volume (`helix-files`, needs a `ReadWriteMany` class) or can point at MinIO or any S3-compatible store:
+   `FILE_STORAGE_PROVIDER=s3`, `FILE_STORAGE_S3_ENDPOINT=http://minio:9000`, `FILE_STORAGE_S3_FORCE_PATH_STYLE=true`, plus the
+   store's access key and secret as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` in `helix-secrets`.
 
 The API applies schema changes itself at start, under a database lock, so any number of pods can start together.
 
@@ -47,4 +50,4 @@ customer-specific.
 ## Not covered yet
 
 Helm packaging, AI platform inside the same profiles, egress network policies, monitoring and alerts for the enterprise
-side, object storage, and per-tenant fairness. See `docs/PLATFORM_COMPLETION_PLAN.md`, Phase 2.
+side, secrets and queue adapters, and per-tenant fairness. See `docs/PLATFORM_COMPLETION_PLAN.md`, Phase 2.
