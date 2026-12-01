@@ -20,3 +20,4 @@ resources:
   - availability.yaml
   - ingress.yaml
   - networkpolicy.yaml
+  - backup.yaml

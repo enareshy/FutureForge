@@ -1,0 +1,218 @@
+# Scheduled backups and restore drills for the enterprise database (see docs/BACKUP_AND_RECOVERY.md).
+#   backup  : daily logical backup (pg_dump), encrypted, stored, copied to a second site, old ones pruned
+#   drill   : weekly restore into a scratch database, row counts compared with the backup, scratch database dropped
+# Two database roles, least privilege: helix_backup (read all data) and helix_restore (may create databases). Their passwords
+# are the keys BACKUP_PGPASSWORD and RESTORE_PGPASSWORD of helix-secrets, next to BACKUP_ENCRYPTION_PASSPHRASE.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: helix-backup
+  labels:
+    app.kubernetes.io/part-of: futureforge
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helix-backup-config
+  labels:
+    app.kubernetes.io/part-of: futureforge
+data:
+  BACKUP_DESTINATION: "/backup"
+  BACKUP_COPY_DESTINATION: ""
+  BACKUP_RETENTION_DAYS: "14"
+  BACKUP_RETENTION_MIN_COUNT: "3"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: helix-backup
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 200Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: helix-backup
+  labels:
+    app.kubernetes.io/name: helix-backup
+    app.kubernetes.io/part-of: futureforge
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "30 20 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 14400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: helix-backup
+            app.kubernetes.io/part-of: futureforge
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: helix-backup
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: futureforge/enterprise-backup:0.1.0
+              imagePullPolicy: IfNotPresent
+              args: ["backup"]
+              envFrom:
+                - configMapRef:
+                    name: helix-config
+                - configMapRef:
+                    name: helix-backup-config
+              env:
+                - name: PGUSER
+                  value: helix_backup
+                - name: PGPASSWORD_FILE
+                  value: /run/secrets/helix/BACKUP_PGPASSWORD
+                - name: HELIX_SECRETS_DIR
+                  value: /run/secrets/helix
+                - name: TMPDIR
+                  value: /scratch
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scratch
+                  mountPath: /scratch
+                - name: backup
+                  mountPath: /backup
+                - name: secrets
+                  mountPath: /run/secrets/helix
+                  readOnly: true
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            # The dump is written here before it is stored; size it to the database.
+            - name: scratch
+              emptyDir:
+                sizeLimit: 50Gi
+            - name: backup
+              persistentVolumeClaim:
+                claimName: helix-backup
+            - name: secrets
+              secret:
+                secretName: helix-secrets
+                defaultMode: 0440
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: helix-restore-drill
+  labels:
+    app.kubernetes.io/name: helix-restore-drill
+    app.kubernetes.io/part-of: futureforge
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "0 23 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: helix-restore-drill
+            app.kubernetes.io/part-of: futureforge
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: helix-backup
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: drill
+              image: futureforge/enterprise-backup:0.1.0
+              imagePullPolicy: IfNotPresent
+              args: ["drill"]
+              envFrom:
+                - configMapRef:
+                    name: helix-config
+                - configMapRef:
+                    name: helix-backup-config
+              env:
+                - name: PGUSER
+                  value: helix_restore
+                - name: PGPASSWORD_FILE
+                  value: /run/secrets/helix/RESTORE_PGPASSWORD
+                - name: HELIX_SECRETS_DIR
+                  value: /run/secrets/helix
+                - name: TMPDIR
+                  value: /scratch
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scratch
+                  mountPath: /scratch
+                - name: backup
+                  mountPath: /backup
+                - name: secrets
+                  mountPath: /run/secrets/helix
+                  readOnly: true
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scratch
+              emptyDir:
+                sizeLimit: 50Gi
+            - name: backup
+              persistentVolumeClaim:
+                claimName: helix-backup
+            - name: secrets
+              secret:
+                secretName: helix-secrets
+                defaultMode: 0440
