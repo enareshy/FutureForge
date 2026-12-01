@@ -36,6 +36,8 @@ import {
 
 const R = Constants.THREAD_RESOURCES;
 
+import { createScopedGuard } from "../access-control/guard.js";
+
 export function createThreadRouter({ express, db, auth, authAsync, can, canAsync, wrap }) {
   const router = express.Router();
   const tenantOf = (req) => req.tenantId ?? null;
@@ -56,6 +58,13 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
   const canAudit = (a) => canAsync(R.auditTrail, a);
   const canMetrics = (a) => canAsync(R.metrics, a);
   const canAdmin = (a) => canAsync(R.admin, a);
+
+  // Traversal routes (traverse, impact, dependency, paths) check access per node and per record, so a department
+  // user holding the permission in their own department may use them and sees only what they could open.
+  const scoped = createScopedGuard(db);
+  const canExplorerScoped = (a) => scoped(R.explorer, undefined, a);
+  const canImpactScoped = (a) => scoped(R.impact, undefined, a);
+  const canPathsScoped = (a) => scoped(R.paths, undefined, a);
 
   // ── Meta, health, metrics ─────────────────────────────────────────────────
   router.get(
@@ -136,11 +145,11 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
     const { result, definition } = await Engine.executeTraversalAsync(db, tenantOf(req), options, req.actor, { action: "TRAVERSAL" });
     res.json(Engine.publicGraph(result, definition));
   });
-  router.post("/traverse", authAsync, canExplorer("execute"), traverse);
+  router.post("/traverse", authAsync, canExplorerScoped("execute"), traverse);
   router.get(
     "/traverse",
     authAsync,
-    canExplorer("read"),
+    canExplorerScoped("read"),
     wrap(async (req, res) => {
       const { result, definition } = await Engine.executeTraversalAsync(db, tenantOf(req), optionsOf(req.query, req), req.actor, { action: "TRAVERSAL" });
       res.json(Engine.publicGraph(result, definition));
@@ -164,17 +173,17 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
       const options = optionsOf(req.body || req.query, req);
       res.json(direct ? await Impact.directImpactAsync(db, tenantOf(req), options, req.actor) : await Impact.impactAnalysisAsync(db, tenantOf(req), options, req.actor));
     });
-  router.post("/impact", authAsync, canImpact("execute"), impact(false));
-  router.get("/impact", authAsync, canImpact("read"), impact(false));
-  router.post("/impact/direct", authAsync, canImpact("read"), impact(true));
+  router.post("/impact", authAsync, canImpactScoped("execute"), impact(false));
+  router.get("/impact", authAsync, canImpactScoped("read"), impact(false));
+  router.post("/impact/direct", authAsync, canImpactScoped("read"), impact(true));
   const dependency = (direct) =>
     wrap(async (req, res) => {
       const options = optionsOf(req.body || req.query, req);
       res.json(direct ? await Dependency.directDependencyAnalysisAsync(db, tenantOf(req), options, req.actor) : await Dependency.dependencyAnalysisAsync(db, tenantOf(req), options, req.actor));
     });
-  router.post("/dependency", authAsync, canExplorer("execute"), dependency(false));
-  router.get("/dependency", authAsync, canExplorer("read"), dependency(false));
-  router.post("/dependency/direct", authAsync, canExplorer("read"), dependency(true));
+  router.post("/dependency", authAsync, canExplorerScoped("execute"), dependency(false));
+  router.get("/dependency", authAsync, canExplorerScoped("read"), dependency(false));
+  router.post("/dependency/direct", authAsync, canExplorerScoped("read"), dependency(true));
 
   // ── Paths ─────────────────────────────────────────────────────────────────
   const paths = wrap(async (req, res) => {
@@ -183,8 +192,8 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
     const options = { ...optionsOf(req.body || req.query, req), source, target };
     res.json(await Paths.findPathsAsync(db, tenantOf(req), options, req.actor));
   });
-  router.post("/paths", authAsync, canPaths("execute"), paths);
-  router.get("/paths", authAsync, canPaths("read"), paths);
+  router.post("/paths", authAsync, canPathsScoped("execute"), paths);
+  router.get("/paths", authAsync, canPathsScoped("read"), paths);
 
   // ── Completeness ──────────────────────────────────────────────────────────
   const completeness = wrap(async (req, res) => res.json(await Completeness.evaluateCompletenessAsync(db, tenantOf(req), optionsOf(req.body || req.query, req), req.actor)));

@@ -8,7 +8,51 @@ import { buildSecurityContext, buildSecurityContextAsync } from "../security/con
 import { authorizeRequest, authorizeRequestAsync } from "../security/index.js";
 import { getObjectType, getObjectTypeAsync } from "../security/repository.js";
 import { checkPermission, checkPermissionAsync } from "../authorization.js";
+import { filterSearchHits } from "../access-control/engine.js";
+import { searchTypeInfo } from "../access-control/registry.js";
+import { runWithRequestContext, setRequestValue, getRequestValue } from "../../request-context.js";
 import { securityBlocked } from "./errors.js";
+
+// Department and record-level access (access-control engine), applied to the nodes of a traversal.
+// A node of a protected record type (item, BOM, requirement and their parts) is shown only if the caller could open
+// that record: department scope, user grants, record shares and denies. Other node types are not protected records and
+// pass through, governed by the type-level check above. Outside a request (no actor) the engine does not filter.
+const NODE_TYPE_TO_SEARCH_TYPE = { bom_header: "bom" };
+
+const searchTypeOf = (node) => NODE_TYPE_TO_SEARCH_TYPE[node.object_type] || node.object_type;
+
+/** Is this node a protected record (or a part of one)? Those are judged by the record rules, not by the type check. */
+export const isProtectedRecordNode = (node) => Boolean(node && searchTypeInfo(searchTypeOf(node)));
+
+// The record rules read the acting user from the request context. A traversal may be run for a user that is not the
+// ambient one (a service called directly, a background job on someone's behalf), so run the check as the actor the
+// authorizer was built for. With no actor the check keeps its system-context behaviour (unfiltered).
+function asActor(actor, fn) {
+  if (!actor?.id) return fn();
+  const ambient = getRequestValue("actor");
+  if (ambient && Number(ambient.id) === Number(actor.id)) return fn();
+  const wall = getRequestValue("tenant_wall");
+  return new Promise((resolve, reject) =>
+    runWithRequestContext(() => {
+      setRequestValue("actor", actor);
+      if (wall !== undefined) setRequestValue("tenant_wall", wall);
+      Promise.resolve().then(fn).then(resolve, reject);
+    })
+  );
+}
+
+export async function filterNodesByRecordAccess(db, nodes, { tenantId, actor = null }) {
+  const list = nodes || [];
+  if (!list.length) return list;
+  const rows = list.map((node) => ({
+    object_type: searchTypeOf(node),
+    object_id: node.object_id,
+    organization_id: node.organization_id ?? null,
+    node,
+  }));
+  const kept = new Set(await asActor(actor, () => filterSearchHits(db, rows, { tenantId: Number(tenantId) })));
+  return rows.filter((row) => kept.has(row)).map((row) => row.node);
+}
 
 const DEFAULT_OBJECT_RESOURCE = "iam.objects.instances";
 const IAM_ACTIONS = { create: "create", read: "read", update: "update", delete: "delete", execute: "execute" };
@@ -132,14 +176,20 @@ export async function createNodeAuthorizerAsync(db, actor, { tenantId, organizat
     allowsTypeAsync,
     async allowsNodeAsync(node) {
       if (!node) return false;
+      // A protected record is judged by the record rules (department scope, grants, shares, denies), which already
+      // include the permission on the record's own resource. Everything else keeps the type-level check.
+      if (isProtectedRecordNode(node)) return (await filterNodesByRecordAccess(db, [node], { tenantId, actor })).length === 1;
       return allowsTypeAsync(node.object_type, node.organization_id ?? null);
     },
     async filterAsync(nodes) {
-      const output = [];
-      for (const node of nodes || []) {
-        if (await this.allowsNodeAsync(node)) output.push(node);
+      const list = nodes || [];
+      const protectedNodes = list.filter(isProtectedRecordNode);
+      const others = [];
+      for (const node of list) {
+        if (!isProtectedRecordNode(node) && (await allowsTypeAsync(node.object_type, node.organization_id ?? null))) others.push(node);
       }
-      return output;
+      const visible = new Set([...(await filterNodesByRecordAccess(db, protectedNodes, { tenantId, actor })), ...others]);
+      return list.filter((node) => visible.has(node));
     },
     decisions: cache,
   };
