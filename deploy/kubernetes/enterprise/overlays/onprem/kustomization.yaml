@@ -1,0 +1,57 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Profile "onprem": one organization on its own hardware, possibly air-gapped. Small and fixed: 2 API pods, 1 worker,
+# 1 web pod, no autoscaler. Images come from the customer's own registry (see the `images` section), the database is the
+# customer's PostgreSQL, and the AI platform and its model run beside it.
+namespace: helix
+
+resources:
+  - ../../base
+
+replicas:
+  - name: helix-api
+    count: 2
+  - name: helix-worker
+    count: 1
+  - name: helix-web
+    count: 1
+
+# Point at the local registry the offline bundle was loaded into.
+images:
+  - name: futureforge/enterprise-api
+    newName: registry.local/futureforge/enterprise-api
+  - name: futureforge/enterprise-web
+    newName: registry.local/futureforge/enterprise-web
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: helix-config
+    patch: |-
+      - op: replace
+        path: /data/PGSSL
+        value: "prefer"
+      - op: replace
+        path: /data/PG_POOL_MAX
+        value: "6"
+  # No autoscaler on a fixed-size install.
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: helix-api
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: helix-api
+  # A single web pod must not block node maintenance.
+  - target:
+      kind: PodDisruptionBudget
+      name: helix-web
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: helix-web

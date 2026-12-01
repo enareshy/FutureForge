@@ -1,0 +1,48 @@
+# Disruption budgets and autoscaling. Replica bounds are set per profile.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: helix-api
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: helix-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: helix-web
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: helix-web
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: helix-api
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: helix-api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

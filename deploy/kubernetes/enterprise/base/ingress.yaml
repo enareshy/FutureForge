@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: helix
+  labels:
+    app.kubernetes.io/part-of: futureforge
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+spec:
+  tls:
+    - hosts:
+        - helix.example.com
+      secretName: helix-tls
+  rules:
+    - host: helix.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: helix-web
+                port:
+                  name: http

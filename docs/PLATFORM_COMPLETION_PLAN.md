@@ -31,6 +31,8 @@ Why first: every later module needs it, and it removes the one partial that bloc
 ## Phase 2 - packaging and operations
 
 - [ ] Kubernetes chart for the whole product (enterprise API, job worker, web, AI services) with profiles `shared`, `dedicated`, `onprem`.
+      Done: enterprise API/worker/web images and Kustomize base with the three profiles (`deploy/kubernetes/enterprise`), validated in CI.
+      Still to do: AI services inside the same profiles, egress policies, Helm packaging if wanted, image scanning.
 - [ ] Configuration-driven adapters: database, object storage, queue, secrets, AI gateway (AWS in cloud, local on-prem).
 - [ ] Infrastructure as code for a cell with the placement switch `dedicated-account` / `shared-account`; Mumbai primary, Hyderabad backup copy.
 - [ ] Enterprise backups, point-in-time recovery, restore drills, cross-region backup copy.

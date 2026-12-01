@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: helix-api
+  labels:
+    app.kubernetes.io/name: helix-api
+    app.kubernetes.io/part-of: futureforge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: helix-api
+  ports:
+    - name: http
+      port: 3001
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helix-web
+  labels:
+    app.kubernetes.io/name: helix-web
+    app.kubernetes.io/part-of: futureforge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: helix-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
