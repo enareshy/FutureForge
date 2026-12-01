@@ -158,3 +158,85 @@ patches:
           name: db-ca
           mountPath: /etc/helix/db-ca
           readOnly: true
+
+  # Backups go to S3 (primary region) and are copied to a second region; the job's own IAM role needs write access to both
+  # buckets and use of the KMS key. The local backup volume is not needed.
+  - target:
+      kind: ConfigMap
+      name: helix-backup-config
+    patch: |-
+      - op: replace
+        path: /data/BACKUP_DESTINATION
+        value: "s3://replace-with-backup-bucket/helix"
+      - op: replace
+        path: /data/BACKUP_COPY_DESTINATION
+        value: "s3://replace-with-dr-bucket/helix"
+      - op: add
+        path: /data/BACKUP_S3_REGION
+        value: "ap-south-1"
+      - op: add
+        path: /data/BACKUP_COPY_S3_REGION
+        value: "ap-south-2"
+      - op: add
+        path: /data/BACKUP_S3_SSE
+        value: "aws:kms"
+      - op: add
+        path: /data/BACKUP_COPY_S3_SSE
+        value: "aws:kms"
+  - target:
+      kind: ServiceAccount
+      name: helix-backup
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/replace-with-cell-backup-role"
+  - target:
+      kind: PersistentVolumeClaim
+      name: helix-backup
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: helix-backup
+  - target:
+      kind: CronJob
+      name: helix-backup
+    patch: |-
+      - op: remove
+        path: /spec/jobTemplate/spec/template/spec/volumes/2
+      - op: remove
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/2
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: helix-db-ca
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/helix/db-ca
+          readOnly: true
+  - target:
+      kind: CronJob
+      name: helix-restore-drill
+    patch: |-
+      - op: remove
+        path: /spec/jobTemplate/spec/template/spec/volumes/2
+      - op: remove
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/2
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: helix-db-ca
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/helix/db-ca
+          readOnly: true
