@@ -1,0 +1,23 @@
+# Scrape job for the enterprise API, to add under `scrape_configs:` of the cell's Prometheus. One process per pod, so each
+# pod is scraped on its own. The token is the cell secret HELIX_METRICS_TOKEN, mounted into Prometheus as a file.
+# The path of the token file and the namespaces are the usual ones; adjust to where the cell's Prometheus runs.
+- job_name: helix-api
+  metrics_path: /metrics
+  authorization:
+    type: Bearer
+    credentials_file: /etc/prometheus/helix-metrics/token
+  kubernetes_sd_configs:
+    - role: pod
+      namespaces:
+        names: [helix-shared, helix-dedicated, helix-onprem]
+  relabel_configs:
+    - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+      regex: helix-api
+      action: keep
+    - source_labels: [__meta_kubernetes_pod_container_port_number]
+      regex: "3001"
+      action: keep
+    - source_labels: [__meta_kubernetes_namespace]
+      target_label: namespace
+    - source_labels: [__meta_kubernetes_pod_name]
+      target_label: pod

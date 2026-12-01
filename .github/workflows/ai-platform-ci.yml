@@ -500,6 +500,14 @@ jobs:
           curl -fsSL "https://github.com/prometheus/alertmanager/releases/download/v0.27.0/alertmanager-0.27.0.linux-amd64.tar.gz" \
             | tar -xz --strip-components=1 -C /tmp alertmanager-0.27.0.linux-amd64/amtool
           PATH="/tmp:$PATH" bash ai-platform/scripts/check-prometheus-configs.sh
+      - name: Check and unit-test the enterprise alert rules
+        run: |
+          export PATH="/tmp:$PATH"
+          cd deploy/monitoring
+          promtool check rules enterprise-alerts.yml
+          promtool test rules enterprise-alerts.test.yml
+          python -m pip install pyyaml
+          python -c "import yaml; jobs = yaml.safe_load(open('enterprise-scrape.yml')); assert jobs[0]['job_name'] == 'helix-api'"
       - name: Validate alerting wiring
         run: |
           python -m pip install pyyaml

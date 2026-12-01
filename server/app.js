@@ -30,6 +30,7 @@ import * as providers from "./services/providers.js";
 import * as mfa from "./services/mfa.js";
 import * as tenants from "./services/tenants.js";
 import { admitRequest, createFairness } from "./services/fairness.js";
+import { createMetrics, metricsAuth } from "./services/metrics.js";
 import * as config from "./services/config.js";
 import * as onboarding from "./services/onboarding.js";
 import * as deletion from "./services/deletion.js";
@@ -306,6 +307,8 @@ export function createApp(db) {
   // Everything downstream runs inside this request's memoization context, so
   // repeated authorization/access resolution is computed once per request.
   app.use((_req, _res, next) => runWithRequestContext(() => next()));
+  const metrics = createMetrics();
+  app.use(metrics.middleware);
   app.set("trust proxy", trustProxySetting());
   app.use(helmet());
   app.use(
@@ -498,6 +501,15 @@ export function createApp(db) {
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, service: "helix-iam" });
   });
+
+  // Prometheus scrape endpoint: bearer token (HELIX_METRICS_TOKEN), disabled with 404 when no token is set.
+  app.get(
+    "/metrics",
+    metricsAuth(),
+    wrap(async (_req, res) => {
+      res.type("text/plain; version=0.0.4").send(await metrics.render(db, { fairness: app.locals.fairness }));
+    })
+  );
 
   const fairness = createFairness();
   app.locals.fairness = fairness;
