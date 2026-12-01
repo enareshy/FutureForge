@@ -1643,3 +1643,4 @@ CREATE INDEX IF NOT EXISTS idx_access_user_grants_granted_by ON access_user_gran
 CREATE INDEX IF NOT EXISTS idx_access_record_shares_object ON access_record_shares(tenant_id, object_type, object_id);
 CREATE INDEX IF NOT EXISTS idx_access_record_shares_subject ON access_record_shares(tenant_id, object_type, subject_type, subject_id);
 CREATE INDEX IF NOT EXISTS idx_access_record_shares_granted_by ON access_record_shares(granted_by);
+CREATE INDEX IF NOT EXISTS idx_tenant_module_licenses_updated_by ON tenant_module_licenses(updated_by);

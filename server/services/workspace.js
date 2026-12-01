@@ -63,7 +63,7 @@ export const CAPABILITIES = {
   audit: ["iam.audit", "read", null],
 };
 
-export async function resolveCapabilities(db, actor) {
+export async function resolveCapabilities(db, actor, tenantId = actor?.tenant_id ?? null) {
   const capabilities = await deployment.Features.resolveCapabilitiesAsync(db);
   const features = capabilities?.features || {};
   const entries = await Promise.all(
@@ -75,6 +75,9 @@ export async function resolveCapabilities(db, actor) {
       if (feature) {
         const enforced = deployment.Constants.ENFORCED_MODULE_FEATURES.includes(feature);
         if (enforced ? features[feature] !== true : features[feature] === false) return [key, false];
+        // A customer whose licence excludes the module does not see it either.
+        const licence = await deployment.ModuleLicenses.moduleLicenseDecision(db, tenantId, feature);
+        if (!licence.allowed) return [key, false];
       }
       const result = await checkPermissionAsync(db, actor.id, resource, action, { organizationId: 0 });
       return [key, Boolean(result?.allowed)];
