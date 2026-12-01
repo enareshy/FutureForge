@@ -359,6 +359,7 @@ never anonymous. See `docs/PHASE12_OBSERVABILITY.md`.
 | `AI_API_PORT` | `8000` | |
 | `AI_API_LOG_LEVEL` | `info` | |
 | `AI_RATE_LIMIT_PER_MINUTE` | `60` | |
+| `AI_TENANT_RATE_LIMIT_PER_MINUTE` | `600` | Requests per minute for all users of one tenant together, per process; `0` turns it off. A tenant over it gets 429 with `details.scope` `tenant`. |
 | `AI_MAX_REQUEST_BYTES` | `33554432` | ASGI request-body cap (32 MiB), enforced before routing; must be >= `AI_UPLOAD_MAX_BYTES` |
 
 ## Secret-handling rules

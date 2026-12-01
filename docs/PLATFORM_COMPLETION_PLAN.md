@@ -45,6 +45,10 @@ Why first: every later module needs it, and it removes the one partial that bloc
       profiles, `docs/BACKUP_AND_RECOVERY.md`). Still to do: point-in-time recovery is the database platform's job (RDS; pgBackRest or WAL-G
       on-prem): provisioning belongs to the cell infrastructure item; alerting on a failed drill belongs to monitoring.
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.
+      Done (`docs/TENANT_FAIRNESS.md`): API request rate and in-flight cap per tenant (which is also the connection budget), per-tenant overrides,
+      fair share between tenants when claiming jobs (optional hard cap), per-tenant AI request rate, per-tenant counters (JSON and Prometheus).
+      Still to do: AI token/cost quotas per tenant, per-route limits, cell-wide totals and the alert on a tenant refused for long (monitoring item);
+      the figures are working defaults until the load test.
 - [ ] Monitoring and alerting stack for the enterprise side (partial today: in-app only); autoscaling.
 - [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.
 - [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.

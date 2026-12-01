@@ -754,6 +754,19 @@ async def enforce_rate_limit(
             limiter = RateLimiter(rate_per_minute=settings.ai_rate_limit_per_minute)
             _rate_limiters[principal.user_id] = limiter
     await limiter.acquire()
+    # The tenant's own allowance, shared by all of its users: one tenant with many busy users
+    # must not take the model gateway (and the provider quota behind it) from the others.
+    # 0 turns it off.
+    if settings.ai_tenant_rate_limit_per_minute > 0 and principal.tenant_id:
+        key = f"tenant:{principal.tenant_id}"
+        async with _rate_limit_lock:
+            tenant_limiter = _rate_limiters.get(key)
+            if tenant_limiter is None:
+                tenant_limiter = RateLimiter(
+                    rate_per_minute=settings.ai_tenant_rate_limit_per_minute, scope="tenant"
+                )
+                _rate_limiters[key] = tenant_limiter
+        await tenant_limiter.acquire()
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]

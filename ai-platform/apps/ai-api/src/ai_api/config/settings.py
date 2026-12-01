@@ -357,6 +357,9 @@ class Settings(BaseSettings):
     ai_api_port: int = 8000
     ai_api_log_level: str = "info"
     ai_rate_limit_per_minute: int = Field(default=60, ge=1)
+    # Requests per minute for all users of one tenant together (per process); 0 = no tenant
+    # limit. The per-user limit above still applies.
+    ai_tenant_rate_limit_per_minute: int = Field(default=600, ge=0)
     # Hard transport cap enforced by ASGI middleware before routing, parsing,
     # or authentication. It must be large enough to carry a maximum-size
     # upload plus multipart framing; the per-domain 25 MiB check in the upload

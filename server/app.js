@@ -29,6 +29,7 @@ import * as sessions from "./services/sessions.js";
 import * as providers from "./services/providers.js";
 import * as mfa from "./services/mfa.js";
 import * as tenants from "./services/tenants.js";
+import { admitRequest, createFairness } from "./services/fairness.js";
 import * as config from "./services/config.js";
 import * as onboarding from "./services/onboarding.js";
 import * as deletion from "./services/deletion.js";
@@ -162,7 +163,7 @@ function trustProxySetting() {
   return raw;
 }
 
-function requireAuth(db) {
+function requireAuth(db, fairness) {
   return (req, res, next) => {
     if (req.authenticated) return next();
     const header = req.headers.authorization || "";
@@ -184,6 +185,7 @@ function requireAuth(db) {
     try {
       req.tenantId = resolveRequestTenant(db, req);
       setRequestValue("tenant_wall", req.tenantId);
+      admitRequest(fairness, req, res); // per-tenant request and in-flight limits
     } catch (err) {
       return next(err);
     }
@@ -218,7 +220,7 @@ function resolveRequestTenant(db, req) {
 // Async counterpart of `requireAuth` used by asynchronous route groups. The
 // session lookup, user load and (only when a tenant override is present) the
 // platform-admin check all run without blocking the event loop.
-function requireAuthAsync(db) {
+function requireAuthAsync(db, fairness) {
   return async (req, res, next) => {
     if (req.authenticated) return next();
     try {
@@ -240,6 +242,7 @@ function requireAuthAsync(db) {
       req.sessionRow = session;
       req.tenantId = await resolveRequestTenantAsync(db, req);
       setRequestValue("tenant_wall", req.tenantId);
+      admitRequest(fairness, req, res); // per-tenant request and in-flight limits
       req.authenticated = true;
       next();
     } catch (err) {
@@ -496,12 +499,14 @@ export function createApp(db) {
     res.json({ ok: true, service: "helix-iam" });
   });
 
-  const auth = requireAuth(db);
-  const can = (resource, action) => requirePermission(db, resource, action);
+  const fairness = createFairness();
+  app.locals.fairness = fairness;
+  const auth = requireAuth(db, fairness);
+  const can =(resource, action) => requirePermission(db, resource, action);
   // Asynchronous pipeline for migrated route groups. A route uses either the
   // synchronous guards (`auth`/`can`) or the async ones (`authAsync`/`canAsync`),
   // never both, so its whole request path stays on one data layer.
-  const authAsync = requireAuthAsync(db);
+  const authAsync = requireAuthAsync(db, fairness);
   const canAsync = (resource, action) => requirePermissionAsync(db, resource, action);
 
   async function handleLoginAsync(req, res) {
@@ -757,6 +762,22 @@ export function createApp(db) {
     "/api/sso/:code/metadata",
     wrap(async (req, res) => {
       res.json(await authentication.ssoMetadataAsync(db, req.params.code));
+    })
+  );
+
+  // Per-tenant request counters and limits, for the platform operator (JSON, or Prometheus text with ?format=prometheus).
+  app.get(
+    "/api/platform/fairness",
+    authAsync,
+    wrap(async (req, res) => {
+      if (!(await tenants.isPlatformAdminAsync(db, req.actor.id))) {
+        throw new HttpError(403, "Only a platform administrator can read per-tenant fairness figures");
+      }
+      if (req.query.format === "prometheus") {
+        res.type("text/plain; version=0.0.4").send(fairness.prometheus());
+        return;
+      }
+      res.json(fairness.snapshot());
     })
   );
 
@@ -10822,6 +10843,7 @@ export function createApp(db) {
     if (err instanceof HttpError) {
       const payload = { error: err.message, details: err.details, request_id };
       if (err.code) payload.code = err.code;
+      if (err.retryAfterSeconds) res.setHeader("Retry-After", String(err.retryAfterSeconds));
       return res.status(err.status).json(payload);
     }
     if (err.type === "entity.parse.failed") {
