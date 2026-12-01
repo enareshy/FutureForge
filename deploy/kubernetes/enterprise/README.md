@@ -44,6 +44,28 @@ Before a real apply:
    `FILE_STORAGE_PROVIDER=s3`, `FILE_STORAGE_S3_ENDPOINT=http://minio:9000`, `FILE_STORAGE_S3_FORCE_PATH_STYLE=true`, plus the
    store's access key and secret as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` in `helix-secrets`.
 
+## Database
+
+- **TLS.** `PGSSL` takes the libpq names: `disable`, `require` (encrypted, certificate not checked: the base default),
+  `verify-ca`, `verify-full`. `prefer` and `allow` are treated as `require` (the driver cannot fall back to plain text), so a
+  server without TLS needs an explicit `disable`. `shared` and `dedicated` use `verify-full` with the CA bundle from a
+  ConfigMap you create once per cell (`kubectl create configmap helix-db-ca --from-file=ca.pem=global-bundle.pem`); a missing
+  or unreadable bundle stops the pods at start. A `DATABASE_URL` takes `sslmode` and `sslrootcert` the same way.
+- **Pooler (PgBouncer, RDS Proxy).** Session pooling or a direct connection needs nothing. In transaction pooling set
+  `PG_POOLER=transaction` (the tenant wall then travels inside each statement's own transaction; a session setting would be
+  lost or leak to another client) and `PG_DIRECT_HOST` / `PG_DIRECT_PORT` (the start-up lock must sit on a real connection).
+  The pooler must accept the `options` start-up parameter (PgBouncer: `ignore_startup_parameters = options`); because it then
+  ignores it, set `statement_timeout` and `search_path` on the database role instead (`ALTER ROLE helix_app SET ...`).
+- **Pool size.** `PG_POOL_MAX` per pod; the database's connection limit must cover pods times that (the sizing document
+  has the budget).
+
+## Job queue
+
+Jobs are a durable queue in the same database: workers claim with a guarded update, so any number of workers can run, and a
+worker that dies loses its lease and the job is picked up again. There is no separate broker to run or secure. To give
+a class of customers their own capacity, run another worker Deployment with `JOB_WORKER_QUEUES=<queue codes>`; queue
+priority and aging are configured per queue. Shop-floor input for MES (Kafka) arrives with the MES execution phase.
+
 The API applies schema changes itself at start, under a database lock, so any number of pods can start together.
 
 ## A new dedicated customer

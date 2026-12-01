@@ -258,9 +258,18 @@ async function runMigrations({ version, migrationsTable, schemaSql, seedSql }) {
 // pool so its lifted statement timeout cannot leak into application queries.
 let bootstrapLockClient = null;
 
+// The lock is held for the whole start-up, so it must live on one real server connection: behind a transaction-mode pooler
+// that means connecting around it. PG_DIRECT_HOST / PG_DIRECT_PORT name the database itself for this one connection.
+function directConfig() {
+  const direct = { ...config };
+  if (process.env.PG_DIRECT_HOST) direct.host = process.env.PG_DIRECT_HOST;
+  if (process.env.PG_DIRECT_PORT) direct.port = Number(process.env.PG_DIRECT_PORT);
+  return direct;
+}
+
 async function acquireBootstrapLock() {
   if (bootstrapLockClient) return;
-  const client = new pg.Client(config);
+  const client = new pg.Client(directConfig());
   await client.connect();
   await client.query("SET statement_timeout = 0");
   await client.query("SELECT pg_advisory_lock($1)", [BOOTSTRAP_LOCK]);

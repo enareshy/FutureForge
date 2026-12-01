@@ -30,9 +30,6 @@ patches:
       name: helix-config
     patch: |-
       - op: replace
-        path: /data/PGSSL
-        value: "prefer"
-      - op: replace
         path: /data/PG_POOL_MAX
         value: "6"
   # No autoscaler on a fixed-size install.
