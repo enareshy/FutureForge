@@ -17,7 +17,7 @@ execution, per-customer AI quotas with licensing and metering).
 
 Why first: every later module needs it, and it removes the one partial that blocks the rest.
 
-- [ ] **Parity checklist.** Turn the MES functional requirements (FR-001 to FR-034, in `Projects\MOM`) into a checklist: each one
+- [x] **Parity checklist** (`docs/MES_PARITY_CHECKLIST.md`). Turn the MES functional requirements (FR-001 to FR-034, in `Projects\MOM`) into a checklist: each one
       mapped to the enterprise feature that replaces it, with a test. Gate for removing the old MES stack.
 - [ ] **Module manifest.** One registration point per module: permissions resources, navigation, search types, events, numbering,
       workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
