@@ -1678,3 +1678,9 @@ CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_tenant_id ON mes_work_o
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_plan_operation ON mes_work_order_operations(plan_operation_id);
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_node ON mes_work_order_operations(node_id);
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_planned ON mes_work_order_operations(tenant_id, planned_start);
+CREATE INDEX IF NOT EXISTS idx_mes_shifts_tenant_id ON mes_shifts(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_calendar_exceptions_tenant_id ON mes_calendar_exceptions(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_tenant_id ON mes_resource_bookings(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_resource_time ON mes_resource_bookings(resource_id, start_at, end_at);
+CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_operation ON mes_resource_bookings(work_order_operation_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_created_by ON mes_resource_bookings(created_by);

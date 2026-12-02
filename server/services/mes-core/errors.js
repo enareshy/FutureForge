@@ -22,6 +22,13 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   WORK_ORDER_CONFLICT: "MES_WORK_ORDER_CONFLICT",
   INVALID_WORK_ORDER: "MES_INVALID_WORK_ORDER",
   WORK_ORDER_STATE: "MES_WORK_ORDER_STATE",
+  INVALID_CALENDAR: "MES_INVALID_CALENDAR",
+  CALENDAR_CONFLICT: "MES_CALENDAR_CONFLICT",
+  BOOKING_NOT_FOUND: "MES_BOOKING_NOT_FOUND",
+  BOOKING_CONFLICT: "MES_BOOKING_CONFLICT",
+  INVALID_BOOKING: "MES_INVALID_BOOKING",
+  SCHEDULE_CONFLICT: "MES_SCHEDULE_CONFLICT",
+  INVALID_SCHEDULE: "MES_INVALID_SCHEDULE",
 });
 
 function failure(status, message, code, details) {
@@ -52,3 +59,11 @@ export const workOrderNotFound = (ref) => failure(404, "Work order not found", M
 export const workOrderConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.WORK_ORDER_CONFLICT, details);
 export const invalidWorkOrder = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_WORK_ORDER, details);
 export const workOrderState = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.WORK_ORDER_STATE, details);
+
+export const invalidCalendar = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_CALENDAR, details);
+export const calendarConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.CALENDAR_CONFLICT, details);
+export const bookingNotFound = (ref) => failure(404, "Booking not found", MES_CORE_ERROR_CODES.BOOKING_NOT_FOUND, { ref: String(ref) });
+export const bookingConflict = (message, conflicts) => failure(409, message, MES_CORE_ERROR_CODES.BOOKING_CONFLICT, { conflicts });
+export const invalidBooking = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_BOOKING, details);
+export const scheduleConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.SCHEDULE_CONFLICT, details);
+export const invalidSchedule = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_SCHEDULE, details);

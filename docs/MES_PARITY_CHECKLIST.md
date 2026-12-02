@@ -38,12 +38,12 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 014 | Operation routing and resources | Covered | operations with sequence, work centre, standard times, resource needs (named or by type and skill) | Parity test: `mes-core-plans.test.js`. "Feeds scheduling" is checked when scheduling exists; the routing is linear | Route with resources feeds scheduling | [x] |
 | 015 | Digital work instruction delivery | Partial | content management, numbering | Per-operation delivery and step check-off missing (Phase 4) | Operator opens WI, completes steps | [ ] |
 | 016 | Resource master data | Covered | `mes_core` resources (`docs/MES_CORE.md`): machine, tool, fixture, gauge, operator; operator skills; calibration date | Parity test: `server/tests/mes-core.test.js` (create machine, operator with skills, tool/gauge rules) | Create machine/tool/operator resource | [x] |
-| 017 | Resource availability and booking | Missing | - | Phase 3 | Booking conflicts rejected | [ ] |
+| 017 | Resource availability and booking | Covered | `mes_core` bookings (job, maintenance, unavailable) with conflict rejection, resource status gates booking (`docs/MES_CORE.md`) | Parity test: `mes-core-scheduling.test.js` (overlap refused, touching allowed, concurrent requests: exactly one wins, maintenance blocks jobs) | Booking conflicts rejected | [x] |
 | 018 | Factory hierarchy and 3D layout | Partial | `mes_core` factory nodes: site, area, floor, line, cell as a tree, resources placed at nodes | Hierarchy done and tested (`mes-core.test.js`); the 3D layout view is not built and may not be required | Build site/area/line/machine tree | [ ] |
-| 024 | Shift-based capacity planning | Missing | - | Phase 3 | Capacity per shift per resource | [ ] |
-| 025 | Interactive scheduling (Gantt) | Missing | - | Phase 3 | Move job, verify, no double-booking | [ ] |
-| 026 | Daily dispatch list | Missing | - | Phase 3; spec says to confirm if Orders = dispatch list | Dispatch list follows schedule | [ ] |
-| 027 | Job readiness and assignment | Partial | background jobs are not production jobs; readiness checks exist in manufacturing quality | Operator/machine/tool/material check is new (Phase 3-4) | Job blocked until all four ready | [ ] |
+| 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
+| 025 | Interactive scheduling (Gantt) | Partial | scheduling API: schedule, move, unschedule an operation with calendar-computed end, precedence rule, all-or-nothing booking | Moving and the no-double-booking check are tested (`mes-core-scheduling.test.js`); the Gantt page is not built (web phase) | Move job, verify, no double-booking | [ ] |
+| 026 | Daily dispatch list | Covered | `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
+| 027 | Job readiness and assignment | Partial | readiness per operation: operator, machine and tool requirements of the plan against the resources booked, with blockers (`GET .../readiness`) | Tested (`mes-core-scheduling.test.js`). Gaps: material is not checked until inventory exists, and nothing yet blocks starting a job (production execution) | Job blocked until all four ready | [ ] |
 
 ## Execution, inventory and quality (MES execution, Phase 4)
 
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 13 (FR-001 to 006, 008 to 011, 013, 014, 016)
-- Partial: 11 (FR-007, 012, 015, 018, 019, 027, 030 to 033, 035)
-- Missing: 13 (FR-017, 020 to 026, 028, 029, 034, 036, 037)
-- Done (parity test passing in CI): 3 (FR-013, 014, 016)
+- Covered: 16 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 024, 026)
+- Partial: 12 (FR-007, 012, 015, 018, 019, 025, 027, 030 to 033, 035)
+- Missing: 9 (FR-020 to 023, 028, 029, 034, 036, 037)
+- Done (parity test passing in CI): 6 (FR-013, 014, 016, 017, 024, 026)
 
 ## How a row becomes Done
 

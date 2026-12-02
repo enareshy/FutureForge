@@ -28,12 +28,24 @@
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
+//   GET/POST /factory/nodes/:ref/shifts      shift calendar of a node (weekdays, start_time, end_time, break_minutes); PATCH/DELETE .../shifts/:shift
+//   GET/POST /factory/nodes/:ref/calendar-exceptions   closed dates; DELETE .../calendar-exceptions/:date
+//   GET    /factory/nodes/:ref/calendar      the working windows the node works to over a range (from, to)
+//   GET/POST /resources/:ref/bookings        a resource's bookings (maintenance / unavailable by hand); DELETE .../bookings/:id
+//   GET    /resources/:ref/capacity          per day: available, job, blocked and free minutes
+//   POST   /work-orders/:ref/operations/:op/schedule    start (and end, resource_ids, allow_overlap): book it; again = move
+//   DELETE /work-orders/:ref/operations/:op/schedule    unschedule
+//   GET    /work-orders/:ref/operations/:op/readiness   what is assigned against what the plan needs
+//   GET    /dispatch                         the operations to run in a range (from, to, node_id, resource_id)
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
+import * as Bookings from "./bookings.js";
+import * as Calendar from "./calendar.js";
 import * as Factory from "./factory.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
 import * as Resources from "./resources.js";
+import * as Scheduling from "./scheduling.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -171,6 +183,26 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.delete("/work-orders/:ref", ...workOrders("delete"), wrap(async (req, res) => res.json(await WorkOrders.deleteWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
   router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
   router.post("/work-orders/:ref/cancel", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.cancelWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+
+  // ── Calendars, bookings, scheduling, dispatch ──────────────────────────────
+  router.get("/factory/nodes/:ref/shifts", ...nodes("read"), wrap(async (req, res) => res.json(await Calendar.listShifts(...A(req), req.params.ref))));
+  router.post("/factory/nodes/:ref/shifts", ...nodes("update"), wrap(async (req, res) => res.status(201).json(await Calendar.addShift(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.patch("/factory/nodes/:ref/shifts/:shift", ...nodes("update"), wrap(async (req, res) => res.json(await Calendar.updateShift(...A(req), req.params.ref, req.params.shift, req.body || {}, req.actor, req.ip))));
+  router.delete("/factory/nodes/:ref/shifts/:shift", ...nodes("update"), wrap(async (req, res) => res.json(await Calendar.deleteShift(...A(req), req.params.ref, req.params.shift, req.actor, req.ip))));
+  router.get("/factory/nodes/:ref/calendar-exceptions", ...nodes("read"), wrap(async (req, res) => res.json(await Calendar.listExceptions(...A(req), req.params.ref))));
+  router.post("/factory/nodes/:ref/calendar-exceptions", ...nodes("update"), wrap(async (req, res) => res.status(201).json(await Calendar.addException(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/factory/nodes/:ref/calendar-exceptions/:date", ...nodes("update"), wrap(async (req, res) => res.json(await Calendar.removeException(...A(req), req.params.ref, req.params.date, req.actor, req.ip))));
+  router.get("/factory/nodes/:ref/calendar", ...nodes("read"), wrap(async (req, res) => res.json(await Calendar.calendarView(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
+
+  router.get("/resources/:ref/bookings", ...resources("read"), wrap(async (req, res) => res.json(await Bookings.listBookings(...A(req), req.params.ref, { from: req.query.from, to: req.query.to, kind: req.query.kind }))));
+  router.post("/resources/:ref/bookings", ...resources("update"), wrap(async (req, res) => res.status(201).json(await Bookings.createBooking(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/resources/:ref/bookings/:id", ...resources("update"), wrap(async (req, res) => res.json(await Bookings.deleteBooking(...A(req), req.params.ref, req.params.id, req.actor, req.ip))));
+  router.get("/resources/:ref/capacity", ...resources("read"), wrap(async (req, res) => res.json(await Bookings.resourceCapacity(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
+
+  router.post("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.scheduleOperation(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.unscheduleOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
+  router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
+  router.get("/dispatch", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.dispatchList(...A(req), { from: req.query.from, to: req.query.to, nodeId: req.query.node_id, resourceId: req.query.resource_id }))));
 
   return router;
 }
