@@ -58,6 +58,7 @@ import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
 import * as Quality from "./quality.js";
 import * as Resources from "./resources.js";
+import * as Signoff from "./signoff.js";
 import * as Scheduling from "./scheduling.js";
 import * as WorkOrders from "./work-orders.js";
 
@@ -312,6 +313,14 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.post("/work-orders/:ref/operations/:op/quality-book", ...books("create"), wrap(async (req, res) => res.status(201).json(await Quality.createQualityBook(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.get("/quality-books", ...books("read"), wrap(async (req, res) => res.json(await Quality.listQualityBooks(...A(req), { workOrder: req.query.work_order, ...page(req) }))));
   router.get("/quality-books/:ref", ...books("read"), wrap(async (req, res) => res.json(await Quality.getQualityBook(...A(req), req.params.ref))));
+
+  // ── Sign-off, amendments, non-conformances ──────────────────────────────────
+  router.post("/executions/:id/sign", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Signoff.sign(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get("/executions/:id/signatures", ...exec("read"), wrap(async (req, res) => res.json(await Signoff.signatures(...A(req), req.params.id))));
+  router.post("/executions/:id/amendments", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Signoff.amend(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get("/executions/:id/amendments", ...exec("read"), wrap(async (req, res) => res.json(await Signoff.listAmendments(...A(req), req.params.id))));
+  router.post("/executions/:id/non-conformance", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Signoff.raiseNonConformance(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get("/work-orders/:ref/non-conformances", ...workOrders("read"), wrap(async (req, res) => res.json(await Signoff.workOrderNonConformances(...A(req), req.params.ref))));
 
   return router;
 }
