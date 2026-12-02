@@ -11,6 +11,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   workOrders: "iam.mes-core.work-orders",
   execution: "iam.mes-core.execution",
   supervision: "iam.mes-core.supervision",
+  expiryOverride: "iam.mes-core.expiry-override",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
 });
@@ -107,6 +108,7 @@ export const EVENT_CODES = Object.freeze({
   LOT_CREATED: "MesLotCreated",
   LOT_UPDATED: "MesLotUpdated",
   SERIAL_CREATED: "MesSerialCreated",
+  MATERIAL_CONSUMED: "MesMaterialConsumed",
 });
 
 // { code, description } each.
@@ -144,6 +146,7 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.LOT_CREATED, description: "A lot was received or produced." },
   { code: EVENT_CODES.LOT_UPDATED, description: "A lot was changed (status, expiry, notes)." },
   { code: EVENT_CODES.SERIAL_CREATED, description: "A serial number was created for a produced unit." },
+  { code: EVENT_CODES.MATERIAL_CONSUMED, description: "An execution consumed a lot (by quantity) or a serial." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

@@ -252,6 +252,29 @@ Refusing an expired lot where it is consumed (with the permissioned, audited ove
 Lots and serials are protected records (`mes_lot`, `mes_serial`, permission `iam.mes-core.identities`) owned by the department of their work order
 (or of the creator, for a received lot). `GET /lots`, `/lots/:ref`, `/serials`, `/serials/:ref` and `GET /work-orders/:ref/identities` read them.
 
+### Genealogy
+
+Step E3 of `docs/MES_EXECUTION_PROPOSAL.md`: what each execution used, the as-built record, and the trace.
+
+**Recording material** (`POST /executions/:id/consume`): while an execution is open its operator records the **lot** used (`lot_id`, or `item` +
+`lot_number`, with `quantity`) or the **serial** used (`serial_id`, or `item` + `serial_number`; consumed whole). A lot must be `AVAILABLE` with enough
+left (it is drawn down under a row lock, so two operators cannot take the same quantity; at 0 it becomes `CONSUMED`); a serial must be a finished unit
+and becomes `CONSUMED`. A work order cannot consume the item it makes. Only the execution's operator records its material.
+**Expiry gate**: a lot past its expiry is refused, unless the caller holds `iam.mes-core.expiry-override:execute` and gives
+`expiry_override_reason`; that use is audited as `mes.consume.expired_override` and the reason stays on the record. `GET /executions/:id/consumption`
+and `GET /work-orders/:ref/consumption` list what was used.
+
+**As-built against the MBOM** (`GET /work-orders/:ref/as-built`, FR-012): each MBOM line with the quantity the order needs, what was consumed (by
+lot or serial), and `MATCH`, `SHORT`, `OVER` or `NOT_USED`; items consumed that are not in the MBOM; `matches` when everything agrees.
+
+**Trace** (`GET /trace/lots/:ref`, `GET /trace/serials/:ref`; `:ref` is an id, or a number with `?item=`): both directions in one answer.
+`forward` is where it went (the work orders that used it, with their quantities, what those made, and where that went in turn); `backward` is what
+went into it (the work order that made it and what that consumed, and so on). Chains are followed up to 8 work orders deep. Every node is shown only
+if the caller could open that record; a work order, lot or serial outside their reach is left out, not named.
+
+The link is the work order: a consumption belongs to the output of its work order, not to one unit of it (the system does not ask the operator which
+unit received which nut). So the trace of a unit includes everything its order used.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -279,6 +302,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /process-plans/:ref/operations`, `GET/PATCH/DELETE .../operations/:op` | `:op` is the id or the code |
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
 | `GET /tracking`, `GET/PUT /items/:ref/tracking` | how items are tracked (none, serial, lot), shelf life, serial pattern |
+| `POST /executions/:id/consume`, `GET /executions/:id/consumption`, `GET /work-orders/:ref/consumption`, `GET /work-orders/:ref/as-built`, `GET /trace/lots/:ref`, `GET /trace/serials/:ref` | genealogy |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -304,9 +328,9 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots and serials are not yet in the digital thread, search or the AI sync (they follow with the genealogy step, E3); no pauses and no
-  setup time yet; lots are not consumed (E3, E4), an expired lot is only flagged, and no stock movements, renumbering or splitting of an existing
-  lot (E4).
+- Executions, lots, serials and consumptions are not yet in the digital thread, search or the AI sync; no pauses and no setup time yet; no stock
+  movements, renumbering or splitting of an existing lot (E4); material readiness at Start still says "not checked" (E4). The genealogy link is the
+  work order, not the unit.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
@@ -327,5 +351,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

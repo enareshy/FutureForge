@@ -49,6 +49,7 @@ import * as Bookings from "./bookings.js";
 import * as Calendar from "./calendar.js";
 import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
+import * as Genealogy from "./genealogy.js";
 import * as Identities from "./identities.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
@@ -256,6 +257,13 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/serials", ...serials("read"), wrap(async (req, res) => res.json(await Identities.listSerials(...A(req), { item: req.query.item, status: req.query.status, q: req.query.q, workOrder: req.query.work_order, ...page(req) }))));
   router.get("/serials/:ref", ...serials("read"), wrap(async (req, res) => res.json(await Identities.getSerial(...A(req), req.params.ref))));
   router.get("/work-orders/:ref/identities", ...workOrders("read"), wrap(async (req, res) => res.json(await Identities.workOrderIdentities(...A(req), req.params.ref))));
+
+  router.post("/executions/:id/consume", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Genealogy.consume(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get("/executions/:id/consumption", ...exec("read"), wrap(async (req, res) => res.json(await Genealogy.executionConsumption(...A(req), req.params.id))));
+  router.get("/work-orders/:ref/consumption", ...workOrders("read"), wrap(async (req, res) => res.json(await Genealogy.workOrderConsumption(...A(req), req.params.ref))));
+  router.get("/work-orders/:ref/as-built", ...workOrders("read"), wrap(async (req, res) => res.json(await Genealogy.asBuilt(...A(req), req.params.ref))));
+  router.get("/trace/lots/:ref", ...lots("read"), wrap(async (req, res) => res.json(await Genealogy.trace(...A(req), "lot", req.params.ref, { item: req.query.item }))));
+  router.get("/trace/serials/:ref", ...serials("read"), wrap(async (req, res) => res.json(await Genealogy.trace(...A(req), "serial", req.params.ref, { item: req.query.item }))));
 
   return router;
 }
