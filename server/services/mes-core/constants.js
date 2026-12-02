@@ -60,6 +60,8 @@ export const EXECUTION_KINDS = ["NORMAL", "REWORK"];
 export const EXECUTION_STATUSES = ["OPEN", "ENDED"];
 export const EXECUTION_OPEN_LIMIT_HOURS = 12; // MES_EXECUTION_OPEN_LIMIT_HOURS overrides
 
+export const PAUSE_KINDS = ["SETUP", "WAITING_MATERIAL", "WAITING_MACHINE", "BREAK", "MAINTENANCE", "OTHER"];
+
 // Tracking (step E2). An item is tracked by NONE, by a SERIAL number per unit, or by LOT (a quantity under one number).
 export const TRACKING_MODES = ["NONE", "SERIAL", "LOT"];
 export const LOT_STATUSES = ["AVAILABLE", "QUARANTINED", "SCRAPPED", "CONSUMED"];
@@ -129,6 +131,8 @@ export const EVENT_CODES = Object.freeze({
   EXECUTION_SIGNED: "MesExecutionSigned",
   EXECUTION_AMENDED: "MesExecutionAmended",
   NON_CONFORMANCE_RAISED: "MesNonConformanceRaised",
+  EXECUTION_PAUSED: "MesExecutionPaused",
+  EXECUTION_RESUMED: "MesExecutionResumed",
 });
 
 // { code, description } each.
@@ -180,6 +184,8 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.EXECUTION_SIGNED, description: "An execution was signed off (buyoff) by the operator or by quality." },
   { code: EVENT_CODES.EXECUTION_AMENDED, description: "An ended execution was amended by a supervisor, with a reason." },
   { code: EVENT_CODES.NON_CONFORMANCE_RAISED, description: "A non-conformance was raised from an execution." },
+  { code: EVENT_CODES.EXECUTION_PAUSED, description: "An operator paused an execution (setup, waiting, break ...)." },
+  { code: EVENT_CODES.EXECUTION_RESUMED, description: "An operator resumed a paused execution." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

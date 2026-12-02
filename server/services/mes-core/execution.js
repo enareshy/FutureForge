@@ -48,9 +48,23 @@ const openLimitHours = () => {
 
 const minutesBetween = (startStore, endStore) => Math.round(((fromStore(endStore) - fromStore(startStore)) / 60000) * 100) / 100;
 
-function publicExecution(row, resources = [], now = new Date()) {
+/** Minutes of pauses inside an execution (an open pause counts up to now), in total and the setup part of it. */
+export function pauseMinutes(pauses, nowStore) {
+  let paused = 0;
+  let setup = 0;
+  for (const p of pauses) {
+    const m = Math.max(0, minutesBetween(p.started_at, p.ended_at || nowStore));
+    paused += m;
+    if (p.kind === "SETUP") setup += m;
+  }
+  return { paused: Math.round(paused * 100) / 100, setup: Math.round(setup * 100) / 100 };
+}
+
+function publicExecution(row, resources = [], now = new Date(), pauses = []) {
   const open = row.status === "OPEN";
-  const minutes = open ? minutesBetween(row.started_at, toStore(now)) : minutesBetween(row.started_at, row.ended_at);
+  const elapsed = open ? minutesBetween(row.started_at, toStore(now)) : minutesBetween(row.started_at, row.ended_at);
+  const { paused, setup } = pauseMinutes(pauses, toStore(now));
+  const minutes = Math.max(0, Math.round((elapsed - paused) * 100) / 100); // run time: elapsed time less the pauses
   return {
     id: Number(row.id),
     work_order_id: Number(row.work_order_id),
@@ -64,6 +78,11 @@ function publicExecution(row, resources = [], now = new Date()) {
     started_at: toIso(fromStore(row.started_at)),
     ended_at: row.ended_at ? toIso(fromStore(row.ended_at)) : null,
     run_minutes: minutes,
+    elapsed_minutes: elapsed,
+    paused_minutes: paused,
+    setup_minutes: setup,
+    paused: pauses.some((p) => !p.ended_at),
+    pauses: pauses.length,
     duration: formatDuration(minutes),
     // Still open after the limit: probably a forgotten End. It is flagged, never closed on its own.
     overdue: open && minutes > openLimitHours() * 60,
@@ -95,8 +114,9 @@ async function withResources(db, rows) {
     `SELECT x.execution_id, x.resource_type, r.code FROM mes_execution_resources x JOIN mes_resources r ON r.id = x.resource_id WHERE x.execution_id IN (${ids.map(() => "?").join(",")}) ORDER BY r.code`,
     ids
   );
+  const pauses = await queryAllAsync(db, `SELECT execution_id, kind, started_at, ended_at FROM mes_execution_pauses WHERE execution_id IN (${ids.map(() => "?").join(",")})`, ids);
   const now = new Date();
-  return rows.map((row) => publicExecution(row, used.filter((u) => Number(u.execution_id) === Number(row.id)).map((u) => ({ code: u.code, type: u.resource_type })), now));
+  return rows.map((row) => publicExecution(row, used.filter((u) => Number(u.execution_id) === Number(row.id)).map((u) => ({ code: u.code, type: u.resource_type })), now, pauses.filter((p) => Number(p.execution_id) === Number(row.id))));
 }
 
 // ── Finding the work order and the operation ─────────────────────────────────
@@ -322,6 +342,7 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
       const missing = await unmeasuredMandatory(db, op);
       if (missing.length) throw executionState("Mandatory characteristics are not measured yet", { unmeasured: missing });
     }
+    await runAsync(db, "UPDATE mes_execution_pauses SET ended_at = ? WHERE execution_id = ? AND ended_at IS NULL", [endedStore, row.id]); // ending while paused ends the pause
     // Merged in code, not in SQL: untyped parameters in a CASE are rejected by PostgreSQL.
     const overrideText = override ? (row.override_reason ? `${row.override_reason}; ${override}` : override) : row.override_reason;
     await runAsync(
@@ -550,16 +571,28 @@ export async function operatorUtilization(db, tenantId, { from, to } = {}) {
      WHERE e.tenant_id = ? AND e.started_at <= ? AND COALESCE(e.ended_at, ?) > ?`, // <=: times are stored to the second, so one that started in the same second as the end of the range counts
     [toStore(new Date()), tenant, toStore(end), toStore(new Date()), toStore(start)]
   );
+  const ids = executions.map((e) => Number(e.id));
+  const pauses = ids.length ? await queryAllAsync(db, `SELECT execution_id, kind, started_at, ended_at FROM mes_execution_pauses WHERE execution_id IN (${ids.map(() => "?").join(",")})`, ids) : [];
   const result = [];
   for (const operator of operators) {
     const mine = executions.filter((e) => Number(e.operator_user_id) === Number(operator.user_id));
     let run = 0;
-    for (const e of mine) {
-      const s = Math.max(fromStore(e.started_at).getTime(), start.getTime());
-      const f = Math.min(fromStore(e.ended_at).getTime(), end.getTime());
-      if (f > s) run += (f - s) / 60000;
+    let paused = 0;
+    let setup = 0;
+    const overlap = (aStore, bStore) => {
+      const s = Math.max(fromStore(aStore).getTime(), start.getTime());
+      const f = Math.min(fromStore(bStore).getTime(), end.getTime());
+      return f > s ? (f - s) / 60000 : 0;
+    };
+    for (const e of mine) run += overlap(e.started_at, e.ended_at);
+    for (const p of pauses.filter((p) => mine.some((e) => Number(e.id) === Number(p.execution_id)))) {
+      const m = overlap(p.started_at, p.ended_at || toStore(new Date()));
+      paused += m;
+      if (p.kind === "SETUP") setup += m;
     }
-    run = Math.round(run * 100) / 100;
+    run = Math.round((run - paused) * 100) / 100; // run time: executing, less the pauses
+    paused = Math.round(paused * 100) / 100;
+    setup = Math.round(setup * 100) / 100;
     const available = await availableMinutes(db, tenant, operator.node_id, start, end);
     const open = mine.find((e) => e.status === "OPEN");
     result.push({
@@ -569,13 +602,16 @@ export async function operatorUtilization(db, tenantId, { from, to } = {}) {
       run: formatDuration(run),
       available_minutes: available,
       available: available == null ? null : formatDuration(available),
-      idle_minutes: available == null ? null : Math.max(0, Math.round((available - run) * 100) / 100),
-      idle: available == null ? null : formatDuration(Math.max(0, available - run)),
+      paused_minutes: paused,
+      setup_minutes: setup,
+      setup: formatDuration(setup),
+      idle_minutes: available == null ? null : Math.max(0, Math.round((available - run - paused) * 100) / 100),
+      idle: available == null ? null : formatDuration(Math.max(0, available - run - paused)),
       utilization_percent: available ? Math.min(100, Math.round((run / available) * 1000) / 10) : available === 0 ? 0 : null,
       accepted: mine.reduce((s, e) => s + Number(e.qty_accepted || 0), 0),
       rejected: mine.reduce((s, e) => s + Number(e.qty_rejected || 0), 0),
       current: open ? { work_order: open.wo_number, operation: open.op_code, execution_id: Number(open.id) } : null,
     });
   }
-  return { from: toIso(start), to: toIso(end), operators: result, total: result.length, note: "Setup time as a separate figure comes with pauses." };
+  return { from: toIso(start), to: toIso(end), operators: result, total: result.length, note: "Run time excludes pauses; setup time is the pauses of kind SETUP." };
 }
