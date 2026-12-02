@@ -386,6 +386,39 @@ utilization reports run time without the pauses, `paused_minutes` and `setup_min
 as the available time not spent running or paused; the utilization percentage is run time over available time. Machine downtime and machine events come
 with the intake (step E6b).
 
+### Manual time entry and machine events
+
+Step E6b of `docs/MES_EXECUTION_PROPOSAL.md`. Two ways of getting time and counts in, for a shop that is automated and one that is not. **Operators
+always start and end their own work; machine events never do it for them.**
+
+**Entering times by hand** (`POST /work-orders/:ref/operations/:op/executions/record`): for work that was done but not recorded as it happened (a paper
+traveller, a terminal that was down). The signed-in operator gives `started_at` and `ended_at` (instants with a zone), the quantities as at End, and
+`entry_reason`. Everything else is the same as a live Start and End: the operator must be assigned (or a supervisor overrides), the operation must be
+ready, quantities must fit, a kind of work that requires buyoff needs the password, serials and lots are recorded. The execution is marked
+`time_source: MANUAL` with the reason, so a report can tell server-stamped times from entered ones. The times may not be in the future, the span is at most
+24 hours, and it may not overlap another execution of the same operator or of the machine; an entry that fails leaves nothing behind. (Live Start and End
+are `time_source: SERVER`.)
+
+**Machine events** (`POST /intake/events`, `iam.mes-core.intake:create`, up to 500 per request): the envelope is
+`{ source, event_id, machine, type, ts, ... }` with `machine` the resource code of a MACHINE and `type`:
+`STATE` (`state`: RUN, IDLE, SETUP, STOP, FAULT), `COUNT` (`good`, `bad`: what an operator types at a terminal uses the same, with source `operator`) or
+`TELEMETRY` (`metrics`: `{ name: number }`, stored in the telemetry store). An event with the same `source` and `event_id` is accepted once; a redelivery is
+reported as a duplicate. Each event is answered individually (`accepted`, `duplicate`, `rejected` with a reason); a rejected one is kept in
+`mes_intake_rejects` (unknown machine, bad state, negative count, a time in the future or older than `MES_INTAKE_MAX_AGE_DAYS`, 30 by default, a machine the
+poster's department does not reach). A STATE or COUNT is linked to the execution that was using the machine at that moment, so `GET /executions/:id`
+shows `machine_counts` (good and bad counted by the machine) next to what the operator reports at End.
+`GET /resources/:ref/machine-events` lists them; `GET /resources/:ref/availability` gives the minutes the machine spent in each state in a range, and the
+share running.
+
+**Bus**: the same envelope can arrive on the event bus. `drainIntakeQueue(bus, db, tenantId)` ingests what is waiting on the `mes-intake` queue of a bus adapter that
+offers `drain` (the in-memory one does); the queue belongs to one customer, so the tenant is never read from a message. A broker adapter for Kafka
+is not installed yet (E6c).
+
+**Telemetry store** (`telemetry-store.js`): readings go to a store behind an adapter (`append`, `query`, `purge`, `describe`). The built-in `postgres` adapter keeps them
+in `mes_telemetry` in the main database, which suits a small install and development; `GET /resources/:ref/telemetry?metric=&bucket=minute|hour|day` returns
+the average, minimum, maximum and count per bucket. Another adapter is chosen with `MES_TELEMETRY_PROVIDER` and registered with `registerTelemetryProvider`;
+the TimescaleDB adapter is E6c.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -421,6 +454,8 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST/GET /executions/:id/measurements`, `GET /work-orders/:ref/operations/:op/measurements`, `POST .../operations/:op/quality-book`, `GET /quality-books`, `GET /quality-books/:ref` | measurements and inspection reports |
 | `POST /executions/:id/sign`, `GET .../signatures`, `POST/GET .../amendments`, `POST .../non-conformance`, `GET /work-orders/:ref/non-conformances` | buyoff, amendments, non-conformances |
 | `POST /executions/:id/pause`, `POST .../resume`, `GET .../pauses` | pause and resume |
+| `POST /work-orders/:ref/operations/:op/executions/record` | enter an execution's times by hand |
+| `POST /intake/events`; `GET /resources/:ref/machine-events`, `/availability`, `/telemetry` | machine events and what they show |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -446,8 +481,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; machine events and the time-series
-  store are not built (E6b);
+- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB telemetry adapter and a
+  Kafka bus adapter are not built (E6c); machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
@@ -470,5 +505,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

@@ -51,6 +51,7 @@ import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
 import * as Genealogy from "./genealogy.js";
 import * as Identities from "./identities.js";
+import * as Intake from "./intake.js";
 import * as Inventory from "./inventory.js";
 import * as StockIdentity from "./stock-identity.js";
 import * as Tracking from "./tracking.js";
@@ -327,6 +328,14 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.post("/executions/:id/pause", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Pauses.pause(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
   router.post("/executions/:id/resume", ...exec("update"), wrap(async (req, res) => res.json(await Pauses.resume(...A(req), req.params.id, req.actor, req.ip))));
   router.get("/executions/:id/pauses", ...exec("read"), wrap(async (req, res) => res.json(await Pauses.listPauses(...A(req), req.params.id))));
+
+  // ── Manual entry and machine events ──────────────────────────────────────────
+  const intake = (action) => [authAsync, scoped(R.intake, OBJECT_TYPES.resource, action)];
+  router.post("/work-orders/:ref/operations/:op/executions/record", ...exec("create"), wrap(async (req, res) => res.status(201).json(await Execution.recordExecution(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.post("/intake/events", ...intake("create"), wrap(async (req, res) => res.json(await Intake.ingestEvents(...A(req), (req.body || {}).events, req.actor, req.ip))));
+  router.get("/resources/:ref/machine-events", ...resources("read"), wrap(async (req, res) => res.json(await Intake.listMachineEvents(...A(req), req.params.ref, { kind: req.query.kind, from: req.query.from, to: req.query.to, executionId: req.query.execution_id, ...page(req) }))));
+  router.get("/resources/:ref/availability", ...resources("read"), wrap(async (req, res) => res.json(await Intake.machineAvailability(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
+  router.get("/resources/:ref/telemetry", ...resources("read"), wrap(async (req, res) => res.json(await Intake.machineTelemetry(...A(req), req.params.ref, { metric: req.query.metric, from: req.query.from, to: req.query.to, bucket: req.query.bucket }))));
 
   return router;
 }

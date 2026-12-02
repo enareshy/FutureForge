@@ -1781,3 +1781,10 @@ CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_organization_id ON mes_execu
 CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_execution ON mes_execution_pauses(execution_id);
 CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_created_by ON mes_execution_pauses(created_by);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_mes_pauses_one_open_per_execution ON mes_execution_pauses(execution_id) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mes_machine_events_tenant_id ON mes_machine_events(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_machine_events_organization_id ON mes_machine_events(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_machine_events_resource_at ON mes_machine_events(resource_id, at);
+CREATE INDEX IF NOT EXISTS idx_mes_machine_events_execution ON mes_machine_events(execution_id);
+CREATE INDEX IF NOT EXISTS idx_mes_intake_rejects_tenant_id ON mes_intake_rejects(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_telemetry_series ON mes_telemetry(tenant_id, resource_id, metric, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mes_telemetry_event ON mes_telemetry(tenant_id, source, event_id, metric);

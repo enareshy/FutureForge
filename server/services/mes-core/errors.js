@@ -44,6 +44,7 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   QUALITY_NOT_FOUND: "MES_QUALITY_NOT_FOUND",
   QUALITY_CONFLICT: "MES_QUALITY_CONFLICT",
   INVALID_QUALITY: "MES_INVALID_QUALITY",
+  INVALID_INTAKE: "MES_INVALID_INTAKE",
 });
 
 function failure(status, message, code, details) {
@@ -99,3 +100,4 @@ export const invalidInventory = (message, details) => failure(422, message, MES_
 export const qualityNotFound = (what, ref) => failure(404, `${what} not found`, MES_CORE_ERROR_CODES.QUALITY_NOT_FOUND, { ref: String(ref) });
 export const qualityConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.QUALITY_CONFLICT, details);
 export const invalidQuality = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_QUALITY, details);
+export const invalidIntake = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_INTAKE, details);
