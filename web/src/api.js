@@ -382,6 +382,26 @@ export const mes = {
   identities: (ref) => api(`${MES}/work-orders/${seg(ref)}/identities`),
   asBuilt: (ref) => api(`${MES}/work-orders/${seg(ref)}/as-built`),
   nonConformances: (ref) => api(`${MES}/work-orders/${seg(ref)}/non-conformances`),
+  // Trace and identities.
+  lots: (qs) => api(`${MES}/lots${qs || ""}`),
+  serials: (qs) => api(`${MES}/serials${qs || ""}`),
+  trace: (kind, ref, item) => api(`${MES}/trace/${kind === "lot" ? "lots" : "serials"}/${seg(ref)}${item ? `?item=${seg(item)}` : ""}`),
+  label: (kind, id) => api(`${MES}/${kind === "lot" ? "lots" : "serials"}/${seg(id)}/label`),
+  scan: (code) => api(`${MES}/scan`, { method: "POST", body: { code } }),
+  renumberSerial: (id, body) => api(`${MES}/serials/${seg(id)}/renumber`, { method: "POST", body }),
+  splitLot: (id, body) => api(`${MES}/lots/${seg(id)}/split`, { method: "POST", body }),
+  // Stock: where material is, the ledger, requests and returns.
+  stock: (qs) => api(`${MES}/stock${qs || ""}`),
+  movements: (qs) => api(`${MES}/stock/movements${qs || ""}`),
+  locations: () => api(`${MES}/stock/locations`),
+  receive: (body) => api(`${MES}/stock/receipts`, { method: "POST", body }),
+  adjust: (body) => api(`${MES}/stock/adjustments`, { method: "POST", body }),
+  returnMaterial: (body) => api(`${MES}/stock/returns`, { method: "POST", body }),
+  requests: (qs) => api(`${MES}/material-requests${qs || ""}`),
+  createRequest: (body) => api(`${MES}/material-requests`, { method: "POST", body }),
+  decideRequest: (ref, action, body = {}) => api(`${MES}/material-requests/${seg(ref)}/${action}`, { method: "POST", body }),
+  issue: (ref, body) => api(`${MES}/material-requests/${seg(ref)}/issue`, { method: "POST", body }),
+  inventory: (qs) => api(`${MES}/inventory${qs || ""}`),
 };
 
 export const myWork = {

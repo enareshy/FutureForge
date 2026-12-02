@@ -1220,3 +1220,16 @@ textarea { width: 100%; background: #0f1730; border: 1px solid var(--line); bord
 .pb-out { color: var(--danger); font-weight: 600; }
 .pb-day { margin-bottom: 18px; }
 .pb-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* Trace and stock */
+.tr-tree { list-style: none; margin: 6px 0 6px 6px; padding-left: 16px; border-left: 2px solid var(--line); display: grid; gap: 6px; }
+.tr-node { font-weight: 600; }
+.tr-section { margin: 14px 0; }
+.tr-section h4 { margin: 0 0 8px; }
+.sk-forms { display: grid; gap: 14px; margin-top: 18px; }
+.sk-form { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.sk-form h4 { margin: 0 0 8px; }
+.sk-requests { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.sk-request { border: 1px solid var(--line); border-radius: 14px; background: var(--bg-panel); padding: 14px 16px; }
+.sk-issue { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.sk-item { min-width: 120px; align-self: center; }
