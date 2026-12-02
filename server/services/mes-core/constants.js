@@ -15,6 +15,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   inventory: "iam.mes-core.inventory",
   materialRequests: "iam.mes-core.material-requests",
   qualityBook: "iam.mes-core.quality-book",
+  qualitySignoff: "iam.mes-core.quality-signoff",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
 });
@@ -125,6 +126,9 @@ export const EVENT_CODES = Object.freeze({
   MEASUREMENT_RECORDED: "MesMeasurementRecorded",
   QUALITY_BOOK_CREATED: "MesQualityBookCreated",
   ACTIVITY_KIND_CHANGED: "MesActivityKindChanged",
+  EXECUTION_SIGNED: "MesExecutionSigned",
+  EXECUTION_AMENDED: "MesExecutionAmended",
+  NON_CONFORMANCE_RAISED: "MesNonConformanceRaised",
 });
 
 // { code, description } each.
@@ -173,6 +177,9 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.MEASUREMENT_RECORDED, description: "A measurement was recorded against an operation characteristic." },
   { code: EVENT_CODES.QUALITY_BOOK_CREATED, description: "An inspection report (quality book) was issued." },
   { code: EVENT_CODES.ACTIVITY_KIND_CHANGED, description: "An activity kind was created or changed." },
+  { code: EVENT_CODES.EXECUTION_SIGNED, description: "An execution was signed off (buyoff) by the operator or by quality." },
+  { code: EVENT_CODES.EXECUTION_AMENDED, description: "An ended execution was amended by a supervisor, with a reason." },
+  { code: EVENT_CODES.NON_CONFORMANCE_RAISED, description: "A non-conformance was raised from an execution." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

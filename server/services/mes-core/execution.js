@@ -25,6 +25,7 @@ import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.
 import { getWorkOrderRow } from "./work-orders.js";
 import { captureProducedIdentities, finishSerials } from "./identities.js";
 import { nonconformingCount, unmeasuredMandatory } from "./quality.js";
+import { recordSignature, verifyOwnPassword } from "./signature.js";
 import * as v from "./validation.js";
 
 const RESOURCE = MES_CORE_RESOURCES.execution;
@@ -165,7 +166,7 @@ const publicBalance = ({ _accounted, ...rest }) => rest;
 
 // ── Who may override ──────────────────────────────────────────────────────────
 
-async function mayOverride(db, actor, tenantId, ownerOrg) {
+export async function mayOverride(db, actor, tenantId, ownerOrg) {
   const scope = await resolveScope(db, actor, tenantId, MES_CORE_RESOURCES.supervision, "execute");
   return scopeDecision(scope, ownerOrg) === "allow";
 }
@@ -287,6 +288,13 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
   const ended = new Date(Math.max(now.getTime(), fromStore(row.started_at).getTime() + SECOND)); // an execution lasts at least a second
   const endedStore = toStore(ended);
   const notes = v.text(body.notes, { max: 500, label: "notes", fail: bad });
+  // A kind of work that requires buyoff is signed by its operator at End: their own password, checked before anything is written.
+  const kindRule = op.activity_kind ? await queryOneAsync(db, "SELECT requires_buyoff FROM mes_activity_kinds WHERE tenant_id = ? AND code = ?", [tenant, op.activity_kind]) : null;
+  const buyoff = kindRule?.requires_buyoff === true;
+  if (buyoff) {
+    if (Number(row.operator_user_id) !== Number(actor.id)) throw executionNotReady(`${op.activity_kind} work is signed off by its operator at End; a supervisor cannot end it on their behalf`, { operator: Number(row.operator_user_id) });
+    await verifyOwnPassword(db, actor, body.password);
+  }
   const outcome = await transactionAsync(db, async () => {
     await queryAllAsync(db, "SELECT id FROM mes_work_order_operations WHERE id = ? FOR UPDATE", [op.id]);
     const balance = await balanceOf(db, wo, op);
@@ -324,6 +332,7 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
     );
     // At the operation that makes the item, what was accepted gets its serial numbers or lot (step E2); an error here rolls the End back.
     const identities = await captureProducedIdentities(db, tenant, { workOrder: wo, operation: op, executionId: row.id, accepted, body, actor });
+    if (buyoff) await recordSignature(db, tenant, row, "OPERATOR", actor, "Signed at End", endedStore);
     let workOrderDone = false;
     if (complete) {
       await runAsync(db, "UPDATE mes_work_order_operations SET status = 'COMPLETED', updated_at = ? WHERE id = ?", [endedStore, op.id]);

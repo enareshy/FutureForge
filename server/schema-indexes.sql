@@ -1763,3 +1763,16 @@ CREATE INDEX IF NOT EXISTS idx_mes_quality_books_organization_id ON mes_quality_
 CREATE INDEX IF NOT EXISTS idx_mes_quality_books_work_order_id ON mes_quality_books(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_mes_quality_books_work_order_operation_id ON mes_quality_books(work_order_operation_id);
 CREATE INDEX IF NOT EXISTS idx_mes_quality_books_created_by ON mes_quality_books(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_signatures_tenant_id ON mes_signatures(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_signatures_organization_id ON mes_signatures(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_signatures_execution_id ON mes_signatures(execution_id);
+CREATE INDEX IF NOT EXISTS idx_mes_signatures_signed_by ON mes_signatures(signed_by);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_amendments_tenant_id ON mes_execution_amendments(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_amendments_organization_id ON mes_execution_amendments(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_amendments_execution_id ON mes_execution_amendments(execution_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_amendments_amended_by ON mes_execution_amendments(amended_by);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_tenant_id ON mes_execution_ncs(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_organization_id ON mes_execution_ncs(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_execution_id ON mes_execution_ncs(execution_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_work_order_id ON mes_execution_ncs(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_created_by ON mes_execution_ncs(created_by);

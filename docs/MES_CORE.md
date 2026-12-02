@@ -332,7 +332,7 @@ Step E5a of `docs/MES_EXECUTION_PROPOSAL.md` (buyoff signatures, signed amendmen
 **Activity kinds** (`/activity-kinds`, permission `iam.mes-core.plans`, AR-04): the customer's own list of kinds of work (machining, assembly,
 inspection, packing ...), each with capture rules `requires_measurements` and `requires_buyoff`. An operation names a kind (`activity_kind`), which must exist
 and be active; the work order copies it. A plan cannot be released while an operation of a kind that requires measurements has no characteristics.
-(`requires_buyoff` is enforced with buyoff, E5b.)
+(`requires_buyoff` makes the operator sign at End, see Buyoff.)
 
 **Characteristics** (`/process-plans/:ref/operations/:op/characteristics`, FR-030): what an operation measures: a drawing dimension `ref`, `zone`,
 `nominal`, `min`, `max`, unit and whether it is `mandatory`. `min` must not exceed `max`, `nominal` must lie between them. They belong to the plan: edited while
@@ -350,6 +350,29 @@ operation's measurements, frozen at issue: the part, work order, quantity, stage
 characteristic with its measurements, inspector and conformance, and a summary. Refused while a mandatory characteristic is unmeasured, and for an operation
 with no characteristics. Reports are protected records (`mes_quality_book`, `iam.mes-core.quality-book`) owned by the work order's department, and
 there is no way to change one: a later report is a new number.
+
+### Buyoff, amendments and non-conformances
+
+Step E5b of `docs/MES_EXECUTION_PROPOSAL.md`.
+
+**Buyoff** (`POST /executions/:id/sign`, `GET /executions/:id/signatures`, FR-032): after an execution has ended, its operator signs it (`kind: OPERATOR`) and
+quality signs it off (`kind: QUALITY`: someone other than the operator who holds `iam.mes-core.quality-signoff:execute`). A signature is the
+signed-in user **re-entering their own password** (no drawn signature or biometrics); the server stamps the time. No signing for someone else, and a wrong
+password counts against the account like a failed sign-in (5 in a row lock it for 15 minutes). One valid signature per kind. An **activity kind that requires
+buyoff** is signed at End: the operator sends `password` with End, it is checked before anything is written, and a supervisor cannot end that work on the
+operator's behalf.
+
+**Amendments** (`POST /executions/:id/amendments`, `GET .../amendments`, AR-07): an ended execution is never edited. A supervisor (`iam.mes-core.supervision`)
+amends its `accepted`, `rejected`, `reject_reason` or `notes` with a `reason` and their own `password`; the amendment keeps the original and the new values,
+the execution then shows the new ones and the work order's balance follows, and **signatures given before the amendment become invalid** until given again.
+Quantities can be amended only while the operation is still running (not completed), no later operation has executed, the execution is a normal one (not
+rework), the total stays within what the operation received, and the operation does not produce serial numbers or lots for the accepted quantity.
+
+**Non-conformance** (`POST /executions/:id/non-conformance`, `GET /work-orders/:ref/non-conformances`, FR-033): from an ended execution that rejected
+quantity or measured out of tolerance, a non-conformance is raised in the **manufacturing-quality module** (an issue of type NONCONFORMANCE, with title,
+description, severity, the work order and operation in its source reference and metadata). The quality module's own permission and department rules apply,
+so the user needs `iam.manufacturing-quality.issues:create`; the link back is kept in `mes_execution_ncs`, and the work order lists its non-conformances with
+their current status. Assignment, disposition, CAPA and workflow are the quality module's.
 
 ### Access
 
@@ -384,6 +407,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST /serials/:ref/renumber`, `POST /lots/:ref/split`, `GET /lots/:ref/label`, `GET /serials/:ref/label`, `POST /scan` | renumbering, splitting, labels and scans |
 | `GET/POST /activity-kinds`, `PATCH /activity-kinds/:ref`; `GET/POST .../operations/:op/characteristics`, `PATCH/DELETE .../characteristics/:id` | activity kinds and characteristics |
 | `POST/GET /executions/:id/measurements`, `GET /work-orders/:ref/operations/:op/measurements`, `POST .../operations/:op/quality-book`, `GET /quality-books`, `GET /quality-books/:ref` | measurements and inspection reports |
+| `POST /executions/:id/sign`, `GET .../signatures`, `POST/GET .../amendments`, `POST .../non-conformance`, `GET /work-orders/:ref/non-conformances` | buyoff, amendments, non-conformances |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -432,5 +456,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.
