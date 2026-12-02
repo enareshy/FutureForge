@@ -2,8 +2,7 @@
 
 The first MES module of the platform (`mes_core`, licensed per customer, same database, `mes_` tables, same access rules as PDM).
 This document covers what exists: factory structure, resources, process plans with operations, work orders, and scheduling (shift
-calendars, bookings, capacity, readiness, the dispatch list). the digital thread and search. The last piece of Phase 3 (the AI sync of MES objects) is next
-(`docs/PLATFORM_COMPLETION_PLAN.md`).
+calendars, bookings, capacity, readiness, the dispatch list). the digital thread, search and the AI sync. That completes Phase 3 (`docs/PLATFORM_COMPLETION_PLAN.md`).
 
 ## What exists: factory structure and resource master data
 
@@ -153,6 +152,42 @@ manufacturer, model, serial number, skills and status, with the usual facets, an
 Every change queues an index update for the record (a delete queues its removal), so the index follows within the indexer's cycle; a
 full re-index is `reindexTenant`.
 
+### AI sync
+
+The four record types are forwarded to the AI platform through the same signed bridge as PDM, BOM, change and quality
+(`docs/AI_SYNC_DESIGN.md`): 21 event types (`Mes*`; calendar changes and hand-made bookings are left out, they are planning detail the AI
+does not model), a bounded snapshot per event, a backfill, and a projection on the AI side into the knowledge graph.
+
+**Snapshots** (`server/services/ai-sync/snapshots-mes.js`) are explicit allowlists. A node carries its code, name, type, status, time zone
+and parent code; a resource its code, type, status, maker, model, serial number, capacity, skills and node code; a plan its code,
+revision, status, MBOM revision and BOP (by number), work centres, named resources and operations (sequence, code, name, work centre,
+times, inspection flag); a work order its number, status, quantity, priority, due date, reference, plan revision, booked resources and
+operations with planned times. **Never sent:** free-form metadata, operation instructions, cancel reasons, user ids. Plans and orders
+are cut at 100 operations (`operations_truncated`), well inside the 64 KB wire limit. A delete event carries only what the AI needs to
+archive its copy.
+
+**On the AI platform** each record becomes a graph entity of its own type (`mes_factory_node`, `mes_resource`, `mes_process_plan` keyed
+`CODE@revision`, `mes_work_order`), with these relationships, kept equal to the snapshot (a changed snapshot adds the new edges and
+removes the stale ones):
+
+| Relationship | From -> to |
+|---|---|
+| `mes_contains` | factory node -> child node |
+| `mes_located_at` | resource -> node |
+| `mes_builds` / `mes_follows_bop` | plan -> MBOM / BOP (the BOM engine's headers, already synced) |
+| `mes_performed_at` / `mes_requires_resource` | plan -> work centres / named resources |
+| `mes_executes` / `mes_books` | work order -> plan revision / booked resources |
+
+Enterprise statuses map to graph states (a superseded or obsolete plan is `obsolete`, a retired resource `archived`, a cancelled order
+`inactive`) and the real status is kept in the properties. A record whose target has not arrived yet (a resource before its node) is
+retried, and nothing is half-written; a record deleted in the enterprise is archived in the graph, not forgotten. The owning department
+travels in the snapshot and is recorded for each entity, so the AI platform applies the same department scope as the enterprise (the
+scope the AI API fetches from `/api/v1/access/scope` already lists the MES record types, because it follows the access registry).
+
+**Backfill** sends nodes, resources, plans and work orders (in that order, after the BOM headers they refer to) with stable event
+references, so a re-run is a no-op for unchanged records. Tenants are subscribed to the new event types by
+`ensureAiSyncSubscriptions`, as for the others.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -204,7 +239,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
-- Not yet in the AI sync (the next PR: enterprise snapshots and the AI platform's projection of MES objects).
+- The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
+  platform do not include MES yet), and operation instructions stay in the enterprise.
 - No classification link and no numbering scheme for resource codes (codes are entered).
 - FR-018's 3D layout view is not built (hierarchy only).
 - Scheduling is forward and manual: the planner picks the start and the resources; the system computes the end, refuses clashes and warns.
@@ -220,5 +256,6 @@ Parity: FR-013, 014, 016, 017, 024 and 026 are Done; FR-007, 018, 025 and 027 ar
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
-`server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases) and the standard module contract
-`server/tests/mes-core-module.test.js`.
+`server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
+`server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

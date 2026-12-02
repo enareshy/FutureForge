@@ -1,4 +1,4 @@
-// Event codes the AI platform consumes in Phase 1 (PDM, BOM, change, quality). Requirements and
+// Event codes the AI platform consumes (PDM, BOM, change, quality, MES core). Requirements and
 // verification & validation are a later phase. BOM baselines, transformations, validations,
 // comparisons and roll-ups are deliberately not forwarded: the AI model has no baselines and
 // computes the others itself (see NOT_APPLICABLE in ai_api/domain/sync_projection.py).
@@ -14,4 +14,12 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   "ChangeAffectedItemAdded", "ChangeAffectedItemRemoved",
   "QualityIssueCreated", "QualityIssueStatusChanged", "QualityInspectionRecorded",
   "QualityInspectionStatusChanged", "CorrectiveActionChanged",
+  // MES core (docs/MES_CORE.md): factory nodes, resources, process plans and work orders. Calendars and hand-made bookings stay out: they
+  // are planning detail the AI does not model; what a work order books is part of the work order's own snapshot.
+  "MesFactoryNodeCreated", "MesFactoryNodeUpdated", "MesFactoryNodeDeleted",
+  "MesResourceCreated", "MesResourceUpdated", "MesResourceStatusChanged", "MesResourceDeleted",
+  "MesProcessPlanCreated", "MesProcessPlanUpdated", "MesProcessPlanReleased", "MesProcessPlanRevised", "MesProcessPlanObsoleted",
+  "MesProcessPlanDeleted", "MesOperationChanged",
+  "MesWorkOrderCreated", "MesWorkOrderUpdated", "MesWorkOrderReleased", "MesWorkOrderCancelled", "MesWorkOrderDeleted",
+  "MesOperationScheduled", "MesOperationUnscheduled",
 ]);

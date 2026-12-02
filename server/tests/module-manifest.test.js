@@ -60,7 +60,7 @@ describe("shipped manifests agree with the platform", () => {
   test("AI sync types are real sync events and each belongs to one module", () => {
     const all = modules.flatMap((m) => m.aiSyncTypes);
     for (const t of all) assert.ok(AI_SYNC_EVENT_TYPES.includes(t), `${t} is not an AI sync event`);
-    const covered = AI_SYNC_EVENT_TYPES.filter((t) => /^(Pdm|Bom|Change)/.test(t));
+    const covered = AI_SYNC_EVENT_TYPES.filter((t) => /^(Pdm|Bom|Change|Mes)/.test(t));
     assert.deepEqual([...new Set(all)].sort(), [...covered].sort());
   });
 });

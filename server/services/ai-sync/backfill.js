@@ -12,6 +12,7 @@ import { resolveAffectedTarget, resolveBomRef } from "./resolve.js";
 import {
   affectedItemSnapshot, changeOrderSnapshot, changeRequestSnapshot, correctiveActionSnapshot, inspectionSnapshot, qualityIssueSnapshot,
 } from "./snapshots-change.js";
+import { nodeSnapshot, planSnapshot, resourceSnapshot, workOrderSnapshot } from "./snapshots-mes.js";
 import {
   bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, bomSubstituteSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot,
 } from "./snapshots.js";
@@ -53,6 +54,7 @@ export async function backfillTenant(
   const summary = {
     items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
     change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0, quality_actions: 0, quality_inspections: 0,
+    mes_nodes: 0, mes_resources: 0, mes_plans: 0, mes_work_orders: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -303,6 +305,27 @@ export async function backfillTenant(
       if (!(await push(event, snapshot, "quality_inspections"))) return summary;
     }
     onProgress({ ...summary });
+  }
+
+  // MES core: factory nodes, resources, process plans, work orders (each refers to the ones before it, and plans to BOM headers sent above).
+  const mes = [
+    ["mes_factory_nodes", "mesnode", "MesFactoryNodeUpdated", "mes_factory_node", nodeSnapshot, "mes_nodes"],
+    ["mes_resources", "mesres", "MesResourceUpdated", "mes_resource", resourceSnapshot, "mes_resources"],
+    ["mes_process_plans", "mesplan", "MesProcessPlanUpdated", "mes_process_plan", planSnapshot, "mes_plans"],
+    ["mes_work_orders", "meswo", "MesWorkOrderUpdated", "mes_work_order", workOrderSnapshot, "mes_work_orders"],
+  ];
+  for (const [table, kind, eventType, objectType, build, counter] of mes) {
+    afterId = 0;
+    for (;;) {
+      const page = read(db, table, tenantId, afterId, pageSize);
+      if (!page.length) break;
+      for (const row of page) {
+        afterId = row.id;
+        const event = syntheticEvent({ refresh, tenantId, kind, row, eventType, objectType, module: "mes_core" });
+        if (!(await push(event, build(db, row), counter))) return summary;
+      }
+      onProgress({ ...summary });
+    }
   }
   return summary;
 }
