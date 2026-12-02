@@ -37,10 +37,17 @@
 //   DELETE /work-orders/:ref/operations/:op/schedule    unschedule
 //   GET    /work-orders/:ref/operations/:op/readiness   what is assigned against what the plan needs
 //   GET    /dispatch                         the operations to run in a range (from, to, node_id, resource_id)
+//   GET    /my-work                          the signed-in operator's operations: material, machine, work centre, instructions
+//   POST   /work-orders/:ref/operations/:op/executions   start (kind NORMAL or REWORK; override_reason for a supervisor override)
+//   GET    /work-orders/:ref/operations/:op/executions   the executions of the operation and where its quantities stand
+//   POST   /executions/:id/end               end: accepted, rejected (+ reject_reason), complete / short_close_reason
+//   GET    /executions, /executions/:id      list (status, overdue=true, operator, work_order, operation, from, to) and read
+//   GET    /operators/utilization            per operator: run, available and idle time, utilization (from, to)
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Bookings from "./bookings.js";
 import * as Calendar from "./calendar.js";
+import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
@@ -55,6 +62,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   const nodes = (action) => [authAsync, scoped(R.factory, OBJECT_TYPES.node, action)];
   const plans = (action) => [authAsync, scoped(R.plans, OBJECT_TYPES.plan, action)];
   const workOrders = (action) => [authAsync, scoped(R.workOrders, OBJECT_TYPES.workOrder, action)];
+  const exec = (action) => [authAsync, scoped(R.execution, OBJECT_TYPES.execution, action)];
   const resources = (action) => [authAsync, scoped(R.resources, OBJECT_TYPES.resource, action)];
 
   router.get(
@@ -203,6 +211,33 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.delete("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.unscheduleOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
   router.get("/dispatch", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.dispatchList(...A(req), { from: req.query.from, to: req.query.to, nodeId: req.query.node_id, resourceId: req.query.resource_id }))));
+
+  // ── Execution ──────────────────────────────────────────────────────────────
+  router.get("/my-work", ...exec("read"), wrap(async (req, res) => res.json(await Execution.myWork(...A(req), req.actor))));
+  router.post("/work-orders/:ref/operations/:op/executions", ...exec("create"), wrap(async (req, res) => res.status(201).json(await Execution.startExecution(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.get("/work-orders/:ref/operations/:op/executions", ...exec("read"), wrap(async (req, res) => res.json(await Execution.operationExecutions(...A(req), req.params.ref, req.params.op))));
+  router.post("/executions/:id/end", ...exec("update"), wrap(async (req, res) => res.json(await Execution.endExecution(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get(
+    "/executions",
+    ...exec("read"),
+    wrap(async (req, res) =>
+      res.json(
+        await Execution.listExecutions(...A(req), {
+          status: req.query.status,
+          overdue: req.query.overdue,
+          operatorUserId: req.query.operator,
+          workOrder: req.query.work_order,
+          operation: req.query.operation,
+          from: req.query.from,
+          to: req.query.to,
+          page: req.query.page,
+          pageSize: req.query.pageSize ?? req.query.page_size,
+        })
+      )
+    )
+  );
+  router.get("/executions/:id", ...exec("read"), wrap(async (req, res) => res.json(await Execution.getExecution(...A(req), req.params.id))));
+  router.get("/operators/utilization", ...exec("read"), wrap(async (req, res) => res.json(await Execution.operatorUtilization(...A(req), { from: req.query.from, to: req.query.to }))));
 
   return router;
 }

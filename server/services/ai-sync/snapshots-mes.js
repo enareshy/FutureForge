@@ -13,7 +13,10 @@ const MAX_REFS = 200;
 const NODE_EVENTS = new Set(["MesFactoryNodeCreated", "MesFactoryNodeUpdated"]);
 const RESOURCE_EVENTS = new Set(["MesResourceCreated", "MesResourceUpdated", "MesResourceStatusChanged"]);
 const PLAN_EVENTS = new Set(["MesProcessPlanCreated", "MesProcessPlanUpdated", "MesProcessPlanReleased", "MesProcessPlanRevised", "MesProcessPlanObsoleted", "MesOperationChanged"]);
-const ORDER_EVENTS = new Set(["MesWorkOrderCreated", "MesWorkOrderUpdated", "MesWorkOrderReleased", "MesWorkOrderCancelled", "MesOperationScheduled", "MesOperationUnscheduled"]);
+const ORDER_EVENTS = new Set([
+  "MesWorkOrderCreated", "MesWorkOrderUpdated", "MesWorkOrderReleased", "MesWorkOrderCancelled", "MesOperationScheduled", "MesOperationUnscheduled",
+  "MesWorkOrderStarted", "MesWorkOrderCompleted", "MesOperationCompleted",
+]);
 
 const parseList = (raw) => {
   try {

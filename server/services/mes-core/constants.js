@@ -9,6 +9,8 @@ export const MES_CORE_RESOURCES = Object.freeze({
   resources: "iam.mes-core.resources",
   plans: "iam.mes-core.plans",
   workOrders: "iam.mes-core.work-orders",
+  execution: "iam.mes-core.execution",
+  supervision: "iam.mes-core.supervision",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -45,7 +47,19 @@ export const BOOKING_KINDS = ["JOB", "MAINTENANCE", "UNAVAILABLE"];
 export const MANUAL_BOOKING_KINDS = ["MAINTENANCE", "UNAVAILABLE"]; // JOB bookings are made only by scheduling an operation
 export const MAX_RANGE_DAYS = 62;
 
-export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource", plan: "mes_process_plan", workOrder: "mes_work_order" });
+// Execution (docs/MES_EXECUTION_PROPOSAL.md): an operator doing an operation from Start to End. NORMAL executions make the
+// operation's quantity; REWORK executions work on what was rejected. An execution still OPEN after the limit is flagged for review.
+export const EXECUTION_KINDS = ["NORMAL", "REWORK"];
+export const EXECUTION_STATUSES = ["OPEN", "ENDED"];
+export const EXECUTION_OPEN_LIMIT_HOURS = 12; // MES_EXECUTION_OPEN_LIMIT_HOURS overrides
+
+export const OBJECT_TYPES = Object.freeze({
+  node: "mes_factory_node",
+  resource: "mes_resource",
+  plan: "mes_process_plan",
+  workOrder: "mes_work_order",
+  execution: "mes_operation_execution",
+});
 
 export const EVENT_CODES = Object.freeze({
   NODE_CREATED: "MesFactoryNodeCreated",
@@ -72,6 +86,11 @@ export const EVENT_CODES = Object.freeze({
   RESOURCE_BOOKING_REMOVED: "MesResourceBookingRemoved",
   OPERATION_SCHEDULED: "MesOperationScheduled",
   OPERATION_UNSCHEDULED: "MesOperationUnscheduled",
+  EXECUTION_STARTED: "MesExecutionStarted",
+  EXECUTION_ENDED: "MesExecutionEnded",
+  OPERATION_COMPLETED: "MesOperationCompleted",
+  WORK_ORDER_STARTED: "MesWorkOrderStarted",
+  WORK_ORDER_COMPLETED: "MesWorkOrderCompleted",
 });
 
 // { code, description } each.
@@ -100,6 +119,11 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.RESOURCE_BOOKING_REMOVED, description: "A maintenance or unavailability booking was removed." },
   { code: EVENT_CODES.OPERATION_SCHEDULED, description: "A work order operation was scheduled or moved." },
   { code: EVENT_CODES.OPERATION_UNSCHEDULED, description: "A work order operation was unscheduled." },
+  { code: EVENT_CODES.EXECUTION_STARTED, description: "An operator started an operation." },
+  { code: EVENT_CODES.EXECUTION_ENDED, description: "An operator ended an operation execution, with the quantities made and rejected." },
+  { code: EVENT_CODES.OPERATION_COMPLETED, description: "All the quantity of a work order operation is accounted for." },
+  { code: EVENT_CODES.WORK_ORDER_STARTED, description: "The first operation of a work order was started." },
+  { code: EVENT_CODES.WORK_ORDER_COMPLETED, description: "Every operation of a work order is completed." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

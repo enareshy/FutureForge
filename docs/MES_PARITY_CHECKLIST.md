@@ -43,7 +43,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
 | 025 | Interactive scheduling (Gantt) | Partial | scheduling API: schedule, move, unschedule an operation with calendar-computed end, precedence rule, all-or-nothing booking | Moving and the no-double-booking check are tested (`mes-core-scheduling.test.js`); the Gantt page is not built (web phase) | Move job, verify, no double-booking | [ ] |
 | 026 | Daily dispatch list | Covered | `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
-| 027 | Job readiness and assignment | Partial | readiness per operation: operator, machine and tool requirements of the plan against the resources booked, with blockers (`GET .../readiness`) | Tested (`mes-core-scheduling.test.js`). Gaps: material is not checked until inventory exists, and nothing yet blocks starting a job (production execution) | Job blocked until all four ready | [ ] |
+| 027 | Job readiness and assignment | Partial | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Gap: material is not checked until inventory exists (E4) | Job blocked until all four ready | [ ] |
 
 ## Execution, inventory and quality (MES execution, Phase 4)
 
@@ -53,8 +53,8 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 021 | Material request workflow | Missing | workflow engine can carry it | Phase 4 | Request, approve, issue updates issued qty | [ ] |
 | 022 | Material returns | Missing | - | Phase 4 | Return reverses issue | [ ] |
 | 023 | Barcode/RFID warehouse | Missing | - | Phase 4 | Scan matches transaction; expired flagged | [ ] |
-| 028 | Job start/stop and time capture | Missing | - | Phase 4 | Start, stop, quantities roll up to WIP | [ ] |
-| 029 | Operator utilization | Missing | - | Phase 4 | Utilization from time capture | [ ] |
+| 028 | Job start/stop and time capture | Covered | `mes_core` executions: the signed-in operator starts and ends an operation; server-stamped times; accepted and rejected quantities roll up through the routing and to the work order (`docs/MES_CORE.md`, "Execution") | Parity test: `mes-core-execution.test.js` (start, end, quantities, completion, rework, one open per operator). The quality flag per job comes with E5 | Start, stop, quantities roll up to WIP | [x] |
+| 029 | Operator utilization | Partial | `GET /operators/utilization`: run, available and idle time and utilization per operator from the executions | Tested (`mes-core-execution.test.js`). Setup time as its own figure comes with pauses (E6); qualified machines are not shown | Utilization from time capture | [ ] |
 | 030 | Dimensional inspection data | Partial | `quality_inspections`, inspection lifecycle | Dimensional measurement capture to confirm | Record measurements against characteristics | [ ] |
 | 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
 | 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 16 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 024, 026)
-- Partial: 12 (FR-007, 012, 015, 018, 019, 025, 027, 030 to 033, 035)
-- Missing: 9 (FR-020 to 023, 028, 029, 034, 036, 037)
-- Done (parity test passing in CI): 6 (FR-013, 014, 016, 017, 024, 026)
+- Covered: 17 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 024, 026, 028)
+- Partial: 13 (FR-007, 012, 015, 018, 019, 025, 027, 029, 030 to 033, 035)
+- Missing: 7 (FR-020 to 023, 034, 036, 037)
+- Done (parity test passing in CI): 7 (FR-013, 014, 016, 017, 024, 026, 028)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -87,15 +87,15 @@ removal of the old MES unless the owner says so.
 |---|---|---|---|---|---|
 | AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item or item class | Proposed | E2 | Set a mode; a serial item refuses a lot and the reverse | [ ] |
 | AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Proposed | E2 | Duplicate serial refused; split a lot, quantities add up | [ ] |
-| AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Proposed | E1 | Start without being the assigned operator is refused; override is audited | [ ] |
+| AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Done | E1 | Start without being the assigned operator is refused; override is audited | [x] |
 | AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind | Proposed | E2 and E5 | A kind that needs serials refuses End without them | [ ] |
-| AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Proposed | E1 | A second Start by the same operator is refused; an old open execution is flagged | [ ] |
-| AR-06 | Rework and repeat executions keep their history; totals come from all executions | Proposed | E1 | Reject, rework, re-execute: both executions listed, totals add up | [ ] |
+| AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Done | E1 | A second Start by the same operator is refused; an old open execution is flagged | [x] |
+| AR-06 | Rework and repeat executions keep their history; totals come from all executions | Done | E1 | Reject, rework, re-execute: both executions listed, totals add up | [x] |
 | AR-07 | Signed amendments instead of editing an ended execution | Proposed | E5 | An ended execution cannot be edited; an amendment keeps the original | [ ] |
 | AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | Proposed | E3 | Trace both ways; a hidden record is not shown | [ ] |
 | AR-09 | Pause and resume with a reason | Proposed | E6 | Setup, run and idle time from pauses | [ ] |
 | AR-10 | Offline-tolerant capture on the shop floor | Proposed | Screens | Events queued offline are applied in order, stamps corrected | [ ] |
-| AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Approved | E1 | An operator sees only their operations, each with material, station and instructions | [ ] |
+| AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Done | E1 | An operator sees only their operations, each with material, station and instructions | [x] |
 | AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Approved | E4 | Renumber a serial; both numbers find the unit; a duplicate is refused | [ ] |
 | AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot | Approved | E2 and E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
 

@@ -1684,3 +1684,15 @@ CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_tenant_id ON mes_resource_b
 CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_resource_time ON mes_resource_bookings(resource_id, start_at, end_at);
 CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_operation ON mes_resource_bookings(work_order_operation_id);
 CREATE INDEX IF NOT EXISTS idx_mes_resource_bookings_created_by ON mes_resource_bookings(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_tenant_id ON mes_operation_executions(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_organization_id ON mes_operation_executions(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_work_order ON mes_operation_executions(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_operation ON mes_operation_executions(work_order_operation_id, status);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_operator ON mes_operation_executions(operator_user_id);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_operator_resource ON mes_operation_executions(operator_resource_id);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_ended_by ON mes_operation_executions(ended_by);
+CREATE INDEX IF NOT EXISTS idx_mes_executions_started ON mes_operation_executions(tenant_id, started_at);
+-- An operator has at most one open execution: the database enforces it, whatever the application does.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mes_executions_one_open_per_operator ON mes_operation_executions(tenant_id, operator_user_id) WHERE status = 'OPEN';
+CREATE INDEX IF NOT EXISTS idx_mes_execution_resources_tenant_id ON mes_execution_resources(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_resources_resource ON mes_execution_resources(resource_id);

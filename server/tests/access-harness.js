@@ -64,7 +64,7 @@ function request(port, method, path, { token, body } = {}) {
   });
 }
 
-export async function startAccessHarness({ prefix, grants }) {
+export async function startAccessHarness({ prefix, grants, supervisorGrants = null }) {
   const db = openTestDatabase();
   migrate(db);
   seedDatabase(db);
@@ -112,6 +112,13 @@ export async function startAccessHarness({ prefix, grants }) {
     nobody: makeUser("nobody", MFG, null, 0),
     custadmin: makeUser("custadmin", tenant, admin, tenant),
   };
+
+  // Optional: one more role, held only by the engineering lead (for example a supervisor right the other users lack).
+  if (supervisorGrants) {
+    const supervisor = roles.createRole(db, { code: `${prefix}.supervisor`, name: `${prefix}.supervisor`, description: "" }, null, null);
+    for (const [resource, actions] of Object.entries(supervisorGrants)) grant(supervisor.id, resource, actions === "all" ? ALL : actions);
+    roles.assignUserRole(db, people.englead.id, supervisor.id, ENG, null, null);
+  }
 
   const { server, port } = await listen(createApp(db));
   const token = {};

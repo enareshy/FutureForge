@@ -95,6 +95,10 @@ first-class identities, as-built genealogy; build order E1 execution core, E2 tr
 E6 intake and time-series store, then screens. Decisions made 2026-12-02 (section 6 of the proposal); E1 is next.
 
 - [ ] Production execution and as-built genealogy.
+      Step E1 done (`docs/MES_CORE.md`, "Execution"): the operator's work list, operation executions (start and end by the signed-in operator,
+      server-stamped, quantities, rework), readiness enforced at start with audited supervisor override, work order and operation status
+      automation, forgotten-End flag, operator utilization; parity FR-028 Done, FR-027 and FR-029 Partial, AR-03, 05, 06 and 11 Done.
+      Still to do: E2 serial and lot records, E3 genealogy.
 - [ ] Inventory: stock, material requests, returns.
 - [ ] Quality additions on the existing quality module (quality books, signatures, dimensional measurements).
 - [ ] Kafka intake for machine events and manual operator inputs (partial today); time-series store (TimescaleDB behind an adapter).
