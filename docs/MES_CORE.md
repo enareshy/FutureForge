@@ -466,6 +466,22 @@ the characteristics with how many readings each has, and the material check. The
 its own tests; the page is `web/src/pages/ShopFloorPage.jsx`. Still to come in the screens step: the work order and WIP board, the dispatch list, trace and stock
 pages, a planner's schedule view, and offline capture (AR-10).
 
+### Production board (screen)
+
+**Production, Production board** (`/production`) is for planners and supervisors; it is read only and refreshes itself every half minute so it can stay open on a screen.
+
+- **On the floor** (`GET /wip`): every released or running work order (soonest due first), with progress (what the last operation accepted against the order quantity),
+  the operation it is at, a chip per operation (done, working, current, waiting) showing accepted of received and **who is working on it now**, paused or not, and the
+  machine. Tiles show orders on the board, in progress, overdue and working now (counted across all matching orders, not only the page). Search by number, name or
+  reference; "Overdue only". The server also filters by `status` (for example DRAFT) and by the caller's departments, as everywhere else.
+- **Dispatch** (`GET /dispatch`): the operations scheduled today or in the next seven days, by day, with work centre, resources and planned time.
+- **A work order in full** (click a row or a dispatch line): its operations and plan, **who did what** (each execution, running or ended, marked when the times
+  were entered by hand), **what it made** (serial numbers and lots), **as built against the MBOM** (needed, used, from which lots; matches, short, over, not used; items
+  used that are not in the MBOM), and its **non-conformances** with their status. Each part loads on its own, so one the user may not see, or one that fails, does not
+  hide the rest.
+
+Still to come: trace and stock pages, the planner's schedule view (drag to move an operation, FR-025), the AI answers, and offline capture (AR-10).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -501,6 +517,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST/GET /executions/:id/measurements`, `GET /work-orders/:ref/operations/:op/measurements`, `POST .../operations/:op/quality-book`, `GET /quality-books`, `GET /quality-books/:ref` | measurements and inspection reports |
 | `POST /executions/:id/sign`, `GET .../signatures`, `POST/GET .../amendments`, `POST .../non-conformance`, `GET /work-orders/:ref/non-conformances` | buyoff, amendments, non-conformances |
 | `POST /executions/:id/pause`, `POST .../resume`, `GET .../pauses` | pause and resume |
+| `GET /wip` | the production board: orders on the floor with progress, operation chips and who is working |
 | `POST /work-orders/:ref/operations/:op/executions/record` | enter an execution's times by hand |
 | `POST /intake/events`; `GET /resources/:ref/machine-events`, `/availability`, `/telemetry` | machine events and what they show |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
@@ -531,8 +548,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 - Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
-- One web page so far, the operator's shop-floor terminal. The work order and WIP board, dispatch list, trace and stock pages, the planner's schedule view and offline
-  capture are still to build; the API for all of them exists.
+- Two web pages so far: the operator's shop-floor terminal and the production board (WIP, dispatch, work order detail). The trace and stock pages, the planner's schedule view
+  and offline capture are still to build; the API for all of them exists.
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
   platform do not include MES yet), and operation instructions stay in the enterprise.
 - No classification link and no numbering scheme for resource codes (codes are entered).
@@ -551,5 +568,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

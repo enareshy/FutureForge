@@ -1191,3 +1191,32 @@ textarea { width: 100%; background: #0f1730; border: 1px solid var(--line); bord
 .sf-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; margin: 6px 0; }
 .sf-check input { width: 22px; height: 22px; }
 .sf-identity { margin: 6px 0 12px; }
+
+/* Production board */
+.pb-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.pb-tiles { margin-bottom: 14px; }
+.pb-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.pb-row { border: 1px solid var(--line); border-radius: 14px; background: var(--bg-panel); }
+.pb-row.selected { border-color: var(--accent); }
+.pb-row.overdue { border-left: 6px solid var(--danger); }
+.pb-open { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px 16px; text-align: left; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.pb-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 16px; }
+.pb-bar { display: block; height: 8px; border-radius: 6px; background: rgba(147, 160, 192, 0.18); overflow: hidden; }
+.pb-bar > span { display: block; height: 100%; background: var(--ok); }
+.pb-steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.pb-step { padding: 4px 10px; border-radius: 999px; font-size: 13px; background: rgba(147, 160, 192, 0.15); color: var(--muted); }
+.pb-step em { font-style: normal; opacity: 0.8; }
+.pb-step.done { background: rgba(62, 224, 192, 0.15); color: var(--ok); }
+.pb-step.current { background: rgba(224, 177, 62, 0.2); color: #e0b13e; }
+.pb-step.working { background: rgba(91, 140, 255, 0.22); color: var(--accent); }
+.pb-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(440px, 600px); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .pb-split { grid-template-columns: 1fr; } }
+.pb-detail table { font-size: 13px; }
+.pb-detail td, .pb-detail th { padding: 8px 6px; vertical-align: top; }
+.pb-detail .badge, .pb-detail td:nth-child(3) { white-space: nowrap; }
+.pb-section { margin: 14px 0; }
+.pb-section h4 { margin: 0 0 8px; }
+.pb-plain { margin: 0; padding-left: 18px; }
+.pb-out { color: var(--danger); font-weight: 600; }
+.pb-day { margin-bottom: 18px; }
+.pb-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }

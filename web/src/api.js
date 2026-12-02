@@ -374,6 +374,14 @@ export const mes = {
   measure: (id, body) => api(`${MES}/executions/${seg(id)}/measurements`, { method: "POST", body }),
   sign: (id, body) => api(`${MES}/executions/${seg(id)}/sign`, { method: "POST", body }),
   raiseNonConformance: (id, body = {}) => api(`${MES}/executions/${seg(id)}/non-conformance`, { method: "POST", body }),
+  // The production board and a work order's detail (read only).
+  wip: (qs) => api(`${MES}/wip${qs || ""}`),
+  dispatch: (qs) => api(`${MES}/dispatch${qs || ""}`),
+  workOrder: (ref) => api(`${MES}/work-orders/${seg(ref)}`),
+  executions: (qs) => api(`${MES}/executions${qs || ""}`),
+  identities: (ref) => api(`${MES}/work-orders/${seg(ref)}/identities`),
+  asBuilt: (ref) => api(`${MES}/work-orders/${seg(ref)}/as-built`),
+  nonConformances: (ref) => api(`${MES}/work-orders/${seg(ref)}/non-conformances`),
 };
 
 export const myWork = {
