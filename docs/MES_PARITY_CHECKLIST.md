@@ -28,7 +28,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
 | 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
 | 011 | BOM line CRUD and controls | Covered | BOM lines, substitutes | Role limit on delete to be confirmed | Add, edit, delete line as allowed role | [ ] |
-| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built comes from production genealogy (FR-034) | Compare as-built to design, raise NC | [ ] |
+| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built against the MBOM per work order built (E3, `GET /work-orders/:ref/as-built`); comparison to the engineering BOM and raising an NC come with E5 | Compare as-built to design, raise NC | [ ] |
 
 ## Planning and master data (MES core, Phase 3)
 
@@ -59,7 +59,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
 | 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
 | 033 | Non-conformance and CAPA link | Partial | manufacturing-quality `quality.js` (non-conformance) | Disposition fields and CAPA linkage to confirm | Raise NC, assign, disposition, close | [ ] |
-| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Serials and lots made by an operation are recorded (E2); the link from issued lots to the units they went into is missing (E3) | Trace unit to lots and operations | [ ] |
+| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Serials and lots made by an operation (E2) and the material each execution used (E3) are recorded; trace both ways at work-order level (`mes-core-genealogy.test.js`). Unit-level link and issue from inventory (E4) missing | Trace unit to lots and operations | [ ] |
 
 ## Reporting and out-of-scope-for-now
 
@@ -92,12 +92,12 @@ removal of the old MES unless the owner says so.
 | AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Done | E1 | A second Start by the same operator is refused; an old open execution is flagged | [x] |
 | AR-06 | Rework and repeat executions keep their history; totals come from all executions | Done | E1 | Reject, rework, re-execute: both executions listed, totals add up | [x] |
 | AR-07 | Signed amendments instead of editing an ended execution | Proposed | E5 | An ended execution cannot be edited; an amendment keeps the original | [ ] |
-| AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | Proposed | E3 | Trace both ways; a hidden record is not shown | [ ] |
+| AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | Done | E3 | Trace both ways (`mes-core-genealogy.test.js`); a record outside the caller's reach is left out by the same access check as every read | [x] |
 | AR-09 | Pause and resume with a reason | Proposed | E6 | Setup, run and idle time from pauses | [ ] |
 | AR-10 | Offline-tolerant capture on the shop floor | Proposed | Screens | Events queued offline are applied in order, stamps corrected | [ ] |
 | AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Done | E1 | An operator sees only their operations, each with material, station and instructions | [x] |
 | AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Approved | E4 | Renumber a serial; both numbers find the unit; a duplicate is refused | [ ] |
-| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving a lot is built (E2); consumption comes with genealogy and inventory (E3, E4) | Approved | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
+| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving (E2) and consuming (E3) a lot are built; the stock ledger comes with E4 | Approved | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
 
 ## How a row becomes Done
 
