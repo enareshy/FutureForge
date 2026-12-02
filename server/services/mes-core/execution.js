@@ -25,6 +25,7 @@ import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.
 import { getWorkOrderRow } from "./work-orders.js";
 import { captureProducedIdentities, finishSerials } from "./identities.js";
 import { nonconformingCount, unmeasuredMandatory } from "./quality.js";
+import { trackingModeOf } from "./tracking.js";
 import { recordSignature, verifyOwnPassword } from "./signature.js";
 import * as v from "./validation.js";
 
@@ -568,7 +569,25 @@ export async function myWork(db, tenantId, actor) {
     );
     const open = await queryOneAsync(db, `${SELECT_EXECUTION} WHERE e.work_order_operation_id = ? AND e.operator_user_id = ? AND e.status = 'OPEN'`, [op.id, actor.id]);
     const readiness = await readinessOf(db, tenant, wo, op);
+    // What the shop-floor terminal needs to offer the right actions: what this operation makes, what it measures, and the rules of its kind of work.
+    let produces = null;
+    if (op.produces_item === true && wo.item_id != null) {
+      const item = await queryOneAsync(db, "SELECT item_number, name FROM pdm_items WHERE id = ?", [wo.item_id]);
+      const { mode, row } = await trackingModeOf(db, tenant, wo.item_id);
+      produces = { item_number: item?.item_number ?? null, name: item?.name ?? null, mode, can_generate_serials: mode === "SERIAL" && Boolean(row?.serial_pattern), shelf_life_days: row?.shelf_life_days == null ? null : Number(row.shelf_life_days) };
+    }
+    const chars = await queryAllAsync(
+      db,
+      `SELECT c.*, (SELECT COUNT(*) FROM mes_measurements m WHERE m.characteristic_id = c.id AND m.work_order_operation_id = ?) AS measured
+       FROM mes_characteristics c WHERE c.operation_id = ? ORDER BY c.id`,
+      [op.id, op.plan_operation_id]
+    );
+    const kind = op.activity_kind ? await queryOneAsync(db, "SELECT code, name, requires_measurements, requires_buyoff FROM mes_activity_kinds WHERE tenant_id = ? AND code = ?", [tenant, op.activity_kind]) : null;
     items.push({
+      activity_kind: kind ? { code: kind.code, name: kind.name, requires_measurements: kind.requires_measurements === true, requires_buyoff: kind.requires_buyoff === true } : null,
+      produces,
+      characteristics: chars.map((c) => ({ id: Number(c.id), ref: c.ref, zone: c.zone, description: c.description, nominal: c.nominal == null ? null : Number(c.nominal), min: Number(c.min_value), max: Number(c.max_value), uom: c.uom, mandatory: c.mandatory === true, measured: Number(c.measured) })),
+      material: readiness.material,
       work_order: wo.number,
       work_order_name: wo.name,
       work_order_id: Number(wo.id),

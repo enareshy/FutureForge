@@ -1159,3 +1159,35 @@ textarea { width: 100%; background: #0f1730; border: 1px solid var(--line); bord
 .mfq-switcher a.active { background: rgba(91, 140, 255, 0.15); border-color: var(--accent); }
 .mfq-stat-link { text-decoration: none; color: inherit; display: block; }
 .nav-scope { margin: 0 0 4px 22px; font-size: 11px; color: var(--muted); }
+
+/* Shop floor terminal: big touch targets, no hover, readable at arm's length. */
+.sf-page .page-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 14px; }
+.sf-list { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.sf-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-height: 96px; padding: 14px 16px; text-align: left;
+  background: var(--bg-panel); color: var(--text); border: 1px solid var(--line); border-left-width: 6px; border-radius: 14px; cursor: pointer; font: inherit;
+}
+.sf-card.selected { border-color: var(--accent); }
+.sf-card.running { border-left-color: var(--accent); }
+.sf-card.paused { border-left-color: #e0b13e; }
+.sf-card.ready { border-left-color: var(--ok); }
+.sf-card.blocked { border-left-color: var(--danger); }
+.sf-card-title { font-weight: 700; font-size: 16px; }
+.sf-panel .btn, .sf-ended .btn { min-height: 48px; font-size: 16px; padding: 0 22px; }
+.sf-panel input:not([type="checkbox"]), .sf-panel select, .sf-panel textarea, .sf-ended input { min-height: 44px; font-size: 16px; }
+.sf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.sf-section { margin: 14px 0; }
+.sf-section h4 { margin: 0 0 8px; }
+.sf-instructions { white-space: pre-wrap; margin: 0; }
+.sf-plain { margin: 0 0 10px; padding-left: 18px; }
+.sf-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.sf-clock { font-size: 18px; margin: 8px 0 14px; }
+.sf-errors { color: var(--danger); margin: 8px 0; padding-left: 18px; }
+.sf-blockers { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.sf-blockers ul { margin: 6px 0; padding-left: 18px; }
+.sf-ok { color: var(--ok); }
+.sf-out { color: var(--danger); font-weight: 600; }
+.sf-ended { border-color: var(--accent); }
+.sf-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; margin: 6px 0; }
+.sf-check input { width: 22px; height: 22px; }
+.sf-identity { margin: 6px 0 12px; }

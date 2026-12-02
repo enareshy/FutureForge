@@ -1,0 +1,473 @@
+import React, { useEffect, useState } from "react";
+import { mes } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import {
+  PAUSE_KINDS,
+  STATE_LABEL,
+  buildEndBody,
+  buildManualBody,
+  formatMinutes,
+  judge,
+  materialItems,
+  pauseNeedsReason,
+  runMinutes,
+  stateOf,
+  unmeasured,
+} from "./model.js";
+
+// One operation at the terminal: what to do (instructions, material, machine), and the buttons for where it stands. The server checks every
+// action again; this panel only offers what makes sense and says plainly what went wrong.
+
+const EMPTY_END = { accepted: "", rejected: "", reject_reason: "", serials: "", generate: false, lots: "", complete: false, short_reason: "", password: "", notes: "" };
+
+function Errors({ list }) {
+  if (!list?.length) return null;
+  return (
+    <ul className="sf-errors" role="alert">
+      {list.map((e) => (
+        <li key={e}>{e}</li>
+      ))}
+    </ul>
+  );
+}
+
+// Quantities and identities: shared by End and by manual entry.
+function EndFields({ form, set, item }) {
+  const produces = item.produces;
+  const accepted = Number(form.accepted) || 0;
+  return (
+    <>
+      <div className="row">
+        <label className="field">
+          <span>Accepted</span>
+          <input inputMode="decimal" value={form.accepted} onChange={(e) => set({ accepted: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Rejected</span>
+          <input inputMode="decimal" value={form.rejected} onChange={(e) => set({ rejected: e.target.value })} />
+        </label>
+        {Number(form.rejected) > 0 ? (
+          <label className="field grow">
+            <span>Why were they rejected?</span>
+            <input value={form.reject_reason} onChange={(e) => set({ reject_reason: e.target.value })} />
+          </label>
+        ) : null}
+      </div>
+      {produces?.mode === "SERIAL" && accepted > 0 ? (
+        <div className="sf-identity">
+          {produces.can_generate_serials ? (
+            <label className="sf-check">
+              <input type="checkbox" checked={form.generate} onChange={(e) => set({ generate: e.target.checked })} /> Generate the serial numbers
+            </label>
+          ) : null}
+          {!form.generate ? (
+            <label className="field">
+              <span>Serial numbers of the {accepted} accepted (scan or type, one per line)</span>
+              <textarea rows={3} value={form.serials} onChange={(e) => set({ serials: e.target.value })} />
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+      {produces?.mode === "LOT" && accepted > 0 ? (
+        <label className="field">
+          <span>Lots, if you split them (like PAL-1=40, one per line). Leave empty for one lot for the work order.</span>
+          <textarea rows={2} value={form.lots} onChange={(e) => set({ lots: e.target.value })} />
+        </label>
+      ) : null}
+    </>
+  );
+}
+
+function Material({ item, execution, run }) {
+  const items = materialItems(item);
+  const [form, setForm] = useState({ item: items[0] || "", kind: "lot", number: "", quantity: "" });
+  const [done, setDone] = useState([]);
+  const record = () =>
+    run(
+      async () => {
+        const body = { item: form.item, ...(form.kind === "lot" ? { lot_number: form.number, quantity: Number(form.quantity) } : { serial_number: form.number }) };
+        const res = await mes.consume(execution.id, body);
+        setDone((d) => [...d, `${res.item_number} ${res.lot_number ? `lot ${res.lot_number} × ${res.quantity}` : `serial ${res.serial_number}`}`]);
+        setForm((f) => ({ ...f, number: "", quantity: "" }));
+        return res;
+      },
+      "Material recorded."
+    );
+  return (
+    <section className="sf-section" aria-label="Record material used">
+      <h4>Material used</h4>
+      <div className="row">
+        <label className="field">
+          <span>Item</span>
+          <input list="sf-items" value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
+          <datalist id="sf-items">
+            {items.map((i) => (
+              <option key={i} value={i} />
+            ))}
+          </datalist>
+        </label>
+        <label className="field">
+          <span>Identified by</span>
+          <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+            <option value="lot">Lot</option>
+            <option value="serial">Serial number</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>{form.kind === "lot" ? "Lot number" : "Serial number"}</span>
+          <input value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} />
+        </label>
+        {form.kind === "lot" ? (
+          <label className="field">
+            <span>Quantity</span>
+            <input inputMode="decimal" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+          </label>
+        ) : null}
+        <button type="button" className="btn secondary" disabled={!form.item || !form.number} onClick={record}>
+          Record material
+        </button>
+      </div>
+      {done.length ? <p className="muted">Recorded: {done.join("; ")}</p> : null}
+    </section>
+  );
+}
+
+function Measurements({ item, execution, run }) {
+  const [values, setValues] = useState({});
+  const [last, setLast] = useState({});
+  const record = (c) =>
+    run(
+      async () => {
+        const res = await mes.measure(execution.id, { characteristic: c.ref, actual: Number(values[c.ref]) });
+        setLast((l) => ({ ...l, [c.ref]: res }));
+        setValues((v) => ({ ...v, [c.ref]: "" }));
+        return res;
+      },
+      "Measurement recorded."
+    );
+  return (
+    <section className="sf-section" aria-label="Measurements">
+      <h4>Measurements</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>Limits</th>
+            <th>Measured</th>
+            <th>Reading</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {item.characteristics.map((c) => {
+            const verdict = judge(c, values[c.ref]);
+            const result = last[c.ref];
+            return (
+              <tr key={c.ref}>
+                <td>
+                  <strong>{c.ref}</strong> {c.description} {c.mandatory ? <span className="badge">required</span> : null}
+                </td>
+                <td>
+                  {c.min} to {c.max} {c.uom}
+                </td>
+                <td>
+                  {c.measured}
+                  {result ? <span className={result.conforming ? "sf-ok" : "sf-out"}> {result.conforming ? "in tolerance" : "OUT of tolerance"}</span> : null}
+                </td>
+                <td>
+                  <input aria-label={`Reading for ${c.ref}`} inputMode="decimal" value={values[c.ref] ?? ""} onChange={(e) => setValues({ ...values, [c.ref]: e.target.value })} />
+                  {verdict ? <span className={verdict === "ok" ? "sf-ok" : "sf-out"}> {verdict === "ok" ? "OK" : "outside limits"}</span> : null}
+                </td>
+                <td>
+                  <button type="button" className="btn secondary" disabled={verdict === null} onClick={() => record(c)} aria-label={`Record ${c.ref}`}>
+                    Record
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Running({ item, onChanged, onEnded }) {
+  const execution = item.open_execution;
+  const feedback = useFeedback();
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [pause, setPause] = useState({ kind: "BREAK", reason: "" });
+  const [form, setForm] = useState(EMPTY_END);
+  const [problems, setProblems] = useState([]);
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  const run = async (fn, success) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fn();
+      if (success) feedback.success(success);
+      await onChanged();
+      return res;
+    } catch (e) {
+      setError(e);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const end = async () => {
+    const built = buildEndBody(form, item);
+    setProblems(built.errors || []);
+    if (built.errors) return;
+    const res = await run(() => mes.end(execution.id, built.body));
+    if (res) onEnded({ ...res, item });
+  };
+
+  const paused = stateOf(item) === "paused";
+  return (
+    <div className="sf-running">
+      <ErrorNotice error={error} ctx={{ method: "POST" }} onDismiss={() => setError(null)} />
+      <p className="sf-clock" aria-live="polite">
+        {paused ? "Paused" : "Running"} · run time <strong>{formatMinutes(runMinutes(execution, now))}</strong>
+        {execution.paused_minutes > 0 ? ` · paused ${formatMinutes(execution.paused_minutes)}` : ""}
+        {execution.machine_counts ? ` · machine counted ${execution.machine_counts.good} good, ${execution.machine_counts.bad} bad` : ""}
+      </p>
+      {paused ? (
+        <div className="sf-actions">
+          <button type="button" className="btn" disabled={busy} onClick={() => run(() => mes.resume(execution.id), "Resumed.")}>
+            Resume
+          </button>
+        </div>
+      ) : (
+        <div className="row">
+          <label className="field">
+            <span>Pause for</span>
+            <select value={pause.kind} onChange={(e) => setPause({ ...pause, kind: e.target.value })}>
+              {PAUSE_KINDS.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {pauseNeedsReason(pause.kind) ? (
+            <label className="field grow">
+              <span>Reason</span>
+              <input value={pause.reason} onChange={(e) => setPause({ ...pause, reason: e.target.value })} />
+            </label>
+          ) : null}
+          <button type="button" className="btn secondary" disabled={busy || (pauseNeedsReason(pause.kind) && pause.reason.trim().length < 3)} onClick={() => run(() => mes.pause(execution.id, pause), "Paused.")}>
+            Pause
+          </button>
+        </div>
+      )}
+      {!paused ? (
+        <>
+          <Material item={item} execution={execution} run={run} />
+          {item.characteristics.length ? <Measurements item={item} execution={execution} run={run} /> : null}
+          <section className="sf-section" aria-label="End the operation">
+            <h4>End</h4>
+            <EndFields form={form} set={set} item={item} />
+            <label className="sf-check">
+              <input type="checkbox" checked={form.complete} onChange={(e) => set({ complete: e.target.checked })} /> This completes the operation
+            </label>
+            {form.complete && Number(item.balance?.available || 0) - (Number(form.accepted) || 0) - (Number(form.rejected) || 0) > 0 ? (
+              <label className="field">
+                <span>Why is it closed short?</span>
+                <input value={form.short_reason} onChange={(e) => set({ short_reason: e.target.value })} />
+              </label>
+            ) : null}
+            {item.activity_kind?.requires_buyoff ? (
+              <label className="field">
+                <span>Your password (this work is signed off at the end)</span>
+                <input type="password" autoComplete="current-password" value={form.password} onChange={(e) => set({ password: e.target.value })} />
+              </label>
+            ) : null}
+            <label className="field">
+              <span>Notes</span>
+              <input value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
+            </label>
+            {unmeasured(item).length ? <p className="muted">Still to measure: {unmeasured(item).join(", ")}</p> : null}
+            <Errors list={problems} />
+            <div className="sf-actions">
+              <button type="button" className="btn" disabled={busy} onClick={end}>
+                End operation
+              </button>
+            </div>
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ManualEntry({ item, onChanged, onEnded }) {
+  const feedback = useFeedback();
+  const [form, setForm] = useState({ ...EMPTY_END, started_at: "", ended_at: "", entry_reason: "" });
+  const [problems, setProblems] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const submit = async () => {
+    const built = buildManualBody(form, item);
+    setProblems(built.errors || []);
+    if (built.errors) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await mes.record(item.work_order, item.operation, built.body);
+      feedback.success("Times recorded.");
+      onEnded({ ...res, item });
+      await onChanged();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="sf-section" aria-label="Enter times by hand">
+      <h4>Enter the times by hand</h4>
+      <p className="muted">For work that was done but not recorded as it happened. It is marked as entered by hand, with your reason.</p>
+      <ErrorNotice error={error} ctx={{ method: "POST" }} onDismiss={() => setError(null)} />
+      <div className="row">
+        <label className="field">
+          <span>Started</span>
+          <input type="datetime-local" value={form.started_at} onChange={(e) => set({ started_at: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Ended</span>
+          <input type="datetime-local" value={form.ended_at} onChange={(e) => set({ ended_at: e.target.value })} />
+        </label>
+      </div>
+      <EndFields form={form} set={set} item={item} />
+      {item.activity_kind?.requires_buyoff ? (
+        <label className="field">
+          <span>Your password (this work is signed off)</span>
+          <input type="password" autoComplete="current-password" value={form.password} onChange={(e) => set({ password: e.target.value })} />
+        </label>
+      ) : null}
+      <label className="field">
+        <span>Why were the times not recorded as they happened?</span>
+        <input value={form.entry_reason} onChange={(e) => set({ entry_reason: e.target.value })} />
+      </label>
+      <Errors list={problems} />
+      <div className="sf-actions">
+        <button type="button" className="btn" disabled={busy} onClick={submit}>
+          Save the times
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export default function OperationPanel({ item, onChanged, onEnded }) {
+  const feedback = useFeedback();
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [override, setOverride] = useState("");
+  const [manual, setManual] = useState(false);
+  const state = stateOf(item);
+
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await mes.start(item.work_order, item.operation, override.trim() ? { override_reason: override.trim() } : {});
+      feedback.success("Started.");
+      await onChanged();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <article className="panel sf-panel" aria-label={`${item.work_order} ${item.operation}`}>
+      <div className="panel-head">
+        <h3>
+          {item.work_order} · {item.operation} {item.operation_name}
+        </h3>
+        <span className={`badge ${state === "blocked" ? "locked" : state === "ready" ? "active" : "pending"}`}>{STATE_LABEL[state]}</span>
+      </div>
+      <p className="muted">
+        {item.quantity} {item.uom} · planned {item.planned_duration}
+        {item.work_centre ? ` · ${item.work_centre.name}` : ""}
+        {item.activity_kind ? ` · ${item.activity_kind.name}` : ""}
+        {item.balance ? ` · ${item.balance.available} left to do` : ""}
+      </p>
+      <div className="sf-grid2">
+        <section className="sf-section" aria-label="Work instructions">
+          <h4>Work instructions</h4>
+          {item.instructions?.text || item.instructions?.description ? <p className="sf-instructions">{item.instructions.text || item.instructions.description}</p> : <p className="muted">No instructions for this operation.</p>}
+        </section>
+        <section className="sf-section" aria-label="Material and machine">
+          <h4>Raw material</h4>
+          {item.raw_material.length ? (
+            <ul className="sf-plain">
+              {item.raw_material.map((m) => (
+                <li key={`${m.find_number}-${m.item}`}>
+                  {m.item}: {m.required} {m.uom}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">None assigned.</p>
+          )}
+          <h4>Machine and tools</h4>
+          {item.machines_and_tools.length ? (
+            <ul className="sf-plain">
+              {item.machines_and_tools.map((m) => (
+                <li key={m.code}>
+                  {m.name || m.code} <span className="muted">({m.type.toLowerCase()})</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">None booked.</p>
+          )}
+        </section>
+      </div>
+      {state === "running" || state === "paused" ? (
+        <Running item={item} onChanged={onChanged} onEnded={onEnded} />
+      ) : (
+        <div className="sf-start">
+          <ErrorNotice error={error} ctx={{ method: "POST" }} onDismiss={() => setError(null)} />
+          {item.blockers?.length ? (
+            <div className="sf-blockers" role="status">
+              <strong>Not ready:</strong>
+              <ul>
+                {item.blockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+              <label className="field">
+                <span>A supervisor can start it anyway, with a reason</span>
+                <input value={override} onChange={(e) => setOverride(e.target.value)} />
+              </label>
+            </div>
+          ) : null}
+          <div className="sf-actions">
+            <button type="button" className="btn" disabled={busy || (!item.ready && override.trim().length < 3)} onClick={start}>
+              Start
+            </button>
+            <button type="button" className="btn ghost" onClick={() => setManual((m) => !m)}>
+              {manual ? "Hide" : "Enter times by hand"}
+            </button>
+          </div>
+          {manual ? <ManualEntry item={item} onChanged={onChanged} onEnded={onEnded} /> : null}
+        </div>
+      )}
+    </article>
+  );
+}

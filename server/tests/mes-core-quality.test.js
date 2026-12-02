@@ -110,6 +110,12 @@ describe("MES core: measurements and inspection reports", () => {
     wo = await order("PP-QA@1", 3);
     assert.equal((await api("designer", "GET", `/work-orders/${wo.id}`)).body.operations[0].activity_kind, "INSPECT");
     const ex = await startOp(wo);
+    // The operator's work list carries what the terminal needs: the kind of work, what is measured and how much of it is done.
+    const mine = (await api("designer", "GET", "/my-work")).body.items.find((i) => i.work_order === wo.number);
+    assert.deepEqual([mine.activity_kind.code, mine.activity_kind.requires_measurements, mine.activity_kind.requires_buyoff], ["INSPECT", true, false]);
+    assert.deepEqual(mine.characteristics.map((c) => [c.ref, c.mandatory, c.measured]), [["DIM-1", true, 0], ["DIM-2", true, 0], ["DIM-3", false, 0]]);
+    assert.equal(mine.open_execution.id, ex.id);
+    assert.equal(mine.produces, null);
     const measure = (body, who = "designer") => api(who, "POST", `/executions/${ex.id}/measurements`, body);
     assert.equal((await measure({ characteristic: "DIM-9", actual: 1 })).status, 404);
     assert.equal((await measure({ characteristic: "DIM-1", actual: "abc" })).status, 422);

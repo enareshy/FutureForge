@@ -37,6 +37,7 @@ const RequirementPdmPage = React.lazy(() => import("./pages/RequirementPdmPage.j
 const RequirementManufacturingPage = React.lazy(() => import("./pages/RequirementManufacturingPage.jsx"));
 const VerificationValidationPage = React.lazy(() => import("./pages/VerificationValidationPage.jsx"));
 const ManufacturingQualityPage = React.lazy(() => import("./pages/ManufacturingQualityPage.jsx"));
+const ShopFloorPage = React.lazy(() => import("./pages/ShopFloorPage.jsx"));
 const PredictiveIntelligencePage = React.lazy(() => import("./pages/PredictiveIntelligencePage.jsx"));
 const DigitalThreadPage = React.lazy(() => import("./pages/DigitalThreadPage.jsx"));
 const TraceabilityPage = React.lazy(() => import("./pages/TraceabilityPage.jsx"));
@@ -170,6 +171,11 @@ const NAV_SECTIONS = [
       { to: "/traceability", label: "Traceability engine", feature: "digital_thread" },
       { to: "/standards-exchange", label: "Standards & exchange", feature: "standards_exchange" },
     ],
+  },
+  {
+    key: "production",
+    label: "Production",
+    items: [{ to: "/shop-floor", label: "Shop floor", feature: "mes_core" }],
   },
   {
     key: "analytics",
@@ -597,6 +603,7 @@ export default function App() {
         <Route path="/requirement-manufacturing" element={<RequirementManufacturingPage />} />
         <Route path="/verification-validation" element={<VerificationValidationPage />} />
         <Route path="/manufacturing-quality" element={<ManufacturingQualityPage />} />
+        <Route path="/shop-floor" element={<ShopFloorPage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />
         <Route path="/digital-thread" element={<DigitalThreadPage />} />
         <Route path="/traceability" element={<TraceabilityPage />} />

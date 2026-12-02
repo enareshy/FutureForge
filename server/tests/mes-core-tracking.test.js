@@ -140,6 +140,9 @@ describe("MES core: tracking, serials and lots", () => {
     const wo = await order("PP-S", 10);
     // Accepted units need serial numbers; the End is refused, and nothing is recorded, when they are missing or do not fit.
     const open = (await api("designer", "POST", `/work-orders/${wo.id}/operations/OP10/executions`, {})).body.execution;
+    // The terminal learns what this operation makes and how it is identified.
+    const onList = (await api("designer", "GET", "/my-work")).body.items.find((i) => i.work_order === wo.number);
+    assert.deepEqual([onList.produces.item_number, onList.produces.mode, onList.produces.can_generate_serials], ["PUMP-100", "SERIAL", true]);
     const endIt = (body) => api("designer", "POST", `/executions/${open.id}/end`, body);
     const missing = await endIt({ accepted: 3 });
     assert.equal(missing.status, 422, JSON.stringify(missing.body));
