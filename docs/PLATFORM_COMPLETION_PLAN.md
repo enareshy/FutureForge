@@ -70,7 +70,11 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Done (`docs/MES_CORE.md`): module `mes_core` (licensed), factory tree (site, area, floor, line, cell), resources (machine, tool, fixture,
       gauge, operator), department-scoped access, audit, events, API and tests; parity FR-016 Done, FR-018 Partial. Not yet: web pages,
       search / digital thread / AI sync (the last item of this phase does it for all MES objects together), resource availability and booking (with scheduling).
-- [ ] Process plans and operations, linked to BOM / MBOM / BOP.
+- [x] Process plans and operations, linked to BOM / MBOM / BOP.
+      Done (`docs/MES_CORE.md`): numbered plan revisions (draft, released, superseded, obsolete; released are immutable), operations with
+      routing, work centre, standard times, resource needs and consumed MBOM lines, coverage report, revise and release rules, department
+      access, audit, events, API and tests; parity FR-013 and FR-014 Done. Not yet: web pages, generating operations from an MBOM, parallel
+      routings, work instructions as documents.
 - [ ] Work orders (planning) and scheduling.
 - [ ] MES objects registered in the digital thread; MES in the AI sync.
 

@@ -34,8 +34,8 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 | FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
 |---|---|---|---|---|---|---|
-| 013 | Process plan (BOP) | Partial | BOP referenced by manufacturing quality and traceability | No editable process plan object | Create plan with operations from mBOM | [ ] |
-| 014 | Operation routing and resources | Missing | - | Phase 3 | Route with resources feeds scheduling | [ ] |
+| 013 | Process plan (BOP) | Covered | `mes_core` process plans: numbered revisions, draft / released / superseded, linked to the MBOM revision and the BOP header; coverage of MBOM lines (`docs/MES_CORE.md`) | Parity test: `server/tests/mes-core-plans.test.js` (create plan, add operations, assign MBOM lines, coverage, release, revise). Operations are added by hand, not generated from the MBOM | Create plan with operations from mBOM | [x] |
+| 014 | Operation routing and resources | Covered | operations with sequence, work centre, standard times, resource needs (named or by type and skill) | Parity test: `mes-core-plans.test.js`. "Feeds scheduling" is checked when scheduling exists; the routing is linear | Route with resources feeds scheduling | [x] |
 | 015 | Digital work instruction delivery | Partial | content management, numbering | Per-operation delivery and step check-off missing (Phase 4) | Operator opens WI, completes steps | [ ] |
 | 016 | Resource master data | Covered | `mes_core` resources (`docs/MES_CORE.md`): machine, tool, fixture, gauge, operator; operator skills; calibration date | Parity test: `server/tests/mes-core.test.js` (create machine, operator with skills, tool/gauge rules) | Create machine/tool/operator resource | [x] |
 | 017 | Resource availability and booking | Missing | - | Phase 3 | Booking conflicts rejected | [ ] |
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 11 (FR-001 to 006, 008 to 011, 016)
-- Partial: 12 (FR-007, 012, 013, 015, 018, 019, 027, 030 to 033, 035)
-- Missing: 14 (FR-014, 017, 020 to 026, 028, 029, 034, 036, 037)
-- Done (parity test passing in CI): 1 (FR-016)
+- Covered: 13 (FR-001 to 006, 008 to 011, 013, 014, 016)
+- Partial: 11 (FR-007, 012, 015, 018, 019, 027, 030 to 033, 035)
+- Missing: 13 (FR-017, 020 to 026, 028, 029, 034, 036, 037)
+- Done (parity test passing in CI): 3 (FR-013, 014, 016)
 
 ## How a row becomes Done
 

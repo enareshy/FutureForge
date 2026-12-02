@@ -6,7 +6,7 @@ export default {
   description: "Factory structure, resources, process plans, work orders and scheduling",
   resourcePrefix: "iam.mes-core",
   licensing: "licensed",
-  dependsOn: [],
+  dependsOn: ["bom"],
   permissionResources: Object.values(MES_CORE_RESOURCES),
   navigation: [],
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),

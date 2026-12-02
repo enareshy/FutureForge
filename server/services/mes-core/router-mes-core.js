@@ -11,9 +11,22 @@
 //   GET    /resources                        list (type, status, node_id [+ include_descendants], q, calibration_due_before)
 //   POST   /resources                        create a machine, tool, fixture, gauge, operator or other
 //   GET    /resources/:ref  PATCH  DELETE
+//   GET    /process-plans                    list (status, code, q, mbom_revision_id, latest_only=true)
+//   POST   /process-plans                    create revision 1 of a plan (draft); links to an MBOM revision and optionally a BOP
+//   GET    /process-plans/:ref               id, CODE (latest revision) or CODE@2; with totals and the revision list
+//   PATCH  /process-plans/:ref  DELETE       a draft only
+//   POST   /process-plans/:ref/release       draft -> released (?require_coverage=true also needs every MBOM line assigned)
+//   POST   /process-plans/:ref/revise        new draft revision as a copy of the latest
+//   POST   /process-plans/:ref/obsolete      released or superseded -> obsolete
+//   GET    /process-plans/:ref/coverage      MBOM lines assigned / not assigned to an operation
+//   GET/POST /process-plans/:ref/operations  GET/PATCH/DELETE .../operations/:op (id or code)
+//   POST   .../operations/:op/resources  DELETE .../resources/:id     what the operation needs
+//   POST   .../operations/:op/materials  DELETE .../materials/:id     MBOM lines it consumes
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Factory from "./factory.js";
+import * as Operations from "./operations.js";
+import * as Plans from "./plans.js";
 import * as Resources from "./resources.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -21,6 +34,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   const scoped = createScopedGuard(db);
   const tenantOf = (req) => req.tenantId ?? null;
   const nodes = (action) => [authAsync, scoped(R.factory, OBJECT_TYPES.node, action)];
+  const plans = (action) => [authAsync, scoped(R.plans, OBJECT_TYPES.plan, action)];
   const resources = (action) => [authAsync, scoped(R.resources, OBJECT_TYPES.resource, action)];
 
   router.get(
@@ -79,6 +93,49 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/resources/:ref", ...resources("read"), wrap(async (req, res) => res.json(await Resources.getResource(db, tenantOf(req), req.params.ref))));
   router.patch("/resources/:ref", ...resources("update"), wrap(async (req, res) => res.json(await Resources.updateResource(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.delete("/resources/:ref", ...resources("delete"), wrap(async (req, res) => res.json(await Resources.deleteResource(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
+
+  // ── Process plans and operations ───────────────────────────────────────────
+  const A = (req) => [db, tenantOf(req)];
+  router.get(
+    "/process-plans",
+    ...plans("read"),
+    wrap(async (req, res) =>
+      res.json(
+        await Plans.listPlans(db, {
+          tenantId: tenantOf(req),
+          status: req.query.status,
+          code: req.query.code,
+          q: req.query.q,
+          mbomRevisionId: req.query.mbom_revision_id,
+          latestOnly: req.query.latest_only,
+          page: req.query.page,
+          pageSize: req.query.pageSize ?? req.query.page_size,
+        })
+      )
+    )
+  );
+  router.post("/process-plans", ...plans("create"), wrap(async (req, res) => res.status(201).json(await Plans.createPlan(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/process-plans/:ref", ...plans("read"), wrap(async (req, res) => res.json(await Plans.getPlan(...A(req), req.params.ref))));
+  router.patch("/process-plans/:ref", ...plans("update"), wrap(async (req, res) => res.json(await Plans.updatePlan(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/process-plans/:ref", ...plans("delete"), wrap(async (req, res) => res.json(await Plans.deletePlan(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post(
+    "/process-plans/:ref/release",
+    ...plans("update"),
+    wrap(async (req, res) => res.json(await Plans.releasePlan(...A(req), req.params.ref, { requireCoverage: String(req.query.require_coverage) === "true" }, req.actor, req.ip)))
+  );
+  router.post("/process-plans/:ref/revise", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Plans.revisePlan(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/process-plans/:ref/obsolete", ...plans("update"), wrap(async (req, res) => res.json(await Plans.obsoletePlan(...A(req), req.params.ref, req.actor, req.ip))));
+  router.get("/process-plans/:ref/coverage", ...plans("read"), wrap(async (req, res) => res.json(await Plans.planCoverage(...A(req), req.params.ref))));
+
+  router.get("/process-plans/:ref/operations", ...plans("read"), wrap(async (req, res) => res.json(await Operations.listOperations(...A(req), req.params.ref))));
+  router.post("/process-plans/:ref/operations", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Operations.addOperation(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/process-plans/:ref/operations/:op", ...plans("read"), wrap(async (req, res) => res.json(await Operations.getOperation(...A(req), req.params.ref, req.params.op))));
+  router.patch("/process-plans/:ref/operations/:op", ...plans("update"), wrap(async (req, res) => res.json(await Operations.updateOperation(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/process-plans/:ref/operations/:op", ...plans("update"), wrap(async (req, res) => res.json(await Operations.deleteOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
+  router.post("/process-plans/:ref/operations/:op/resources", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Operations.addOperationResource(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/process-plans/:ref/operations/:op/resources/:id", ...plans("update"), wrap(async (req, res) => res.json(await Operations.removeOperationResource(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
+  router.post("/process-plans/:ref/operations/:op/materials", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Operations.addOperationMaterial(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/process-plans/:ref/operations/:op/materials/:id", ...plans("update"), wrap(async (req, res) => res.json(await Operations.removeOperationMaterial(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
 
   return router;
 }

@@ -255,11 +255,12 @@ export async function deleteNode(db, tenantId, ref, actor = null, ip = null) {
   const used = await queryOneAsync(
     db,
     `SELECT (SELECT COUNT(*) FROM mes_factory_nodes WHERE parent_id = ?) AS nodes,
-            (SELECT COUNT(*) FROM mes_resources WHERE node_id = ?) AS resources`,
-    [row.id, row.id]
+            (SELECT COUNT(*) FROM mes_resources WHERE node_id = ?) AS resources,
+            (SELECT COUNT(*) FROM mes_operations WHERE node_id = ?) AS operations`,
+    [row.id, row.id, row.id]
   );
-  if (Number(used.nodes) > 0 || Number(used.resources) > 0) {
-    throw nodeInUse("A node with children or resources cannot be deleted", { children: Number(used.nodes), resources: Number(used.resources) });
+  if (Number(used.nodes) > 0 || Number(used.resources) > 0 || Number(used.operations) > 0) {
+    throw nodeInUse("A node with children, resources or operations cannot be deleted", { children: Number(used.nodes), resources: Number(used.resources), operations: Number(used.operations) });
   }
   await runAsync(db, "DELETE FROM mes_factory_nodes WHERE id = ? AND tenant_id = ?", [row.id, tenant]);
   await writeAuditAsync(db, { actor, action: "mes.factory_node.delete", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { code: row.code, node_type: row.node_type } });
