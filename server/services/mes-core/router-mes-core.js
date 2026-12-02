@@ -62,6 +62,7 @@ import * as Quality from "./quality.js";
 import * as Resources from "./resources.js";
 import * as Signoff from "./signoff.js";
 import * as Scheduling from "./scheduling.js";
+import * as Wip from "./wip.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -336,6 +337,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/resources/:ref/machine-events", ...resources("read"), wrap(async (req, res) => res.json(await Intake.listMachineEvents(...A(req), req.params.ref, { kind: req.query.kind, from: req.query.from, to: req.query.to, executionId: req.query.execution_id, ...page(req) }))));
   router.get("/resources/:ref/availability", ...resources("read"), wrap(async (req, res) => res.json(await Intake.machineAvailability(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
   router.get("/resources/:ref/telemetry", ...resources("read"), wrap(async (req, res) => res.json(await Intake.machineTelemetry(...A(req), req.params.ref, { metric: req.query.metric, from: req.query.from, to: req.query.to, bucket: req.query.bucket }))));
+
+  // ── Production board ─────────────────────────────────────────────────────────
+  router.get("/wip", ...workOrders("read"), wrap(async (req, res) => res.json(await Wip.wipBoard(...A(req), { status: req.query.status, q: req.query.q, overdue: req.query.overdue, ...page(req) }))));
 
   return router;
 }

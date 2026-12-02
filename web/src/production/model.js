@@ -1,0 +1,62 @@
+// Pure helpers for the production board. The server decides what is overdue, what progress is and what the as-built record says; these helpers
+// only turn the answers into wording, grouping and the ranges the dispatch list asks for.
+
+/** `2031-03-15 05:00` from an instant. */
+export function whenLabel(iso) {
+  return iso ? String(iso).slice(0, 16).replace("T", " ") : "";
+}
+
+/** `2h 05m` from minutes. */
+export function minutesLabel(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  return `${Math.floor(total / 60)}h ${String(total % 60).padStart(2, "0")}m`;
+}
+
+/** What to say about a work order's due date. */
+export function dueLabel(order) {
+  if (!order?.due_date) return "No due date";
+  return order.overdue ? `Overdue (was due ${order.due_date})` : `Due ${order.due_date}`;
+}
+
+export const STATUS_TONE = { RELEASED: "pending", IN_PROGRESS: "active", COMPLETED: "inactive", CANCELLED: "locked", DRAFT: "inactive", PENDING: "inactive", SKIPPED: "inactive" };
+export const statusLabel = (status) => String(status || "").toLowerCase().replace("_", " ").replace(/^./, (c) => c.toUpperCase());
+
+/** Where an operation is in the routing, for the chip on the board. */
+export function stepState(operation, currentCode) {
+  if (["COMPLETED", "SKIPPED"].includes(operation.status)) return "done";
+  if (operation.working?.length) return "working";
+  if (operation.code === currentCode) return "current";
+  return "waiting";
+}
+
+/** The query for the board: only what the operator of the page asked for. */
+export function wipQuery({ q, overdue, status } = {}) {
+  const params = new URLSearchParams();
+  if (q && q.trim()) params.set("q", q.trim());
+  if (overdue) params.set("overdue", "true");
+  if (status) params.set("status", status);
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+/** The range the dispatch list is asked for: today, or the next seven days (UTC days, as the server's default). */
+export function dispatchRange(mode, now = new Date()) {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const end = new Date(day.getTime() + (mode === "week" ? 7 : 1) * 86400000);
+  return `?from=${day.toISOString()}&to=${end.toISOString()}`;
+}
+
+/** Group dispatch rows by the day they start, in order. */
+export function groupByDay(items) {
+  const days = new Map();
+  for (const item of items || []) {
+    const day = String(item.start || "").slice(0, 10);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(item);
+  }
+  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, rows]) => ({ day, rows }));
+}
+
+/** How the as-built line reads: what was needed, used, and whether it matches. */
+export const AS_BUILT_LABEL = { MATCH: "Matches", SHORT: "Short", OVER: "Over", NOT_USED: "Not used" };
+export const AS_BUILT_TONE = { MATCH: "active", SHORT: "locked", OVER: "locked", NOT_USED: "inactive" };
