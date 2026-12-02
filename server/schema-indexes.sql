@@ -1742,3 +1742,8 @@ CREATE INDEX IF NOT EXISTS idx_mes_stock_movements_location_id ON mes_stock_move
 CREATE INDEX IF NOT EXISTS idx_mes_stock_movements_work_order_id ON mes_stock_movements(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_mes_stock_movements_request_id ON mes_stock_movements(request_id);
 CREATE INDEX IF NOT EXISTS idx_mes_stock_movements_created_by ON mes_stock_movements(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_lots_split_from_lot_id ON mes_lots(split_from_lot_id);
+CREATE INDEX IF NOT EXISTS idx_mes_serial_aliases_tenant_id ON mes_serial_aliases(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_serial_aliases_serial_id ON mes_serial_aliases(serial_id);
+CREATE INDEX IF NOT EXISTS idx_mes_serial_aliases_item_id ON mes_serial_aliases(item_id);
+CREATE INDEX IF NOT EXISTS idx_mes_serial_aliases_renumbered_by ON mes_serial_aliases(renumbered_by);

@@ -52,6 +52,7 @@ import * as Factory from "./factory.js";
 import * as Genealogy from "./genealogy.js";
 import * as Identities from "./identities.js";
 import * as Inventory from "./inventory.js";
+import * as StockIdentity from "./stock-identity.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
@@ -286,6 +287,13 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.post("/material-requests/:ref/reject", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.rejectRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/material-requests/:ref/cancel", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.cancelRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/material-requests/:ref/issue", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.issueMaterial(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+
+  // ── Identity at stock: renumber, split, labels, scan ────────────────────────
+  router.post("/serials/:ref/renumber", ...serials("update"), wrap(async (req, res) => res.json(await StockIdentity.renumberSerial(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/lots/:ref/split", ...lots("update"), wrap(async (req, res) => res.status(201).json(await StockIdentity.splitLot(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/lots/:ref/label", ...lots("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "lot", req.params.ref))));
+  router.get("/serials/:ref/label", ...serials("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "serial", req.params.ref))));
+  router.post("/scan", ...stock("read"), wrap(async (req, res) => res.json(await StockIdentity.scan(...A(req), req.body || {}, req.actor, req.ip))));
 
   return router;
 }

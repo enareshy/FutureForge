@@ -306,6 +306,25 @@ issued quantity (net of returns) and a `shortage` flag with `short_by` when requ
 Issuing moves stock to the work order; it does not change a lot quantity_remaining, which counts what is not yet consumed. Recording consumption does not
 yet require that the lot was issued (a controlled item is checked at Start instead).
 
+### Identity at stock
+
+Step E4b of `docs/MES_EXECUTION_PROPOSAL.md`.
+
+**Renumbering** (`POST /serials/:ref/renumber`, AR-12): a `FINISHED` unit can be given a new serial number with a reason. The old number is kept
+(`previous_numbers` on the serial) and still finds the unit: in the serial list search, in a trace (`/trace/serials/OLD?item=`), in a scan and when it is
+issued or used. A number already used for the item, current or previous, is refused, and so is renumbering a unit that is not finished.
+
+**Splitting a lot** (`POST /lots/:ref/split`, `lot_number` and `quantity`): the quantity moves to a new lot with the same item, source, expiry, supplier and
+status; the source loses it (initial and remaining), and at least some must stay. If the lot has stock in locations, `location` says which one the part is in
+and the ledger moves it (an adjustment out of the source and a receipt into the new lot, with a reason). The new lot records `split_from_lot_id`, so a trace
+of the parent lists the part split off (`split_into`) and a trace of the new lot shows `split_from`: a recall of the parent includes it.
+
+**Labels and scans**: `GET /lots/:ref/label` and `GET /serials/:ref/label` give the text a label carries (`LOT:<item>:<lot>`, `SER:<item>:<serial>`), and
+`LOC:<code>` and `ITM:<item>` name a location and an item. `POST /scan { code }` resolves what a scanner read to the record, where it is held and, for a lot,
+whether it is expired (with a warning); a code it does not know is rejected (404), never ignored. With `action: "receive"`, `location` (`LOC:<code>` or the
+code) and `quantity`, a scan of a lot or serial also records the put-away. The scanner hardware and the barcode format on printed labels are the customer's
+choice; the API takes the text the scanner decodes.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -336,6 +355,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST /executions/:id/consume`, `GET /executions/:id/consumption`, `GET /work-orders/:ref/consumption`, `GET /work-orders/:ref/as-built`, `GET /trace/lots/:ref`, `GET /trace/serials/:ref` | genealogy |
 | `GET/POST /stock/locations`, `GET/PATCH /stock/locations/:ref`; `GET /stock`, `GET /stock/movements`; `POST /stock/receipts`, `/stock/adjustments`, `/stock/returns` | locations, on hand, the ledger, receipts, corrections, returns |
 | `GET/POST /material-requests`, `GET .../:ref`, `POST .../:ref/approve`, `/reject`, `/cancel`, `/issue`; `GET /inventory` | material requests and the inventory view |
+| `POST /serials/:ref/renumber`, `POST /lots/:ref/split`, `GET /lots/:ref/label`, `GET /serials/:ref/label`, `POST /scan` | renumbering, splitting, labels and scans |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -362,7 +382,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 ## Not done yet
 
 - Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; no pauses and no setup time yet;
-  no renumbering of a serial, splitting of an existing lot or barcode scan (E4b). The genealogy link is the work order, not the unit. Material requests do
+  The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
@@ -384,5 +404,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

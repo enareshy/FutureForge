@@ -52,7 +52,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 020 | Inventory by product/BOM | Covered | `GET /inventory`: per MBOM line required, inventory, requested and issued quantities with a shortage flag (`docs/MES_CORE.md`, Inventory) | Parity test: `mes-core-inventory.test.js`. Required is the MBOM quantity times the open demand (the spec's own assumption) | Required vs on-hand rolls up from mBOM | [x] |
 | 021 | Material request workflow | Covered | material requests: submit, approve or reject, issue (partial or whole), fulfilled; cancel before issue | Parity test: `mes-core-inventory.test.js`. Own states, not the platform workflow engine; no backorder flag for a zero-stock item | Request, approve, issue updates issued qty | [x] |
 | 022 | Material returns | Covered | `POST /stock/returns` up to what is outstanding (issued less returned less used), with a reason; scrapped or consumed lots blocked | Parity test: `mes-core-inventory.test.js`. A return is confirmed on entry (no separate receipt step) | Return reverses issue | [x] |
-| 023 | Barcode/RFID warehouse | Partial | locations, receipts and the ledger (E4a) | Scan matching and expired-flagged scans are E4b; the spec marks the hardware scope as unconfirmed | Scan matches transaction; expired flagged | [ ] |
+| 023 | Barcode/RFID warehouse | Covered | locations, receipts and the ledger; labels and `POST /scan` resolve a lot, serial, location or item, reject unknown codes, flag expired lots and confirm a put-away | Parity test: `mes-core-stock-identity.test.js`. The spec marks the hardware (forklift scanners, RFID) as unconfirmed: the API takes decoded text, no device integration | Scan matches transaction; expired flagged | [x] |
 | 028 | Job start/stop and time capture | Covered | `mes_core` executions: the signed-in operator starts and ends an operation; server-stamped times; accepted and rejected quantities roll up through the routing and to the work order (`docs/MES_CORE.md`, "Execution") | Parity test: `mes-core-execution.test.js` (start, end, quantities, completion, rework, one open per operator). The quality flag per job comes with E5 | Start, stop, quantities roll up to WIP | [x] |
 | 029 | Operator utilization | Partial | `GET /operators/utilization`: run, available and idle time and utilization per operator from the executions | Tested (`mes-core-execution.test.js`). Setup time as its own figure comes with pauses (E6); qualified machines are not shown | Utilization from time capture | [ ] |
 | 030 | Dimensional inspection data | Partial | `quality_inspections`, inspection lifecycle | Dimensional measurement capture to confirm | Record measurements against characteristics | [ ] |
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 20 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 022, 024, 026, 028)
-- Partial: 15 (FR-007, 012, 015, 018, 019, 023, 025, 027, 029, 030 to 033, 034, 035)
+- Covered: 21 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 024, 026, 028)
+- Partial: 14 (FR-007, 012, 015, 018, 019, 025, 027, 029, 030 to 034, 035)
 - Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 10 (FR-013, 014, 016, 017, 020, 021, 022, 024, 026, 028)
+- Done (parity test passing in CI): 11 (FR-013, 014, 016, 017, 020 to 024, 026, 028)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -86,7 +86,7 @@ removal of the old MES unless the owner says so.
 | # | Requirement | Status | Planned in | Test | Done |
 |---|---|---|---|---|---|
 | AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item (per item class later) | Done | E2 | Set a mode; a serial item refuses a lot and the reverse (`mes-core-tracking.test.js`) | [x] |
-| AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Partial | E2, E4 | Duplicate serial refused, lots made as a split of one End add up (`mes-core-tracking.test.js`). Splitting an existing lot moves with stock movements (E4) | [ ] |
+| AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Done | E2, E4b | Duplicate serial refused, lots made as a split of one End add up (`mes-core-tracking.test.js`); an existing lot is split with its stock and recall link (`mes-core-stock-identity.test.js`) | [x] |
 | AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Done | E1 | Start without being the assigned operator is refused; override is audited | [x] |
 | AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind. E2 uses an explicit `produces_item` flag on the operation instead; kinds come with E5 | Proposed | E5 | A kind that needs serials refuses End without them | [ ] |
 | AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Done | E1 | A second Start by the same operator is refused; an old open execution is flagged | [x] |
@@ -96,7 +96,7 @@ removal of the old MES unless the owner says so.
 | AR-09 | Pause and resume with a reason | Proposed | E6 | Setup, run and idle time from pauses | [ ] |
 | AR-10 | Offline-tolerant capture on the shop floor | Proposed | Screens | Events queued offline are applied in order, stamps corrected | [ ] |
 | AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Done | E1 | An operator sees only their operations, each with material, station and instructions | [x] |
-| AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Approved | E4 | Renumber a serial; both numbers find the unit; a duplicate is refused | [ ] |
+| AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Done | E4b | Renumber a serial; both numbers find the unit; a duplicate is refused (`mes-core-stock-identity.test.js`) | [x] |
 | AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving (E2) and consuming (E3) a lot are built; the stock ledger comes with E4 | Approved | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
 
 ## How a row becomes Done
