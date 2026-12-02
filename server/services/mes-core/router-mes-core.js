@@ -51,6 +51,7 @@ import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
 import * as Genealogy from "./genealogy.js";
 import * as Identities from "./identities.js";
+import * as Inventory from "./inventory.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
@@ -264,6 +265,27 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/work-orders/:ref/as-built", ...workOrders("read"), wrap(async (req, res) => res.json(await Genealogy.asBuilt(...A(req), req.params.ref))));
   router.get("/trace/lots/:ref", ...lots("read"), wrap(async (req, res) => res.json(await Genealogy.trace(...A(req), "lot", req.params.ref, { item: req.query.item }))));
   router.get("/trace/serials/:ref", ...serials("read"), wrap(async (req, res) => res.json(await Genealogy.trace(...A(req), "serial", req.params.ref, { item: req.query.item }))));
+
+  // ── Inventory: locations, the ledger, material requests, returns ────────────
+  const stock = (action) => [authAsync, scoped(R.inventory, OBJECT_TYPES.stockLocation, action)];
+  const requests = (action) => [authAsync, scoped(R.materialRequests, OBJECT_TYPES.materialRequest, action)];
+  router.get("/stock/locations", ...stock("read"), wrap(async (req, res) => res.json(await Inventory.listLocations(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
+  router.post("/stock/locations", ...stock("create"), wrap(async (req, res) => res.status(201).json(await Inventory.createLocation(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/stock/locations/:ref", ...stock("read"), wrap(async (req, res) => res.json(await Inventory.getLocation(...A(req), req.params.ref))));
+  router.patch("/stock/locations/:ref", ...stock("update"), wrap(async (req, res) => res.json(await Inventory.updateLocation(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/stock", ...stock("read"), wrap(async (req, res) => res.json(await Inventory.listStock(...A(req), { item: req.query.item, location: req.query.location, lot: req.query.lot, q: req.query.q, ...page(req) }))));
+  router.get("/stock/movements", ...stock("read"), wrap(async (req, res) => res.json(await Inventory.listMovements(...A(req), { item: req.query.item, kind: req.query.kind, workOrder: req.query.work_order, request: req.query.request, location: req.query.location, ...page(req) }))));
+  router.post("/stock/receipts", ...stock("update"), wrap(async (req, res) => res.status(201).json(await Inventory.receiveStock(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/stock/adjustments", ...stock("update"), wrap(async (req, res) => res.status(201).json(await Inventory.adjustStock(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/stock/returns", ...requests("create"), wrap(async (req, res) => res.status(201).json(await Inventory.returnMaterial(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/inventory", ...requests("read"), wrap(async (req, res) => res.json(await Inventory.inventoryView(...A(req), { workOrder: req.query.work_order, mbomRevisionId: req.query.mbom_revision_id }))));
+  router.get("/material-requests", ...requests("read"), wrap(async (req, res) => res.json(await Inventory.listRequests(...A(req), { status: req.query.status, workOrder: req.query.work_order, q: req.query.q, ...page(req) }))));
+  router.post("/material-requests", ...requests("create"), wrap(async (req, res) => res.status(201).json(await Inventory.createRequest(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/material-requests/:ref", ...requests("read"), wrap(async (req, res) => res.json(await Inventory.getRequest(...A(req), req.params.ref))));
+  router.post("/material-requests/:ref/approve", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.approveRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/material-requests/:ref/reject", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.rejectRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/material-requests/:ref/cancel", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.cancelRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/material-requests/:ref/issue", ...requests("update"), wrap(async (req, res) => res.json(await Inventory.issueMaterial(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   return router;
 }

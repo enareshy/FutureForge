@@ -38,6 +38,9 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   IDENTITY_NOT_FOUND: "MES_IDENTITY_NOT_FOUND",
   IDENTITY_CONFLICT: "MES_IDENTITY_CONFLICT",
   INVALID_IDENTITY: "MES_INVALID_IDENTITY",
+  INVENTORY_NOT_FOUND: "MES_INVENTORY_NOT_FOUND",
+  INVENTORY_CONFLICT: "MES_INVENTORY_CONFLICT",
+  INVALID_INVENTORY: "MES_INVALID_INVENTORY",
 });
 
 function failure(status, message, code, details) {
@@ -87,3 +90,6 @@ export const invalidTracking = (message, details) => failure(422, message, MES_C
 export const identityNotFound = (ref) => failure(404, "Serial or lot not found", MES_CORE_ERROR_CODES.IDENTITY_NOT_FOUND, { ref: String(ref) });
 export const identityConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.IDENTITY_CONFLICT, details);
 export const invalidIdentity = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_IDENTITY, details);
+export const inventoryNotFound = (what, ref) => failure(404, `${what} not found`, MES_CORE_ERROR_CODES.INVENTORY_NOT_FOUND, { ref: String(ref) });
+export const inventoryConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.INVENTORY_CONFLICT, details);
+export const invalidInventory = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_INVENTORY, details);

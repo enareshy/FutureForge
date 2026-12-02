@@ -29,6 +29,7 @@ export function publicTracking(row, item) {
     shelf_life_days: row?.shelf_life_days == null ? null : Number(row.shelf_life_days),
     serial_pattern: row?.serial_pattern || null,
     serial_next: row ? Number(row.serial_next) : null,
+    stock_controlled: row?.stock_controlled === true,
     configured: Boolean(row),
   };
 }
@@ -165,11 +166,12 @@ export async function setTracking(db, tenantId, itemRef, body = {}, actor = null
   const pattern = validatePattern(body.serial_pattern === undefined ? existing?.serial_pattern : body.serial_pattern);
   if (pattern && mode !== "SERIAL") throw bad("serial_pattern only applies to a serial-tracked item");
   if (mode === "NONE" && shelfLifeDays != null) throw bad("An untracked item has no shelf life");
+  const stockControlled = body.stock_controlled === undefined ? existing?.stock_controlled === true : body.stock_controlled === true;
   const ts = nowIso();
   if (existing) {
-    await runAsync(db, "UPDATE mes_item_tracking SET mode = ?, shelf_life_days = ?, serial_pattern = ?, updated_by = ?, updated_at = ? WHERE id = ?", [mode, shelfLifeDays, pattern, actor?.id ?? null, ts, existing.id]);
+    await runAsync(db, "UPDATE mes_item_tracking SET mode = ?, shelf_life_days = ?, serial_pattern = ?, stock_controlled = ?, updated_by = ?, updated_at = ? WHERE id = ?", [mode, shelfLifeDays, pattern, stockControlled, actor?.id ?? null, ts, existing.id]);
   } else {
-    await runAsync(db, "INSERT INTO mes_item_tracking (tenant_id, item_id, mode, shelf_life_days, serial_pattern, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [tenant, item.id, mode, shelfLifeDays, pattern, actor?.id ?? null, ts, ts]);
+    await runAsync(db, "INSERT INTO mes_item_tracking (tenant_id, item_id, mode, shelf_life_days, serial_pattern, stock_controlled, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, item.id, mode, shelfLifeDays, pattern, stockControlled, actor?.id ?? null, ts, ts]);
   }
   const row = await trackingRow(db, tenant, item.id);
   await writeAuditAsync(db, { actor, action: "mes.tracking.set", resourceType: "pdm_item", resourceId: item.id, ip, details: { item: item.item_number, mode, shelf_life_days: shelfLifeDays, serial_pattern: pattern || null, was: existing?.mode ?? null } });
