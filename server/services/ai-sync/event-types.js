@@ -22,4 +22,7 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   "MesProcessPlanDeleted", "MesOperationChanged",
   "MesWorkOrderCreated", "MesWorkOrderUpdated", "MesWorkOrderReleased", "MesWorkOrderCancelled", "MesWorkOrderDeleted",
   "MesOperationScheduled", "MesOperationUnscheduled",
+  // A work order moving through execution changes its status (and its operations'): the AI copy follows. The executions themselves
+  // (who, when, how many) are not synced until genealogy (docs/MES_EXECUTION_PROPOSAL.md, step E3).
+  "MesWorkOrderStarted", "MesWorkOrderCompleted", "MesOperationCompleted",
 ]);

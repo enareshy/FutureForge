@@ -55,12 +55,14 @@ describe("AI sync of MES objects (enterprise side)", () => {
   });
   after(() => h?.close());
 
-  test("the MES events the AI consumes are registered event types, and calendars and hand-made bookings are left out on purpose", () => {
+  test("the MES events the AI consumes are registered event types, and calendars, bookings and the executions themselves are left out on purpose", () => {
     const mes = AI_SYNC_EVENT_TYPES.filter((t) => t.startsWith("Mes"));
-    assert.equal(mes.length, 21);
+    assert.equal(mes.length, 24);
     for (const type of mes) assert.ok(getEventTypeRow(h.db, type), `${type} is not a registered event type`);
     const left = MES_CORE_EVENT_TYPES.map((t) => t.code).filter((c) => !mes.includes(c)).sort();
-    assert.deepEqual(left, ["MesCalendarChanged", "MesResourceBooked", "MesResourceBookingRemoved"]);
+    // Calendars and bookings are planning detail; the executions themselves follow with genealogy (step E3). A work order's own status
+    // changes (started, completed, an operation completed) are synced, so the AI copy does not show a stale status.
+    assert.deepEqual(left, ["MesCalendarChanged", "MesExecutionEnded", "MesExecutionStarted", "MesResourceBooked", "MesResourceBookingRemoved"]);
   });
 
   test("a tenant is subscribed to every MES event type", () => {
@@ -130,6 +132,11 @@ describe("AI sync of MES objects (enterprise side)", () => {
     assert.equal(mesSnapshotFor(h.db, event("MesResourceDeleted", 8), {}), null); // no identity, nothing to archive
     assert.equal(mesSnapshotFor(h.db, event("MesWorkOrderUpdated", 999999)), null); // the record has gone
     assert.equal(mesSnapshotFor(h.db, event("MesCalendarChanged", cell.id)), null);
+    // A work order that has started or completed is re-sent with its new status.
+    run(h.db, "UPDATE mes_work_orders SET status = 'IN_PROGRESS' WHERE id = ?", [wo.id]);
+    assert.equal(mesSnapshotFor(h.db, event("MesWorkOrderStarted", wo.id)).status, "IN_PROGRESS");
+    assert.equal(mesSnapshotFor(h.db, event("MesOperationCompleted", wo.id)).number, wo.number);
+    run(h.db, "UPDATE mes_work_orders SET status = 'RELEASED' WHERE id = ?", [wo.id]);
   });
 
   test("a snapshot never reaches across customers", () => {

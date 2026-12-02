@@ -29,6 +29,10 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   INVALID_BOOKING: "MES_INVALID_BOOKING",
   SCHEDULE_CONFLICT: "MES_SCHEDULE_CONFLICT",
   INVALID_SCHEDULE: "MES_INVALID_SCHEDULE",
+  EXECUTION_NOT_FOUND: "MES_EXECUTION_NOT_FOUND",
+  EXECUTION_NOT_READY: "MES_EXECUTION_NOT_READY",
+  EXECUTION_STATE: "MES_EXECUTION_STATE",
+  INVALID_EXECUTION: "MES_INVALID_EXECUTION",
 });
 
 function failure(status, message, code, details) {
@@ -67,3 +71,8 @@ export const bookingConflict = (message, conflicts) => failure(409, message, MES
 export const invalidBooking = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_BOOKING, details);
 export const scheduleConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.SCHEDULE_CONFLICT, details);
 export const invalidSchedule = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_SCHEDULE, details);
+
+export const executionNotFound = (ref) => failure(404, "Execution not found", MES_CORE_ERROR_CODES.EXECUTION_NOT_FOUND, { ref: String(ref) });
+export const executionNotReady = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.EXECUTION_NOT_READY, details);
+export const executionState = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.EXECUTION_STATE, details);
+export const invalidExecution = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_EXECUTION, details);

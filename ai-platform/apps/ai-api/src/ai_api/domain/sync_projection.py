@@ -672,6 +672,9 @@ MES_ORDER_EVENTS = frozenset(
         "MesWorkOrderCancelled",
         "MesOperationScheduled",
         "MesOperationUnscheduled",
+        "MesWorkOrderStarted",
+        "MesWorkOrderCompleted",
+        "MesOperationCompleted",
     }
 )
 MES_DELETED_EVENTS: dict[str, str] = {

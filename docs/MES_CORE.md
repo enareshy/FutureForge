@@ -155,8 +155,8 @@ full re-index is `reindexTenant`.
 ### AI sync
 
 The four record types are forwarded to the AI platform through the same signed bridge as PDM, BOM, change and quality
-(`docs/AI_SYNC_DESIGN.md`): 21 event types (`Mes*`; calendar changes and hand-made bookings are left out, they are planning detail the AI
-does not model), a bounded snapshot per event, a backfill, and a projection on the AI side into the knowledge graph.
+(`docs/AI_SYNC_DESIGN.md`): 24 event types (`Mes*`; calendar changes, hand-made bookings and the per-execution events are left out: planning detail the AI does not model, and the
+executions themselves follow with genealogy; a work order that starts or completes is re-sent with its new status), a bounded snapshot per event, a backfill, and a projection on the AI side into the knowledge graph.
 
 **Snapshots** (`server/services/ai-sync/snapshots-mes.js`) are explicit allowlists. A node carries its code, name, type, status, time zone
 and parent code; a resource its code, type, status, maker, model, serial number, capacity, skills and node code; a plan its code,
@@ -187,6 +187,38 @@ scope the AI API fetches from `/api/v1/access/scope` already lists the MES recor
 **Backfill** sends nodes, resources, plans and work orders (in that order, after the BOM headers they refer to) with stable event
 references, so a re-run is a no-op for unchanged records. Tenants are subscribed to the new event types by
 `ensureAiSyncSubscriptions`, as for the others.
+
+### Execution
+
+Step E1 of `docs/MES_EXECUTION_PROPOSAL.md`: an operator doing a work order operation, from Start to End.
+
+**The operator's work list** (`GET /my-work`): the operations assigned (booked) to the signed-in operator on released work orders, soonest first.
+Each shows the **raw material** (the consumed MBOM lines with the quantity this order needs), the **machine and tools** booked, the **work
+centre**, the **work instructions** (the operation's text), how many are left to make, whether it is ready, and the execution the operator has open.
+
+**Starting** (`POST /work-orders/:ref/operations/:op/executions`): the signed-in user is the operator, always. The work order must be released
+or in progress and the operation pending or in progress. The operator must be the one assigned to the operation and the operation must be ready
+(its machine, tools and an operator booked; the readiness of scheduling). A supervisor holding `iam.mes-core.supervision:execute` can override
+with `override_reason`; the supervisor is then the operator of record, and the override is audited and stays on the execution. A machine is used by
+one open execution at a time and an operator has one open execution at a time (the database enforces the second, so two simultaneous starts cannot both
+succeed). The first start moves the work order to `IN_PROGRESS`.
+
+**Time**: Start and End are stamped by the server (UTC, to the second), never by the device. An execution lasts at least a second. Durations are
+shown as hours and minutes (`2h 05m`) next to the minutes. An execution still open after 12 hours (`MES_EXECUTION_OPEN_LIMIT_HOURS`) is flagged
+`overdue`, never closed on its own; a supervisor can end it, with a reason.
+
+**Quantities** (`POST /executions/:id/end`: `accepted`, `rejected`, `reject_reason`): an operation receives what the previous one accepted (the work
+order quantity for the first). Accepted plus rejected may not exceed what is left to account for. A rejection needs a reason, and the response suggests
+a non-conformance (the non-conformance itself comes with the quality additions). The operation completes when all its quantity is accounted for, or
+when the operator closes it short (`complete: true` with `short_close_reason`); the work order completes with its last operation. A **rework**
+execution (`kind: REWORK`) works on what was rejected; what it accepts counts towards the operation's accepted total and flows to the next operation,
+and it does not reopen a completed operation. Every execution is kept: totals are the sum of all of them, and an ended execution is never edited.
+
+**Utilization** (`GET /operators/utilization`): per operator, the time spent executing, the time their calendar offered, the idle time between,
+and the percentage; an operator with no activity shows 0. Setup time as its own figure comes with pauses (step E6).
+
+Executions are records of their own (`mes_operation_execution`, `iam.mes-core.execution`) following the work order's department, so an operator needs
+only that permission, not the right to read or change work orders.
 
 ### Access
 
@@ -237,6 +269,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
+- Executions are not yet in the digital thread, search or the AI sync (they follow with the genealogy step); no pauses, no setup time, no serials
+  or lots yet (steps E2 to E6 of the execution proposal).
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
@@ -252,10 +286,10 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 - Standard times are per unit and per setup; no learning curves, no per-resource speed factors.
 - A plan cannot yet be generated from an MBOM automatically (operations are added by hand; coverage shows what is left).
 
-Parity: FR-013, 014, 016, 017, 024 and 026 are Done; FR-007, 018, 025 and 027 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
+Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 and 029 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

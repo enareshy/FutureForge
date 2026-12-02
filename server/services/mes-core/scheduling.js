@@ -132,7 +132,7 @@ export async function unscheduleOperation(db, tenantId, workOrderRef, opRef, act
  * Whether an operation has what it needs: for each requirement of the plan (a named resource, or a type with a quantity and
  * perhaps a skill) the resources booked to it. Material is not checked yet (inventory comes with production execution) and says so.
  */
-async function readinessOf(db, tenantId, workOrder, op) {
+export async function readinessOf(db, tenantId, workOrder, op) {
   const needs = await queryAllAsync(
     db,
     "SELECT n.*, r.code AS resource_code FROM mes_operation_resources n LEFT JOIN mes_resources r ON r.id = n.resource_id WHERE n.operation_id = ? ORDER BY n.id",
@@ -154,7 +154,7 @@ async function readinessOf(db, tenantId, workOrder, op) {
     checks.push({ type: need.resource_type, skill: need.skill || undefined, required: Number(need.quantity), assigned: matches.length, ready: matches.length >= Number(need.quantity) });
   }
   const blockers = [];
-  if (workOrder.status !== "RELEASED") blockers.push(`work order is ${workOrder.status.toLowerCase().replace("_", " ")}, not released`);
+  if (!["RELEASED", "IN_PROGRESS"].includes(workOrder.status)) blockers.push(`work order is ${workOrder.status.toLowerCase().replace("_", " ")}, not released`);
   if (!op.planned_start) blockers.push("operation is not scheduled");
   for (const c of checks) if (!c.ready) blockers.push(`${c.type.toLowerCase()}${c.resource_code ? ` ${c.resource_code}` : ""}${c.skill ? ` (${c.skill})` : ""}: ${c.assigned} of ${c.required} assigned`);
   const group = (types) => {
