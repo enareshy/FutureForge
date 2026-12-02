@@ -525,7 +525,7 @@ export async function operatorUtilization(db, tenantId, { from, to } = {}) {
     db,
     `SELECT e.operator_user_id, e.started_at, COALESCE(e.ended_at, ?) AS ended_at, e.qty_accepted, e.qty_rejected, e.status, e.id, w.number AS wo_number, o.code AS op_code
      FROM mes_operation_executions e JOIN mes_work_orders w ON w.id = e.work_order_id JOIN mes_work_order_operations o ON o.id = e.work_order_operation_id
-     WHERE e.tenant_id = ? AND e.started_at < ? AND COALESCE(e.ended_at, ?) > ?`,
+     WHERE e.tenant_id = ? AND e.started_at <= ? AND COALESCE(e.ended_at, ?) > ?`, // <=: times are stored to the second, so one that started in the same second as the end of the range counts
     [toStore(new Date()), tenant, toStore(end), toStore(new Date()), toStore(start)]
   );
   const result = [];

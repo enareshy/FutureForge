@@ -307,6 +307,21 @@ describe("MES core: production execution", () => {
     assert.ok(byName["EX-ASHA"].accepted >= 25);
     assert.equal((await api("englead", "GET", "/operators/utilization?from=2020-01-01T00:00:00Z&to=2020-01-02T00:00:00Z")).body.operators.find((o) => o.operator.resource === "EX-ASHA").utilization_percent, 0);
     assert.equal((await api("englead", "GET", "/operators/utilization?from=2020-01-01T00:00:00Z&to=2021-01-01T00:00:00Z")).status, 422);
+    // Times are stored to the second, so an execution that started in the same second as the end of the range is inside it. A strict
+    // comparison missed it, which only showed on fast machines where a test ran within a second of the execution. Fixed data, fixed range:
+    const probe = await order("PP-Y", 1);
+    await book(probe, "OP10", "2027-03-21", "05:00", [asha.id]);
+    const probeStart = await start("designer", probe, "OP10");
+    assert.equal((await end("designer", probeStart.body.execution.id, { accepted: 1 })).status, 200);
+    run(h.db, "UPDATE mes_operation_executions SET started_at = '2030-01-01 10:00:00', ended_at = '2030-01-01 10:30:00' WHERE id = ?", [probeStart.body.execution.id]);
+    const window = (from, to) => api("englead", "GET", `/operators/utilization?from=${from}&to=${to}`).then((r) => r.body.operators.find((o) => o.operator.resource === "EX-ASHA"));
+    const atEdge = await window("2029-12-31T00:00:00Z", "2030-01-01T10:00:00Z"); // ends exactly when the execution starts
+    assert.equal(atEdge.executions, 1);
+    const before = await window("2029-12-31T00:00:00Z", "2030-01-01T09:59:59Z"); // ends a second earlier
+    assert.equal(before.executions, 0);
+    const inside = await window("2030-01-01T10:00:00Z", "2030-01-01T11:00:00Z");
+    assert.equal(inside.run_minutes, 30);
+    assert.equal(inside.run, "0h 30m");
   });
 
   test("executions follow the department rules", async () => {
