@@ -258,3 +258,40 @@ patches:
           name: db-ca
           mountPath: /etc/helix/db-ca
           readOnly: true
+
+  # AI platform of the same cell (ai-platform/infrastructure/kubernetes/overlays/shared, namespace helix-shared-ai): sync events
+  # from the API and the job worker go to its API over the cluster network (signed with AI_SYNC_SECRET), the console proxies
+  # /api/v1/ai to it, and its API may call this one back for identity and authorization.
+  - target:
+      kind: ConfigMap
+      name: helix-config
+    patch: |-
+      - op: replace
+        path: /data/AI_SYNC_ENABLED
+        value: "true"
+      - op: replace
+        path: /data/AI_SYNC_URL
+        value: "http://ai-api.helix-shared-ai.svc.cluster.local:8000/api/v1/ai/sync/events"
+  - target:
+      kind: Deployment
+      name: helix-web
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: helix-web
+      spec:
+        template:
+          spec:
+            containers:
+              - name: web
+                env:
+                  - name: AI_API_UPSTREAM
+                    value: http://ai-api.helix-shared-ai.svc.cluster.local:8000
+  - target:
+      kind: NetworkPolicy
+      name: allow-web-and-ai-to-api
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/1/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: helix-shared-ai

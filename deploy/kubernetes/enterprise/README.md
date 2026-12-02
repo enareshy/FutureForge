@@ -11,6 +11,8 @@ API, job worker and web console, packaged with Kustomize in the same style as th
 
 Numbers are the starting points in `docs/PLATFORM_SIZING_AND_ORCHESTRATION.md`; right-size from metrics and the load test.
 
+The AI platform has the same three profiles in its own namespace (`ai-platform/infrastructure/kubernetes/overlays/<profile>`). Each profile here already points sync, the console proxy and the network policy at it; see `docs/AI_PROFILES.md`.
+
 ## Images
 
 ```

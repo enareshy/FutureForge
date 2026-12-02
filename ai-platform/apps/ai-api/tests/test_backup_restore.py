@@ -65,6 +65,49 @@ def test_pg_connection_env_sets_transaction_system_scope(monkeypatch) -> None:
     assert "-c statement_timeout=5000" in env["PGOPTIONS"]
 
 
+def test_pg_connection_env_passes_the_ca_bundle(monkeypatch) -> None:
+    monkeypatch.delenv("PGSSLROOTCERT", raising=False)
+    conn = backup.PgConn("db", 5432, "helix", "helix", "pw", "verify-full", "/etc/ai/db-ca/ca.pem")
+    env = conn.env()
+    assert env["PGSSLMODE"] == "verify-full"
+    assert env["PGSSLROOTCERT"] == "/etc/ai/db-ca/ca.pem"
+
+
+def _captured_s3_client(monkeypatch, cfg, **kwargs) -> dict:
+    import boto3
+
+    seen: dict = {}
+
+    class _Session:
+        def client(self, service, **options):
+            seen.update(options)
+            return object()
+
+    monkeypatch.setattr(boto3.session, "Session", _Session)
+    backup._s3_client(cfg, **kwargs)
+    return seen
+
+
+def test_s3_client_without_keys_or_endpoint_uses_the_aws_credential_chain(
+    tmp_path: Path, monkeypatch
+) -> None:
+    cfg = _config(tmp_path, s3_endpoint="", s3_force_path_style=False)
+    seen = _captured_s3_client(monkeypatch, cfg)
+    assert seen["endpoint_url"] is None
+    assert seen["aws_access_key_id"] is None
+    assert seen["config"].signature_version is None  # signed, with the role's credentials
+
+
+def test_s3_client_for_a_local_store_without_keys_stays_anonymous(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from botocore import UNSIGNED
+
+    seen = _captured_s3_client(monkeypatch, _config(tmp_path))
+    assert seen["endpoint_url"] == "http://127.0.0.1:8333"
+    assert seen["config"].signature_version is UNSIGNED
+
+
 def _role_state(role: str, **overrides):
     state = {
         "role_name": role,

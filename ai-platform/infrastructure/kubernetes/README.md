@@ -28,7 +28,10 @@ infrastructure/kubernetes/
 │   ├── ingress.yaml            # TLS + SSE-friendly timeouts
 │   └── networkpolicy.yaml      # default-deny + least-privilege allow rules
 ├── monitoring/                 # opt-in Prometheus + Alertmanager (namespace observability)
-└── overlays/production/        # image tags, replica counts, resources
+├── components/cloud/           # shared by the cloud profiles: Bedrock, S3, database CA, IAM roles (docs/AI_PROFILES.md)
+└── overlays/
+    ├── production/ staging/    # stand-alone AI platform
+    └── shared/ dedicated/ onprem/   # the AI half of the deployment profiles, next to deploy/kubernetes/enterprise
 ```
 
 ## What is exposed

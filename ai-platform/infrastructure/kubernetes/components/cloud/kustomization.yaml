@@ -1,0 +1,164 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# What the cloud profiles (shared, dedicated) have in common for the AI platform, on AWS:
+#   - Claude on Bedrock through the pod's IAM role (no API key anywhere),
+#   - files in AWS S3 through the same role (no S3 keys),
+#   - the database over verified TLS (the cell's CA bundle, a ConfigMap named ai-db-ca),
+#   - enterprise -> AI sync on.
+# Values that name a real resource are placeholders ("replace-with-...") and are set in the profile that uses this
+# component. Nothing here is applied on its own.
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: ai-api-config
+    patch: |-
+      - op: replace
+        path: /data/AI_ENV
+        value: "production"
+      - op: replace
+        path: /data/LLM_PROVIDER
+        value: "bedrock"
+      - op: add
+        path: /data/LLM_AWS_REGION
+        value: "ap-south-1"
+      # Bedrock model ids (or inference profile ids) available to the account in the cell's region; confirm with AWS
+      # before the first deployment, nothing in the code assumes one.
+      - op: add
+        path: /data/LLM_CHAT_MODEL
+        value: "bedrock/replace-with-chat-model-or-inference-profile-id"
+      - op: add
+        path: /data/LLM_EMBEDDING_MODEL
+        value: "bedrock/replace-with-embedding-model-id"
+      - op: replace
+        path: /data/OTEL_ENABLED
+        value: "true"
+      # AWS S3 itself: no endpoint, virtual-host addressing, credentials from the pod's IAM role.
+      - op: replace
+        path: /data/S3_ENDPOINT
+        value: ""
+      - op: replace
+        path: /data/S3_FORCE_PATH_STYLE
+        value: "false"
+      - op: replace
+        path: /data/S3_REGION
+        value: "ap-south-1"
+      - op: replace
+        path: /data/S3_BUCKET
+        value: "replace-with-cell-ai-bucket"
+      # Database: the cell's PostgreSQL, TLS verified against the cell's CA bundle. PGSSL* are for psql in the migration
+      # Job, POSTGRES_SSL* for the services and the backup tool.
+      - op: replace
+        path: /data/POSTGRES_HOST
+        value: "replace-with-cell-database-host"
+      - op: add
+        path: /data/POSTGRES_SSLMODE
+        value: "verify-full"
+      - op: add
+        path: /data/POSTGRES_SSLROOTCERT
+        value: "/etc/ai/db-ca/ca.pem"
+      - op: add
+        path: /data/PGSSLMODE
+        value: "verify-full"
+      - op: add
+        path: /data/PGSSLROOTCERT
+        value: "/etc/ai/db-ca/ca.pem"
+      # Everything the enterprise application creates reaches the AI platform (docs/AI_SYNC_DESIGN.md).
+      - op: replace
+        path: /data/AI_SYNC_ENABLED
+        value: "true"
+  # The AI services, the migration Job and the backup Jobs use the cell's IAM roles (S3, Bedrock, KMS).
+  - target:
+      kind: ServiceAccount
+      name: ai-api
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/replace-with-cell-ai-api-role"
+  - target:
+      kind: ServiceAccount
+      name: ai-worker
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/replace-with-cell-ai-worker-role"
+  - target:
+      kind: ServiceAccount
+      name: ai-backup
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/replace-with-cell-ai-backup-role"
+  # The placeholder secrets from the base are replaced by the ExternalSecrets of the profile.
+  - target:
+      kind: Secret
+      name: ai-api-secrets
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: ai-api-secrets
+  - target:
+      kind: Secret
+      name: ai-restore-secret
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: ai-restore-secret
+  # The database CA bundle goes into every workload that connects (the console only serves static files).
+  # Create it once per cell: kubectl -n <namespace> create configmap ai-db-ca --from-file=ca.pem=global-bundle.pem
+  # A missing bundle stops the pods at start, on purpose.
+  - target:
+      kind: Deployment
+      labelSelector: "app.kubernetes.io/part-of=enterprise-ai-platform,app.kubernetes.io/name!=web"
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: ai-db-ca
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/ai/db-ca
+          readOnly: true
+  - target:
+      kind: Job
+      name: ai-db-migrate
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: ai-db-ca
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/ai/db-ca
+          readOnly: true
+  - target:
+      kind: CronJob
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/volumes/-
+        value:
+          name: db-ca
+          configMap:
+            name: ai-db-ca
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: db-ca
+          mountPath: /etc/ai/db-ca
+          readOnly: true

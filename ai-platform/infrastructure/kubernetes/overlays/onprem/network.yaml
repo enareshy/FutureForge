@@ -1,0 +1,78 @@
+# Network rules of the onprem profile, on top of the default-deny of the base. No rule reaches the internet.
+#
+# Egress of the AI pods (not the console): the organization's database, object store and model server (set the three
+# CIDRs to where they run), the enterprise API of the same installation (identity and authorization), and the OTLP
+# collector. If the object store or the model server run inside this cluster, replace the ipBlock with a namespaceSelector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ai-egress
+  labels:
+    app.kubernetes.io/part-of: enterprise-ai-platform
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [web]
+  policyTypes:
+    - Egress
+  egress:
+    # database
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - protocol: TCP
+          port: 5432
+    # object store (MinIO)
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - protocol: TCP
+          port: 9000
+    # model server (vLLM / Ollama / LM Studio)
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - protocol: TCP
+          port: 8000
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: helix
+      ports:
+        - protocol: TCP
+          port: 3001
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - protocol: TCP
+          port: 4317
+---
+# The enterprise console (its nginx proxies /api/v1/ai to the AI API) and the enterprise API and job worker (sync events)
+# reach the AI API from the enterprise namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-enterprise-to-ai-api
+  labels:
+    app.kubernetes.io/part-of: enterprise-ai-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: helix
+      ports:
+        - protocol: TCP
+          port: 8000

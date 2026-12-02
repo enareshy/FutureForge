@@ -1,0 +1,151 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Profile "onprem" for the AI platform: one organization on its own hardware, possibly air-gapped, next to
+# deploy/kubernetes/enterprise/overlays/onprem (namespace helix). Small and fixed: 2 AI API pods, 1 agent worker, 1 console
+# pod, no autoscaler. Nothing leaves the organization's network: the model is a self-hosted server (vLLM, Ollama, LM
+# Studio: any OpenAI-compatible endpoint), files go to the organization's own S3-compatible store (MinIO), the database is
+# the organization's PostgreSQL with pgvector, and images come from its own registry.
+#
+# Secrets: this profile ships the placeholder Secrets of the base; replace them (or create them from the organization's own
+# vault, see base/secret.example.yaml for the keys). Keep the model settings in this file, not in the Secret.
+#
+# Before applying: docs/AI_PROFILES.md.
+namespace: helix-ai
+
+resources:
+  - ../../base
+  - network.yaml
+
+# Point at the registry the offline bundle was loaded into.
+images:
+  - name: enterprise-ai-platform/ai-api
+    newName: registry.local/enterprise-ai-platform/ai-api
+    newTag: "0.1.0"
+  - name: enterprise-ai-platform/ai-backup
+    newName: registry.local/enterprise-ai-platform/ai-backup
+    newTag: "0.1.0"
+  - name: enterprise-ai-platform/web-ai
+    newName: registry.local/enterprise-ai-platform/web-ai
+    newTag: "0.1.0"
+  - name: postgres
+    newName: registry.local/library/postgres
+
+replicas:
+  - name: ai-api
+    count: 2
+  - name: ai-agent-worker
+    count: 1
+  - name: web
+    count: 1
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: ai-api-config
+    patch: |-
+      - op: replace
+        path: /data/AI_ENV
+        value: "production"
+      # Self-hosted model server. Model names carry the LiteLLM provider prefix (hosted_vllm/, ollama/). The embedding model
+      # must produce LLM_EMBEDDING_DIMENSIONS values (1536 by default; change the dimension before the first migration).
+      - op: replace
+        path: /data/LLM_PROVIDER
+        value: "hosted_vllm"
+      - op: add
+        path: /data/LLM_BASE_URL
+        value: "http://replace-with-model-server:8000/v1"
+      - op: add
+        path: /data/LLM_CHAT_MODEL
+        value: "hosted_vllm/replace-with-chat-model"
+      - op: add
+        path: /data/LLM_EMBEDDING_MODEL
+        value: "hosted_vllm/replace-with-embedding-model"
+      # The OTLP collector the organization runs (deployed environments require tracing to be on).
+      - op: replace
+        path: /data/OTEL_ENABLED
+        value: "true"
+      - op: replace
+        path: /data/S3_ENDPOINT
+        value: "http://replace-with-object-store:9000"
+      - op: replace
+        path: /data/S3_BUCKET
+        value: "ai-knowledge"
+      - op: replace
+        path: /data/POSTGRES_HOST
+        value: "replace-with-database-host"
+      # TLS to the database without certificate verification, like the enterprise on-prem profile. For verification mount the
+      # organization's CA and use verify-full (see docs/AI_PROFILES.md).
+      - op: add
+        path: /data/POSTGRES_SSLMODE
+        value: "require"
+      - op: add
+        path: /data/PGSSLMODE
+        value: "require"
+      - op: replace
+        path: /data/AI_SYNC_ENABLED
+        value: "true"
+      - op: replace
+        path: /data/ENTERPRISE_API_BASE_URL
+        value: "http://helix-api.helix.svc.cluster.local:3001"
+  # The model settings above must not be shadowed by empty values of the same names in the placeholder Secret (the Secret
+  # is loaded after the ConfigMap).
+  - target:
+      kind: Secret
+      name: ai-api-secrets
+    patch: |-
+      - op: remove
+        path: /stringData/LLM_BASE_URL
+      - op: remove
+        path: /stringData/LLM_CHAT_MODEL
+      - op: remove
+        path: /stringData/LLM_EMBEDDING_MODEL
+  # No autoscaler on a fixed-size install.
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: ai-api
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: ai-api
+  - target:
+      kind: Ingress
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: "ai.replace-with-organization-domain"
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: "ai.replace-with-organization-domain"
+  # The backend egress policies of the base assume in-cluster data services (a namespace "data"); network.yaml names the
+  # organization's real endpoints instead.
+  - target:
+      kind: NetworkPolicy
+      name: allow-ai-api-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-ai-api-egress-backends
+  - target:
+      kind: NetworkPolicy
+      name: allow-worker-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-worker-egress-backends
+  - target:
+      kind: NetworkPolicy
+      name: allow-backup-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-backup-egress-backends

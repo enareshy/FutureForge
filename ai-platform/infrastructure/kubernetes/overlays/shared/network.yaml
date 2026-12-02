@@ -1,0 +1,70 @@
+# Network rules of the shared profile, on top of the default-deny of the base.
+#
+# Egress of the AI pods (not the console): the cell database, the enterprise API of the same cell (identity and
+# authorization), the OTLP collector, and HTTPS to the AWS APIs (Bedrock, S3, KMS, STS). Nothing else: no other cell, no
+# other namespace, no other port.
+# Set the database CIDR to the cell's database subnets.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ai-egress
+  labels:
+    app.kubernetes.io/part-of: enterprise-ai-platform
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [web]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: helix-shared
+      ports:
+        - protocol: TCP
+          port: 3001
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - protocol: TCP
+          port: 4317
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# The enterprise console (its nginx proxies /api/v1/ai to the AI API) and the enterprise API and job worker (sync events)
+# reach the AI API from the enterprise namespace of the cell.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-enterprise-to-ai-api
+  labels:
+    app.kubernetes.io/part-of: enterprise-ai-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: helix-shared
+      ports:
+        - protocol: TCP
+          port: 8000

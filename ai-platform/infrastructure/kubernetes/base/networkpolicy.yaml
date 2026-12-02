@@ -231,3 +231,25 @@ spec:
           port: 5432
         - protocol: TCP
           port: 8333
+---
+# The console (nginx) proxies /api to the AI API. Without this the default-deny egress would cut it off.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-egress-to-ai-api
+  labels:
+    app.kubernetes.io/part-of: enterprise-ai-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ai-api
+      ports:
+        - protocol: TCP
+          port: 8000

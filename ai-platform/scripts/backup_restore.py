@@ -129,12 +129,15 @@ class PgConn:
     user: str
     password: str = field(repr=False, default="")
     sslmode: str = "prefer"
+    sslrootcert: str = ""
 
     def env(self) -> dict[str, str]:
         env = os.environ.copy()
         if self.password:
             env["PGPASSWORD"] = self.password
         env["PGSSLMODE"] = self.sslmode
+        if self.sslrootcert:
+            env["PGSSLROOTCERT"] = self.sslrootcert
         env["PGCONNECT_TIMEOUT"] = env.get("PGCONNECT_TIMEOUT", "10")
         # pg_dump/pg_restore must see every tenant row. The custom setting is
         # transaction-local in the application but PGOPTIONS applies it to the
@@ -222,7 +225,8 @@ class BackupConfig:
             database=os.environ.get("POSTGRES_DB", "helix"),
             user=os.environ.get("POSTGRES_USER", "helix"),
             password=password,
-            sslmode=os.environ.get("POSTGRES_SSLMODE", "prefer"),
+            sslmode=os.environ.get("POSTGRES_SSLMODE", "") or "prefer",
+            sslrootcert=os.environ.get("POSTGRES_SSLROOTCERT", ""),
         )
         passphrase = os.environ.get("BACKUP_ENCRYPTION_PASSPHRASE", "")
         passphrase_file = os.environ.get("BACKUP_ENCRYPTION_PASSPHRASE_FILE", "")
@@ -678,7 +682,10 @@ def _s3_client(cfg: BackupConfig, *, endpoint: str | None = None):
         raise BackupError("missing_dependency", "object backups require boto3") from exc
     access = cfg.s3_access_key_id
     secret = cfg.s3_secret_access_key
-    unsigned = not access and not secret
+    effective_endpoint = (endpoint or cfg.s3_endpoint).strip()
+    # Anonymous access is only for a local store without keys. With no endpoint (AWS S3) and no keys the pod's IAM role
+    # is used through the default credential chain.
+    unsigned = not access and not secret and bool(effective_endpoint)
     config = Config(
         signature_version=UNSIGNED if unsigned else None,
         s3={"addressing_style": "path"} if cfg.s3_force_path_style else {},
@@ -686,10 +693,10 @@ def _s3_client(cfg: BackupConfig, *, endpoint: str | None = None):
     )
     return boto3.session.Session().client(
         "s3",
-        endpoint_url=endpoint or cfg.s3_endpoint,
+        endpoint_url=effective_endpoint or None,
         region_name=cfg.s3_region,
-        aws_access_key_id=None if unsigned else access,
-        aws_secret_access_key=None if unsigned else secret,
+        aws_access_key_id=None if unsigned else (access or None),
+        aws_secret_access_key=None if unsigned else (secret or None),
         config=config,
     )
 
@@ -2184,6 +2191,7 @@ def _target_conn(
         user=user,
         password=password,
         sslmode=cfg.pg.sslmode,
+        sslrootcert=cfg.pg.sslrootcert,
     )
 
 
