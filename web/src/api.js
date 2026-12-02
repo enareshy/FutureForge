@@ -402,6 +402,11 @@ export const mes = {
   decideRequest: (ref, action, body = {}) => api(`${MES}/material-requests/${seg(ref)}/${action}`, { method: "POST", body }),
   issue: (ref, body) => api(`${MES}/material-requests/${seg(ref)}/issue`, { method: "POST", body }),
   inventory: (qs) => api(`${MES}/inventory${qs || ""}`),
+  // Scheduling: the queue of operations still to place, the resources to book, and placing or moving an operation.
+  scheduleQueue: () => api(`${MES}/schedule/queue`),
+  resources: (qs) => api(`${MES}/resources${qs || ""}`),
+  schedule: (workOrder, operation, body) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/schedule`, { method: "POST", body }),
+  unschedule: (workOrder, operation) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/schedule`, { method: "DELETE" }),
 };
 
 export const myWork = {

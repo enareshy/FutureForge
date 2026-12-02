@@ -41,7 +41,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 017 | Resource availability and booking | Covered | `mes_core` bookings (job, maintenance, unavailable) with conflict rejection, resource status gates booking (`docs/MES_CORE.md`) | Parity test: `mes-core-scheduling.test.js` (overlap refused, touching allowed, concurrent requests: exactly one wins, maintenance blocks jobs) | Booking conflicts rejected | [x] |
 | 018 | Factory hierarchy and 3D layout | Partial | `mes_core` factory nodes: site, area, floor, line, cell as a tree, resources placed at nodes | Hierarchy done and tested (`mes-core.test.js`); the 3D layout view is not built and may not be required | Build site/area/line/machine tree | [ ] |
 | 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
-| 025 | Interactive scheduling (Gantt) | Partial | scheduling API: schedule, move, unschedule an operation with calendar-computed end, precedence rule, all-or-nothing booking | Moving and the no-double-booking check are tested (`mes-core-scheduling.test.js`); the Gantt page is not built (web phase) | Move job, verify, no double-booking | [ ] |
+| 025 | Interactive scheduling (Gantt) | Covered | the Schedule page: lanes per resource, drag or edit to move an operation, a queue of operations still to place, with the server computing the end from the calendar and refusing clashes (`docs/MES_CORE.md`, Schedule) | Parity test: `mes-core-scheduling.test.js` (the rules), `mes-core-schedule-queue.test.js`, `SchedulePage.test.jsx` (move by drag and by editor, refusal shown). Moving and the no-double-booking check were tested earlier; the chart is the new part | Move job, verify, no double-booking | [x] |
 | 026 | Daily dispatch list | Covered | the Dispatch tab of the production board and `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
 | 027 | Job readiness and assignment | Partial | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Material is checked at Start for stock-controlled items (E4a) | Job blocked until all four ready | [ ] |
 
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 25 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 024, 026, 028, 030 to 033)
-- Partial: 10 (FR-007, 012, 015, 018, 019, 025, 027, 029, 034, 035)
+- Covered: 26 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 026, 028, 030 to 033)
+- Partial: 9 (FR-007, 012, 015, 018, 019, 027, 029, 034, 035)
 - Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 15 (FR-013, 014, 016, 017, 020 to 024, 026, 028, 030 to 033)
+- Done (parity test passing in CI): 16 (FR-013, 014, 016, 017, 020 to 026, 028, 030 to 033)
 
 ## Additional requirements (not in the MOM specification)
 
