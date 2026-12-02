@@ -7,6 +7,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   admin: "iam.mes-core.admin",
   factory: "iam.mes-core.factory",
   resources: "iam.mes-core.resources",
+  plans: "iam.mes-core.plans",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -26,7 +27,13 @@ export const NODE_STATUSES = ["ACTIVE", "INACTIVE"];
 export const RESOURCE_TYPES = ["MACHINE", "TOOL", "FIXTURE", "GAUGE", "OPERATOR", "OTHER"];
 export const RESOURCE_STATUSES = ["ACTIVE", "MAINTENANCE", "OUT_OF_SERVICE", "RETIRED"];
 
-export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource" });
+// Process plans. Released plans are immutable: a change is a new revision (copy of the latest) that is released in its turn,
+// which supersedes the previous released revision.
+export const PLAN_STATUSES = ["DRAFT", "RELEASED", "SUPERSEDED", "OBSOLETE"];
+// An operation is performed at a work centre: a line or a cell of the factory.
+export const WORK_CENTRE_NODE_TYPES = ["LINE", "CELL"];
+
+export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource", plan: "mes_process_plan" });
 
 export const EVENT_CODES = Object.freeze({
   NODE_CREATED: "MesFactoryNodeCreated",
@@ -36,6 +43,13 @@ export const EVENT_CODES = Object.freeze({
   RESOURCE_UPDATED: "MesResourceUpdated",
   RESOURCE_STATUS_CHANGED: "MesResourceStatusChanged",
   RESOURCE_DELETED: "MesResourceDeleted",
+  PLAN_CREATED: "MesProcessPlanCreated",
+  PLAN_UPDATED: "MesProcessPlanUpdated",
+  PLAN_RELEASED: "MesProcessPlanReleased",
+  PLAN_REVISED: "MesProcessPlanRevised",
+  PLAN_OBSOLETED: "MesProcessPlanObsoleted",
+  PLAN_DELETED: "MesProcessPlanDeleted",
+  OPERATION_CHANGED: "MesOperationChanged",
 });
 
 // { code, description } each.
@@ -47,6 +61,13 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.RESOURCE_UPDATED, description: "A resource was changed." },
   { code: EVENT_CODES.RESOURCE_STATUS_CHANGED, description: "A resource changed status (for example into maintenance)." },
   { code: EVENT_CODES.RESOURCE_DELETED, description: "A resource was deleted." },
+  { code: EVENT_CODES.PLAN_CREATED, description: "A process plan (draft revision) was created." },
+  { code: EVENT_CODES.PLAN_UPDATED, description: "A draft process plan was changed." },
+  { code: EVENT_CODES.PLAN_RELEASED, description: "A process plan revision was released." },
+  { code: EVENT_CODES.PLAN_REVISED, description: "A new draft revision of a process plan was created." },
+  { code: EVENT_CODES.PLAN_OBSOLETED, description: "A process plan revision was made obsolete." },
+  { code: EVENT_CODES.PLAN_DELETED, description: "A draft process plan was deleted." },
+  { code: EVENT_CODES.OPERATION_CHANGED, description: "An operation of a draft process plan was added, changed or removed (including its resources and materials)." },
 ];
 
 // { code, name, description } each. Search registration comes with the digital thread / AI sync item.

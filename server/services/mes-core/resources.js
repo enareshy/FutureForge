@@ -8,7 +8,7 @@ import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
 import { EVENT_CODES, MES_CORE_RESOURCES, OBJECT_TYPES, RESOURCE_STATUSES, RESOURCE_TYPES, SOURCE_MODULE } from "./constants.js";
-import { invalidResource, resourceConflict, resourceNotFound } from "./errors.js";
+import { invalidResource, resourceConflict, resourceInUse, resourceNotFound } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { requireNode, subtreeIds } from "./factory.js";
 import * as v from "./validation.js";
@@ -229,6 +229,13 @@ export async function updateResource(db, tenantId, ref, body = {}, actor = null,
 export async function deleteResource(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireResource(db, tenant, ref, { action: "delete" });
+  const used = await queryOneAsync(
+    db,
+    `SELECT COUNT(*) AS c, MIN(p.code) AS plan FROM mes_operation_resources n
+       JOIN mes_operations o ON o.id = n.operation_id JOIN mes_process_plans p ON p.id = o.plan_id WHERE n.resource_id = ?`,
+    [row.id]
+  );
+  if (Number(used.c) > 0) throw resourceInUse("A resource used by a process plan cannot be deleted; retire it instead", { operations: Number(used.c), example_plan: used.plan });
   await runAsync(db, "DELETE FROM mes_resources WHERE id = ? AND tenant_id = ?", [row.id, tenant]);
   await writeAuditAsync(db, { actor, action: "mes.resource.delete", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { code: row.code, resource_type: row.resource_type } });
   await publishMesEvent(db, { eventType: EVENT_CODES.RESOURCE_DELETED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { code: row.code } }, actor);

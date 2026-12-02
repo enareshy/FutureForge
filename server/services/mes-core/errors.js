@@ -9,6 +9,15 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   RESOURCE_NOT_FOUND: "MES_RESOURCE_NOT_FOUND",
   RESOURCE_CONFLICT: "MES_RESOURCE_CONFLICT",
   INVALID_RESOURCE: "MES_INVALID_RESOURCE",
+  RESOURCE_IN_USE: "MES_RESOURCE_IN_USE",
+  PLAN_NOT_FOUND: "MES_PLAN_NOT_FOUND",
+  PLAN_CONFLICT: "MES_PLAN_CONFLICT",
+  INVALID_PLAN: "MES_INVALID_PLAN",
+  PLAN_NOT_EDITABLE: "MES_PLAN_NOT_EDITABLE",
+  PLAN_NOT_RELEASABLE: "MES_PLAN_NOT_RELEASABLE",
+  OPERATION_NOT_FOUND: "MES_OPERATION_NOT_FOUND",
+  OPERATION_CONFLICT: "MES_OPERATION_CONFLICT",
+  INVALID_OPERATION: "MES_INVALID_OPERATION",
 });
 
 function failure(status, message, code, details) {
@@ -24,3 +33,13 @@ export const nodeInUse = (message, details) => failure(409, message, MES_CORE_ER
 export const resourceNotFound = (ref) => failure(404, "Resource not found", MES_CORE_ERROR_CODES.RESOURCE_NOT_FOUND, { ref: String(ref) });
 export const resourceConflict = (code) => failure(409, `A resource with code ${code} already exists`, MES_CORE_ERROR_CODES.RESOURCE_CONFLICT, { code });
 export const invalidResource = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_RESOURCE, details);
+
+export const resourceInUse = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.RESOURCE_IN_USE, details);
+export const planNotFound = (ref) => failure(404, "Process plan not found", MES_CORE_ERROR_CODES.PLAN_NOT_FOUND, { ref: String(ref) });
+export const planConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.PLAN_CONFLICT, details);
+export const invalidPlan = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_PLAN, details);
+export const planNotEditable = (status) => failure(409, `A ${String(status).toLowerCase()} process plan cannot be changed; make a new revision`, MES_CORE_ERROR_CODES.PLAN_NOT_EDITABLE, { status });
+export const planNotReleasable = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.PLAN_NOT_RELEASABLE, details);
+export const operationNotFound = (ref) => failure(404, "Operation not found", MES_CORE_ERROR_CODES.OPERATION_NOT_FOUND, { ref: String(ref) });
+export const operationConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.OPERATION_CONFLICT, details);
+export const invalidOperation = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_OPERATION, details);
