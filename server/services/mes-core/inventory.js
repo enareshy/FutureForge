@@ -20,6 +20,7 @@ import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } fro
 import { inventoryConflict, inventoryNotFound, invalidInventory } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { mayOverrideExpiry } from "./genealogy.js";
+import { findSerialByNumber } from "./identities.js";
 import { requireItem, trackingModeOf } from "./tracking.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
@@ -161,7 +162,7 @@ async function identityOf(db, tenantId, item, body, { forReceipt = false } = {})
   if (mode === "SERIAL") {
     if (body.lot_number) throw bad(`Item ${item.item_number} is tracked by serial number, not by lot`);
     if (!body.serial_number) throw bad(`Item ${item.item_number} is tracked by serial number: give serial_number`);
-    const serial = await queryOneAsync(db, "SELECT * FROM mes_serials WHERE tenant_id = ? AND item_id = ? AND serial_number = ?", [Number(tenantId), item.id, String(body.serial_number).trim().toUpperCase()]);
+    const serial = await findSerialByNumber(db, tenantId, item.id, body.serial_number);
     if (!serial) throw inventoryNotFound("Serial", body.serial_number);
     await guardRecord(db, { tenantId, resource: R.identities, action: "read", objectType: OBJECT_TYPES.serial, row: serial });
     if (["SCRAPPED", "CONSUMED"].includes(serial.status) && forReceipt) throw inventoryConflict(`Serial ${serial.serial_number} is ${serial.status.toLowerCase()}`, { status: serial.status });

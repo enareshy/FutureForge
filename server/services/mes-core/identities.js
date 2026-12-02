@@ -65,16 +65,32 @@ const publicSerial = (r) => ({
 const SELECT_LOT = "SELECT l.*, i.item_number, w.number AS wo_number FROM mes_lots l JOIN pdm_items i ON i.id = l.item_id LEFT JOIN mes_work_orders w ON w.id = l.work_order_id";
 const SELECT_SERIAL = "SELECT s.*, i.item_number, w.number AS wo_number FROM mes_serials s JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_work_orders w ON w.id = s.work_order_id";
 
-function lotNumber(value, label = "lot_number") {
+export function lotNumber(value, label = "lot_number") {
   const text = String(value ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9][A-Z0-9._\-/]{0,59}$/.test(text)) throw bad(`${label} must be 1 to 60 characters: letters, digits, dot, dash, underscore, slash`);
   return text;
 }
 
-function serialNumber(value) {
+export function serialNumber(value) {
   const text = String(value ?? "").trim().toUpperCase();
   if (!SERIAL_TEXT.test(text)) throw bad(`Serial number "${String(value).slice(0, 40)}" must be 1 to 100 characters: letters, digits, dot, dash, underscore, slash, space`);
   return text;
+}
+
+/** A serial of an item by its number, current or a previous one (a renumbered unit is still found by the number it had). */
+export async function findSerialByNumber(db, tenantId, itemId, number, { lock = false } = {}) {
+  const text = String(number ?? "").trim().toUpperCase();
+  const suffix = lock ? " FOR UPDATE" : "";
+  const direct = await queryOneAsync(db, `SELECT * FROM mes_serials WHERE tenant_id = ? AND item_id = ? AND serial_number = ?${suffix}`, [Number(tenantId), Number(itemId), text]);
+  if (direct) return direct;
+  const alias = await queryOneAsync(db, "SELECT serial_id FROM mes_serial_aliases WHERE tenant_id = ? AND item_id = ? AND serial_number = ?", [Number(tenantId), Number(itemId), text]);
+  return alias ? queryOneAsync(db, `SELECT * FROM mes_serials WHERE id = ?${suffix}`, [alias.serial_id]) : null;
+}
+
+async function withPrevious(db, serials) {
+  if (!serials.length) return serials;
+  const rows = await queryAllAsync(db, `SELECT serial_id, serial_number, reason, renumbered_at FROM mes_serial_aliases WHERE serial_id IN (${serials.map(() => "?").join(",")}) ORDER BY id`, serials.map((s) => s.id));
+  return serials.map((s) => ({ ...s, previous_numbers: rows.filter((r) => Number(r.serial_id) === s.id).map((r) => ({ serial_number: r.serial_number, reason: r.reason, until: r.renumbered_at })) }));
 }
 
 // ── Produced by an operation ──────────────────────────────────────────────────
@@ -295,7 +311,7 @@ export async function getSerial(db, tenantId, ref) {
   const row = isId(ref) ? await queryOneAsync(db, "SELECT * FROM mes_serials WHERE id = ? AND tenant_id = ?", [Number(ref), Number(tenantId)]) : null;
   if (!row) throw identityNotFound(ref);
   await guardRecord(db, { tenantId, resource: RESOURCE, action: "read", objectType: OBJECT_TYPES.serial, row });
-  return publicSerial(await queryOneAsync(db, `${SELECT_SERIAL} WHERE s.id = ?`, [row.id]));
+  return (await withPrevious(db, [publicSerial(await queryOneAsync(db, `${SELECT_SERIAL} WHERE s.id = ?`, [row.id]))]))[0];
 }
 
 export async function listSerials(db, tenantId, { item, status, q, workOrder, page, pageSize } = {}) {
@@ -316,8 +332,8 @@ export async function listSerials(db, tenantId, { item, status, q, workOrder, pa
     params.push(wo ? Number(wo.id) : 0);
   }
   if (q) {
-    clauses.push("(s.serial_number ILIKE ? OR i.item_number ILIKE ?)");
-    params.push(`%${String(q).trim()}%`, `%${String(q).trim()}%`);
+    clauses.push("(s.serial_number ILIKE ? OR i.item_number ILIKE ? OR EXISTS (SELECT 1 FROM mes_serial_aliases a WHERE a.serial_id = s.id AND a.serial_number ILIKE ?))");
+    params.push(`%${String(q).trim()}%`, `%${String(q).trim()}%`, `%${String(q).trim()}%`);
   }
   const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPES.serial, orgColumn: "s.organization_id", idColumn: "s.id" });
   if (access) {
@@ -328,7 +344,7 @@ export async function listSerials(db, tenantId, { item, status, q, workOrder, pa
   const from = `FROM mes_serials s JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_work_orders w ON w.id = s.work_order_id WHERE ${clauses.join(" AND ")}`;
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c ${from}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT s.*, i.item_number, w.number AS wo_number ${from} ORDER BY s.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
-  return { items: rows.map(publicSerial), total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE };
+  return { items: await withPrevious(db, rows.map(publicSerial)), total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE };
 }
 
 /** What a work order made: its serials and lots, as far as the caller may see them. */

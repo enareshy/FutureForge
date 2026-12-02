@@ -15,6 +15,7 @@ import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { executionNotFound, executionNotReady, executionState, identityConflict, identityNotFound, invalidIdentity } from "./errors.js";
 import { publishMesEvent } from "./events.js";
+import { findSerialByNumber } from "./identities.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
 
@@ -83,7 +84,7 @@ export async function consume(db, tenantId, executionId, body = {}, actor = null
       else if (item) row = await queryOneAsync(db, "SELECT * FROM mes_lots WHERE tenant_id = ? AND item_id = ? AND lot_number = ? FOR UPDATE", [tenant, item.id, String(body.lot_number).trim().toUpperCase()]);
       else throw bad("item is needed with lot_number (lot numbers are unique per item)");
     } else if (body.serial_id != null) row = await queryOneAsync(db, "SELECT * FROM mes_serials WHERE id = ? AND tenant_id = ? FOR UPDATE", [Number(body.serial_id), tenant]);
-    else if (item) row = await queryOneAsync(db, "SELECT * FROM mes_serials WHERE tenant_id = ? AND item_id = ? AND serial_number = ? FOR UPDATE", [tenant, item.id, String(body.serial_number).trim().toUpperCase()]);
+    else if (item) row = await findSerialByNumber(db, tenant, item.id, body.serial_number, { lock: true });
     else throw bad("item is needed with serial_number (serial numbers are unique per item)");
     if (!row) throw identityNotFound(body.lot_id ?? body.lot_number ?? body.serial_id ?? body.serial_number);
     await guardRecord(db, { tenantId: tenant, resource: R.identities, action: "read", objectType: wantsLot ? OBJECT_TYPES.lot : OBJECT_TYPES.serial, row });
@@ -181,6 +182,13 @@ async function forward(db, tenantId, kind, row, depth, seen) {
   node.used_in = [];
   if (seen.has(key) || depth >= MAX_DEPTH) return node;
   seen.add(key);
+  if (kind === "lot") {
+    node.split_into = [];
+    const children = await queryAllAsync(db, "SELECT l.*, i.item_number FROM mes_lots l JOIN pdm_items i ON i.id = l.item_id WHERE l.split_from_lot_id = ? AND l.tenant_id = ? ORDER BY l.id", [row.id, Number(tenantId)]);
+    for (const child of children) {
+      if (await canReadRecord(db, { tenantId, objectType: OBJECT_TYPES.lot, resource: R.identities, row: child })) node.split_into.push(await forward(db, tenantId, "lot", child, depth + 1, seen));
+    }
+  }
   const uses = await queryAllAsync(db, `${SELECT_CONSUMPTION} WHERE c.${kind}_id = ? AND c.tenant_id = ? ORDER BY c.id`, [row.id, Number(tenantId)]);
   for (const use of uses) {
     const wo = await visibleWorkOrder(db, tenantId, use.work_order_id);
@@ -196,6 +204,15 @@ async function forward(db, tenantId, kind, row, depth, seen) {
 async function backward(db, tenantId, kind, row, depth, seen) {
   const node = kind === "lot" ? lotNode(row) : serialNode(row);
   node.made_by = null;
+  if (kind === "lot" && row.split_from_lot_id != null) {
+    const parent = await loadLot(db, tenantId, row.split_from_lot_id);
+    if (parent) {
+      const up = await backward(db, tenantId, "lot", parent, depth + 1, seen);
+      node.split_from = { id: up.id, lot_number: up.lot_number };
+      node.made_by = up.made_by;
+      return node;
+    }
+  }
   if (row.work_order_id == null) return node; // a received lot comes from outside
   const key = `${kind}:${row.id}`;
   if (seen.has(key) || depth >= MAX_DEPTH) return node;
@@ -222,7 +239,10 @@ async function traceTarget(db, tenantId, kind, ref, item) {
   else {
     const it = await itemByRef(db, tenantId, item);
     if (!it) throw bad(`item is needed to find a ${kind} by number (numbers are unique per item)`);
-    row = await queryOneAsync(db, `SELECT t.*, i.item_number FROM ${table} t JOIN pdm_items i ON i.id = t.item_id WHERE t.item_id = ? AND t.${numberColumn} = ? AND t.tenant_id = ?`, [it.id, String(ref).trim().toUpperCase(), Number(tenantId)]);
+    row = kind === "serial"
+      ? await findSerialByNumber(db, tenantId, it.id, ref)
+      : await queryOneAsync(db, `SELECT t.*, i.item_number FROM ${table} t JOIN pdm_items i ON i.id = t.item_id WHERE t.item_id = ? AND t.${numberColumn} = ? AND t.tenant_id = ?`, [it.id, String(ref).trim().toUpperCase(), Number(tenantId)]);
+    if (row && !row.item_number) row.item_number = it.item_number;
   }
   if (!row) throw identityNotFound(ref);
   const visible = await canReadRecord(db, { tenantId, objectType: kind === "lot" ? OBJECT_TYPES.lot : OBJECT_TYPES.serial, resource: R.identities, row });
@@ -236,7 +256,9 @@ export async function trace(db, tenantId, kind, ref, { item } = {}) {
   return {
     ...(kind === "lot" ? lotNode(row) : serialNode(row)),
     forward: (await forward(db, tenantId, kind, row, 0, new Set())).used_in,
+    split_from: (await backward(db, tenantId, kind, row, 0, new Set())).split_from ?? null,
     backward: (await backward(db, tenantId, kind, row, 0, new Set())).made_by,
+    split_into: kind === "lot" ? (await forward(db, tenantId, kind, row, 0, new Set())).split_into : undefined,
     source_module: SOURCE_MODULE,
   };
 }

@@ -118,6 +118,8 @@ export const EVENT_CODES = Object.freeze({
   MATERIAL_REQUEST_DECIDED: "MesMaterialRequestDecided",
   MATERIAL_ISSUED: "MesMaterialIssued",
   MATERIAL_RETURNED: "MesMaterialReturned",
+  SERIAL_RENUMBERED: "MesSerialRenumbered",
+  LOT_SPLIT: "MesLotSplit",
 });
 
 // { code, description } each.
@@ -161,6 +163,8 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.MATERIAL_REQUEST_DECIDED, description: "A material request was approved, rejected or cancelled." },
   { code: EVENT_CODES.MATERIAL_ISSUED, description: "Material was issued from stock to a work order." },
   { code: EVENT_CODES.MATERIAL_RETURNED, description: "Issued material was returned to stock." },
+  { code: EVENT_CODES.SERIAL_RENUMBERED, description: "A finished unit was given a new serial number; the old one is kept." },
+  { code: EVENT_CODES.LOT_SPLIT, description: "Part of a lot was split off into a new lot." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department
