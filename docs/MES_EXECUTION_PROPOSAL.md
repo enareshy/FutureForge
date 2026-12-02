@@ -1,6 +1,6 @@
 # MES execution: proposal
 
-Status: **proposal, for the owner's decision.** Nothing in this document is built. It covers the first Phase 4 item (production
+Status: **decided 2026-12-02** (section 6 holds the owner's answers); building starts with E1. It covers the first Phase 4 item (production
 execution and as-built genealogy) and orders the rest of Phase 4 around it. Sources: the MOM requirements FR-027 to FR-034 and FR-012,
 the MOM domain model and schema notes, the enterprise code as it stands, and the owner's answers of 2026-12-02 (quoted below).
 
@@ -67,22 +67,25 @@ into `docs/MES_PARITY_CHECKLIST.md` as additional requirements (AR), proposed, e
 | AR-01 | Item tracking mode (none, serial, lot) and shelf life, configured per item or item class | Serial and lot are first-class (owner's answer); MOM only hints at it in FR-001 and FR-034 |
 | AR-02 | Serial and lot records: uniqueness per item, status, quantity and unit for lots, expiry, split of a lot | FR-034 and FR-023 need identities to exist before they can be traced |
 | AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Owner: every operation must be executed by an operator |
-| AR-04 | Activity kind on an operation (customer-defined list, for example machining, assembly, inspection, packing) with default capture rules per kind: quantities, serials, buyoff, inspection | Owner: each organization defines work differently |
+| AR-04 | Activity kind on an operation (customer-defined list, for example machining, assembly, inspection, packing) with default capture rules per kind: quantities, serials, buyoff, inspection (moves to E2 and E5) | Owner: each organization defines work differently |
 | AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Time is the core data (FR-028); wrong stamps ruin utilization (FR-029) |
 | AR-06 | Rework and repeat executions keep their history; totals come from all executions | A rejected part that is reworked is not a second order |
 | AR-07 | Signed amendments instead of editing an ended execution | FR-032 locking, applied to execution data |
 | AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | The point of genealogy; recalls |
 | AR-09 | Pause and resume with a reason (optional per activity kind) | Idle and setup time for FR-029 without breaking the "start and end" rule |
 | AR-10 | Offline-tolerant capture on the shop floor (events queued on the device, stamped with a device time and corrected by the server) | Shop floors lose Wi-Fi; belongs to the screens step |
+| AR-11 | Operator work list: the signed-in operator sees their assigned operations, each with raw material, machine or station, tools, work centre and work instructions | Owner's answer on login: the operator's view is their assigned work |
+| AR-12 | A serial number can be renumbered at the finished-goods stage, with a reason; the previous number is kept and the unit stays traceable under both | Owner: serials can be added at creation and changed at inventory |
+| AR-13 | Input lots: received material (nuts, bolts) is a lot with a source (received or produced), consumed like any lot | Owner: inputs can also come in lots |
 
 ## 5. Build order (one PR each, as before)
 
 | Step | Scope | Parity rows |
 |---|---|---|
-| **E1 Execution core** | Operation executions (start, end, operator, machine and tools used, quantities received, accepted, rejected), the readiness gate, operation and work order status (`IN_PROGRESS`, `COMPLETED`), forgotten-End flag, rework history, WIP view, derived operator utilization (setup, run, idle) | FR-027 (gate), FR-028, FR-029, FR-014 quantities, AR-03, AR-05, AR-06 |
-| **E2 Tracking** | Tracking mode and shelf life, serial and lot records, identity captured at the producing operation | AR-01, AR-02, FR-034 (part 1) |
+| **E1 Execution core** | The operator's work list, operation executions (start, end, operator, machine and tools used, quantities received, accepted, rejected), the readiness gate, operation and work order status (`IN_PROGRESS`, `COMPLETED`), forgotten-End flag, rework history, derived operator utilization (run and idle; setup comes with pauses) | FR-027 (gate), FR-028, FR-029 (partly), FR-014 quantities, AR-03, AR-05, AR-06, AR-11 |
+| **E2 Tracking** | Tracking mode and shelf life, serial and lot records (produced and received), identity captured at the producing operation, activity kinds | AR-01, AR-02, AR-04, AR-13, FR-034 (part 1) |
 | **E3 Genealogy** | Consumption and installation records, as-built tree, forward and backward trace, expiry gate, as-built against MBOM | FR-034, FR-012, AR-08 |
-| **E4 Inventory** | Stock per item, lot and location, material requests (through the workflow engine), issue, returns, barcode scan, material readiness | FR-020 to FR-023, FR-027 (material) |
+| **E4 Inventory** | Stock per item, lot and location, receipt of input lots, material requests (through the workflow engine), issue, returns, barcode scan, serial renumbering at finished goods, material readiness | FR-020 to FR-023, FR-027 (material), AR-12 |
 | **E5 Quality additions** | Dimensional measurements at an operation, quality book, buyoff signatures, non-conformance from rejects, amendments | FR-030 to FR-033, AR-07 |
 | **E6 Intake and store** | Kafka intake of machine events (auto start and stop, counters) and manual operator input; the time-series store behind its adapter | Phase 4 intake item, AR-09 |
 | **Screens** | Shop-floor terminal and mobile pages (orders, WIP, work instructions, trace), then analytics and AI answers | FR-015, FR-025, FR-035, AR-10 |
@@ -90,24 +93,19 @@ into `docs/MES_PARITY_CHECKLIST.md` as additional requirements (AR), proposed, e
 Why this order: E1 gives the time and quantity data everything else hangs on; serials and lots (E2) must exist before genealogy (E3);
 inventory (E4) then has identities to hold stock against; quality (E5) needs executions to measure and sign.
 
-## 6. Decisions needed from the owner
+## 6. Decisions (owner, 2026-12-02)
 
-Each has a recommendation; nothing is built until these are answered.
+| # | Question | Decision | What follows |
+|---|---|---|---|
+| 1 | Operator login | Each operator signs in as themselves; a PIN or badge scan on a shared terminal is a sign-in as that user, a shared station login is not. **The operator's login shows the operations assigned to them, and each operation shows its raw material, its machine or station, and its work instructions.** | A "my work" view (AR-11): assigned operations, each with the material to use, the machine and tools booked, the work centre and the instructions. Built in E1 |
+| 2 | Serial creation | At the operation that produces the part: entered, scanned or generated from a per-item pattern. **A serial number can be set at creation and can also be changed at inventory, at the finished-goods stage.** Pre-generating at release can come later. | A serial can be renumbered at finished goods with a reason; the old number is kept as history and stays traceable (AR-12). E2 (creation) and E4 (renumbering) |
+| 3 | Lots made by an operation | One lot per work order by default, with the option to split (for example one lot per pallet). **Inputs can also arrive as lots, for example a lot of nuts or bolts.** | A lot has a source: received (an input lot, for example from a supplier) or produced (by an operation); both are consumed the same way (AR-13). E2 and E4 |
+| 4 | Expired lot | Refused; override only for users holding a specific permission, with a reason, audited. | As proposed (rule 5) |
+| 5 | Buyoff | The signer re-enters their own password or PIN; no drawn signature or biometrics in the first version. | As proposed (E5) |
+| 6 | Time | Hours and minutes are enough. | The API gives minutes and a text such as `2h 05m`; timestamps are still stored to the second, which costs nothing and keeps the order of events exact |
 
-1. **Operator login on the shop floor.** *Recommended:* each operator signs in as themselves (a PIN or badge scan on a shared terminal is a
-   fast sign-in as that user, not a shared account). The alternative, a shared station login with the operator picked from a list, makes
-   "executed by an operator" unverifiable.
-2. **When does a serial come into being.** *Recommended:* at the producing operation, entered, scanned or generated from a per-item pattern
-   (for example `PUMP-{yy}{seq:5}`). The alternative, pre-generating one serial per unit at work order release, suits customers who
-   print labels first; it can be added later.
-3. **Lots made by an operation.** *Recommended:* one lot per work order by default, with the operator able to split into several lots at
-   the producing operation (for example one lot per pallet).
-4. **Refuse or override an expired lot.** *Recommended:* refuse, with an override only for users holding a specific permission, with a
-   reason, audited. The MOM document asks the same question.
-5. **Buyoff method (FR-032, "needs SME validation").** *Recommended:* the signer re-enters their own password or PIN; signature is
-   stored with identity and time; no drawn signature or biometrics in the first version.
-6. **Unit of time.** *Recommended:* timestamps to the second, run time shown in minutes; setup and idle derived from pauses (AR-09)
-   rather than extra start and end pairs.
+Scope change made while planning E1: the activity kind of an operation (AR-04) moves from E1 to E2 and E5, because its capture rules (serials,
+buyoff, inspection) only mean something once those exist. E1 treats every operation the same: operator, start, end, quantities.
 
 ## 7. Not covered
 

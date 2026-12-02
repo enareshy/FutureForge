@@ -92,7 +92,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
 
 Approach proposed in `docs/MES_EXECUTION_PROPOSAL.md` (2026-12-02): operation executions with operator and start/end, serial and lot as
 first-class identities, as-built genealogy; build order E1 execution core, E2 tracking, E3 genealogy, E4 inventory, E5 quality additions,
-E6 intake and time-series store, then screens. Waiting for the owner's decisions listed there (section 6) before E1 starts.
+E6 intake and time-series store, then screens. Decisions made 2026-12-02 (section 6 of the proposal); E1 is next.
 
 - [ ] Production execution and as-built genealogy.
 - [ ] Inventory: stock, material requests, returns.
