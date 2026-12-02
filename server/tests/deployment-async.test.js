@@ -120,7 +120,8 @@ describe("async deployment write twins mirror the synchronous service", () => {
   test("feature update produces the same result", async () => {
     const asyncResult = await Features.setFeatureAsync(asyncDb, "observability", { enabled: false, notes: "off" }, actor);
     const syncResult = Features.setFeature(syncDb, "observability", { enabled: false, notes: "off" }, actor);
-    assert.deepEqual(asyncResult, syncResult);
+    // The two writes may land in different seconds, so the timestamps are left out of the comparison (as the profile test does).
+    assert.deepEqual(stripTimestamps(asyncResult), stripTimestamps(syncResult));
     assert.equal(asyncResult.effective, false);
     assert.ok(asyncResult.reasons.includes("disabled_by_operator"));
   });
