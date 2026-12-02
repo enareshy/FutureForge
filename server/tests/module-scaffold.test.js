@@ -40,10 +40,10 @@ describe("module scaffold", () => {
     assert.equal(written.length, 4);
     const index = fs.readFileSync(path.join(root, "server/modules/index.js"), "utf8");
     assert.match(index, /import demoModule from "\.\/manifests\/demo_module\.js";/);
-    assert.match(index, /changeManagement, demoModule \/\* scaffold:list \*\//);
+    assert.match(index, /, demoModule \/\* scaffold:list \*\//); // appended after whatever modules ship
     const constants = fs.readFileSync(path.join(root, "server/services/deployment/constants.js"), "utf8");
     assert.match(constants, /feature_code: "demo_module"/);
-    assert.match(constants, /"change_management", "demo_module" \/\* scaffold:enforced \*\//);
+    assert.match(constants, /, "demo_module" \/\* scaffold:enforced \*\//);
     const app = fs.readFileSync(path.join(root, "server/app.js"), "utf8");
     assert.match(app, /entitled\("demo_module"\), demoModuleRouter/);
     for (const file of [...written, ...MARKED.map((r) => path.join(root, r))]) {

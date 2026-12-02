@@ -43,6 +43,8 @@ registerObjectType("pdm_cad_association", { table: "pdm_cad_associations", resou
 registerObjectType("pdm_baseline", { table: "pdm_baselines", resource: "iam.pdm.baselines", label: "PDM baseline" });
 registerObjectType("bom_baseline", { table: "bom_baselines", resource: "iam.bom.baseline", label: "BOM baseline" });
 registerObjectType("bom_substitute", { table: "bom_substitutes", resource: "iam.bom.lines", label: "BOM substitute" });
+registerObjectType("mes_factory_node", { table: "mes_factory_nodes", resource: "iam.mes-core.factory", label: "Factory node" });
+registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 
 // Search. Index documents carry their owning organization; a hit is shown only if the caller could open the record.

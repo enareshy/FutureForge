@@ -37,9 +37,9 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 013 | Process plan (BOP) | Partial | BOP referenced by manufacturing quality and traceability | No editable process plan object | Create plan with operations from mBOM | [ ] |
 | 014 | Operation routing and resources | Missing | - | Phase 3 | Route with resources feeds scheduling | [ ] |
 | 015 | Digital work instruction delivery | Partial | content management, numbering | Per-operation delivery and step check-off missing (Phase 4) | Operator opens WI, completes steps | [ ] |
-| 016 | Resource master data | Missing | - | Phase 3 | Create machine/tool/operator resource | [ ] |
+| 016 | Resource master data | Covered | `mes_core` resources (`docs/MES_CORE.md`): machine, tool, fixture, gauge, operator; operator skills; calibration date | Parity test: `server/tests/mes-core.test.js` (create machine, operator with skills, tool/gauge rules) | Create machine/tool/operator resource | [x] |
 | 017 | Resource availability and booking | Missing | - | Phase 3 | Booking conflicts rejected | [ ] |
-| 018 | Factory hierarchy and 3D layout | Missing | - | Phase 3 (hierarchy); layout view later | Build site/area/line/machine tree | [ ] |
+| 018 | Factory hierarchy and 3D layout | Partial | `mes_core` factory nodes: site, area, floor, line, cell as a tree, resources placed at nodes | Hierarchy done and tested (`mes-core.test.js`); the 3D layout view is not built and may not be required | Build site/area/line/machine tree | [ ] |
 | 024 | Shift-based capacity planning | Missing | - | Phase 3 | Capacity per shift per resource | [ ] |
 | 025 | Interactive scheduling (Gantt) | Missing | - | Phase 3 | Move job, verify, no double-booking | [ ] |
 | 026 | Daily dispatch list | Missing | - | Phase 3; spec says to confirm if Orders = dispatch list | Dispatch list follows schedule | [ ] |
@@ -70,11 +70,12 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 036 | Vendor approval and purchase agreements | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
 | 037 | Service request, as-maintained BOM | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
 
-## Totals (before any parity test)
+## Totals
 
-- Covered: 10 (FR-001 to 006, 008 to 011)
-- Partial: 11 (FR-007, 012, 013, 015, 019, 027, 030 to 033, 035)
-- Missing: 16 (FR-014, 016 to 018, 020 to 026, 028, 029, 034, 036, 037)
+- Covered: 11 (FR-001 to 006, 008 to 011, 016)
+- Partial: 12 (FR-007, 012, 013, 015, 018, 019, 027, 030 to 033, 035)
+- Missing: 14 (FR-014, 017, 020 to 026, 028, 029, 034, 036, 037)
+- Done (parity test passing in CI): 1 (FR-016)
 
 ## How a row becomes Done
 

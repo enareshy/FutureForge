@@ -132,7 +132,8 @@ export const FEATURE_CATALOG = Object.freeze([
   { feature_code: "observability", name: "Data observability", category: "operations", min_edition: "enterprise", sort_order: 300, description: "Health, metrics, freshness, quality signals, alerts and SLOs." },
 
   // Product modules (licensed per customer; added by scripts/new-module.js)
-// scaffold:feature
+{ feature_code: "mes_core", name: "MES core", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Factory structure, resources, process plans, work orders and scheduling" },
+  // scaffold:feature
 
   // Topology-specific entitlements
   { feature_code: "self_service_signup", name: "Self-service tenant signup", category: "topology", min_edition: "enterprise", allowed_modes: "saas", sort_order: 400, description: "Allow new tenants to register and onboard themselves (Cloud SaaS only)." },
@@ -145,7 +146,7 @@ export const FEATURE_CODES = Object.freeze(FEATURE_CATALOG.map((f) => f.feature_
 // Modules whose API routes enforce the edition entitlement on the server, strictly:
 // a missing or unreadable entitlement denies. The workspace endpoint reads this same
 // list, so what the home page offers always matches what the API will allow.
-export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management" /* scaffold:enforced */]);
+export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core" /* scaffold:enforced */]);
 
 // ── Validation bounds ────────────────────────────────────────────────────────
 
