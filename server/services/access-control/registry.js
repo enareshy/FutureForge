@@ -63,5 +63,6 @@ registerSearchType("pdm_item", { objectType: "pdm_item" });
 registerSearchType("bom", { objectType: "bom_header" });
 registerSearchType("requirement", { objectType: "requirement" });
 registerSearchType("pdm_revision", { resourceOf: "pdm_item" });
+for (const type of ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order"]) registerSearchType(type, { objectType: type });
 registerSearchType("bom_revision", { resourceOf: "bom_header" });
 registerSearchType("bom_line", { resourceOf: "bom_header" });

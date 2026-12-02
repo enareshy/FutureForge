@@ -4,14 +4,16 @@ import { registerProvider } from "./providers.js";
 import { objectProvider } from "./provider-object.js";
 import { pdmProvider } from "./provider-pdm.js";
 import { bomProvider } from "./provider-bom.js";
+import { mesCoreProvider } from "./provider-mes.js";
 
 let registered = false;
 
 export function registerBuiltinProviders() {
-  if (registered) return ["object", "pdm", "bom"];
+  if (registered) return ["object", "pdm", "bom", "mes-core"];
   registerProvider(objectProvider);
   registerProvider(pdmProvider);
   registerProvider(bomProvider);
+  registerProvider(mesCoreProvider);
   registered = true;
-  return ["object", "pdm", "bom"];
+  return ["object", "pdm", "bom", "mes-core"];
 }

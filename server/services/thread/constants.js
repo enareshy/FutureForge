@@ -52,8 +52,8 @@ export const DOMAIN_TYPES = Object.freeze([
   { code: "PRODUCT", label: "Product", color: "#ffb454", icon: "product", order: 50, object_types: ["product"] },
   { code: "EBOM", label: "Engineering BOM", color: "#c792ea", icon: "ebom", order: 60, object_types: ["ebom"] },
   { code: "MBOM", label: "Manufacturing BOM", color: "#a784ff", icon: "mbom", order: 70, object_types: ["mbom"] },
-  { code: "BOP", label: "Bill of process", color: "#ff8fab", icon: "bop", order: 80, object_types: ["bop"] },
-  { code: "MANUFACTURING", label: "Manufacturing", color: "#ff6b7a", icon: "manufacturing", order: 90, object_types: ["manufacturing-order", "operation"] },
+  { code: "BOP", label: "Bill of process", color: "#ff8fab", icon: "bop", order: 80, object_types: ["bop", "mes_process_plan"] },
+  { code: "MANUFACTURING", label: "Manufacturing", color: "#ff6b7a", icon: "manufacturing", order: 90, object_types: ["manufacturing-order", "operation", "mes_work_order"] },
   { code: "QUALITY", label: "Quality", color: "#6ee7a8", icon: "quality", order: 100, object_types: ["quality-issue", "inspection"] },
   { code: "SERVICE", label: "Service", color: "#8ab4f8", icon: "service", order: 110, object_types: ["service-item", "service-event"] },
 ]);
@@ -339,4 +339,5 @@ export const PROVIDERS = Object.freeze({
   REQUIREMENT_PDM: "requirement-pdm",
   REQUIREMENT_MANUFACTURING: "requirement-manufacturing",
   VERIFICATION_VALIDATION: "verification-validation",
+  MES_CORE: "mes-core",
 });

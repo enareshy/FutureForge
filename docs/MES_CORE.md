@@ -2,8 +2,8 @@
 
 The first MES module of the platform (`mes_core`, licensed per customer, same database, `mes_` tables, same access rules as PDM).
 This document covers what exists: factory structure, resources, process plans with operations, work orders, and scheduling (shift
-calendars, bookings, capacity, readiness, the dispatch list). The last Phase 3 item (MES objects in the digital thread and the AI sync)
-is next (`docs/PLATFORM_COMPLETION_PLAN.md`).
+calendars, bookings, capacity, readiness, the dispatch list). the digital thread and search. The last piece of Phase 3 (the AI sync of MES objects) is next
+(`docs/PLATFORM_COMPLETION_PLAN.md`).
 
 ## What exists: factory structure and resource master data
 
@@ -122,6 +122,37 @@ production execution.
 running operations of **released** work orders whose scheduled interval overlaps the range, by start time, then priority, then number, with
 the resources booked. Only work orders the caller may read appear.
 
+### Digital thread
+
+The four record types are nodes of the digital thread (provider `mes-core`, `server/services/thread/provider-mes.js`), so a part can be
+followed through its MBOM to the process plan that builds it, the work centres and resources the plan uses, and the work orders that
+execute it, and back. Edges:
+
+| Edge | From -> to |
+|---|---|
+| `mes.node.contains` | factory node -> child node |
+| `mes.resource.located-at` | resource -> factory node |
+| `mes.plan.builds` | process plan -> BOM revision (the MBOM it builds) |
+| `mes.plan.follows-bop` | process plan -> BOM header (the BOP) |
+| `mes.plan.performed-at` | process plan -> factory node (work centres of its operations) |
+| `mes.plan.requires-resource` | process plan -> resource (named in an operation) |
+| `mes.work-order.executes` | work order -> process plan (the frozen revision) |
+| `mes.work-order.books` | work order -> resource (booked by a scheduled operation) |
+
+The provider also answers for BOM revisions and BOP headers, so a walk that starts on the BOM side finds the plans built on them.
+Process plans sit in the thread's BOP stage and work orders in its Manufacturing stage (the built-in domain mapping, also applied to
+definitions seeded before MES existed). All four are protected records, so the thread shows a node only to a caller who could open
+the record, and drops the edges to a node it hides; a share opens one record. Only the asynchronous traversal (the one every request
+uses) walks MES objects; the old synchronous traversal used by command-line tools does not.
+
+### Search
+
+Factory nodes, resources, process plans and work orders are search object types (`mes_factory_node`, `mes_resource`,
+`mes_process_plan`, `mes_work_order`), registered for every customer at boot. They are found by code, name, description, reference,
+manufacturer, model, serial number, skills and status, with the usual facets, and a hit follows the access rules of its record.
+Every change queues an index update for the record (a delete queues its removal), so the index follows within the indexer's cycle; a
+full re-index is `reindexTenant`.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -173,8 +204,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
-- Not yet in search, the digital thread or the AI sync (the Phase 3 item "MES objects registered in the digital thread; MES in the
-  AI sync" does that for all MES objects together).
+- Not yet in the AI sync (the next PR: enterprise snapshots and the AI platform's projection of MES objects).
 - No classification link and no numbering scheme for resource codes (codes are entered).
 - FR-018's 3D layout view is not built (hierarchy only).
 - Scheduling is forward and manual: the planner picks the start and the resources; the system computes the end, refuses clashes and warns.
@@ -189,5 +219,6 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 Parity: FR-013, 014, 016, 017, 024 and 026 are Done; FR-007, 018, 025 and 027 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
-`server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests) and the standard
-module contract `server/tests/mes-core-module.test.js`.
+`server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
+`server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases) and the standard module contract
+`server/tests/mes-core-module.test.js`.
