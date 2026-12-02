@@ -12,6 +12,8 @@ export const MES_CORE_RESOURCES = Object.freeze({
   execution: "iam.mes-core.execution",
   supervision: "iam.mes-core.supervision",
   expiryOverride: "iam.mes-core.expiry-override",
+  inventory: "iam.mes-core.inventory",
+  materialRequests: "iam.mes-core.material-requests",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
 });
@@ -72,6 +74,8 @@ export const OBJECT_TYPES = Object.freeze({
   execution: "mes_operation_execution",
   lot: "mes_lot",
   serial: "mes_serial",
+  stockLocation: "mes_stock_location",
+  materialRequest: "mes_material_request",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -109,6 +113,11 @@ export const EVENT_CODES = Object.freeze({
   LOT_UPDATED: "MesLotUpdated",
   SERIAL_CREATED: "MesSerialCreated",
   MATERIAL_CONSUMED: "MesMaterialConsumed",
+  STOCK_MOVED: "MesStockMoved",
+  MATERIAL_REQUESTED: "MesMaterialRequested",
+  MATERIAL_REQUEST_DECIDED: "MesMaterialRequestDecided",
+  MATERIAL_ISSUED: "MesMaterialIssued",
+  MATERIAL_RETURNED: "MesMaterialReturned",
 });
 
 // { code, description } each.
@@ -147,6 +156,11 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.LOT_UPDATED, description: "A lot was changed (status, expiry, notes)." },
   { code: EVENT_CODES.SERIAL_CREATED, description: "A serial number was created for a produced unit." },
   { code: EVENT_CODES.MATERIAL_CONSUMED, description: "An execution consumed a lot (by quantity) or a serial." },
+  { code: EVENT_CODES.STOCK_MOVED, description: "Stock was received into a location or adjusted." },
+  { code: EVENT_CODES.MATERIAL_REQUESTED, description: "Material was requested for a work order." },
+  { code: EVENT_CODES.MATERIAL_REQUEST_DECIDED, description: "A material request was approved, rejected or cancelled." },
+  { code: EVENT_CODES.MATERIAL_ISSUED, description: "Material was issued from stock to a work order." },
+  { code: EVENT_CODES.MATERIAL_RETURNED, description: "Issued material was returned to stock." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

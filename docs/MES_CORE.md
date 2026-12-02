@@ -275,6 +275,37 @@ if the caller could open that record; a work order, lot or serial outside their 
 The link is the work order: a consumption belongs to the output of its work order, not to one unit of it (the system does not ask the operator which
 unit received which nut). So the trace of a unit includes everything its order used.
 
+### Inventory
+
+Step E4a of `docs/MES_EXECUTION_PROPOSAL.md` (serial renumbering, splitting a lot and barcode scan are E4b).
+
+**Locations and the ledger** (`iam.mes-core.inventory`): a *stock location* (`/stock/locations`, code unique per customer, optionally at a factory node) is a
+protected record owned by a department. Every receipt, issue, return and adjustment is a signed row in the ledger and is never edited; **on hand** is the sum
+per item, lot or serial, and location (`GET /stock`, `GET /stock/movements`). `POST /stock/receipts` puts a lot, a serial or an untracked item into a location
+(a lot cannot be placed beyond its initial quantity; a serial once). `POST /stock/adjustments` is a signed correction with a reason. Neither an issue nor an
+adjustment can take a location below zero: the location row is locked while the balance is read, so two simultaneous issues cannot both succeed.
+
+**Material requests** (`iam.mes-core.material-requests`, record `mes_material_request`): a work order's request, `MR-000001`, with lines `{ item, quantity }`.
+`SUBMITTED`, then `approve` (or `reject` with a note) to `APPROVED`; `POST /material-requests/:ref/issue` takes stock from a location line by line (lot or
+serial where the item is tracked, a quantity up to what is still to issue) and the request is `FULFILLED` when every line is issued. An issue is all or
+nothing. An expired lot is refused unless the caller holds `iam.mes-core.expiry-override:execute` and gives `expiry_override_reason` (audited, stored on the
+movement); a quarantined or scrapped lot is refused. A request can be cancelled until anything has been issued. These states are the module's own; they do
+not run through the platform workflow engine (the same difference as work orders).
+
+**Returns** (`POST /stock/returns`): material issued to a work order and not used goes back to a location, with a reason, up to what is outstanding
+(issued less returned less consumed). A scrapped or consumed lot cannot be returned.
+
+**Readiness**: an item marked `stock_controlled` (set with the item's tracking) must have been issued to the work order, net of returns, in the quantity the
+order needs before an operation that consumes it can start; the readiness answer lists each line (`required`, `issued`) and adds a blocker. Items that are not
+stock controlled are not checked, so nothing changes for a customer that does not use inventory. A supervisor override at Start still applies.
+
+**Inventory view** (`GET /inventory?work_order=` or `?mbom_revision_id=`, FR-020): per MBOM line the quantity required (per-unit quantity times the demand: the
+order, or every open order built from that MBOM revision), inventory quantity (on hand in the locations the caller may see), requested quantity still open,
+issued quantity (net of returns) and a `shortage` flag with `short_by` when required exceeds issued plus on hand.
+
+Issuing moves stock to the work order; it does not change a lot quantity_remaining, which counts what is not yet consumed. Recording consumption does not
+yet require that the lot was issued (a controlled item is checked at Start instead).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -303,6 +334,8 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
 | `GET /tracking`, `GET/PUT /items/:ref/tracking` | how items are tracked (none, serial, lot), shelf life, serial pattern |
 | `POST /executions/:id/consume`, `GET /executions/:id/consumption`, `GET /work-orders/:ref/consumption`, `GET /work-orders/:ref/as-built`, `GET /trace/lots/:ref`, `GET /trace/serials/:ref` | genealogy |
+| `GET/POST /stock/locations`, `GET/PATCH /stock/locations/:ref`; `GET /stock`, `GET /stock/movements`; `POST /stock/receipts`, `/stock/adjustments`, `/stock/returns` | locations, on hand, the ledger, receipts, corrections, returns |
+| `GET/POST /material-requests`, `GET .../:ref`, `POST .../:ref/approve`, `/reject`, `/cancel`, `/issue`; `GET /inventory` | material requests and the inventory view |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -328,9 +361,9 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots, serials and consumptions are not yet in the digital thread, search or the AI sync; no pauses and no setup time yet; no stock
-  movements, renumbering or splitting of an existing lot (E4); material readiness at Start still says "not checked" (E4). The genealogy link is the
-  work order, not the unit.
+- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; no pauses and no setup time yet;
+  no renumbering of a serial, splitting of an existing lot or barcode scan (E4b). The genealogy link is the work order, not the unit. Material requests do
+  not use the platform workflow engine and a user may approve their own request.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
@@ -351,5 +384,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

@@ -43,23 +43,23 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
 | 025 | Interactive scheduling (Gantt) | Partial | scheduling API: schedule, move, unschedule an operation with calendar-computed end, precedence rule, all-or-nothing booking | Moving and the no-double-booking check are tested (`mes-core-scheduling.test.js`); the Gantt page is not built (web phase) | Move job, verify, no double-booking | [ ] |
 | 026 | Daily dispatch list | Covered | `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
-| 027 | Job readiness and assignment | Partial | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Gap: material is not checked until inventory exists (E4) | Job blocked until all four ready | [ ] |
+| 027 | Job readiness and assignment | Partial | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Material is checked at Start for stock-controlled items (E4a) | Job blocked until all four ready | [ ] |
 
 ## Execution, inventory and quality (MES execution, Phase 4)
 
 | FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
 |---|---|---|---|---|---|---|
-| 020 | Inventory by product/BOM | Missing | - | Phase 4 | Required vs on-hand rolls up from mBOM | [ ] |
-| 021 | Material request workflow | Missing | workflow engine can carry it | Phase 4 | Request, approve, issue updates issued qty | [ ] |
-| 022 | Material returns | Missing | - | Phase 4 | Return reverses issue | [ ] |
-| 023 | Barcode/RFID warehouse | Missing | - | Phase 4 | Scan matches transaction; expired flagged | [ ] |
+| 020 | Inventory by product/BOM | Covered | `GET /inventory`: per MBOM line required, inventory, requested and issued quantities with a shortage flag (`docs/MES_CORE.md`, Inventory) | Parity test: `mes-core-inventory.test.js`. Required is the MBOM quantity times the open demand (the spec's own assumption) | Required vs on-hand rolls up from mBOM | [x] |
+| 021 | Material request workflow | Covered | material requests: submit, approve or reject, issue (partial or whole), fulfilled; cancel before issue | Parity test: `mes-core-inventory.test.js`. Own states, not the platform workflow engine; no backorder flag for a zero-stock item | Request, approve, issue updates issued qty | [x] |
+| 022 | Material returns | Covered | `POST /stock/returns` up to what is outstanding (issued less returned less used), with a reason; scrapped or consumed lots blocked | Parity test: `mes-core-inventory.test.js`. A return is confirmed on entry (no separate receipt step) | Return reverses issue | [x] |
+| 023 | Barcode/RFID warehouse | Partial | locations, receipts and the ledger (E4a) | Scan matching and expired-flagged scans are E4b; the spec marks the hardware scope as unconfirmed | Scan matches transaction; expired flagged | [ ] |
 | 028 | Job start/stop and time capture | Covered | `mes_core` executions: the signed-in operator starts and ends an operation; server-stamped times; accepted and rejected quantities roll up through the routing and to the work order (`docs/MES_CORE.md`, "Execution") | Parity test: `mes-core-execution.test.js` (start, end, quantities, completion, rework, one open per operator). The quality flag per job comes with E5 | Start, stop, quantities roll up to WIP | [x] |
 | 029 | Operator utilization | Partial | `GET /operators/utilization`: run, available and idle time and utilization per operator from the executions | Tested (`mes-core-execution.test.js`). Setup time as its own figure comes with pauses (E6); qualified machines are not shown | Utilization from time capture | [ ] |
 | 030 | Dimensional inspection data | Partial | `quality_inspections`, inspection lifecycle | Dimensional measurement capture to confirm | Record measurements against characteristics | [ ] |
 | 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
 | 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
 | 033 | Non-conformance and CAPA link | Partial | manufacturing-quality `quality.js` (non-conformance) | Disposition fields and CAPA linkage to confirm | Raise NC, assign, disposition, close | [ ] |
-| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Serials and lots made by an operation (E2) and the material each execution used (E3) are recorded; trace both ways at work-order level (`mes-core-genealogy.test.js`). Unit-level link and issue from inventory (E4) missing | Trace unit to lots and operations | [ ] |
+| 034 | Parts issue and WIP genealogy | Partial | digital thread links parts | Serials and lots made by an operation (E2) and the material each execution used (E3) are recorded; trace both ways at work-order level (`mes-core-genealogy.test.js`). Unit-level link and issue from inventory (E4) missing | Trace unit to lots and operations | [ ] |
 
 ## Reporting and out-of-scope-for-now
 
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 17 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 024, 026, 028)
-- Partial: 13 (FR-007, 012, 015, 018, 019, 025, 027, 029, 030 to 033, 035)
-- Missing: 7 (FR-020 to 023, 034, 036, 037)
-- Done (parity test passing in CI): 7 (FR-013, 014, 016, 017, 024, 026, 028)
+- Covered: 20 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 022, 024, 026, 028)
+- Partial: 15 (FR-007, 012, 015, 018, 019, 023, 025, 027, 029, 030 to 033, 034, 035)
+- Missing: 2 (FR-036, 037)
+- Done (parity test passing in CI): 10 (FR-013, 014, 016, 017, 020, 021, 022, 024, 026, 028)
 
 ## Additional requirements (not in the MOM specification)
 

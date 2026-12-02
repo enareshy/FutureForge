@@ -51,7 +51,7 @@ async function itemByRef(db, tenantId, ref) {
     : queryOneAsync(db, "SELECT id, item_number FROM pdm_items WHERE tenant_id = ? AND lower(item_number) = lower(?)", [Number(tenantId), key]);
 }
 
-async function mayOverrideExpiry(db, actor, tenantId, ownerOrg) {
+export async function mayOverrideExpiry(db, actor, tenantId, ownerOrg) {
   const scope = await resolveScope(db, actor, tenantId, R.expiryOverride, "execute");
   return scopeDecision(scope, ownerOrg) === "allow";
 }
