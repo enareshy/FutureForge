@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote, urlencode
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import (
@@ -126,6 +127,11 @@ class Settings(BaseSettings):
     postgres_db: str = "helix"
     postgres_user: str = "helix"
     postgres_password: SecretStr = SecretStr("")
+    # libpq names: disable, require, verify-ca, verify-full. Empty keeps the driver
+    # default (try TLS, no certificate check). The cloud profiles use verify-full
+    # with the cell's CA bundle (POSTGRES_SSLROOTCERT).
+    postgres_sslmode: str = ""
+    postgres_sslrootcert: str = ""
     ai_db_schema: str = "ai"
     # Fail startup when the RLS migration is absent or a protected table lost
     # its policy. Disable only for a documented, temporary migration window.
@@ -521,11 +527,35 @@ class Settings(BaseSettings):
 
     @property
     def database_dsn(self) -> str:
-        password = self.postgres_password.get_secret_value()
+        # User and password are percent-encoded: a generated password with "@", "/"
+        # or "#" would otherwise break the URL.
+        password = quote(self.postgres_password.get_secret_value(), safe="")
+        query: dict[str, str] = {}
+        if self.postgres_sslmode.strip():
+            query["sslmode"] = self.postgres_sslmode.strip().lower()
+        if self.postgres_sslrootcert.strip():
+            query["sslrootcert"] = self.postgres_sslrootcert.strip()
+        suffix = f"?{urlencode(query)}" if query else ""
         return (
-            f"postgresql://{self.postgres_user}:{password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+            f"postgresql://{quote(self.postgres_user, safe='')}:{password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}{suffix}"
         )
+
+    @model_validator(mode="after")
+    def _validate_postgres_tls(self) -> Settings:
+        mode = self.postgres_sslmode.strip().lower()
+        if mode not in {"", "disable", "require", "verify-ca", "verify-full"}:
+            raise ValueError(
+                "POSTGRES_SSLMODE must be one of disable, require, verify-ca, "
+                f"verify-full (got {self.postgres_sslmode!r}); prefer and allow "
+                "are not accepted because they hide a missing TLS setup"
+            )
+        if mode in {"verify-ca", "verify-full"} and not self.postgres_sslrootcert.strip():
+            raise ValueError(
+                f"POSTGRES_SSLMODE={mode} requires POSTGRES_SSLROOTCERT "
+                "(the CA bundle to verify against)"
+            )
+        return self
 
     @property
     def is_production(self) -> bool:

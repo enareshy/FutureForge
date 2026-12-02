@@ -162,7 +162,9 @@ class S3ObjectStorage:
         session = boto3.session.Session()
         self._client = session.client(
             "s3",
-            endpoint_url=self._settings.s3_endpoint,
+            # Empty means AWS S3 itself (credentials come from the pod's IAM role);
+            # a value is a MinIO/SeaweedFS-style store.
+            endpoint_url=self._settings.s3_endpoint.strip() or None,
             region_name=self._settings.s3_region,
             aws_access_key_id=self._settings.s3_access_key_id.get_secret_value() or None,
             aws_secret_access_key=(

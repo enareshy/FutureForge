@@ -41,11 +41,15 @@ def iter_documents(path: Path):
 
 
 def check_kustomization(path: Path, doc: dict) -> None:
-    if doc.get("kind") != "Kustomization":
-        fail(path, "expected kind: Kustomization")
+    kind = doc.get("kind")
+    if kind not in {"Kustomization", "Component"}:
+        fail(path, "expected kind: Kustomization or Component")
     resources = doc.get("resources")
-    if not isinstance(resources, list) or not resources:
+    # A Component only adds patches to the Kustomization that uses it, so it has no resources of its own.
+    if kind == "Kustomization" and (not isinstance(resources, list) or not resources):
         fail(path, "kustomization must list resources")
+    if kind == "Component" and not doc.get("patches"):
+        fail(path, "component must declare patches")
 
 
 def check_metadata(path: Path, doc: dict) -> None:

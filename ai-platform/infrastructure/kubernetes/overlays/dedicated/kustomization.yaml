@@ -1,0 +1,106 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Profile "dedicated" for the AI platform: the AI services of one customer, next to the enterprise services of
+# deploy/kubernetes/enterprise/overlays/dedicated (namespace helix-customer). Copy this directory per customer and change
+# the namespaces (here and in network.yaml), the Secrets Manager keys, the hosts and the counts, exactly as for the
+# enterprise side. Own namespace so that its default-deny network policies do not touch the enterprise pods.
+# Starting point for a mid-size customer: AI API 2 to 6 pods, one agent worker, one each of the single-replica workers
+# (their coordination rules are in docs/WORKER_DEPLOYMENT.md); right-size from metrics.
+#
+# Before applying (docs/AI_PROFILES.md has the full list): create the secrets in AWS Secrets Manager, the ai-db-ca
+# ConfigMap, then run the role provisioning and the migration Job in the order of infrastructure/kubernetes/README.md.
+namespace: helix-customer-ai
+
+resources:
+  - ../../base
+  - external-secret.yaml
+  - network.yaml
+
+components:
+  - ../../components/cloud
+
+images:
+  - name: enterprise-ai-platform/ai-api
+    newTag: "0.1.0"
+  - name: enterprise-ai-platform/web-ai
+    newTag: "0.1.0"
+
+replicas:
+  - name: ai-api
+    count: 2
+  - name: ai-agent-worker
+    count: 1
+  - name: web
+    count: 2
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: ai-api-config
+    patch: |-
+      - op: replace
+        path: /data/ENTERPRISE_API_BASE_URL
+        value: "http://helix-api.helix-customer.svc.cluster.local:3001"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: ai-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 6
+  - target:
+      kind: Deployment
+      name: ai-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+  - target:
+      kind: Ingress
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: "ai.customer.example.com"
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: "ai.customer.example.com"
+  # The backend egress policies of the base assume in-cluster data services (a namespace "data"); this cell uses a managed
+  # database and AWS APIs, so network.yaml replaces them.
+  - target:
+      kind: NetworkPolicy
+      name: allow-ai-api-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-ai-api-egress-backends
+  - target:
+      kind: NetworkPolicy
+      name: allow-worker-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-worker-egress-backends
+  - target:
+      kind: NetworkPolicy
+      name: allow-backup-egress-backends
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-backup-egress-backends

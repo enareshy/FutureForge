@@ -35,7 +35,9 @@ counts and dispositions, never prompt or document content.
 | `POSTGRES_PORT` | `5432` | |
 | `POSTGRES_DB` | `helix` | |
 | `POSTGRES_USER` | `helix` | legacy/development login; production should use the per-workload role below |
-| `POSTGRES_PASSWORD` | `change-me` | secret for `POSTGRES_USER` |
+| `POSTGRES_PASSWORD` | `change-me` | secret for `POSTGRES_USER` (percent-encoded in the connection URL, so any characters are safe) |
+| `POSTGRES_SSLMODE` | empty | `disable`, `require`, `verify-ca`, `verify-full`; empty keeps the driver default (try TLS, no certificate check). `prefer` and `allow` are refused. The cloud profiles use `verify-full` |
+| `POSTGRES_SSLROOTCERT` | empty | CA bundle path; required with `verify-ca` / `verify-full`. The migration Job (psql) reads `PGSSLMODE` / `PGSSLROOTCERT`, the backup tool both |
 | `AI_DB_SCHEMA` | `ai` | schema holding AI metadata |
 | `AI_RLS_VERIFY` | `true` | fail startup/readiness if any protected table is missing RLS, `FORCE`, or its tenant policy; emergency diagnostic only |
 | `AI_DB_ROLE_PROFILE` | empty | `api`, `worker` (also accepted by the backup tool: `backup`, `migrate`); required in staging/production with PostgreSQL |
@@ -60,7 +62,7 @@ guard for stopping after 0018 so roles can be provisioned before 0019.
 ### Object storage (S3-compatible)
 | Variable | Default | Description |
 |---|---|---|
-| `S3_ENDPOINT` | `http://127.0.0.1:8333` | SeaweedFS in local dev |
+| `S3_ENDPOINT` | `http://127.0.0.1:8333` | SeaweedFS in local dev. **Empty means AWS S3 itself** (with `S3_FORCE_PATH_STYLE=false`; credentials from the pod's IAM role, the keys below stay empty) |
 | `S3_REGION` | `us-east-1` | |
 | `S3_BUCKET` | `ai-knowledge` | |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | empty | secrets |

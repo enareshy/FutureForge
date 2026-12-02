@@ -72,3 +72,39 @@ def test_unreadable_secrets_directory_is_an_error(tmp_path: Path, monkeypatch) -
     with pytest.raises(ValueError) as excinfo:
         Settings()
     assert "AI_SECRETS_DIR" in str(excinfo.value)
+
+
+def test_database_url_encodes_credentials_and_carries_tls_settings(monkeypatch) -> None:
+    _clear(monkeypatch)
+    monkeypatch.setenv("POSTGRES_USER", "ai_api")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p@ss/w#rd:1")
+    monkeypatch.setenv("POSTGRES_HOST", "db.internal")
+    monkeypatch.setenv("POSTGRES_SSLMODE", "verify-full")
+    monkeypatch.setenv("POSTGRES_SSLROOTCERT", "/etc/ai/db-ca/ca.pem")
+    dsn = Settings().database_dsn
+    assert dsn.startswith("postgresql://ai_api:p%40ss%2Fw%23rd%3A1@db.internal:5432/helix?")
+    assert "sslmode=verify-full" in dsn
+    assert "sslrootcert=%2Fetc%2Fai%2Fdb-ca%2Fca.pem" in dsn
+
+
+def test_database_url_has_no_query_without_tls_settings(monkeypatch) -> None:
+    _clear(monkeypatch)
+    monkeypatch.delenv("POSTGRES_SSLMODE", raising=False)
+    monkeypatch.delenv("POSTGRES_SSLROOTCERT", raising=False)
+    assert "?" not in Settings().database_dsn
+
+
+@pytest.mark.parametrize("mode", ["prefer", "allow", "bogus"])
+def test_unknown_or_silent_tls_modes_are_refused(monkeypatch, mode: str) -> None:
+    _clear(monkeypatch)
+    monkeypatch.setenv("POSTGRES_SSLMODE", mode)
+    with pytest.raises(ValueError, match="POSTGRES_SSLMODE"):
+        Settings()
+
+
+def test_verifying_tls_modes_need_a_ca_bundle(monkeypatch) -> None:
+    _clear(monkeypatch)
+    monkeypatch.setenv("POSTGRES_SSLMODE", "verify-full")
+    monkeypatch.delenv("POSTGRES_SSLROOTCERT", raising=False)
+    with pytest.raises(ValueError, match="POSTGRES_SSLROOTCERT"):
+        Settings()
