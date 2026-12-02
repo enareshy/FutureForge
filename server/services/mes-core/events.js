@@ -2,6 +2,7 @@
 // shared event framework, so an event problem never fails a write.
 import { emitDomainEventAsync } from "../events/emit.js";
 import { createEventType, getEventTypeRow } from "../events/registry.js";
+import { emitObjectIndexChangeAsync } from "../search/hooks.js";
 import { MES_CORE_EVENT_TYPES, SOURCE_MODULE } from "./constants.js";
 
 export function ensureMesCoreEventTypes(db) {
@@ -19,7 +20,13 @@ export function ensureMesCoreEventTypes(db) {
   return created;
 }
 
+// Every change to a record queues an index update for it (a delete removes it from the index). Best-effort, like the event.
+async function touchIndex(db, { eventType, objectType, objectId, tenantId }) {
+  await emitObjectIndexChangeAsync(db, { tenantId, objectType, objectId, operation: /Deleted$/.test(eventType) ? "delete" : "upsert", reason: eventType });
+}
+
 export async function publishMesEvent(db, { eventType, objectType, objectId, tenantId, organizationId = null, payload = {} }, actor = null) {
+  await touchIndex(db, { eventType, objectType, objectId, tenantId });
   try {
     return await emitDomainEventAsync(
       db,

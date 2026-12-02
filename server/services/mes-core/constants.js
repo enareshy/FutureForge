@@ -102,5 +102,11 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.OPERATION_UNSCHEDULED, description: "A work order operation was unscheduled." },
 ];
 
-// { code, name, description } each. Search registration comes with the digital thread / AI sync item.
-export const SEARCH_OBJECT_TYPES = [];
+// { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department
+// rules of its record. Registered per customer at boot (search.js).
+export const SEARCH_OBJECT_TYPES = [
+  { code: "mes_factory_node", name: "Factory nodes", description: "Sites, areas, floors, lines and cells of the factory." },
+  { code: "mes_resource", name: "MES resources", description: "Machines, tools, fixtures, gauges and operators." },
+  { code: "mes_process_plan", name: "Process plans", description: "Process plan revisions and their status." },
+  { code: "mes_work_order", name: "Work orders", description: "Work orders with number, reference, plan, priority and status." },
+];

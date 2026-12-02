@@ -83,6 +83,9 @@ Why first: every later module needs it, and it removes the one partial that bloc
       list; parity FR-017, 024 and 026 Done, FR-007, 025 and 027 Partial. Not yet: web pages (the Gantt), an automatic scheduler, material readiness
       (needs inventory), workflow-engine statuses for work orders.
 - [ ] MES objects registered in the digital thread; MES in the AI sync.
+      Done (`docs/MES_CORE.md`): MES objects in the digital thread (thread provider with eight edge types, both directions, BOM-side
+      discovery, department-scoped) and in search (four types, indexed on every change, department-scoped). Still to do: the AI sync
+      (enterprise snapshots, event types, backfill, and the AI platform's projection).
 
 ## Phase 4 - MES execution
 

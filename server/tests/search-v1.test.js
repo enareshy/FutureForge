@@ -24,6 +24,9 @@ function request(port, method, path, { token, body } = {}) {
         port,
         path,
         method,
+        // A fresh connection per request: the default agent reuses idle keep-alive sockets, which the server closes after 5 seconds, so a
+        // request that reuses one at that moment is reset (ECONNRESET). This file is slow enough to hit that window.
+        agent: false,
         headers: {
           ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

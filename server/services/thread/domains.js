@@ -62,6 +62,12 @@ export function domainForType(objectType, definition = null) {
   for (const entry of domainCatalog(definition)) {
     if (entry.object_types.map((code) => String(code).toLowerCase()).includes(type)) return entry.domain_code;
   }
+  // A definition seeded before a module existed does not list its types; the built-in mapping applies to what it leaves unmapped.
+  if (definition) {
+    for (const entry of builtinDomains()) {
+      if (entry.object_types.map((code) => String(code).toLowerCase()).includes(type)) return entry.domain_code;
+    }
+  }
   return "";
 }
 
