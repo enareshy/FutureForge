@@ -23,6 +23,7 @@ import { lockResources } from "./bookings.js";
 import { readinessOf } from "./scheduling.js";
 import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.js";
 import { getWorkOrderRow } from "./work-orders.js";
+import { captureProducedIdentities, finishSerials } from "./identities.js";
 import * as v from "./validation.js";
 
 const RESOURCE = MES_CORE_RESOURCES.execution;
@@ -315,6 +316,8 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
        WHERE id = ? AND status = 'OPEN'`,
       [endedStore, actor.id, accepted, rejected, rejectReason, shortReason, notes || row.notes, overrideText, row.id]
     );
+    // At the operation that makes the item, what was accepted gets its serial numbers or lot (step E2); an error here rolls the End back.
+    const identities = await captureProducedIdentities(db, tenant, { workOrder: wo, operation: op, executionId: row.id, accepted, body, actor });
     let workOrderDone = false;
     if (complete) {
       await runAsync(db, "UPDATE mes_work_order_operations SET status = 'COMPLETED', updated_at = ? WHERE id = ?", [endedStore, op.id]);
@@ -322,9 +325,10 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
       if (Number(left.c) === 0) {
         await runAsync(db, "UPDATE mes_work_orders SET status = 'COMPLETED', updated_at = ? WHERE id = ? AND status = 'IN_PROGRESS'", [endedStore, wo.id]);
         workOrderDone = true;
+        await finishSerials(db, wo.id);
       }
     }
-    return { complete, workOrderDone };
+    return { complete, workOrderDone, identities };
   });
 
   const updated = await queryOneAsync(db, `${SELECT_EXECUTION} WHERE e.id = ?`, [row.id]);
@@ -339,6 +343,8 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
     balance: publicBalance(await balanceOf(db, freshWo, freshOp)),
     operation_status: freshOp.status,
     work_order_status: freshWo.status,
+    serials: outcome.identities.serials,
+    lots: outcome.identities.lots,
     // A rejection is a quality matter: the non-conformance itself comes with the quality additions (step E5).
     non_conformance_suggested: rejected > 0,
   };

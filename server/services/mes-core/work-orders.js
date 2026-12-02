@@ -31,6 +31,7 @@ export function publicWorkOrder(row, extras = {}) {
     organization_id: row.organization_id == null ? null : Number(row.organization_id),
     plan_id: Number(row.plan_id),
     mbom_revision_id: row.mbom_revision_id == null ? null : Number(row.mbom_revision_id),
+    item_id: row.item_id == null ? null : Number(row.item_id),
     quantity: Number(row.quantity),
     uom: row.uom,
     priority: Number(row.priority),
@@ -55,6 +56,7 @@ export const publicWorkOrderOperation = (row) => ({
   code: row.code,
   name: row.name,
   node_id: row.node_id == null ? null : Number(row.node_id),
+  produces_item: row.produces_item === true,
   planned_minutes: Number(row.planned_minutes),
   status: row.status,
   planned_start: row.planned_start || null,
@@ -172,17 +174,17 @@ export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip 
         const number = givenNumber || `WO-${String(seq).padStart(6, "0")}`;
         const created = await runAsync(
           db,
-          `INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, name, description, reference, plan_id, mbom_revision_id, quantity, uom, priority, due_date, status, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
-          [tenant, owner, seq, number, name, description, reference, plan.id, plan.mbom_revision_id, quantity, uom, priority, dueDate, actor?.id ?? null, ts, ts]
+          `INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, name, description, reference, plan_id, mbom_revision_id, item_id, quantity, uom, priority, due_date, status, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+          [tenant, owner, seq, number, name, description, reference, plan.id, plan.mbom_revision_id, plan.item_id, quantity, uom, priority, dueDate, actor?.id ?? null, ts, ts]
         );
         const woId = Number(created.lastInsertId);
         for (const op of planOps) {
           await runAsync(
             db,
-            `INSERT INTO mes_work_order_operations (tenant_id, work_order_id, plan_operation_id, sequence, code, name, node_id, planned_minutes, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
-            [tenant, woId, op.id, op.sequence, op.code, op.name, op.node_id, plannedMinutes(op, quantity), ts, ts]
+            `INSERT INTO mes_work_order_operations (tenant_id, work_order_id, plan_operation_id, sequence, code, name, node_id, planned_minutes, produces_item, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+            [tenant, woId, op.id, op.sequence, op.code, op.name, op.node_id, plannedMinutes(op, quantity), op.produces_item === true, ts, ts]
           );
         }
         return woId;

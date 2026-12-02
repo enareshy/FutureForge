@@ -33,6 +33,11 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   EXECUTION_NOT_READY: "MES_EXECUTION_NOT_READY",
   EXECUTION_STATE: "MES_EXECUTION_STATE",
   INVALID_EXECUTION: "MES_INVALID_EXECUTION",
+  TRACKING_CONFLICT: "MES_TRACKING_CONFLICT",
+  INVALID_TRACKING: "MES_INVALID_TRACKING",
+  IDENTITY_NOT_FOUND: "MES_IDENTITY_NOT_FOUND",
+  IDENTITY_CONFLICT: "MES_IDENTITY_CONFLICT",
+  INVALID_IDENTITY: "MES_INVALID_IDENTITY",
 });
 
 function failure(status, message, code, details) {
@@ -76,3 +81,9 @@ export const executionNotFound = (ref) => failure(404, "Execution not found", ME
 export const executionNotReady = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.EXECUTION_NOT_READY, details);
 export const executionState = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.EXECUTION_STATE, details);
 export const invalidExecution = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_EXECUTION, details);
+
+export const trackingConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.TRACKING_CONFLICT, details);
+export const invalidTracking = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_TRACKING, details);
+export const identityNotFound = (ref) => failure(404, "Serial or lot not found", MES_CORE_ERROR_CODES.IDENTITY_NOT_FOUND, { ref: String(ref) });
+export const identityConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.IDENTITY_CONFLICT, details);
+export const invalidIdentity = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_IDENTITY, details);
