@@ -59,7 +59,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
 | 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
 | 033 | Non-conformance and CAPA link | Partial | manufacturing-quality `quality.js` (non-conformance) | Disposition fields and CAPA linkage to confirm | Raise NC, assign, disposition, close | [ ] |
-| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Genealogy of issued lots missing (Phase 4) | Trace unit to lots and operations | [ ] |
+| 034 | Parts issue and WIP genealogy | Missing | digital thread links parts | Serials and lots made by an operation are recorded (E2); the link from issued lots to the units they went into is missing (E3) | Trace unit to lots and operations | [ ] |
 
 ## Reporting and out-of-scope-for-now
 
@@ -85,10 +85,10 @@ removal of the old MES unless the owner says so.
 
 | # | Requirement | Status | Planned in | Test | Done |
 |---|---|---|---|---|---|
-| AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item or item class | Proposed | E2 | Set a mode; a serial item refuses a lot and the reverse | [ ] |
-| AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Proposed | E2 | Duplicate serial refused; split a lot, quantities add up | [ ] |
+| AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item (per item class later) | Done | E2 | Set a mode; a serial item refuses a lot and the reverse (`mes-core-tracking.test.js`) | [x] |
+| AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Partial | E2, E4 | Duplicate serial refused, lots made as a split of one End add up (`mes-core-tracking.test.js`). Splitting an existing lot moves with stock movements (E4) | [ ] |
 | AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Done | E1 | Start without being the assigned operator is refused; override is audited | [x] |
-| AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind | Proposed | E2 and E5 | A kind that needs serials refuses End without them | [ ] |
+| AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind. E2 uses an explicit `produces_item` flag on the operation instead; kinds come with E5 | Proposed | E5 | A kind that needs serials refuses End without them | [ ] |
 | AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Done | E1 | A second Start by the same operator is refused; an old open execution is flagged | [x] |
 | AR-06 | Rework and repeat executions keep their history; totals come from all executions | Done | E1 | Reject, rework, re-execute: both executions listed, totals add up | [x] |
 | AR-07 | Signed amendments instead of editing an ended execution | Proposed | E5 | An ended execution cannot be edited; an amendment keeps the original | [ ] |
@@ -97,7 +97,7 @@ removal of the old MES unless the owner says so.
 | AR-10 | Offline-tolerant capture on the shop floor | Proposed | Screens | Events queued offline are applied in order, stamps corrected | [ ] |
 | AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Done | E1 | An operator sees only their operations, each with material, station and instructions | [x] |
 | AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Approved | E4 | Renumber a serial; both numbers find the unit; a duplicate is refused | [ ] |
-| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot | Approved | E2 and E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
+| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving a lot is built (E2); consumption comes with genealogy and inventory (E3, E4) | Approved | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
 
 ## How a row becomes Done
 

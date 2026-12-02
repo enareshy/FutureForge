@@ -107,6 +107,9 @@ inventory (E4) then has identities to hold stock against; quality (E5) needs exe
 Scope change made while planning E1: the activity kind of an operation (AR-04) moves from E1 to E2 and E5, because its capture rules (serials,
 buyoff, inspection) only mean something once those exist. E1 treats every operation the same: operator, start, end, quantities.
 
+Scope change made while building E2: activity kinds stay with E5. E2 records serials and lots at the operation flagged `produces_item` (one per
+plan, chosen by the planner or defaulted to the last operation at release), which is all it needs; a kind with capture rules can replace the flag later.
+
 ## 7. Not covered
 
 Machine integration beyond Kafka events (PLC protocols), maintenance management (a resource in maintenance already blocks booking),

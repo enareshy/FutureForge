@@ -49,6 +49,8 @@ import * as Bookings from "./bookings.js";
 import * as Calendar from "./calendar.js";
 import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
+import * as Identities from "./identities.js";
+import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
 import * as Resources from "./resources.js";
@@ -238,6 +240,22 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   );
   router.get("/executions/:id", ...exec("read"), wrap(async (req, res) => res.json(await Execution.getExecution(...A(req), req.params.id))));
   router.get("/operators/utilization", ...exec("read"), wrap(async (req, res) => res.json(await Execution.operatorUtilization(...A(req), { from: req.query.from, to: req.query.to }))));
+
+  // ── Tracking: how items are tracked, lots and serial numbers ───────────────
+  const tracking = (action) => [authAsync, scoped(R.tracking, undefined, action)];
+  const lots = (action) => [authAsync, scoped(R.identities, OBJECT_TYPES.lot, action)];
+  const serials = (action) => [authAsync, scoped(R.identities, OBJECT_TYPES.serial, action)];
+  const page = (req) => ({ page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size });
+  router.get("/tracking", ...tracking("read"), wrap(async (req, res) => res.json(await Tracking.listTracking(...A(req), { mode: req.query.mode, q: req.query.q, configured: req.query.configured, ...page(req) }))));
+  router.get("/items/:ref/tracking", ...tracking("read"), wrap(async (req, res) => res.json(await Tracking.getTracking(...A(req), req.params.ref))));
+  router.put("/items/:ref/tracking", ...tracking("update"), wrap(async (req, res) => res.json(await Tracking.setTracking(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/lots", ...lots("read"), wrap(async (req, res) => res.json(await Identities.listLots(...A(req), { item: req.query.item, status: req.query.status, source: req.query.source, q: req.query.q, expired: req.query.expired, expiringBefore: req.query.expiring_before, workOrder: req.query.work_order, ...page(req) }))));
+  router.post("/lots", ...lots("create"), wrap(async (req, res) => res.status(201).json(await Identities.receiveLot(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/lots/:ref", ...lots("read"), wrap(async (req, res) => res.json(await Identities.getLot(...A(req), req.params.ref))));
+  router.patch("/lots/:ref", ...lots("update"), wrap(async (req, res) => res.json(await Identities.updateLot(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/serials", ...serials("read"), wrap(async (req, res) => res.json(await Identities.listSerials(...A(req), { item: req.query.item, status: req.query.status, q: req.query.q, workOrder: req.query.work_order, ...page(req) }))));
+  router.get("/serials/:ref", ...serials("read"), wrap(async (req, res) => res.json(await Identities.getSerial(...A(req), req.params.ref))));
+  router.get("/work-orders/:ref/identities", ...workOrders("read"), wrap(async (req, res) => res.json(await Identities.workOrderIdentities(...A(req), req.params.ref))));
 
   return router;
 }

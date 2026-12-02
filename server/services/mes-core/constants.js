@@ -11,6 +11,8 @@ export const MES_CORE_RESOURCES = Object.freeze({
   workOrders: "iam.mes-core.work-orders",
   execution: "iam.mes-core.execution",
   supervision: "iam.mes-core.supervision",
+  tracking: "iam.mes-core.tracking",
+  identities: "iam.mes-core.identities",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -53,12 +55,22 @@ export const EXECUTION_KINDS = ["NORMAL", "REWORK"];
 export const EXECUTION_STATUSES = ["OPEN", "ENDED"];
 export const EXECUTION_OPEN_LIMIT_HOURS = 12; // MES_EXECUTION_OPEN_LIMIT_HOURS overrides
 
+// Tracking (step E2). An item is tracked by NONE, by a SERIAL number per unit, or by LOT (a quantity under one number).
+export const TRACKING_MODES = ["NONE", "SERIAL", "LOT"];
+export const LOT_STATUSES = ["AVAILABLE", "QUARANTINED", "SCRAPPED", "CONSUMED"];
+export const LOT_SOURCES = ["RECEIVED", "PRODUCED"];
+export const SERIAL_STATUSES = ["IN_PROCESS", "FINISHED", "CONSUMED", "SCRAPPED"];
+// Tokens a serial pattern may use; {seq} is required, it is what keeps the numbers unique.
+export const SERIAL_PATTERN_TOKENS = ["item", "yy", "yyyy", "wo", "seq"];
+
 export const OBJECT_TYPES = Object.freeze({
   node: "mes_factory_node",
   resource: "mes_resource",
   plan: "mes_process_plan",
   workOrder: "mes_work_order",
   execution: "mes_operation_execution",
+  lot: "mes_lot",
+  serial: "mes_serial",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -91,6 +103,10 @@ export const EVENT_CODES = Object.freeze({
   OPERATION_COMPLETED: "MesOperationCompleted",
   WORK_ORDER_STARTED: "MesWorkOrderStarted",
   WORK_ORDER_COMPLETED: "MesWorkOrderCompleted",
+  TRACKING_CHANGED: "MesItemTrackingChanged",
+  LOT_CREATED: "MesLotCreated",
+  LOT_UPDATED: "MesLotUpdated",
+  SERIAL_CREATED: "MesSerialCreated",
 });
 
 // { code, description } each.
@@ -124,6 +140,10 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.OPERATION_COMPLETED, description: "All the quantity of a work order operation is accounted for." },
   { code: EVENT_CODES.WORK_ORDER_STARTED, description: "The first operation of a work order was started." },
   { code: EVENT_CODES.WORK_ORDER_COMPLETED, description: "Every operation of a work order is completed." },
+  { code: EVENT_CODES.TRACKING_CHANGED, description: "The way an item is tracked (none, serial, lot) was set or changed." },
+  { code: EVENT_CODES.LOT_CREATED, description: "A lot was received or produced." },
+  { code: EVENT_CODES.LOT_UPDATED, description: "A lot was changed (status, expiry, notes)." },
+  { code: EVENT_CODES.SERIAL_CREATED, description: "A serial number was created for a produced unit." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

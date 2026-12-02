@@ -47,6 +47,8 @@ registerObjectType("mes_factory_node", { table: "mes_factory_nodes", resource: "
 registerObjectType("mes_process_plan", { table: "mes_process_plans", resource: "iam.mes-core.plans", label: "Process plan" });
 registerObjectType("mes_work_order", { table: "mes_work_orders", resource: "iam.mes-core.work-orders", label: "Work order" });
 registerObjectType("mes_operation_execution", { table: "mes_operation_executions", resource: "iam.mes-core.execution", label: "Operation execution" });
+registerObjectType("mes_lot", { table: "mes_lots", resource: "iam.mes-core.identities", label: "Lot" });
+registerObjectType("mes_serial", { table: "mes_serials", resource: "iam.mes-core.identities", label: "Serial" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 

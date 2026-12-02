@@ -12,6 +12,7 @@ import { Revisions } from "../bom/index.js";
 import { EVENT_CODES, MES_CORE_RESOURCES, OBJECT_TYPES, PLAN_STATUSES, SOURCE_MODULE } from "./constants.js";
 import { invalidPlan, planConflict, planNotEditable, planNotFound, planNotReleasable } from "./errors.js";
 import { publishMesEvent } from "./events.js";
+import { requireItem, trackingModeOf } from "./tracking.js";
 import * as v from "./validation.js";
 
 const RESOURCE = MES_CORE_RESOURCES.plans;
@@ -29,6 +30,7 @@ export function publicPlan(row, extras = {}) {
     organization_id: row.organization_id == null ? null : Number(row.organization_id),
     mbom_revision_id: row.mbom_revision_id == null ? null : Number(row.mbom_revision_id),
     bop_bom_id: row.bop_bom_id == null ? null : Number(row.bop_bom_id),
+    item_id: row.item_id == null ? null : Number(row.item_id),
     released_at: row.released_at || null,
     released_by: row.released_by == null ? null : Number(row.released_by),
     metadata: v.parseJson(row.metadata_json, {}),
@@ -122,6 +124,19 @@ async function assertOrganizationInTenant(db, tenantId, organizationId) {
 
 const optionalId = (value) => (value === undefined || value === null || value === "" ? null : Number(value));
 
+// The item a plan makes: given (id or item number, which the caller must be able to read), else the item the MBOM is for, if it has one.
+async function resolvePlanItem(db, tenantId, given, mbomId) {
+  if (given !== undefined && given !== null && given !== "") return Number((await requireItem(db, tenantId, given)).id);
+  if (mbomId == null) return null;
+  const owner = await queryOneAsync(
+    db,
+    `SELECT i.id FROM bom_revisions r JOIN bom_headers h ON h.id = r.bom_id JOIN pdm_items i ON i.object_id = h.owner_object_id AND i.tenant_id = h.tenant_id
+     WHERE r.id = ? AND r.tenant_id = ? AND h.owner_object_id IS NOT NULL LIMIT 1`,
+    [Number(mbomId), Number(tenantId)]
+  );
+  return owner ? Number(owner.id) : null;
+}
+
 export async function createPlan(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const code = v.code(body.code, { fail: bad });
@@ -135,6 +150,7 @@ export async function createPlan(db, tenantId, body = {}, actor = null, ip = nul
   const owner = body.organization_id != null && body.organization_id !== "" ? Number(body.organization_id) : defaultOwnerOrg(null);
   await assertOrganizationInTenant(db, tenant, owner);
   await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: owner });
+  const itemId = await resolvePlanItem(db, tenant, body.item ?? body.item_id, mbomId);
   if (await queryOneAsync(db, "SELECT id FROM mes_process_plans WHERE tenant_id = ? AND code = ?", [tenant, code])) {
     throw planConflict(`A process plan with code ${code} already exists; make a new revision of it instead`, { code });
   }
@@ -143,9 +159,9 @@ export async function createPlan(db, tenantId, body = {}, actor = null, ip = nul
   try {
     const result = await runAsync(
       db,
-      `INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, description, status, mbom_revision_id, bop_bom_id, metadata_json, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, 1, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)`,
-      [tenant, owner, code, name, description, mbomId, bopId, JSON.stringify(metadata), actor?.id ?? null, ts, ts]
+      `INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, description, status, mbom_revision_id, bop_bom_id, item_id, metadata_json, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?)`,
+      [tenant, owner, code, name, description, mbomId, bopId, itemId, JSON.stringify(metadata), actor?.id ?? null, ts, ts]
     );
     id = Number(result.lastInsertId);
   } catch (error) {
@@ -207,11 +223,13 @@ export async function updatePlan(db, tenantId, ref, body = {}, actor = null, ip 
     await assertOrganizationInTenant(db, tenant, owner);
     await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: owner });
   }
+  let itemId = row.item_id == null ? null : Number(row.item_id);
+  if (body.item !== undefined || body.item_id !== undefined) itemId = await resolvePlanItem(db, tenant, body.item ?? body.item_id, null);
   const before = publicPlan(row);
   await runAsync(
     db,
-    "UPDATE mes_process_plans SET name = ?, description = ?, mbom_revision_id = ?, bop_bom_id = ?, organization_id = ?, metadata_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
-    [name, description, mbomId, bopId, owner, JSON.stringify(metadata), nowIso(), row.id, tenant]
+    "UPDATE mes_process_plans SET name = ?, description = ?, mbom_revision_id = ?, bop_bom_id = ?, item_id = ?, organization_id = ?, metadata_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+    [name, description, mbomId, bopId, itemId, owner, JSON.stringify(metadata), nowIso(), row.id, tenant]
   );
   const updated = await queryOneAsync(db, "SELECT * FROM mes_process_plans WHERE id = ?", [row.id]);
   const after = publicPlan(updated);
@@ -263,7 +281,7 @@ export async function releasePlan(db, tenantId, ref, { requireCoverage = false }
   if (row.status !== "DRAFT") throw planConflict(`Only a draft can be released (this revision is ${row.status.toLowerCase()})`, { status: row.status });
   const ops = await queryAllAsync(
     db,
-    `SELECT o.code, o.node_id, n.status AS node_status FROM mes_operations o LEFT JOIN mes_factory_nodes n ON n.id = o.node_id WHERE o.plan_id = ? ORDER BY o.sequence`,
+    `SELECT o.id, o.code, o.node_id, o.produces_item, n.status AS node_status FROM mes_operations o LEFT JOIN mes_factory_nodes n ON n.id = o.node_id WHERE o.plan_id = ? ORDER BY o.sequence`,
     [row.id]
   );
   if (!ops.length) throw planNotReleasable("A plan without operations cannot be released");
@@ -274,6 +292,12 @@ export async function releasePlan(db, tenantId, ref, { requireCoverage = false }
   if (row.mbom_revision_id != null) {
     const mbom = await queryOneAsync(db, "SELECT status FROM bom_revisions WHERE id = ? AND tenant_id = ?", [row.mbom_revision_id, tenant]);
     if (!mbom || mbom.status !== "RELEASED") throw planNotReleasable("The MBOM revision must be released first", { mbom_status: mbom?.status ?? null });
+  }
+  // A plan that makes a tracked item needs one operation that produces it (where serials or lots are recorded). If none is marked, the
+  // last operation is, since that is where the finished item comes out.
+  if (row.item_id != null && !ops.some((o) => o.produces_item)) {
+    const { mode } = await trackingModeOf(db, tenant, row.item_id);
+    if (mode !== "NONE") await runAsync(db, "UPDATE mes_operations SET produces_item = true, updated_at = ? WHERE id = ?", [nowIso(), ops[ops.length - 1].id]);
   }
   const coverage = await coverageOf(db, row);
   if (requireCoverage && !coverage.complete) throw planNotReleasable("Some MBOM lines are not assigned to an operation", { unassigned: coverage.unassigned });
@@ -301,18 +325,18 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
   const newId = await transactionAsync(db, async () => {
     const created = await runAsync(
       db,
-      `INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, description, status, mbom_revision_id, bop_bom_id, metadata_json, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)`,
-      [tenant, source.organization_id, source.code, Number(source.revision) + 1, source.name, source.description, source.mbom_revision_id, source.bop_bom_id, source.metadata_json, actor?.id ?? null, ts, ts]
+      `INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, description, status, mbom_revision_id, bop_bom_id, item_id, metadata_json, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?)`,
+      [tenant, source.organization_id, source.code, Number(source.revision) + 1, source.name, source.description, source.mbom_revision_id, source.bop_bom_id, source.item_id, source.metadata_json, actor?.id ?? null, ts, ts]
     );
     const planId = Number(created.lastInsertId);
     const ops = await queryAllAsync(db, "SELECT * FROM mes_operations WHERE plan_id = ? ORDER BY sequence", [source.id]);
     for (const op of ops) {
       const inserted = await runAsync(
         db,
-        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, metadata_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.metadata_json, ts, ts]
+        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.produces_item, op.metadata_json, ts, ts]
       );
       const opId = Number(inserted.lastInsertId);
       await runAsync(

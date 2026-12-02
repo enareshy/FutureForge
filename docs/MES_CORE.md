@@ -220,6 +220,38 @@ and the percentage; an operator with no activity shows 0. Setup time as its own 
 Executions are records of their own (`mes_operation_execution`, `iam.mes-core.execution`) following the work order's department, so an operator needs
 only that permission, not the right to read or change work orders.
 
+### Tracking, serials and lots
+
+Step E2 of `docs/MES_EXECUTION_PROPOSAL.md`. A **serial** is one unit with its own number; a **lot** is a quantity of interchangeable parts under one
+number (ten nuts can be one lot).
+
+**How an item is tracked** (`GET/PUT /items/:ref/tracking`, `GET /tracking`; permission `iam.mes-core.tracking`; the item must be readable): `NONE`
+(the default), `SERIAL` or `LOT`, with an optional `shelf_life_days` (a lot made or received gets an expiry that many days on) and, for serial
+items, a `serial_pattern` such as `{item}-{yy}-{seq:4}`. Tokens: `{item}`, `{yy}`, `{yyyy}`, `{wo}` and `{seq:N}` (zero-padded, default 5); `{seq}` is
+required and comes from a counter in the database (one atomic UPDATE), so two operators generating at once never get the same number. The mode cannot
+change once serials or lots of the item exist.
+
+**Which operation records them**: a plan names the item it makes (`item` on create or update; by default the item the MBOM belongs to, if any) and
+one operation of the plan is flagged `produces_item` (at most one). Releasing a plan whose item is tracked and which has no flagged operation flags the
+last one. The work order copies the item and the flag.
+
+**At End** of the producing operation, what was accepted gets its identities, in the same transaction (so an End never completes with its
+identities missing; a refusal leaves the execution open):
+- `SERIAL`: `serials: [..]` (entered or scanned) or `generate_serials: true` (from the pattern); exactly one per accepted unit, accepted must be whole,
+  unique per item (stored upper-case). They are `IN_PROCESS`, and become `FINISHED` when the work order completes.
+- `LOT`: by default one lot per work order, `LOT-<work order number>`, which later executions of the same order add to; or `lots: [{ lot_number,
+  quantity, expires_on }]` that add up to what was accepted (for example one lot per pallet).
+- `NONE`, or an operation that does not produce the item: nothing is recorded, and sending identities is refused rather than ignored.
+The response of End carries the `serials` and `lots` created or extended.
+
+**Received lots** (`POST /lots`): input material arriving (for example nuts and bolts) is a lot with source `RECEIVED`, a supplier reference and an
+expiry (given, or from the item's shelf life). `PATCH /lots/:ref` quarantines, releases or scrap a lot and changes its expiry or notes; its quantity
+changes only by stock movements (inventory, E4). Lots list with `expired=true` and `expiring_before`; a lot past its expiry shows `expired: true`.
+Refusing an expired lot where it is consumed (with the permissioned, audited override the owner chose) comes with consumption (E3).
+
+Lots and serials are protected records (`mes_lot`, `mes_serial`, permission `iam.mes-core.identities`) owned by the department of their work order
+(or of the creator, for a received lot). `GET /lots`, `/lots/:ref`, `/serials`, `/serials/:ref` and `GET /work-orders/:ref/identities` read them.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -246,6 +278,8 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST/DELETE /work-orders/:ref/operations/:op/schedule`, `GET .../operations/:op/readiness`, `GET /dispatch` | scheduling, readiness, dispatch list |
 | `GET/POST /process-plans/:ref/operations`, `GET/PATCH/DELETE .../operations/:op` | `:op` is the id or the code |
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
+| `GET /tracking`, `GET/PUT /items/:ref/tracking` | how items are tracked (none, serial, lot), shelf life, serial pattern |
+| `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
 `MES_PLAN_NOT_RELEASABLE`, `MES_OPERATION_*`, `MES_WORK_ORDER_*`, `MES_BOOKING_CONFLICT`, `MES_SCHEDULE_CONFLICT`, `MES_CALENDAR_*`). Every
@@ -265,12 +299,14 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
   consumed lines that work orders can freeze, so the plan has its own tables and *links* to the BOM engine's MBOM and BOP. The
   older linkage is untouched and keeps serving requirement traceability.
 - The routing is linear (one `sequence`). Parallel branches and alternative routings are not modelled yet.
-- A plan names no product item: the product is the MBOM it builds.
+- A plan names the item it makes (needed to record serials and lots); it defaults to the item the MBOM belongs to, when there is one. An operation
+  produces the item through an explicit flag, not an activity kind (kinds come with the quality additions, E5).
 
 ## Not done yet
 
-- Executions are not yet in the digital thread, search or the AI sync (they follow with the genealogy step); no pauses, no setup time, no serials
-  or lots yet (steps E2 to E6 of the execution proposal).
+- Executions, lots and serials are not yet in the digital thread, search or the AI sync (they follow with the genealogy step, E3); no pauses and no
+  setup time yet; lots are not consumed (E3, E4), an expired lot is only flagged, and no stock movements, renumbering or splitting of an existing
+  lot (E4).
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
   exists).
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
@@ -291,5 +327,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

@@ -244,7 +244,14 @@ describe("audit REST APIs", () => {
     assert.match(excel.headers["content-type"], /ms-excel/);
     assert.match(excel.body, /<Workbook/);
 
-    const exportEvents = await request(port, "GET", "/api/audit/events?action=audit.export", { token });
+    // The export route records its audit entry after the response has been sent (on "finish"), so the entry can lag the response by a few
+    // milliseconds: wait for it (up to 5 seconds) instead of reading the log at once, which failed on fast machines.
+    let exportEvents;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      exportEvents = await request(port, "GET", "/api/audit/events?action=audit.export", { token });
+      if (exportEvents.body.total >= 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     assert.ok(exportEvents.body.total >= 2);
     assert.equal(exportEvents.body.items[0].event_type, "EXPORT");
   });

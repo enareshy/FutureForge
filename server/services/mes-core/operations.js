@@ -30,6 +30,7 @@ function publicOperation(row, resources = [], materials = []) {
     run_minutes_per_unit: Number(row.run_minutes_per_unit),
     instructions: row.instructions,
     inspection_required: row.inspection_required === true || row.inspection_required === "t" || row.inspection_required === 1,
+    produces_item: row.produces_item === true || row.produces_item === "t" || row.produces_item === 1,
     metadata: v.parseJson(row.metadata_json, {}),
     resources,
     materials,
@@ -98,6 +99,12 @@ async function touch(db, tenantId, plan, operation, action, actor, ip, details =
   );
 }
 
+// The operation that makes the plan's item (where its serials or lots are recorded): at most one per plan.
+async function assertSingleProducer(db, plan, exceptId = null) {
+  const other = await queryOneAsync(db, "SELECT code FROM mes_operations WHERE plan_id = ? AND produces_item = true AND id <> ? LIMIT 1", [plan.id, exceptId ?? 0]);
+  if (other) throw operationConflict(`Operation ${other.code} already produces the item; only one operation of a plan can`, { operation: other.code });
+}
+
 async function workCentre(db, tenantId, nodeRef) {
   const node = await requireNode(db, tenantId, nodeRef);
   if (!WORK_CENTRE_NODE_TYPES.includes(node.node_type)) throw bad(`A work centre is a ${WORK_CENTRE_NODE_TYPES.join(" or ").toLowerCase()}, not a ${node.node_type.toLowerCase()}`);
@@ -133,13 +140,15 @@ export async function addOperation(db, tenantId, planRef, body = {}, actor = nul
   const run = v.nonNegative(body.run_minutes_per_unit ?? 0, { label: "run_minutes_per_unit", fail: bad }) ?? 0;
   const dup = await queryOneAsync(db, "SELECT sequence, code FROM mes_operations WHERE plan_id = ? AND (sequence = ? OR code = ?)", [plan.id, sequence, code]);
   if (dup) throw operationConflict(Number(dup.sequence) === sequence ? `Sequence ${sequence} is already used in this plan` : `Operation code ${code} is already used in this plan`, { sequence, code });
+  const produces = body.produces_item === true;
+  if (produces) await assertSingleProducer(db, plan);
   const ts = nowIso();
   const result = await runAsync(
     db,
-    `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, metadata_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, metadata_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [tenant, plan.id, sequence, code, name, v.text(body.description, { max: 2000, label: "description", fail: bad }), node?.id ?? null, setup, run,
-      v.text(body.instructions, { max: 20000, label: "instructions", fail: bad }), body.inspection_required === true, JSON.stringify(v.jsonObject(body.metadata, { fail: bad })), ts, ts]
+      v.text(body.instructions, { max: 20000, label: "instructions", fail: bad }), body.inspection_required === true, produces, JSON.stringify(v.jsonObject(body.metadata, { fail: bad })), ts, ts]
   );
   const row = await queryOneAsync(db, "SELECT * FROM mes_operations WHERE id = ?", [Number(result.lastInsertId)]);
   await touch(db, tenant, plan, row, "create", actor, ip, { sequence });
@@ -159,13 +168,15 @@ export async function updateOperation(db, tenantId, planRef, opRef, body = {}, a
   }
   let nodeId = row.node_id == null ? null : Number(row.node_id);
   if (body.node_id !== undefined) nodeId = body.node_id === null || body.node_id === "" ? null : Number((await workCentre(db, tenant, body.node_id)).id);
+  const produces = body.produces_item !== undefined ? body.produces_item === true : row.produces_item === true;
+  if (produces && row.produces_item !== true) await assertSingleProducer(db, plan, row.id);
   await runAsync(
     db,
-    `UPDATE mes_operations SET sequence = ?, name = ?, description = ?, node_id = ?, setup_minutes = ?, run_minutes_per_unit = ?, instructions = ?, inspection_required = ?, metadata_json = ?, updated_at = ?
+    `UPDATE mes_operations SET sequence = ?, name = ?, description = ?, node_id = ?, setup_minutes = ?, run_minutes_per_unit = ?, instructions = ?, inspection_required = ?, produces_item = ?, metadata_json = ?, updated_at = ?
      WHERE id = ? AND tenant_id = ?`,
     [sequence, v.text(pick("name"), { max: 200, label: "name", required: true, fail: bad }), v.text(pick("description"), { max: 2000, label: "description", fail: bad }), nodeId,
       v.nonNegative(pick("setup_minutes"), { label: "setup_minutes", fail: bad }) ?? 0, v.nonNegative(pick("run_minutes_per_unit"), { label: "run_minutes_per_unit", fail: bad }) ?? 0,
-      v.text(pick("instructions"), { max: 20000, label: "instructions", fail: bad }), body.inspection_required !== undefined ? body.inspection_required === true : row.inspection_required === true,
+      v.text(pick("instructions"), { max: 20000, label: "instructions", fail: bad }), body.inspection_required !== undefined ? body.inspection_required === true : row.inspection_required === true, produces,
       JSON.stringify(v.jsonObject(body.metadata !== undefined ? body.metadata : v.parseJson(row.metadata_json, {}), { fail: bad })), nowIso(), row.id, tenant]
   );
   const updated = await queryOneAsync(db, "SELECT * FROM mes_operations WHERE id = ?", [row.id]);
