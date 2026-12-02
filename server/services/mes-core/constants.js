@@ -40,6 +40,11 @@ export const WORK_ORDER_STATUSES = ["DRAFT", "RELEASED", "IN_PROGRESS", "COMPLET
 export const WORK_ORDER_OPERATION_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "SKIPPED"];
 export const WORK_ORDER_PRIORITIES = { min: 1, max: 5, default: 3 }; // 1 is the most urgent
 
+// Scheduling. A booking holds a resource for a half-open time interval [start, end); touching bookings do not conflict.
+export const BOOKING_KINDS = ["JOB", "MAINTENANCE", "UNAVAILABLE"];
+export const MANUAL_BOOKING_KINDS = ["MAINTENANCE", "UNAVAILABLE"]; // JOB bookings are made only by scheduling an operation
+export const MAX_RANGE_DAYS = 62;
+
 export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource", plan: "mes_process_plan", workOrder: "mes_work_order" });
 
 export const EVENT_CODES = Object.freeze({
@@ -62,6 +67,11 @@ export const EVENT_CODES = Object.freeze({
   WORK_ORDER_RELEASED: "MesWorkOrderReleased",
   WORK_ORDER_CANCELLED: "MesWorkOrderCancelled",
   WORK_ORDER_DELETED: "MesWorkOrderDeleted",
+  CALENDAR_CHANGED: "MesCalendarChanged",
+  RESOURCE_BOOKED: "MesResourceBooked",
+  RESOURCE_BOOKING_REMOVED: "MesResourceBookingRemoved",
+  OPERATION_SCHEDULED: "MesOperationScheduled",
+  OPERATION_UNSCHEDULED: "MesOperationUnscheduled",
 });
 
 // { code, description } each.
@@ -85,6 +95,11 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.WORK_ORDER_RELEASED, description: "A work order was released to the floor." },
   { code: EVENT_CODES.WORK_ORDER_CANCELLED, description: "A work order was cancelled." },
   { code: EVENT_CODES.WORK_ORDER_DELETED, description: "A draft work order was deleted." },
+  { code: EVENT_CODES.CALENDAR_CHANGED, description: "A shift or a closed date of a factory node's calendar was added, changed or removed." },
+  { code: EVENT_CODES.RESOURCE_BOOKED, description: "A resource was booked (a job, maintenance or unavailability)." },
+  { code: EVENT_CODES.RESOURCE_BOOKING_REMOVED, description: "A maintenance or unavailability booking was removed." },
+  { code: EVENT_CODES.OPERATION_SCHEDULED, description: "A work order operation was scheduled or moved." },
+  { code: EVENT_CODES.OPERATION_UNSCHEDULED, description: "A work order operation was unscheduled." },
 ];
 
 // { code, name, description } each. Search registration comes with the digital thread / AI sync item.

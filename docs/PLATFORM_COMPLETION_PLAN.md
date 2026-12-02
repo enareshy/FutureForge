@@ -75,11 +75,13 @@ Why first: every later module needs it, and it removes the one partial that bloc
       routing, work centre, standard times, resource needs and consumed MBOM lines, coverage report, revise and release rules, department
       access, audit, events, API and tests; parity FR-013 and FR-014 Done. Not yet: web pages, generating operations from an MBOM, parallel
       routings, work instructions as documents.
-- [ ] Work orders (planning) and scheduling.
-      Done so far (`docs/MES_CORE.md`): work orders (created from a released plan revision, which they freeze; number, quantity, priority, due
-      date; one row per operation with planned minutes; draft, release, cancel; department-scoped; audited; API and tests; parity FR-007
-      Partial). Still to do: scheduling (shift calendars and capacity, resource availability and booking with conflict rejection, dispatch
-      list, job readiness; FR-017 and FR-024 to FR-027).
+- [x] Work orders (planning) and scheduling.
+      Done (`docs/MES_CORE.md`): work orders (created from a released plan revision, which they freeze; number, quantity, priority, due date; one
+      row per operation with planned minutes; draft, release, cancel; department-scoped; audited). Scheduling: shift calendars at factory nodes
+      (time zones, daylight saving, overnight shifts, breaks, closed dates), resource bookings with conflict rejection that holds under concurrent
+      requests, capacity per day, scheduling and moving operations (calendar-computed end, precedence, all-or-nothing booking), readiness, dispatch
+      list; parity FR-017, 024 and 026 Done, FR-007, 025 and 027 Partial. Not yet: web pages (the Gantt), an automatic scheduler, material readiness
+      (needs inventory), workflow-engine statuses for work orders.
 - [ ] MES objects registered in the digital thread; MES in the AI sync.
 
 ## Phase 4 - MES execution

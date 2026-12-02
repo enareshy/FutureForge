@@ -1,8 +1,9 @@
 # MES core
 
 The first MES module of the platform (`mes_core`, licensed per customer, same database, `mes_` tables, same access rules as PDM).
-This document covers what exists: factory structure, resources, process plans with operations, and work orders. Scheduling
-(resource availability, booking, capacity, the dispatch list) is the next item of Phase 3 (`docs/PLATFORM_COMPLETION_PLAN.md`).
+This document covers what exists: factory structure, resources, process plans with operations, work orders, and scheduling (shift
+calendars, bookings, capacity, readiness, the dispatch list). The last Phase 3 item (MES objects in the digital thread and the AI sync)
+is next (`docs/PLATFORM_COMPLETION_PLAN.md`).
 
 ## What exists: factory structure and resource master data
 
@@ -83,6 +84,44 @@ A work order is a protected record (`mes_work_order`, `iam.mes-core.work-orders`
 department scoping applies like everywhere else; its operations follow it. List order: earliest due date first (undated last), then
 most urgent, then number. A work centre used by an order cannot be deleted.
 
+### Scheduling
+
+**Time.** Instants are stored as UTC text and exchanged as ISO 8601 with a zone (`2027-03-15T06:00:00Z`, `+05:30`); the plain form
+`YYYY-MM-DD HH:MM` is read as UTC. A form without a zone is refused. The arithmetic (`time.js`) is pure and tested on its own, including
+daylight saving and shifts past midnight.
+
+**Shift calendars.** A factory node (usually the site) carries **shifts**: a code, weekdays (1 Monday to 7 Sunday), local `start_time` and
+`end_time` (an end at or before the start runs past midnight), and an unpaid `break_minutes` taken from the end of the shift. Shifts are in
+the node's time zone (the nearest `time_zone` on the node or above, default UTC); two active shifts of a node may not overlap. **Closed
+dates** (holidays) are set per node and apply to everything below it. A work centre or resource works to the calendar of the nearest node,
+itself or above, that has active shifts; with none anywhere above it, work is planned around the clock. A calendar belongs to its node:
+read with the node's read right, changed with its update right. `GET /factory/nodes/:ref/calendar` shows the working windows.
+
+**Bookings.** A resource is held for a half-open interval `[start, end)` by a booking: `JOB` (made only by scheduling an operation),
+`MAINTENANCE` or `UNAVAILABLE` (made by hand, with the resource's update right). Bookings of one resource never overlap (touching ones are
+fine); a clash is refused with 409 and the conflicting bookings. The check and the insert run in one transaction that locks the resource
+rows first, so two simultaneous requests cannot both succeed (tested with real concurrent requests).
+`GET /resources/:ref/capacity` gives, per day, the working time the calendar offers, what jobs use, what maintenance and unavailability block,
+and what is free.
+
+**Scheduling an operation** (`POST /work-orders/:ref/operations/:op/schedule`, needs the work order's update right):
+`start` is required; `end` is computed from the operation's planned minutes through the work centre's calendar (a job started on Friday
+afternoon continues on Monday) unless given. The resources booked are `resource_ids`, or by default the resources the plan names for the
+operation (a requirement by type, such as "an operator with skill CNC", is booked by naming the resource). It is **all or nothing**: a
+resource that is taken, or not `ACTIVE` (maintenance, out of service, retired), refuses the request and changes nothing. Scheduling an
+operation again **moves** it (its own bookings are replaced). An operation may not start before the operations ahead of it end, unless
+`allow_overlap: true`; a start outside a shift, or an end past the next operation's start, is returned as a warning. `DELETE` on the same
+path unschedules.
+
+**Readiness** (`GET .../operations/:op/readiness`): for each requirement of the plan (a named resource, or a type with a quantity and a
+skill) the resources booked to the operation, grouped as operator, machine and tool (tools, fixtures and gauges), plus blockers (work order
+not released, operation not scheduled, anything unmet). **Material is not checked yet** and says so: it needs inventory, which comes with
+production execution.
+
+**Dispatch list** (`GET /dispatch`, default today UTC; `from`, `to`, `node_id` including everything below it, `resource_id`): the pending or
+running operations of **released** work orders whose scheduled interval overlaps the range, by start time, then priority, then number, with
+the resources booked. Only work orders the caller may read appear.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -104,13 +143,17 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /process-plans`, `GET/PATCH/DELETE /process-plans/:ref` | list filters: `status`, `code`, `q`, `mbom_revision_id`, `latest_only=true` |
 | `POST /process-plans/:ref/release`, `/revise`, `/obsolete`; `GET /process-plans/:ref/coverage` | see the rules above |
 | `GET/POST /work-orders`, `GET/PATCH/DELETE /work-orders/:ref`, `POST .../release`, `POST .../cancel` | list filters: `status`, `q`, `plan_id`, `priority`, `due_before`, `due_after` |
+| `GET/POST /factory/nodes/:ref/shifts`, `PATCH/DELETE .../shifts/:shift`; `GET/POST .../calendar-exceptions`, `DELETE .../calendar-exceptions/:date`; `GET .../calendar` | shift calendar of a node |
+| `GET/POST /resources/:ref/bookings`, `DELETE .../bookings/:id`; `GET /resources/:ref/capacity` | bookings (hand-made kinds) and capacity per day |
+| `POST/DELETE /work-orders/:ref/operations/:op/schedule`, `GET .../operations/:op/readiness`, `GET /dispatch` | scheduling, readiness, dispatch list |
 | `GET/POST /process-plans/:ref/operations`, `GET/PATCH/DELETE .../operations/:op` | `:op` is the id or the code |
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
-`MES_PLAN_NOT_RELEASABLE`, `MES_OPERATION_*`, `MES_WORK_ORDER_*`). Every change is audited (`mes.factory_node.*`,
-`mes.resource.*`, `mes.process_plan.*`, `mes.operation.*`, `mes.work_order.*`) and published as a domain event (`MesFactoryNode*`,
-`MesResource*`, `MesProcessPlan*`, `MesOperationChanged`, `MesWorkOrder*`, registered at boot).
+`MES_PLAN_NOT_RELEASABLE`, `MES_OPERATION_*`, `MES_WORK_ORDER_*`, `MES_BOOKING_CONFLICT`, `MES_SCHEDULE_CONFLICT`, `MES_CALENDAR_*`). Every
+change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`, `mes.operation.*`, `mes.work_order.*`, `mes.calendar.*`,
+`mes.booking.*`) and published as a domain event (`MesFactoryNode*`, `MesResource*`, `MesProcessPlan*`, `MesOperationChanged`,
+`MesWorkOrder*`, `MesCalendarChanged`, `MesResourceBook*`, `MesOperation(Un)Scheduled`, registered at boot).
 
 ## Decisions
 
@@ -134,12 +177,17 @@ Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` includin
   AI sync" does that for all MES objects together).
 - No classification link and no numbering scheme for resource codes (codes are entered).
 - FR-018's 3D layout view is not built (hierarchy only).
-- Scheduling (availability, booking, capacity, the dispatch list): the next Phase 3 item. Work orders carry no dates of their own yet
-  beyond the due date. Work orders do not follow the platform workflow engine (FR-007 asks for status that "follows workflow"); their
+- Scheduling is forward and manual: the planner picks the start and the resources; the system computes the end, refuses clashes and warns.
+  There is no automatic scheduler (no finite-capacity solver, no suggestion of the earliest free slot) and no Gantt page: the API is what a
+  Gantt or a planning tool would call. Bookings use the resource, not a pool, so "any free operator with skill CNC" is not resolved
+  automatically. Break time is taken from the end of the shift, not placed. A shift change does not move operations already scheduled.
+  Work orders do not follow the platform workflow engine (FR-007 asks for status that "follows workflow"); their
   states are fixed. Numbers do not use the platform numbering service. Work instructions as documents (an operation holds text instructions only).
 - Standard times are per unit and per setup; no learning curves, no per-resource speed factors.
 - A plan cannot yet be generated from an MBOM automatically (operations are added by hand; coverage shows what is left).
 
-Parity: FR-013, FR-014 and FR-016 are Done; FR-007 and FR-018 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
+Parity: FR-013, 014, 016, 017, 024 and 026 are Done; FR-007, 018, 025 and 027 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
-`server/tests/mes-core-work-orders.test.js` (work orders, 11 cases) and the standard module contract `server/tests/mes-core-module.test.js`.
+`server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
+`server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests) and the standard
+module contract `server/tests/mes-core-module.test.js`.
