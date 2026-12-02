@@ -1,0 +1,15 @@
+import { MES_CORE_RESOURCES, MES_CORE_EVENT_TYPES, OBJECT_TYPES, SEARCH_OBJECT_TYPES } from "../../services/mes-core/constants.js";
+
+export default {
+  code: "mes_core",
+  name: "MES core",
+  description: "Factory structure, resources, process plans, work orders and scheduling",
+  resourcePrefix: "iam.mes-core",
+  licensing: "licensed",
+  dependsOn: [],
+  permissionResources: Object.values(MES_CORE_RESOURCES),
+  navigation: [],
+  searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
+  eventTypes: MES_CORE_EVENT_TYPES.map((t) => t.code),
+  accessObjectTypes: Object.values(OBJECT_TYPES),
+};

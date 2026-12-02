@@ -1644,3 +1644,13 @@ CREATE INDEX IF NOT EXISTS idx_access_record_shares_object ON access_record_shar
 CREATE INDEX IF NOT EXISTS idx_access_record_shares_subject ON access_record_shares(tenant_id, object_type, subject_type, subject_id);
 CREATE INDEX IF NOT EXISTS idx_access_record_shares_granted_by ON access_record_shares(granted_by);
 CREATE INDEX IF NOT EXISTS idx_tenant_module_licenses_updated_by ON tenant_module_licenses(updated_by);
+CREATE INDEX IF NOT EXISTS idx_mes_factory_nodes_tenant_id ON mes_factory_nodes(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_factory_nodes_organization_id ON mes_factory_nodes(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_factory_nodes_parent ON mes_factory_nodes(parent_id);
+CREATE INDEX IF NOT EXISTS idx_mes_factory_nodes_created_by ON mes_factory_nodes(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_tenant_id ON mes_resources(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_organization_id ON mes_resources(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_node ON mes_resources(node_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_user ON mes_resources(user_id);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_created_by ON mes_resources(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_resources_type_status ON mes_resources(tenant_id, resource_type, status);

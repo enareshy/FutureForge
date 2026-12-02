@@ -78,6 +78,7 @@ import { createClassificationRouter } from "./services/classification/router-cla
 import * as bom from "./services/bom/index.js";
 import { createBomRouter } from "./services/bom/router-bom.js";
 import * as pdm from "./services/pdm/index.js";
+import { ensureMesCoreFoundation } from "./services/mes-core/foundation.js";
 import { createPdmRouter } from "./services/pdm/router-pdm.js";
 import { createAccessRouter } from "./services/access-control/router-access.js";
 import * as change from "./services/change/index.js";
@@ -97,6 +98,7 @@ import { createPredictiveRouter } from "./services/predictive-intelligence/route
 import * as deployment from "./services/deployment/index.js";
 import { ensureModuleResources } from "./modules/bootstrap.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
+import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -411,6 +413,11 @@ export function createApp(db) {
     classification.ensureClassificationFoundation(db);
   } catch {
     /* classification foundation is idempotent and must never block application boot */
+  }
+  try {
+    ensureMesCoreFoundation(db);
+  } catch {
+    /* MES core foundation is idempotent and must never block application boot */
   }
   try {
     bom.ensureBomFoundation(db);
@@ -10763,6 +10770,9 @@ export function createApp(db) {
   app.use("/api/bom", ...entitled("bom"), bomRouter);
   app.use("/api/v1/bom", ...entitled("bom"), bomRouter);
 
+  const mesCoreRouter = createMesCoreRouter({ express, db, authAsync, wrap });
+  app.use("/api/mes-core", ...entitled("mes_core"), mesCoreRouter);
+  app.use("/api/v1/mes-core", ...entitled("mes_core"), mesCoreRouter);
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────

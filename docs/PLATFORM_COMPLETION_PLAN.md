@@ -66,7 +66,10 @@ Why first: every later module needs it, and it removes the one partial that bloc
 
 ## Phase 3 - MES core (native modules, same database, `mes_` tables, same access rules)
 
-- [ ] Factory, area, floor, resource master data (own data model); departments inside factories use the PDM department model.
+- [x] Factory, area, floor, resource master data (own data model); departments inside factories use the PDM department model.
+      Done (`docs/MES_CORE.md`): module `mes_core` (licensed), factory tree (site, area, floor, line, cell), resources (machine, tool, fixture,
+      gauge, operator), department-scoped access, audit, events, API and tests; parity FR-016 Done, FR-018 Partial. Not yet: web pages,
+      search / digital thread / AI sync (the last item of this phase does it for all MES objects together), resource availability and booking (with scheduling).
 - [ ] Process plans and operations, linked to BOM / MBOM / BOP.
 - [ ] Work orders (planning) and scheduling.
 - [ ] MES objects registered in the digital thread; MES in the AI sync.
