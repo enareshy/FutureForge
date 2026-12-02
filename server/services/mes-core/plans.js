@@ -299,6 +299,14 @@ export async function releasePlan(db, tenantId, ref, { requireCoverage = false }
     const { mode } = await trackingModeOf(db, tenant, row.item_id);
     if (mode !== "NONE") await runAsync(db, "UPDATE mes_operations SET produces_item = true, updated_at = ? WHERE id = ?", [nowIso(), ops[ops.length - 1].id]);
   }
+  // An operation of a kind that requires measurements needs something to measure.
+  const noChars = await queryAllAsync(
+    db,
+    `SELECT o.code FROM mes_operations o JOIN mes_activity_kinds k ON k.tenant_id = o.tenant_id AND k.code = o.activity_kind AND k.requires_measurements = true
+     WHERE o.plan_id = ? AND NOT EXISTS (SELECT 1 FROM mes_characteristics c WHERE c.operation_id = o.id) ORDER BY o.sequence`,
+    [row.id]
+  );
+  if (noChars.length) throw planNotReleasable("Operations of a kind that requires measurements need characteristics", { operations: noChars.map((o) => o.code) });
   const coverage = await coverageOf(db, row);
   if (requireCoverage && !coverage.complete) throw planNotReleasable("Some MBOM lines are not assigned to an operation", { unassigned: coverage.unassigned });
   const ts = nowIso();
@@ -334,15 +342,21 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
     for (const op of ops) {
       const inserted = await runAsync(
         db,
-        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, metadata_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.produces_item, op.metadata_json, ts, ts]
+        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, activity_kind, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.produces_item, op.activity_kind, op.metadata_json, ts, ts]
       );
       const opId = Number(inserted.lastInsertId);
       await runAsync(
         db,
         `INSERT INTO mes_operation_resources (tenant_id, operation_id, resource_id, resource_type, skill, quantity, notes, created_at)
          SELECT tenant_id, ?, resource_id, resource_type, skill, quantity, notes, ? FROM mes_operation_resources WHERE operation_id = ?`,
+        [opId, ts, op.id]
+      );
+      await runAsync(
+        db,
+        `INSERT INTO mes_characteristics (tenant_id, operation_id, ref, description, zone, nominal, min_value, max_value, uom, mandatory, created_at)
+         SELECT tenant_id, ?, ref, description, zone, nominal, min_value, max_value, uom, mandatory, ? FROM mes_characteristics WHERE operation_id = ?`,
         [opId, ts, op.id]
       );
       await runAsync(

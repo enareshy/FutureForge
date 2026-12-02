@@ -57,6 +57,7 @@ export const publicWorkOrderOperation = (row) => ({
   name: row.name,
   node_id: row.node_id == null ? null : Number(row.node_id),
   produces_item: row.produces_item === true,
+  activity_kind: row.activity_kind || null,
   planned_minutes: Number(row.planned_minutes),
   status: row.status,
   planned_start: row.planned_start || null,
@@ -182,9 +183,9 @@ export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip 
         for (const op of planOps) {
           await runAsync(
             db,
-            `INSERT INTO mes_work_order_operations (tenant_id, work_order_id, plan_operation_id, sequence, code, name, node_id, planned_minutes, produces_item, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
-            [tenant, woId, op.id, op.sequence, op.code, op.name, op.node_id, plannedMinutes(op, quantity), op.produces_item === true, ts, ts]
+            `INSERT INTO mes_work_order_operations (tenant_id, work_order_id, plan_operation_id, sequence, code, name, node_id, planned_minutes, produces_item, activity_kind, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+            [tenant, woId, op.id, op.sequence, op.code, op.name, op.node_id, plannedMinutes(op, quantity), op.produces_item === true, op.activity_kind || "", ts, ts]
           );
         }
         return woId;

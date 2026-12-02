@@ -14,6 +14,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   expiryOverride: "iam.mes-core.expiry-override",
   inventory: "iam.mes-core.inventory",
   materialRequests: "iam.mes-core.material-requests",
+  qualityBook: "iam.mes-core.quality-book",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
 });
@@ -76,6 +77,7 @@ export const OBJECT_TYPES = Object.freeze({
   serial: "mes_serial",
   stockLocation: "mes_stock_location",
   materialRequest: "mes_material_request",
+  qualityBook: "mes_quality_book",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -120,6 +122,9 @@ export const EVENT_CODES = Object.freeze({
   MATERIAL_RETURNED: "MesMaterialReturned",
   SERIAL_RENUMBERED: "MesSerialRenumbered",
   LOT_SPLIT: "MesLotSplit",
+  MEASUREMENT_RECORDED: "MesMeasurementRecorded",
+  QUALITY_BOOK_CREATED: "MesQualityBookCreated",
+  ACTIVITY_KIND_CHANGED: "MesActivityKindChanged",
 });
 
 // { code, description } each.
@@ -165,6 +170,9 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.MATERIAL_RETURNED, description: "Issued material was returned to stock." },
   { code: EVENT_CODES.SERIAL_RENUMBERED, description: "A finished unit was given a new serial number; the old one is kept." },
   { code: EVENT_CODES.LOT_SPLIT, description: "Part of a lot was split off into a new lot." },
+  { code: EVENT_CODES.MEASUREMENT_RECORDED, description: "A measurement was recorded against an operation characteristic." },
+  { code: EVENT_CODES.QUALITY_BOOK_CREATED, description: "An inspection report (quality book) was issued." },
+  { code: EVENT_CODES.ACTIVITY_KIND_CHANGED, description: "An activity kind was created or changed." },
 ];
 
 // { code, name, description } each. The search type code is the record type code (access registry), so a hit follows the department

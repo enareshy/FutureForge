@@ -51,6 +51,7 @@ registerObjectType("mes_lot", { table: "mes_lots", resource: "iam.mes-core.ident
 registerObjectType("mes_serial", { table: "mes_serials", resource: "iam.mes-core.identities", label: "Serial" });
 registerObjectType("mes_stock_location", { table: "mes_stock_locations", resource: "iam.mes-core.inventory", label: "Stock location" });
 registerObjectType("mes_material_request", { table: "mes_material_requests", resource: "iam.mes-core.material-requests", label: "Material request" });
+registerObjectType("mes_quality_book", { table: "mes_quality_books", resource: "iam.mes-core.quality-book", label: "Inspection report" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 

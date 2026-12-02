@@ -24,6 +24,7 @@ import { readinessOf } from "./scheduling.js";
 import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import { captureProducedIdentities, finishSerials } from "./identities.js";
+import { nonconformingCount, unmeasuredMandatory } from "./quality.js";
 import * as v from "./validation.js";
 
 const RESOURCE = MES_CORE_RESOURCES.execution;
@@ -308,6 +309,11 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
         if (!shortReason) throw bad(`Closing the operation with ${balance.received - after} not accounted for needs short_close_reason`);
       }
     }
+    // An operation with mandatory characteristics is completed only when each has been measured (FR-030).
+    if (complete) {
+      const missing = await unmeasuredMandatory(db, op);
+      if (missing.length) throw executionState("Mandatory characteristics are not measured yet", { unmeasured: missing });
+    }
     // Merged in code, not in SQL: untyped parameters in a CASE are rejected by PostgreSQL.
     const overrideText = override ? (row.override_reason ? `${row.override_reason}; ${override}` : override) : row.override_reason;
     await runAsync(
@@ -346,7 +352,8 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
     serials: outcome.identities.serials,
     lots: outcome.identities.lots,
     // A rejection is a quality matter: the non-conformance itself comes with the quality additions (step E5).
-    non_conformance_suggested: rejected > 0,
+    nonconforming_measurements: await nonconformingCount(db, row.id),
+    non_conformance_suggested: rejected > 0 || (await nonconformingCount(db, row.id)) > 0,
   };
 }
 

@@ -55,8 +55,8 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 023 | Barcode/RFID warehouse | Covered | locations, receipts and the ledger; labels and `POST /scan` resolve a lot, serial, location or item, reject unknown codes, flag expired lots and confirm a put-away | Parity test: `mes-core-stock-identity.test.js`. The spec marks the hardware (forklift scanners, RFID) as unconfirmed: the API takes decoded text, no device integration | Scan matches transaction; expired flagged | [x] |
 | 028 | Job start/stop and time capture | Covered | `mes_core` executions: the signed-in operator starts and ends an operation; server-stamped times; accepted and rejected quantities roll up through the routing and to the work order (`docs/MES_CORE.md`, "Execution") | Parity test: `mes-core-execution.test.js` (start, end, quantities, completion, rework, one open per operator). The quality flag per job comes with E5 | Start, stop, quantities roll up to WIP | [x] |
 | 029 | Operator utilization | Partial | `GET /operators/utilization`: run, available and idle time and utilization per operator from the executions | Tested (`mes-core-execution.test.js`). Setup time as its own figure comes with pauses (E6); qualified machines are not shown | Utilization from time capture | [ ] |
-| 030 | Dimensional inspection data | Partial | `quality_inspections`, inspection lifecycle | Dimensional measurement capture to confirm | Record measurements against characteristics | [ ] |
-| 031 | Inspection book generation | Partial | inspection read/lifecycle | Generation gated on complete mandatory measures | Book blocked until complete | [ ] |
+| 030 | Dimensional inspection data | Covered | `mes_core` characteristics (ref, zone, nominal, min, max) and measurements with computed deviation, conformance and inspector (`docs/MES_CORE.md`, Quality) | Parity test: `mes-core-quality.test.js`. A characteristic cannot be waived; per-unit measurement is by a sample label, not linked to a serial | Record measurements against characteristics | [x] |
+| 031 | Inspection book generation | Covered | numbered immutable inspection reports (`INS-REP-nnnnnn`) compiled from an operation's measurements, blocked while a mandatory characteristic is unmeasured | Parity test: `mes-core-quality.test.js`. Attaching the report as a file is not built | Book blocked until complete | [x] |
 | 032 | Digital job buyoff / e-signature | Partial | audit and approvals exist | No operation buyoff signature | Buyoff needs authorised signer, audited | [ ] |
 | 033 | Non-conformance and CAPA link | Partial | manufacturing-quality `quality.js` (non-conformance) | Disposition fields and CAPA linkage to confirm | Raise NC, assign, disposition, close | [ ] |
 | 034 | Parts issue and WIP genealogy | Partial | digital thread links parts | Serials and lots made by an operation (E2) and the material each execution used (E3) are recorded; trace both ways at work-order level (`mes-core-genealogy.test.js`). Unit-level link and issue from inventory (E4) missing | Trace unit to lots and operations | [ ] |
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 21 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 024, 026, 028)
-- Partial: 14 (FR-007, 012, 015, 018, 019, 025, 027, 029, 030 to 034, 035)
+- Covered: 23 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 024, 026, 028, 030, 031)
+- Partial: 12 (FR-007, 012, 015, 018, 019, 025, 027, 029, 032 to 035)
 - Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 11 (FR-013, 014, 016, 017, 020 to 024, 026, 028)
+- Done (parity test passing in CI): 13 (FR-013, 014, 016, 017, 020 to 024, 026, 028, 030, 031)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -88,7 +88,7 @@ removal of the old MES unless the owner says so.
 | AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item (per item class later) | Done | E2 | Set a mode; a serial item refuses a lot and the reverse (`mes-core-tracking.test.js`) | [x] |
 | AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Done | E2, E4b | Duplicate serial refused, lots made as a split of one End add up (`mes-core-tracking.test.js`); an existing lot is split with its stock and recall link (`mes-core-stock-identity.test.js`) | [x] |
 | AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Done | E1 | Start without being the assigned operator is refused; override is audited | [x] |
-| AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind. E2 uses an explicit `produces_item` flag on the operation instead; kinds come with E5 | Proposed | E5 | A kind that needs serials refuses End without them | [ ] |
+| AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind | Partial | E5a, E5b | A kind that requires measurements cannot release without characteristics (`mes-core-quality.test.js`); the buyoff rule comes with E5b | [ ] |
 | AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Done | E1 | A second Start by the same operator is refused; an old open execution is flagged | [x] |
 | AR-06 | Rework and repeat executions keep their history; totals come from all executions | Done | E1 | Reject, rework, re-execute: both executions listed, totals add up | [x] |
 | AR-07 | Signed amendments instead of editing an ended execution | Proposed | E5 | An ended execution cannot be edited; an amendment keeps the original | [ ] |
