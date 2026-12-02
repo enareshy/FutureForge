@@ -60,7 +60,7 @@ export function pauseMinutes(pauses, nowStore) {
   return { paused: Math.round(paused * 100) / 100, setup: Math.round(setup * 100) / 100 };
 }
 
-function publicExecution(row, resources = [], now = new Date(), pauses = []) {
+function publicExecution(row, resources = [], now = new Date(), pauses = [], machine = null) {
   const open = row.status === "OPEN";
   const elapsed = open ? minutesBetween(row.started_at, toStore(now)) : minutesBetween(row.started_at, row.ended_at);
   const { paused, setup } = pauseMinutes(pauses, toStore(now));
@@ -81,6 +81,9 @@ function publicExecution(row, resources = [], now = new Date(), pauses = []) {
     elapsed_minutes: elapsed,
     paused_minutes: paused,
     setup_minutes: setup,
+    time_source: row.time_source || "SERVER",
+    entry_reason: row.entry_reason || null,
+    machine_counts: machine,
     paused: pauses.some((p) => !p.ended_at),
     pauses: pauses.length,
     duration: formatDuration(minutes),
@@ -115,8 +118,12 @@ async function withResources(db, rows) {
     ids
   );
   const pauses = await queryAllAsync(db, `SELECT execution_id, kind, started_at, ended_at FROM mes_execution_pauses WHERE execution_id IN (${ids.map(() => "?").join(",")})`, ids);
+  const counts = await queryAllAsync(db, `SELECT execution_id, SUM(good) AS good, SUM(bad) AS bad FROM mes_machine_events WHERE kind = 'COUNT' AND execution_id IN (${ids.map(() => "?").join(",")}) GROUP BY execution_id`, ids);
   const now = new Date();
-  return rows.map((row) => publicExecution(row, used.filter((u) => Number(u.execution_id) === Number(row.id)).map((u) => ({ code: u.code, type: u.resource_type })), now, pauses.filter((p) => Number(p.execution_id) === Number(row.id))));
+  return rows.map((row) => {
+    const c = counts.find((x) => Number(x.execution_id) === Number(row.id));
+    return publicExecution(row, used.filter((u) => Number(u.execution_id) === Number(row.id)).map((u) => ({ code: u.code, type: u.resource_type })), now, pauses.filter((p) => Number(p.execution_id) === Number(row.id)), c ? { good: Number(c.good), bad: Number(c.bad) } : null);
+  });
 }
 
 // ── Finding the work order and the operation ─────────────────────────────────
@@ -198,7 +205,7 @@ function reasonOf(body, label = "override_reason") {
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 
-export async function startExecution(db, tenantId, woRef, opRef, body = {}, actor = null, ip = null) {
+export async function startExecution(db, tenantId, woRef, opRef, body = {}, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An operator must be signed in to start an operation");
   const { wo, op } = await locate(db, tenant, woRef, opRef);
@@ -239,6 +246,7 @@ export async function startExecution(db, tenantId, woRef, opRef, body = {}, acto
     [op.id]
   );
   const ts = nowIso();
+  const startedStore = internal.startedAt ? toStore(internal.startedAt) : ts; // only manual entry gives its own start time
   let id;
   try {
     id = await transactionAsync(db, async () => {
@@ -255,9 +263,9 @@ export async function startExecution(db, tenantId, woRef, opRef, body = {}, acto
       }
       const created = await runAsync(
         db,
-        `INSERT INTO mes_operation_executions (tenant_id, organization_id, work_order_id, work_order_operation_id, operator_user_id, operator_resource_id, kind, status, started_at, override_reason, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)`,
-        [tenant, wo.organization_id, wo.id, op.id, actor.id, assigned?.id ?? null, kind, ts, override, v.text(body.notes, { max: 500, label: "notes", fail: bad }), ts]
+        `INSERT INTO mes_operation_executions (tenant_id, organization_id, work_order_id, work_order_operation_id, operator_user_id, operator_resource_id, kind, status, started_at, override_reason, notes, time_source, entry_reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)`,
+        [tenant, wo.organization_id, wo.id, op.id, actor.id, assigned?.id ?? null, kind, startedStore, override, v.text(body.notes, { max: 500, label: "notes", fail: bad }), internal.timeSource || "SERVER", internal.entryReason || "", ts]
       );
       const executionId = Number(created.lastInsertId);
       for (const r of booked) await runAsync(db, "INSERT INTO mes_execution_resources (tenant_id, execution_id, resource_id, resource_type) VALUES (?, ?, ?, ?)", [tenant, executionId, r.id, r.resource_type]);
@@ -270,10 +278,69 @@ export async function startExecution(db, tenantId, woRef, opRef, body = {}, acto
     throw error;
   }
   const row = await queryOneAsync(db, `${SELECT_EXECUTION} WHERE e.id = ?`, [id]);
-  await writeAuditAsync(db, { actor, action: override ? "mes.execution.start_override" : "mes.execution.start", resourceType: OBJECT_TYPE, resourceId: id, ip, details: { work_order: wo.number, operation: op.code, kind, override: override || undefined, blockers: override ? blockers : undefined } });
+  await writeAuditAsync(db, { actor, action: override ? "mes.execution.start_override" : "mes.execution.start", resourceType: OBJECT_TYPE, resourceId: id, ip, details: { work_order: wo.number, operation: op.code, kind, override: override || undefined, blockers: override ? blockers : undefined, time_source: internal.timeSource || undefined, entry_reason: internal.entryReason || undefined } });
   await publishMesEvent(db, { eventType: EVENT_CODES.EXECUTION_STARTED, objectType: OBJECT_TYPE, objectId: id, tenantId: tenant, organizationId: wo.organization_id, payload: { work_order: wo.number, operation: op.code, kind, operator: actor.id } }, actor);
   if (wo.status === "RELEASED") await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_STARTED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number } }, actor);
   return { execution: (await withResources(db, [row]))[0], balance: publicBalance(await balanceOf(db, wo, op)) };
+}
+
+// ── Manual entry ──────────────────────────────────────────────────────────────
+
+const MANUAL_MAX_HOURS = 24;
+
+/** Undo a Start that was made on the way to a manual entry that then failed: the execution goes, and the statuses it moved are put back. */
+async function abandonStart(db, execution) {
+  await runAsync(db, "DELETE FROM mes_operation_executions WHERE id = ? AND status = 'OPEN'", [execution.id]);
+  const others = await queryOneAsync(db, "SELECT COUNT(*) AS c FROM mes_operation_executions WHERE work_order_operation_id = ?", [execution.operation_id]);
+  if (Number(others.c) === 0) await runAsync(db, "UPDATE mes_work_order_operations SET status = 'PENDING' WHERE id = ? AND status = 'IN_PROGRESS'", [execution.operation_id]);
+  const any = await queryOneAsync(db, "SELECT COUNT(*) AS c FROM mes_operation_executions WHERE work_order_id = ?", [execution.work_order_id]);
+  if (Number(any.c) === 0) await runAsync(db, "UPDATE mes_work_orders SET status = 'RELEASED' WHERE id = ? AND status = 'IN_PROGRESS'", [execution.work_order_id]);
+}
+
+/**
+ * Record an execution after the fact, from times the operator gives (a shop that works on paper, or a terminal that was down): started_at and
+ * ended_at as instants with a zone, quantities as at End, and `entry_reason` saying why. The signed-in user is the operator, the same rules
+ * apply as for a live Start and End (assignment, readiness, quantities), and the execution is marked MANUAL. Times may not be in the future,
+ * the span is at most 24 hours, and it may not overlap another execution of the same operator or machine.
+ */
+export async function recordExecution(db, tenantId, woRef, opRef, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  if (!actor?.id) throw bad("An operator must be signed in to record an operation");
+  let startedAt;
+  let endedAt;
+  try {
+    startedAt = parseInstant(body.started_at, "started_at");
+    endedAt = parseInstant(body.ended_at, "ended_at");
+  } catch (error) {
+    throw bad(error.message);
+  }
+  const now = new Date();
+  if (endedAt <= startedAt) throw bad("ended_at must be after started_at");
+  if (endedAt.getTime() > now.getTime() + 60_000) throw bad("An execution cannot end in the future");
+  if (endedAt.getTime() - startedAt.getTime() > MANUAL_MAX_HOURS * 3_600_000) throw bad(`A manually entered execution is at most ${MANUAL_MAX_HOURS} hours; enter longer work as several`);
+  const entryReason = reasonOf(body, "entry_reason");
+  if (!entryReason) throw bad("Entering times by hand needs entry_reason: why they were not recorded as they happened");
+  const { op } = await locate(db, tenant, woRef, opRef);
+  const range = [toStore(endedAt), toStore(now), toStore(startedAt)];
+  const mine = await queryOneAsync(db, "SELECT id FROM mes_operation_executions WHERE tenant_id = ? AND operator_user_id = ? AND started_at < ? AND COALESCE(ended_at, ?) > ? LIMIT 1", [tenant, actor.id, ...range]);
+  if (mine) throw executionState("These times overlap another execution of yours", { execution_id: Number(mine.id) });
+  const machines = await queryAllAsync(db, "SELECT DISTINCT b.resource_id FROM mes_resource_bookings b JOIN mes_resources r ON r.id = b.resource_id WHERE b.work_order_operation_id = ? AND b.kind = 'JOB' AND r.resource_type <> 'OPERATOR'", [op.id]);
+  if (machines.length) {
+    const busy = await queryOneAsync(
+      db,
+      `SELECT r.code, e.id FROM mes_execution_resources x JOIN mes_operation_executions e ON e.id = x.execution_id JOIN mes_resources r ON r.id = x.resource_id
+       WHERE x.resource_id IN (${machines.map(() => "?").join(",")}) AND e.started_at < ? AND COALESCE(e.ended_at, ?) > ? LIMIT 1`,
+      [...machines.map((m) => m.resource_id), ...range]
+    );
+    if (busy) throw executionState(`${busy.code} was used by another execution in that time`, { resource: busy.code, execution_id: Number(busy.id) });
+  }
+  const started = await startExecution(db, tenant, woRef, opRef, body, actor, ip, { startedAt, timeSource: "MANUAL", entryReason });
+  try {
+    return await endExecution(db, tenant, started.execution.id, body, actor, ip, { endedAt });
+  } catch (error) {
+    await abandonStart(db, { id: started.execution.id, operation_id: started.execution.operation_id, work_order_id: started.execution.work_order_id });
+    throw error;
+  }
 }
 
 // ── End ───────────────────────────────────────────────────────────────────────
@@ -284,7 +351,7 @@ const quantity = (value, label) => {
   return n;
 };
 
-export async function endExecution(db, tenantId, executionId, body = {}, actor = null, ip = null) {
+export async function endExecution(db, tenantId, executionId, body = {}, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An operator must be signed in to end an operation");
   const row = await requireExecutionRow(db, tenant, executionId, "update");
@@ -305,7 +372,7 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
   if (rejected > 0 && rejectReason.length < 3) throw bad("A rejected quantity needs reject_reason");
 
   const now = new Date();
-  const ended = new Date(Math.max(now.getTime(), fromStore(row.started_at).getTime() + SECOND)); // an execution lasts at least a second
+  const ended = new Date(Math.max((internal.endedAt ?? now).getTime(), fromStore(row.started_at).getTime() + SECOND)); // an execution lasts at least a second
   const endedStore = toStore(ended);
   const notes = v.text(body.notes, { max: 500, label: "notes", fail: bad });
   // A kind of work that requires buyoff is signed by its operator at End: their own password, checked before anything is written.

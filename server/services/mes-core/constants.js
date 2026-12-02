@@ -16,6 +16,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   materialRequests: "iam.mes-core.material-requests",
   qualityBook: "iam.mes-core.quality-book",
   qualitySignoff: "iam.mes-core.quality-signoff",
+  intake: "iam.mes-core.intake",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
 });
@@ -61,6 +62,8 @@ export const EXECUTION_STATUSES = ["OPEN", "ENDED"];
 export const EXECUTION_OPEN_LIMIT_HOURS = 12; // MES_EXECUTION_OPEN_LIMIT_HOURS overrides
 
 export const PAUSE_KINDS = ["SETUP", "WAITING_MATERIAL", "WAITING_MACHINE", "BREAK", "MAINTENANCE", "OTHER"];
+
+export const MACHINE_STATES = ["RUN", "IDLE", "SETUP", "STOP", "FAULT"];
 
 // Tracking (step E2). An item is tracked by NONE, by a SERIAL number per unit, or by LOT (a quantity under one number).
 export const TRACKING_MODES = ["NONE", "SERIAL", "LOT"];
