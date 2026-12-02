@@ -1,3 +1,4 @@
+import { AI_SYNC_EVENT_TYPES } from "../../services/ai-sync/event-types.js";
 import { MES_CORE_RESOURCES, MES_CORE_EVENT_TYPES, OBJECT_TYPES, SEARCH_OBJECT_TYPES } from "../../services/mes-core/constants.js";
 
 export default {
@@ -12,4 +13,5 @@ export default {
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
   eventTypes: MES_CORE_EVENT_TYPES.map((t) => t.code),
   accessObjectTypes: Object.values(OBJECT_TYPES),
+  aiSyncTypes: AI_SYNC_EVENT_TYPES.filter((c) => c.startsWith("Mes")),
 };

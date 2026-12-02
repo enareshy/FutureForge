@@ -37,6 +37,14 @@ from ai_api.domain.sync_projection import (
     CHANGE_REQUEST_EVENTS,
     ITEM_DELETED,
     ITEM_EVENTS,
+    MES_DELETED_EVENTS,
+    MES_NODE,
+    MES_NODE_EVENTS,
+    MES_ORDER_EVENTS,
+    MES_PLAN,
+    MES_PLAN_EVENTS,
+    MES_RESOURCE,
+    MES_RESOURCE_EVENTS,
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
@@ -60,6 +68,11 @@ from ai_api.domain.sync_projection import (
     item_fields,
     item_ref_of,
     item_type_of,
+    mes_deleted_ref,
+    mes_node_fields,
+    mes_order_fields,
+    mes_plan_fields,
+    mes_resource_fields,
     quality_action_fields,
     quality_inspection_fields,
     quality_issue_fields,
@@ -67,7 +80,7 @@ from ai_api.domain.sync_projection import (
 )
 from ai_api.infrastructure.db.tenant_context import system_scope, tenant_scope
 from ai_api.infrastructure.sync import SyncInbox
-from ai_api.schemas.graph import GraphEntityCreate, GraphRelationshipCreate
+from ai_api.schemas.graph import GraphEntityCreate, GraphEntityUpdate, GraphRelationshipCreate
 from ai_api.schemas.product import (
     BomHeaderCreate,
     BomLineCreate,
@@ -229,6 +242,16 @@ class SyncProjector:
             await self._upsert_quality_action(tenant_id, principal, snapshot)
         elif event_type in QUALITY_INSPECTION_EVENTS:
             await self._upsert_quality_inspection(tenant_id, principal, snapshot)
+        elif event_type in MES_NODE_EVENTS:
+            await self._project_mes_node(tenant_id, principal, snapshot)
+        elif event_type in MES_RESOURCE_EVENTS:
+            await self._project_mes_resource(tenant_id, principal, snapshot)
+        elif event_type in MES_PLAN_EVENTS:
+            await self._project_mes_plan(tenant_id, principal, snapshot)
+        elif event_type in MES_ORDER_EVENTS:
+            await self._project_mes_order(tenant_id, principal, snapshot)
+        elif event_type in MES_DELETED_EVENTS:
+            await self._archive_mes(tenant_id, principal, event_type, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
             await self._upsert_bom_substitute(tenant_id, principal, snapshot)
         elif event_type in (BOM_LINE_REMOVED, BOM_SUBSTITUTE_REMOVED):
@@ -383,6 +406,166 @@ class SyncProjector:
                 substitute_for_item_id=primary_id,
                 alternate_of_line_id=alternate_of,
                 **mapped["line"],
+            ),
+        )
+
+    # --- MES core --------------------------------------------------------------------------------
+    async def _mes_entity_id(self, tenant_id: int, entity_type: str, key: str, what: str) -> int:
+        """AI id of a projected MES entity, or ``Deferred`` while it has not arrived yet."""
+
+        row = await self._repository.get_graph_entity_by_key(
+            tenant_id, entity_type, normalise_key(key)
+        )
+        if row is None:
+            raise Deferred(f"{what} {key} is not projected yet")
+        return int(row["id"])
+
+    async def _mes_bom_entity_id(self, tenant_id: int, ref: tuple[str, str]) -> int:
+        bom_type, number = ref
+        header = await self._repository.get_bom_header_by_key(
+            tenant_id, bom_type, normalise_key(number)
+        )
+        if header is None or not header.get("graph_entity_id"):
+            raise Deferred(f"BOM {number} is not projected yet")
+        return int(header["graph_entity_id"])
+
+    async def _mes_edges(
+        self,
+        tenant_id: int,
+        principal: Principal,
+        entity_id: int,
+        relationship_type: str,
+        wanted: set[int],
+        *,
+        incoming: bool = False,
+    ) -> None:
+        """Make the entity's edges of one type equal ``wanted``: add the missing, remove the stale.
+
+        ``incoming`` edges point at the entity (a node's parent); otherwise they start at it.
+        Targets are resolved before anything is written, so a prerequisite that has not arrived
+        defers the whole record.
+        """
+
+        graph = self._require_graph()
+        edges, _ = await self._repository.list_graph_relationships(
+            tenant_id,
+            entity_ids=[entity_id],
+            relationship_types=[relationship_type],
+            direction="incoming" if incoming else "outgoing",
+            include_inactive=True,
+            limit=1000,
+            offset=0,
+        )
+        end = "source_entity_id" if incoming else "target_entity_id"
+        have = {int(edge[end]): edge for edge in edges}
+        for other, edge in have.items():
+            if other not in wanted:
+                await graph.delete_relationship(principal, int(edge["id"]))
+        for other in sorted(wanted - have.keys()):
+            await graph.create_relationship(
+                principal,
+                GraphRelationshipCreate(
+                    relationship_type=relationship_type,
+                    source_entity_id=other if incoming else entity_id,
+                    target_entity_id=entity_id if incoming else other,
+                    properties={},
+                    source_system=SOURCE_SYSTEM,
+                    source_ref=f"{relationship_type}:{other}:{entity_id}",
+                ),
+            )
+
+    async def _project_mes_node(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_node_fields(snapshot)
+        parents: set[int] = set()
+        if mapped["parent"]:
+            parent = await self._mes_entity_id(
+                tenant_id, MES_NODE, mapped["parent"], "factory node"
+            )
+            parents.add(parent)
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        await self._mes_edges(
+            tenant_id, principal, int(entity["id"]), "mes_contains", parents, incoming=True
+        )
+
+    async def _project_mes_resource(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_resource_fields(snapshot)
+        nodes: set[int] = set()
+        if mapped["node"]:
+            node = await self._mes_entity_id(tenant_id, MES_NODE, mapped["node"], "factory node")
+            nodes.add(node)
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        await self._mes_edges(tenant_id, principal, int(entity["id"]), "mes_located_at", nodes)
+
+    async def _project_mes_plan(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_plan_fields(snapshot)
+        builds: set[int] = set()
+        if mapped["mbom"]:
+            builds.add(await self._mes_bom_entity_id(tenant_id, mapped["mbom"]))
+        follows: set[int] = set()
+        if mapped["bop"]:
+            follows.add(await self._mes_bom_entity_id(tenant_id, mapped["bop"]))
+        centres = {
+            await self._mes_entity_id(tenant_id, MES_NODE, code, "factory node")
+            for code in mapped["work_centres"]
+        }
+        resources = {
+            await self._mes_entity_id(tenant_id, MES_RESOURCE, code, "resource")
+            for code in mapped["resources"]
+        }
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        entity_id = int(entity["id"])
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_builds", builds)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_follows_bop", follows)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_performed_at", centres)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_requires_resource", resources)
+
+    async def _project_mes_order(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_order_fields(snapshot)
+        plans: set[int] = set()
+        if mapped["plan"]:
+            plan = await self._mes_entity_id(tenant_id, MES_PLAN, mapped["plan"], "process plan")
+            plans.add(plan)
+        resources = {
+            await self._mes_entity_id(tenant_id, MES_RESOURCE, code, "resource")
+            for code in mapped["resources"]
+        }
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        entity_id = int(entity["id"])
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_executes", plans)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_books", resources)
+
+    async def _archive_mes(
+        self, tenant_id: int, principal: Principal, event_type: str, snapshot: dict[str, Any]
+    ) -> None:
+        """A record deleted in the enterprise stays in the graph (history) but is archived."""
+
+        entity_type, key = mes_deleted_ref(event_type, snapshot)
+        existing = await self._repository.get_graph_entity_by_key(
+            tenant_id, entity_type, normalise_key(key)
+        )
+        if existing is None:
+            raise Unprojectable("record was never projected")
+        await self._require_graph().update_entity(
+            principal,
+            int(existing["id"]),
+            GraphEntityUpdate(
+                lifecycle_status="archived", change_reason="deleted in the enterprise"
             ),
         )
 

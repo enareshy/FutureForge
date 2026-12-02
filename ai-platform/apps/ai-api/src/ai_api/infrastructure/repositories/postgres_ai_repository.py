@@ -5552,6 +5552,10 @@ class PostgresAiRepository:
         "quality_action": _GRAPH_FROM.format(table="quality_actions"),
         "change_request": _GRAPH_DIRECT.format(entity="change_request"),
         "change_order": _GRAPH_DIRECT.format(entity="engineering_change"),
+        "mes_factory_node": _GRAPH_DIRECT.format(entity="mes_factory_node"),
+        "mes_resource": _GRAPH_DIRECT.format(entity="mes_resource"),
+        "mes_process_plan": _GRAPH_DIRECT.format(entity="mes_process_plan"),
+        "mes_work_order": _GRAPH_DIRECT.format(entity="mes_work_order"),
     }
 
     async def record_owner(

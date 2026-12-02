@@ -65,6 +65,31 @@ ENTITY_TYPES: tuple[EntityTypeSpec, ...] = (
     ),
     EntityTypeSpec("plant", "Plant", "manufacturing", "A manufacturing site."),
     EntityTypeSpec("work_center", "Work Center", "manufacturing", "A production resource."),
+    # MES core (synced from the enterprise platform; docs/MES_CORE.md).
+    EntityTypeSpec(
+        "mes_factory_node",
+        "Factory node",
+        "manufacturing",
+        "A site, area, floor, line or cell of the factory.",
+    ),
+    EntityTypeSpec(
+        "mes_resource",
+        "MES resource",
+        "manufacturing",
+        "A machine, tool, fixture, gauge or operator.",
+    ),
+    EntityTypeSpec(
+        "mes_process_plan",
+        "Process plan",
+        "manufacturing",
+        "A revision of how a product is made: operations, work centres, resources.",
+    ),
+    EntityTypeSpec(
+        "mes_work_order",
+        "Work order",
+        "manufacturing",
+        "An order to make a quantity of a product from a process plan revision.",
+    ),
     EntityTypeSpec("supplier", "Supplier", "supply", "An external supplier."),
     EntityTypeSpec("quality_issue", "Quality Issue", "quality", "A quality problem."),
     EntityTypeSpec("nonconformance", "Nonconformance", "quality", "A nonconforming item."),
@@ -96,6 +121,63 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
     ),
     RelationshipTypeSpec(
         "has_cad_model", "HAS_CAD_MODEL", "A part has a CAD model.", ("part",), ("cad_model",)
+    ),
+    # MES core. A BOP is held as an "ebom" entity, so a plan follows an "ebom" and builds an "mbom".
+    RelationshipTypeSpec(
+        "mes_contains",
+        "MES_CONTAINS",
+        "A factory node contains a node.",
+        ("mes_factory_node",),
+        ("mes_factory_node",),
+    ),
+    RelationshipTypeSpec(
+        "mes_located_at",
+        "MES_LOCATED_AT",
+        "A resource stands at a factory node.",
+        ("mes_resource",),
+        ("mes_factory_node",),
+    ),
+    RelationshipTypeSpec(
+        "mes_builds",
+        "MES_BUILDS",
+        "A process plan builds the product of a manufacturing BOM.",
+        ("mes_process_plan",),
+        ("mbom",),
+    ),
+    RelationshipTypeSpec(
+        "mes_follows_bop",
+        "MES_FOLLOWS_BOP",
+        "A process plan follows a bill of process.",
+        ("mes_process_plan",),
+        ("ebom",),
+    ),
+    RelationshipTypeSpec(
+        "mes_performed_at",
+        "MES_PERFORMED_AT",
+        "A process plan is performed at a work centre.",
+        ("mes_process_plan",),
+        ("mes_factory_node",),
+    ),
+    RelationshipTypeSpec(
+        "mes_requires_resource",
+        "MES_REQUIRES_RESOURCE",
+        "A process plan names a resource in one of its operations.",
+        ("mes_process_plan",),
+        ("mes_resource",),
+    ),
+    RelationshipTypeSpec(
+        "mes_executes",
+        "MES_EXECUTES",
+        "A work order executes a process plan revision.",
+        ("mes_work_order",),
+        ("mes_process_plan",),
+    ),
+    RelationshipTypeSpec(
+        "mes_books",
+        "MES_BOOKS",
+        "A work order has a resource booked for one of its operations.",
+        ("mes_work_order",),
+        ("mes_resource",),
     ),
     RelationshipTypeSpec(
         "has_bom", "HAS_BOM", "A product has an engineering BOM.", ("product",), ("ebom", "mbom")

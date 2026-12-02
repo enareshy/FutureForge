@@ -645,6 +645,265 @@ def quality_inspection_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
 # --- Department access ---------------------------------------------------------------------
 # The owning organization of a synced record travels in its snapshot. The projector stores it in
 # ``ai.record_access`` so the database can apply the caller's department scope (migration 0029).
+# --- MES core (factory nodes, resources, process plans, work orders) ---------------------------
+# Each is a graph entity whose type is the enterprise record type, so department access links it
+# directly (``ai.record_access`` / ``graph_entities.access_type``). A plan or order carries its
+# relationships in the snapshot as codes; the projector resolves them to entities and keeps the
+# edges equal to the snapshot (adds the new, removes the stale).
+MES_NODE_EVENTS = frozenset({"MesFactoryNodeCreated", "MesFactoryNodeUpdated"})
+MES_RESOURCE_EVENTS = frozenset(
+    {"MesResourceCreated", "MesResourceUpdated", "MesResourceStatusChanged"}
+)
+MES_PLAN_EVENTS = frozenset(
+    {
+        "MesProcessPlanCreated",
+        "MesProcessPlanUpdated",
+        "MesProcessPlanReleased",
+        "MesProcessPlanRevised",
+        "MesProcessPlanObsoleted",
+        "MesOperationChanged",
+    }
+)
+MES_ORDER_EVENTS = frozenset(
+    {
+        "MesWorkOrderCreated",
+        "MesWorkOrderUpdated",
+        "MesWorkOrderReleased",
+        "MesWorkOrderCancelled",
+        "MesOperationScheduled",
+        "MesOperationUnscheduled",
+    }
+)
+MES_DELETED_EVENTS: dict[str, str] = {
+    "MesFactoryNodeDeleted": "mes_factory_node",
+    "MesResourceDeleted": "mes_resource",
+    "MesProcessPlanDeleted": "mes_process_plan",
+    "MesWorkOrderDeleted": "mes_work_order",
+}
+PROJECTED_EVENTS = (
+    PROJECTED_EVENTS
+    | MES_NODE_EVENTS
+    | MES_RESOURCE_EVENTS
+    | MES_PLAN_EVENTS
+    | MES_ORDER_EVENTS
+    | frozenset(MES_DELETED_EVENTS)
+)
+
+MES_NODE = "mes_factory_node"
+MES_RESOURCE = "mes_resource"
+MES_PLAN = "mes_process_plan"
+MES_ORDER = "mes_work_order"
+
+# Enterprise status -> AI lifecycle state. The enterprise status is always kept in ``properties``.
+_MES_LIFECYCLE: dict[str, dict[str, str]] = {
+    MES_NODE: {"ACTIVE": "active", "INACTIVE": "inactive"},
+    MES_RESOURCE: {
+        "ACTIVE": "active",
+        "MAINTENANCE": "inactive",
+        "OUT_OF_SERVICE": "inactive",
+        "RETIRED": "archived",
+    },
+    MES_PLAN: {
+        "DRAFT": "draft",
+        "RELEASED": "released",
+        "SUPERSEDED": "obsolete",
+        "OBSOLETE": "obsolete",
+    },
+    MES_ORDER: {
+        "DRAFT": "draft",
+        "RELEASED": "released",
+        "IN_PROGRESS": "active",
+        "COMPLETED": "inactive",
+        "CANCELLED": "inactive",
+    },
+}
+
+
+def _mes_entity(
+    snapshot: dict[str, Any], *, entity_type: str, key: str, name: str, properties: dict[str, Any]
+) -> dict[str, Any]:
+    if not key:
+        raise Unprojectable(f"{entity_type} snapshot has no identifier")
+    status = _text(snapshot, "status").upper()
+    lifecycle = _MES_LIFECYCLE[entity_type].get(status)
+    if lifecycle is None:
+        raise Unprojectable(f"unsupported {entity_type} status {status or '(missing)'}")
+    return {
+        "entity_type": entity_type,
+        "stable_key": key,
+        "name": name or key,
+        "description": _text(snapshot, "description") or None,
+        "lifecycle_status": lifecycle,
+        "external_id": str(snapshot["id"]) if snapshot.get("id") is not None else None,
+        "source_system": SOURCE_SYSTEM,
+        "source_ref": key,
+        "properties": {"status": status, **properties},
+    }
+
+
+def _codes(snapshot: dict[str, Any], field: str) -> list[str]:
+    value = snapshot.get(field)
+    if not isinstance(value, list):
+        return []
+    return sorted({str(code).strip() for code in value if str(code).strip()})
+
+
+def _bom_ref(value: Any) -> tuple[str, str] | None:
+    """``(bom_type, bom_number)`` of a BOM the snapshot names, else None."""
+
+    if not isinstance(value, dict):
+        return None
+    number = _text(value, "bom_number")
+    bom_type = _text(value, "bom_type").upper()
+    if not number:
+        return None
+    if bom_type not in BOM_TYPES:
+        raise Unprojectable(f"unsupported BOM type {bom_type or '(missing)'}")
+    return bom_type, number
+
+
+def mes_plan_key(code: str, revision: Any) -> str:
+    return f"{str(code).strip()}@{int(revision)}"
+
+
+def mes_node_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a factory node and the code of its parent node."""
+
+    code = _text(snapshot, "code")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_NODE,
+            key=code,
+            name=_text(snapshot, "name"),
+            properties={
+                "code": code,
+                "node_type": _text(snapshot, "node_type"),
+                "time_zone": _text(snapshot, "time_zone") or None,
+                "parent_code": _text(snapshot, "parent_code") or None,
+            },
+        ),
+        "parent": _text(snapshot, "parent_code") or None,
+    }
+
+
+def mes_resource_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a resource and the code of the node it stands at."""
+
+    code = _text(snapshot, "code")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_RESOURCE,
+            key=code,
+            name=_text(snapshot, "name"),
+            properties={
+                "code": code,
+                "resource_type": _text(snapshot, "resource_type"),
+                "manufacturer": _text(snapshot, "manufacturer") or None,
+                "model": _text(snapshot, "model") or None,
+                "serial_number": _text(snapshot, "serial_number") or None,
+                "capacity_per_hour": snapshot.get("capacity_per_hour"),
+                "calibration_due_on": snapshot.get("calibration_due_on"),
+                "skills": _codes(snapshot, "skills"),
+                "node_code": _text(snapshot, "node_code") or None,
+            },
+        ),
+        "node": _text(snapshot, "node_code") or None,
+    }
+
+
+def mes_plan_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """A process plan revision as an entity, and what it points at (MBOM, BOP, centres...)."""
+
+    code = _text(snapshot, "code")
+    try:
+        revision = int(snapshot.get("revision"))
+    except (TypeError, ValueError):
+        raise Unprojectable("process plan snapshot has no revision") from None
+    mbom = _bom_ref(snapshot.get("mbom"))
+    if mbom is not None and mbom[0] != "MBOM":
+        raise Unprojectable(f"a plan builds an MBOM, not a {mbom[0]}")
+    bop = _bom_ref(snapshot.get("bop"))
+    operations = snapshot.get("operations") if isinstance(snapshot.get("operations"), list) else []
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_PLAN,
+            key=mes_plan_key(code, revision) if code else "",
+            name=f"{_text(snapshot, 'name') or code} (rev {revision})",
+            properties={
+                "code": code,
+                "revision": revision,
+                "mbom": snapshot.get("mbom"),
+                "bop": snapshot.get("bop"),
+                "operations": operations,
+                "operations_truncated": bool(snapshot.get("operations_truncated")),
+                "released_at": snapshot.get("released_at"),
+            },
+        ),
+        "mbom": mbom,
+        "bop": bop,
+        "work_centres": _codes(snapshot, "work_centres"),
+        "resources": _codes(snapshot, "resources"),
+    }
+
+
+def mes_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a work order, the plan revision it executes and the resources booked for it."""
+
+    number = _text(snapshot, "number")
+    plan = snapshot.get("plan")
+    plan_key = None
+    if isinstance(plan, dict) and _text(plan, "code"):
+        try:
+            plan_key = mes_plan_key(_text(plan, "code"), plan.get("revision"))
+        except (TypeError, ValueError):
+            raise Unprojectable("work order names no plan revision") from None
+    operations = snapshot.get("operations") if isinstance(snapshot.get("operations"), list) else []
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_ORDER,
+            key=number,
+            name=_text(snapshot, "name") or number,
+            properties={
+                "number": number,
+                "reference": _text(snapshot, "reference") or None,
+                "quantity": snapshot.get("quantity"),
+                "uom": _text(snapshot, "uom") or None,
+                "priority": snapshot.get("priority"),
+                "due_date": snapshot.get("due_date"),
+                "plan": plan if isinstance(plan, dict) else None,
+                "planned_minutes": snapshot.get("planned_minutes"),
+                "operations": operations,
+                "operations_truncated": bool(snapshot.get("operations_truncated")),
+                "released_at": snapshot.get("released_at"),
+            },
+        ),
+        "plan": plan_key,
+        "resources": _codes(snapshot, "resources"),
+    }
+
+
+def mes_deleted_ref(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str]:
+    """``(entity type, stable key)`` of the record a delete event names."""
+
+    entity_type = MES_DELETED_EVENTS[event_type]
+    if not snapshot.get("deleted"):
+        raise Unprojectable("delete event has no deletion snapshot")
+    if entity_type == MES_ORDER:
+        key = _text(snapshot, "number")
+    elif entity_type == MES_PLAN:
+        code = _text(snapshot, "code")
+        key = mes_plan_key(code, snapshot.get("revision") or 1) if code else ""
+    else:
+        key = _text(snapshot, "code")
+    if not key:
+        raise Unprojectable("deletion snapshot has no identifier")
+    return entity_type, key
+
+
 ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (ITEM_EVENTS, "pdm_item"),
     (BOM_EVENTS, "bom_header"),
@@ -652,6 +911,10 @@ ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (CHANGE_ORDER_EVENTS, "change_order"),
     (QUALITY_ISSUE_EVENTS, "quality_issue"),
     (QUALITY_ACTION_EVENTS, "quality_action"),
+    (MES_NODE_EVENTS, "mes_factory_node"),
+    (MES_RESOURCE_EVENTS, "mes_resource"),
+    (MES_PLAN_EVENTS, "mes_process_plan"),
+    (MES_ORDER_EVENTS, "mes_work_order"),
 )
 
 
