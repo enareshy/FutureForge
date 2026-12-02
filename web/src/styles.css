@@ -1256,3 +1256,5 @@ textarea { width: 100%; background: #0f1730; border: 1px solid var(--line); bord
 .gt-resources { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 8px 0; }
 .gt-group { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 6px 0; }
 .gt-warn { color: #e0b13e; margin: 8px 0; padding-left: 18px; }
+
+.sf-offline { border-color: #e0b13e; }

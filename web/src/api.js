@@ -373,6 +373,8 @@ export const mes = {
   consume: (id, body) => api(`${MES}/executions/${seg(id)}/consume`, { method: "POST", body }),
   measure: (id, body) => api(`${MES}/executions/${seg(id)}/measurements`, { method: "POST", body }),
   sign: (id, body) => api(`${MES}/executions/${seg(id)}/sign`, { method: "POST", body }),
+  // What a terminal did while it had no network, sent in order (the server corrects the device clock and applies each action).
+  terminalBatch: (body) => api(`${MES}/terminal/batch`, { method: "POST", body }),
   raiseNonConformance: (id, body = {}) => api(`${MES}/executions/${seg(id)}/non-conformance`, { method: "POST", body }),
   // The production board and a work order's detail (read only).
   wip: (qs) => api(`${MES}/wip${qs || ""}`),

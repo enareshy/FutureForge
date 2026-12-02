@@ -16,6 +16,7 @@ import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } fro
 import { invalidQuality, qualityConflict, qualityNotFound } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { assertEditable, requirePlan } from "./plans.js";
+import { toStore } from "./time.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
 
@@ -188,7 +189,7 @@ const SELECT_MEASUREMENT = `SELECT m.*, c.ref, c.zone, c.min_value, c.max_value,
   JOIN mes_work_order_operations o ON o.id = m.work_order_operation_id LEFT JOIN users u ON u.id = m.measured_by`;
 
 /** The operator of an open execution records an actual against one of the operation's characteristics. */
-export async function recordMeasurement(db, tenantId, executionId, body = {}, actor = null, ip = null) {
+export async function recordMeasurement(db, tenantId, executionId, body = {}, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An inspector must be signed in to record a measurement");
   const exec = isId(executionId) ? await queryOneAsync(db, "SELECT * FROM mes_operation_executions WHERE id = ? AND tenant_id = ?", [Number(executionId), tenant]) : null;
@@ -209,7 +210,7 @@ export async function recordMeasurement(db, tenantId, executionId, body = {}, ac
     db,
     `INSERT INTO mes_measurements (tenant_id, organization_id, execution_id, work_order_id, work_order_operation_id, characteristic_id, sample_label, actual, deviation, conforming, note, measured_by, measured_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [tenant, exec.organization_id, exec.id, exec.work_order_id, op.id, c.id, v.text(body.sample, { max: 60, label: "sample", fail: bad }), actual, actual - nominal, conforming, v.text(body.note, { max: 300, label: "note", fail: bad }), actor.id, nowIso()]
+    [tenant, exec.organization_id, exec.id, exec.work_order_id, op.id, c.id, v.text(body.sample, { max: 60, label: "sample", fail: bad }), actual, actual - nominal, conforming, v.text(body.note, { max: 300, label: "note", fail: bad }), actor.id, internal.at ? toStore(internal.at) : nowIso()]
   );
   const out = publicMeasurement(await queryOneAsync(db, `${SELECT_MEASUREMENT} WHERE m.id = ?`, [Number(result.lastInsertId)]));
   await writeAuditAsync(db, { actor, action: "mes.measurement.record", resourceType: OBJECT_TYPES.execution, resourceId: exec.id, ip, details: { characteristic: out.characteristic, actual, conforming } });

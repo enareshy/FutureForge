@@ -1788,3 +1788,6 @@ CREATE INDEX IF NOT EXISTS idx_mes_machine_events_execution ON mes_machine_event
 CREATE INDEX IF NOT EXISTS idx_mes_intake_rejects_tenant_id ON mes_intake_rejects(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mes_telemetry_series ON mes_telemetry(tenant_id, resource_id, metric, ts);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_mes_telemetry_event ON mes_telemetry(tenant_id, source, event_id, metric);
+CREATE INDEX IF NOT EXISTS idx_mes_terminal_actions_tenant_id ON mes_terminal_actions(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_terminal_actions_user_id ON mes_terminal_actions(user_id);
+CREATE INDEX IF NOT EXISTS idx_mes_terminal_actions_execution ON mes_terminal_actions(execution_id);

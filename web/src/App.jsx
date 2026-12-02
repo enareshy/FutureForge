@@ -613,7 +613,7 @@ export default function App() {
         <Route path="/requirement-manufacturing" element={<RequirementManufacturingPage />} />
         <Route path="/verification-validation" element={<VerificationValidationPage />} />
         <Route path="/manufacturing-quality" element={<ManufacturingQualityPage />} />
-        <Route path="/shop-floor" element={<ShopFloorPage />} />
+        <Route path="/shop-floor" element={<ShopFloorPage me={me} />} />
         <Route path="/production" element={<ProductionBoardPage />} />
         <Route path="/trace" element={<TracePage />} />
         <Route path="/stock" element={<StockPage />} />
