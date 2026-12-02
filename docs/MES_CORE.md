@@ -419,6 +419,30 @@ in `mes_telemetry` in the main database, which suits a small install and develop
 the average, minimum, maximum and count per bucket. Another adapter is chosen with `MES_TELEMETRY_PROVIDER` and registered with `registerTelemetryProvider`;
 the TimescaleDB adapter is E6c.
 
+### Adapters: TimescaleDB and Kafka
+
+Step E6c of `docs/MES_EXECUTION_PROPOSAL.md`. Both are optional and chosen by configuration; nothing else changes when they are switched on.
+
+**TimescaleDB** (`MES_TELEMETRY_PROVIDER=timescale`, `MES_TELEMETRY_URL=postgres://user:password@host:5432/telemetry`, optional
+`MES_TELEMETRY_RETENTION_DAYS`): sensor readings go to a separate database. On first use the adapter creates `mes_telemetry` as a hypertable with one-day
+chunks, a unique index so a redelivered event is stored once, the series index, a compression policy for chunks older than 7 days (segmented by tenant and
+metric) and, when asked, a retention policy. Set-up is repeatable (TimescaleDB refuses some statements on a compressed table, so the adapter checks before it
+creates). Queries use `time_bucket`. The database holds readings only; every row and every query names the tenant. The extension must be available in
+the database server: the `timescale/timescaledb` image has it; Amazon RDS for PostgreSQL has historically not offered it, so the AWS layout still
+needs that checked (`docs/PLATFORM_SIZING_AND_ORCHESTRATION.md`).
+
+**Kafka / Redpanda** (`provider: "kafka"`, `KAFKA_BROKERS`, `KAFKA_CLIENT_ID`, `KAFKA_SSL`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`,
+`KAFKA_SASL_MECHANISM`): the event-bus adapter registers at boot with the MES foundation. `publish` sends an envelope to its topic, `enqueue` sends to the topic named
+for a queue, `drain(queue, limit)` takes what is waiting for this application's consumer group and commits it, and `health` reads the cluster. Delivery is at
+least once; MES intake stores an event once per source and event id, so a redelivery is harmless. `drainIntakeQueue(bus, db, tenantId, { queue })`
+ingests the `mes-intake` queue. Nothing polls the queue by itself yet: a scheduled job or a worker calls it (the screens and operations phase).
+
+**Trying them locally** (throwaway containers, not the product's):
+`docker run -d --name futureforge-test-timescale -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55433:5432 timescale/timescaledb:2.17.2-pg16` and
+`docker run -d --name futureforge-test-redpanda -p 127.0.0.1:19093:19093 docker.redpanda.com/redpandadata/redpanda:v24.2.7 redpanda start --mode dev-container --smp 1 --memory 512M --overprovisioned --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19093 --advertise-kafka-addr internal://127.0.0.1:9092,external://127.0.0.1:19093`, then run
+`server/tests/mes-core-adapters.test.js` with `MES_TIMESCALE_TEST_URL=postgres://postgres:postgres@127.0.0.1:55433/postgres` and
+`MES_KAFKA_TEST_BROKERS=127.0.0.1:19093`. Without those variables the two real-server groups are skipped (CI has no such servers yet).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -481,8 +505,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB telemetry adapter and a
-  Kafka bus adapter are not built (E6c); machine events are not yet in the AI sync;
+- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
@@ -505,5 +528,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

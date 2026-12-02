@@ -7,6 +7,7 @@
 // The built-in `postgres` adapter keeps points in `mes_telemetry` in the main database: right for a small install and for development. A customer with
 // heavy telemetry registers another adapter (`registerTelemetryProvider`) and selects it with MES_TELEMETRY_PROVIDER, without any other code changing.
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
+import { timescaleStore } from "./telemetry-timescale.js";
 
 const providers = new Map();
 export const BUCKETS = ["minute", "hour", "day"];
@@ -18,11 +19,12 @@ export function registerTelemetryProvider(code, factory) {
   return key;
 }
 
-export const listTelemetryProviders = () => [...new Set(["postgres", ...providers.keys()])];
+export const listTelemetryProviders = () => [...new Set(["postgres", "timescale", ...providers.keys()])];
 
 export function resolveTelemetryStore(db, { provider = process.env.MES_TELEMETRY_PROVIDER || "postgres", config = {} } = {}) {
   const key = String(provider || "postgres").trim().toLowerCase();
   if (key === "postgres") return postgresStore(db);
+  if (key === "timescale") return timescaleStore({ config });
   const factory = providers.get(key);
   if (!factory) throw new Error(`Telemetry provider '${key}' is not installed; register an adapter with registerTelemetryProvider()`);
   return factory({ db, config });
