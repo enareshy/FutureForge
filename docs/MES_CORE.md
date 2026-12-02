@@ -325,6 +325,32 @@ whether it is expired (with a warning); a code it does not know is rejected (404
 code) and `quantity`, a scan of a lot or serial also records the put-away. The scanner hardware and the barcode format on printed labels are the customer's
 choice; the API takes the text the scanner decodes.
 
+### Quality: measurements and inspection reports
+
+Step E5a of `docs/MES_EXECUTION_PROPOSAL.md` (buyoff signatures, signed amendments and the non-conformance link are E5b).
+
+**Activity kinds** (`/activity-kinds`, permission `iam.mes-core.plans`, AR-04): the customer's own list of kinds of work (machining, assembly,
+inspection, packing ...), each with capture rules `requires_measurements` and `requires_buyoff`. An operation names a kind (`activity_kind`), which must exist
+and be active; the work order copies it. A plan cannot be released while an operation of a kind that requires measurements has no characteristics.
+(`requires_buyoff` is enforced with buyoff, E5b.)
+
+**Characteristics** (`/process-plans/:ref/operations/:op/characteristics`, FR-030): what an operation measures: a drawing dimension `ref`, `zone`,
+`nominal`, `min`, `max`, unit and whether it is `mandatory`. `min` must not exceed `max`, `nominal` must lie between them. They belong to the plan: edited while
+it is a draft, frozen when released, copied by a revision.
+
+**Measurements** (`POST /executions/:id/measurements`, `characteristic` and `actual`, optional `sample` label and `note`): the operator of an open execution
+records an actual; the server stamps the time and the inspector, computes the **deviation** from the nominal (the middle of the limits when there is none) and
+whether the value **conforms** (within min and max). Measurements are never edited; a new one is added. `GET /executions/:id/measurements` and
+`GET /work-orders/:ref/operations/:op/measurements` list them with the nonconforming count and the mandatory characteristics still unmeasured. An operation
+with mandatory characteristics is **not completed** (End with `complete`, or by accounting for all its quantity) until each has been measured; End reports
+`nonconforming_measurements` and suggests a non-conformance when there are any, as it does for rejections.
+
+**Inspection report** (`POST /work-orders/:ref/operations/:op/quality-book`, `GET /quality-books`, FR-031): a numbered report `INS-REP-000001` of an
+operation's measurements, frozen at issue: the part, work order, quantity, stage, serial numbers, material used (lots and serials consumed), each
+characteristic with its measurements, inspector and conformance, and a summary. Refused while a mandatory characteristic is unmeasured, and for an operation
+with no characteristics. Reports are protected records (`mes_quality_book`, `iam.mes-core.quality-book`) owned by the work order's department, and
+there is no way to change one: a later report is a new number.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -356,6 +382,8 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /stock/locations`, `GET/PATCH /stock/locations/:ref`; `GET /stock`, `GET /stock/movements`; `POST /stock/receipts`, `/stock/adjustments`, `/stock/returns` | locations, on hand, the ledger, receipts, corrections, returns |
 | `GET/POST /material-requests`, `GET .../:ref`, `POST .../:ref/approve`, `/reject`, `/cancel`, `/issue`; `GET /inventory` | material requests and the inventory view |
 | `POST /serials/:ref/renumber`, `POST /lots/:ref/split`, `GET /lots/:ref/label`, `GET /serials/:ref/label`, `POST /scan` | renumbering, splitting, labels and scans |
+| `GET/POST /activity-kinds`, `PATCH /activity-kinds/:ref`; `GET/POST .../operations/:op/characteristics`, `PATCH/DELETE .../characteristics/:id` | activity kinds and characteristics |
+| `POST/GET /executions/:id/measurements`, `GET /work-orders/:ref/operations/:op/measurements`, `POST .../operations/:op/quality-book`, `GET /quality-books`, `GET /quality-books/:ref` | measurements and inspection reports |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -404,5 +432,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

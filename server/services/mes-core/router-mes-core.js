@@ -56,6 +56,7 @@ import * as StockIdentity from "./stock-identity.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
+import * as Quality from "./quality.js";
 import * as Resources from "./resources.js";
 import * as Scheduling from "./scheduling.js";
 import * as WorkOrders from "./work-orders.js";
@@ -294,6 +295,23 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/lots/:ref/label", ...lots("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "lot", req.params.ref))));
   router.get("/serials/:ref/label", ...serials("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "serial", req.params.ref))));
   router.post("/scan", ...stock("read"), wrap(async (req, res) => res.json(await StockIdentity.scan(...A(req), req.body || {}, req.actor, req.ip))));
+
+  // ── Quality: activity kinds, characteristics, measurements, inspection reports ─
+  const kinds = (action) => [authAsync, scoped(R.plans, undefined, action)];
+  const books = (action) => [authAsync, scoped(R.qualityBook, OBJECT_TYPES.qualityBook, action)];
+  router.get("/activity-kinds", ...kinds("read"), wrap(async (req, res) => res.json(await Quality.listKinds(...A(req), { status: req.query.status }))));
+  router.post("/activity-kinds", ...kinds("create"), wrap(async (req, res) => res.status(201).json(await Quality.createKind(...A(req), req.body || {}, req.actor, req.ip))));
+  router.patch("/activity-kinds/:ref", ...kinds("update"), wrap(async (req, res) => res.json(await Quality.updateKind(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/process-plans/:ref/operations/:op/characteristics", ...plans("read"), wrap(async (req, res) => res.json(await Quality.listCharacteristics(...A(req), req.params.ref, req.params.op))));
+  router.post("/process-plans/:ref/operations/:op/characteristics", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Quality.addCharacteristic(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.patch("/process-plans/:ref/operations/:op/characteristics/:id", ...plans("update"), wrap(async (req, res) => res.json(await Quality.updateCharacteristic(...A(req), req.params.ref, req.params.op, req.params.id, req.body || {}, req.actor, req.ip))));
+  router.delete("/process-plans/:ref/operations/:op/characteristics/:id", ...plans("update"), wrap(async (req, res) => res.json(await Quality.deleteCharacteristic(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
+  router.post("/executions/:id/measurements", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Quality.recordMeasurement(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.get("/executions/:id/measurements", ...exec("read"), wrap(async (req, res) => res.json(await Quality.executionMeasurements(...A(req), req.params.id))));
+  router.get("/work-orders/:ref/operations/:op/measurements", ...workOrders("read"), wrap(async (req, res) => res.json(await Quality.operationMeasurements(...A(req), req.params.ref, req.params.op))));
+  router.post("/work-orders/:ref/operations/:op/quality-book", ...books("create"), wrap(async (req, res) => res.status(201).json(await Quality.createQualityBook(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
+  router.get("/quality-books", ...books("read"), wrap(async (req, res) => res.json(await Quality.listQualityBooks(...A(req), { workOrder: req.query.work_order, ...page(req) }))));
+  router.get("/quality-books/:ref", ...books("read"), wrap(async (req, res) => res.json(await Quality.getQualityBook(...A(req), req.params.ref))));
 
   return router;
 }

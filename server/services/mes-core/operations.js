@@ -11,6 +11,7 @@ import { invalidOperation, operationConflict, operationNotFound } from "./errors
 import { publishMesEvent } from "./events.js";
 import { requireNode } from "./factory.js";
 import { assertEditable, requirePlan } from "./plans.js";
+import { resolveKind } from "./quality.js";
 import { requireResource } from "./resources.js";
 import * as v from "./validation.js";
 
@@ -31,6 +32,7 @@ function publicOperation(row, resources = [], materials = []) {
     instructions: row.instructions,
     inspection_required: row.inspection_required === true || row.inspection_required === "t" || row.inspection_required === 1,
     produces_item: row.produces_item === true || row.produces_item === "t" || row.produces_item === 1,
+    activity_kind: row.activity_kind || null,
     metadata: v.parseJson(row.metadata_json, {}),
     resources,
     materials,
@@ -142,13 +144,14 @@ export async function addOperation(db, tenantId, planRef, body = {}, actor = nul
   if (dup) throw operationConflict(Number(dup.sequence) === sequence ? `Sequence ${sequence} is already used in this plan` : `Operation code ${code} is already used in this plan`, { sequence, code });
   const produces = body.produces_item === true;
   if (produces) await assertSingleProducer(db, plan);
+  const kind = await resolveKind(db, tenant, body.activity_kind);
   const ts = nowIso();
   const result = await runAsync(
     db,
-    `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, metadata_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, activity_kind, metadata_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [tenant, plan.id, sequence, code, name, v.text(body.description, { max: 2000, label: "description", fail: bad }), node?.id ?? null, setup, run,
-      v.text(body.instructions, { max: 20000, label: "instructions", fail: bad }), body.inspection_required === true, produces, JSON.stringify(v.jsonObject(body.metadata, { fail: bad })), ts, ts]
+      v.text(body.instructions, { max: 20000, label: "instructions", fail: bad }), body.inspection_required === true, produces, kind, JSON.stringify(v.jsonObject(body.metadata, { fail: bad })), ts, ts]
   );
   const row = await queryOneAsync(db, "SELECT * FROM mes_operations WHERE id = ?", [Number(result.lastInsertId)]);
   await touch(db, tenant, plan, row, "create", actor, ip, { sequence });
@@ -170,13 +173,14 @@ export async function updateOperation(db, tenantId, planRef, opRef, body = {}, a
   if (body.node_id !== undefined) nodeId = body.node_id === null || body.node_id === "" ? null : Number((await workCentre(db, tenant, body.node_id)).id);
   const produces = body.produces_item !== undefined ? body.produces_item === true : row.produces_item === true;
   if (produces && row.produces_item !== true) await assertSingleProducer(db, plan, row.id);
+  const kind = body.activity_kind === undefined ? row.activity_kind || "" : await resolveKind(db, tenant, body.activity_kind);
   await runAsync(
     db,
-    `UPDATE mes_operations SET sequence = ?, name = ?, description = ?, node_id = ?, setup_minutes = ?, run_minutes_per_unit = ?, instructions = ?, inspection_required = ?, produces_item = ?, metadata_json = ?, updated_at = ?
+    `UPDATE mes_operations SET sequence = ?, name = ?, description = ?, node_id = ?, setup_minutes = ?, run_minutes_per_unit = ?, instructions = ?, inspection_required = ?, produces_item = ?, activity_kind = ?, metadata_json = ?, updated_at = ?
      WHERE id = ? AND tenant_id = ?`,
     [sequence, v.text(pick("name"), { max: 200, label: "name", required: true, fail: bad }), v.text(pick("description"), { max: 2000, label: "description", fail: bad }), nodeId,
       v.nonNegative(pick("setup_minutes"), { label: "setup_minutes", fail: bad }) ?? 0, v.nonNegative(pick("run_minutes_per_unit"), { label: "run_minutes_per_unit", fail: bad }) ?? 0,
-      v.text(pick("instructions"), { max: 20000, label: "instructions", fail: bad }), body.inspection_required !== undefined ? body.inspection_required === true : row.inspection_required === true, produces,
+      v.text(pick("instructions"), { max: 20000, label: "instructions", fail: bad }), body.inspection_required !== undefined ? body.inspection_required === true : row.inspection_required === true, produces, kind,
       JSON.stringify(v.jsonObject(body.metadata !== undefined ? body.metadata : v.parseJson(row.metadata_json, {}), { fail: bad })), nowIso(), row.id, tenant]
   );
   const updated = await queryOneAsync(db, "SELECT * FROM mes_operations WHERE id = ?", [row.id]);
