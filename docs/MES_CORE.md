@@ -215,7 +215,7 @@ execution (`kind: REWORK`) works on what was rejected; what it accepts counts to
 and it does not reopen a completed operation. Every execution is kept: totals are the sum of all of them, and an ended execution is never edited.
 
 **Utilization** (`GET /operators/utilization`): per operator, the time spent executing, the time their calendar offered, the idle time between,
-and the percentage; an operator with no activity shows 0. Setup time as its own figure comes with pauses (step E6).
+and the percentage; an operator with no activity shows 0. Setup time is its own figure (pauses, step E6a).
 
 Executions are records of their own (`mes_operation_execution`, `iam.mes-core.execution`) following the work order's department, so an operator needs
 only that permission, not the right to read or change work orders.
@@ -374,6 +374,18 @@ description, severity, the work order and operation in its source reference and 
 so the user needs `iam.manufacturing-quality.issues:create`; the link back is kept in `mes_execution_ncs`, and the work order lists its non-conformances with
 their current status. Assignment, disposition, CAPA and workflow are the quality module's.
 
+### Pause and resume
+
+Step E6a of `docs/MES_EXECUTION_PROPOSAL.md` (AR-09). An execution keeps one Start and one End; a **pause** is time inside it that is not run time.
+`POST /executions/:id/pause` (`kind`: `SETUP`, `WAITING_MATERIAL`, `WAITING_MACHINE`, `BREAK`, `MAINTENANCE`, `OTHER`, and a `reason`; a setup or break has a
+default) and `POST /executions/:id/resume` are for the operator of the open execution, with both times stamped by the server (at least a second apart). One
+pause is open at a time; ending an execution that is paused ends the pause with it. `GET /executions/:id/pauses` lists them.
+
+An execution now reports `elapsed_minutes`, `paused_minutes`, `setup_minutes` and `run_minutes` (elapsed less pauses; `duration` shows run time). Operator
+utilization reports run time without the pauses, `paused_minutes` and `setup_minutes` (the pauses of kind SETUP) as their own figures, and idle time
+as the available time not spent running or paused; the utilization percentage is run time over available time. Machine downtime and machine events come
+with the intake (step E6b).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -408,6 +420,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /activity-kinds`, `PATCH /activity-kinds/:ref`; `GET/POST .../operations/:op/characteristics`, `PATCH/DELETE .../characteristics/:id` | activity kinds and characteristics |
 | `POST/GET /executions/:id/measurements`, `GET /work-orders/:ref/operations/:op/measurements`, `POST .../operations/:op/quality-book`, `GET /quality-books`, `GET /quality-books/:ref` | measurements and inspection reports |
 | `POST /executions/:id/sign`, `GET .../signatures`, `POST/GET .../amendments`, `POST .../non-conformance`, `GET /work-orders/:ref/non-conformances` | buyoff, amendments, non-conformances |
+| `POST /executions/:id/pause`, `POST .../resume`, `GET .../pauses` | pause and resume |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
@@ -433,7 +446,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; no pauses and no setup time yet;
+- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; machine events and the time-series
+  store are not built (E6b);
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
@@ -456,5 +470,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

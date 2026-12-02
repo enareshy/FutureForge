@@ -1776,3 +1776,8 @@ CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_organization_id ON mes_executio
 CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_execution_id ON mes_execution_ncs(execution_id);
 CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_work_order_id ON mes_execution_ncs(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_mes_execution_ncs_created_by ON mes_execution_ncs(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_tenant_id ON mes_execution_pauses(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_organization_id ON mes_execution_pauses(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_execution ON mes_execution_pauses(execution_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_pauses_created_by ON mes_execution_pauses(created_by);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mes_pauses_one_open_per_execution ON mes_execution_pauses(execution_id) WHERE ended_at IS NULL;

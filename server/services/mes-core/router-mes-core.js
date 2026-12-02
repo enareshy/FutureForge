@@ -55,6 +55,7 @@ import * as Inventory from "./inventory.js";
 import * as StockIdentity from "./stock-identity.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
+import * as Pauses from "./pauses.js";
 import * as Plans from "./plans.js";
 import * as Quality from "./quality.js";
 import * as Resources from "./resources.js";
@@ -321,6 +322,11 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/executions/:id/amendments", ...exec("read"), wrap(async (req, res) => res.json(await Signoff.listAmendments(...A(req), req.params.id))));
   router.post("/executions/:id/non-conformance", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Signoff.raiseNonConformance(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
   router.get("/work-orders/:ref/non-conformances", ...workOrders("read"), wrap(async (req, res) => res.json(await Signoff.workOrderNonConformances(...A(req), req.params.ref))));
+
+  // ── Pause and resume ─────────────────────────────────────────────────────────
+  router.post("/executions/:id/pause", ...exec("update"), wrap(async (req, res) => res.status(201).json(await Pauses.pause(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.post("/executions/:id/resume", ...exec("update"), wrap(async (req, res) => res.json(await Pauses.resume(...A(req), req.params.id, req.actor, req.ip))));
+  router.get("/executions/:id/pauses", ...exec("read"), wrap(async (req, res) => res.json(await Pauses.listPauses(...A(req), req.params.id))));
 
   return router;
 }
