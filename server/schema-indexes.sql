@@ -1667,3 +1667,14 @@ CREATE INDEX IF NOT EXISTS idx_mes_operation_resources_operation ON mes_operatio
 CREATE INDEX IF NOT EXISTS idx_mes_operation_resources_resource ON mes_operation_resources(resource_id);
 CREATE INDEX IF NOT EXISTS idx_mes_operation_materials_tenant_id ON mes_operation_materials(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mes_operation_materials_line ON mes_operation_materials(bom_line_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_tenant_id ON mes_work_orders(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_organization_id ON mes_work_orders(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_plan ON mes_work_orders(plan_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_mbom ON mes_work_orders(mbom_revision_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_released_by ON mes_work_orders(released_by);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_created_by ON mes_work_orders(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_status_due ON mes_work_orders(tenant_id, status, due_date);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_tenant_id ON mes_work_order_operations(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_plan_operation ON mes_work_order_operations(plan_operation_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_node ON mes_work_order_operations(node_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_operations_planned ON mes_work_order_operations(tenant_id, planned_start);

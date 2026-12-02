@@ -18,6 +18,10 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   OPERATION_NOT_FOUND: "MES_OPERATION_NOT_FOUND",
   OPERATION_CONFLICT: "MES_OPERATION_CONFLICT",
   INVALID_OPERATION: "MES_INVALID_OPERATION",
+  WORK_ORDER_NOT_FOUND: "MES_WORK_ORDER_NOT_FOUND",
+  WORK_ORDER_CONFLICT: "MES_WORK_ORDER_CONFLICT",
+  INVALID_WORK_ORDER: "MES_INVALID_WORK_ORDER",
+  WORK_ORDER_STATE: "MES_WORK_ORDER_STATE",
 });
 
 function failure(status, message, code, details) {
@@ -43,3 +47,8 @@ export const planNotReleasable = (message, details) => failure(422, message, MES
 export const operationNotFound = (ref) => failure(404, "Operation not found", MES_CORE_ERROR_CODES.OPERATION_NOT_FOUND, { ref: String(ref) });
 export const operationConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.OPERATION_CONFLICT, details);
 export const invalidOperation = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_OPERATION, details);
+
+export const workOrderNotFound = (ref) => failure(404, "Work order not found", MES_CORE_ERROR_CODES.WORK_ORDER_NOT_FOUND, { ref: String(ref) });
+export const workOrderConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.WORK_ORDER_CONFLICT, details);
+export const invalidWorkOrder = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_WORK_ORDER, details);
+export const workOrderState = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.WORK_ORDER_STATE, details);

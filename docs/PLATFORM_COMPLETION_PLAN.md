@@ -76,6 +76,10 @@ Why first: every later module needs it, and it removes the one partial that bloc
       access, audit, events, API and tests; parity FR-013 and FR-014 Done. Not yet: web pages, generating operations from an MBOM, parallel
       routings, work instructions as documents.
 - [ ] Work orders (planning) and scheduling.
+      Done so far (`docs/MES_CORE.md`): work orders (created from a released plan revision, which they freeze; number, quantity, priority, due
+      date; one row per operation with planned minutes; draft, release, cancel; department-scoped; audited; API and tests; parity FR-007
+      Partial). Still to do: scheduling (shift calendars and capacity, resource availability and booking with conflict rejection, dispatch
+      list, job readiness; FR-017 and FR-024 to FR-027).
 - [ ] MES objects registered in the digital thread; MES in the AI sync.
 
 ## Phase 4 - MES execution

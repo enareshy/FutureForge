@@ -45,6 +45,7 @@ registerObjectType("bom_baseline", { table: "bom_baselines", resource: "iam.bom.
 registerObjectType("bom_substitute", { table: "bom_substitutes", resource: "iam.bom.lines", label: "BOM substitute" });
 registerObjectType("mes_factory_node", { table: "mes_factory_nodes", resource: "iam.mes-core.factory", label: "Factory node" });
 registerObjectType("mes_process_plan", { table: "mes_process_plans", resource: "iam.mes-core.plans", label: "Process plan" });
+registerObjectType("mes_work_order", { table: "mes_work_orders", resource: "iam.mes-core.work-orders", label: "Work order" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 
