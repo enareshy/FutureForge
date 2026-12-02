@@ -77,6 +77,28 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 - Missing: 9 (FR-020 to 023, 028, 029, 034, 036, 037)
 - Done (parity test passing in CI): 6 (FR-013, 014, 016, 017, 024, 026)
 
+## Additional requirements (not in the MOM specification)
+
+Added 2026-12-02 from the owner's answers on production execution (`docs/MES_EXECUTION_PROPOSAL.md`). **Proposed** or **Approved** (the
+owner decided the open questions on 2026-12-02); none is built until the step named in the table. They are tracked here so the parity run covers them, and each needs its own test before it is ticked. They do not gate the
+removal of the old MES unless the owner says so.
+
+| # | Requirement | Status | Planned in | Test | Done |
+|---|---|---|---|---|---|
+| AR-01 | Item tracking mode (none, serial, lot) and shelf life, per item or item class | Proposed | E2 | Set a mode; a serial item refuses a lot and the reverse | [ ] |
+| AR-02 | Serial and lot records: uniqueness per item, status, lot quantity and unit, expiry, split | Proposed | E2 | Duplicate serial refused; split a lot, quantities add up | [ ] |
+| AR-03 | Every operation execution names an authenticated operator; supervisor override needs a reason and is audited | Proposed | E1 | Start without being the assigned operator is refused; override is audited | [ ] |
+| AR-04 | Activity kind on an operation (customer-defined) with default capture rules per kind | Proposed | E2 and E5 | A kind that needs serials refuses End without them | [ ] |
+| AR-05 | Server-side timestamps, forgotten-End flag, one open execution per operator and machine | Proposed | E1 | A second Start by the same operator is refused; an old open execution is flagged | [ ] |
+| AR-06 | Rework and repeat executions keep their history; totals come from all executions | Proposed | E1 | Reject, rework, re-execute: both executions listed, totals add up | [ ] |
+| AR-07 | Signed amendments instead of editing an ended execution | Proposed | E5 | An ended execution cannot be edited; an amendment keeps the original | [ ] |
+| AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | Proposed | E3 | Trace both ways; a hidden record is not shown | [ ] |
+| AR-09 | Pause and resume with a reason | Proposed | E6 | Setup, run and idle time from pauses | [ ] |
+| AR-10 | Offline-tolerant capture on the shop floor | Proposed | Screens | Events queued offline are applied in order, stamps corrected | [ ] |
+| AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Approved | E1 | An operator sees only their operations, each with material, station and instructions | [ ] |
+| AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Approved | E4 | Renumber a serial; both numbers find the unit; a duplicate is refused | [ ] |
+| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot | Approved | E2 and E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
+
 ## How a row becomes Done
 
 1. The parity test is written against the enterprise module and passes in CI.
