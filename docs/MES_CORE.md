@@ -443,6 +443,29 @@ ingests the `mes-intake` queue. Nothing polls the queue by itself yet: a schedul
 `server/tests/mes-core-adapters.test.js` with `MES_TIMESCALE_TEST_URL=postgres://postgres:postgres@127.0.0.1:55433/postgres` and
 `MES_KAFKA_TEST_BROKERS=127.0.0.1:19093`. Without those variables the two real-server groups are skipped (CI has no such servers yet).
 
+### Shop-floor terminal (screen)
+
+The first MES page: **Production, Shop floor** (`/shop-floor`, shown when the customer's `mes_core` feature is available). It is the operator's terminal, built on
+the execution API, so every rule is the server's; the page offers what makes sense and says plainly what went wrong.
+
+- **Your operations**: the operations booked to the signed-in operator, as touch-sized cards (ready to start, not ready, running, paused). A shared terminal works
+  because signing in is as oneself (a PIN or badge scan signs in as that user); there is no station login.
+- **Opening one** shows the work instructions, the raw material to use, the machine and tools, and, when it is not ready, exactly what blocks it (a supervisor can
+  start it anyway with a reason).
+- **While running**: the run time (less pauses), Pause (setup, waiting, break ... with a reason where one is needed) and Resume, **Record material** (a lot and quantity, or
+  a serial number), **Measurements** against each dimension with the limits and an immediate in or out of tolerance, and **End** with accepted and rejected (a reason for
+  a rejection), serial numbers (typed or scanned, or generated when the item has a pattern), lots (or one lot for the work order), completing the operation (a reason when
+  closing short), and the password when the kind of work is signed at End. Mistakes the page can see (a serial number missing, lots that do not add up, a mandatory
+  dimension not measured) are shown before anything is sent.
+- **Entering times by hand** for work that was not recorded live (marked as entered by hand, with the reason).
+- **After End**: what was made (serial numbers, lots), what the machine counted, how many measurements were out of tolerance, **Sign off** with the password, and **Raise a
+  non-conformance** when the server suggests one.
+
+`GET /my-work` carries what the page needs: the kind of work and its rules, what the operation produces (item, tracking mode, whether serial numbers can be generated),
+the characteristics with how many readings each has, and the material check. The pure logic (what to send, what to check first) is in `web/src/shopfloor/model.js` with
+its own tests; the page is `web/src/pages/ShopFloorPage.jsx`. Still to come in the screens step: the work order and WIP board, the dispatch list, trace and stock
+pages, a planner's schedule view, and offline capture (AR-10).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -508,8 +531,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 - Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
-- No web page. The API is complete and tested; the console pages come with the MES screens (a menu entry is not added until the page
-  exists).
+- One web page so far, the operator's shop-floor terminal. The work order and WIP board, dispatch list, trace and stock pages, the planner's schedule view and offline
+  capture are still to build; the API for all of them exists.
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
   platform do not include MES yet), and operation instructions stay in the enterprise.
 - No classification link and no numbering scheme for resource codes (codes are entered).
@@ -528,5 +551,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

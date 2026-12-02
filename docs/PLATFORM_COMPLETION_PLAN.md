@@ -102,7 +102,7 @@ E6 intake and time-series store, then screens. Decisions made 2026-12-02 (sectio
 - [ ] Inventory: stock, material requests, returns.
 - [ ] Quality additions on the existing quality module (quality books, signatures, dimensional measurements).
 - [ ] Kafka intake for machine events and manual operator inputs (partial today); time-series store (TimescaleDB behind an adapter).
-- [ ] Shop-floor screens; analytics; MES-aware AI answers and actions.
+- [ ] Shop-floor screens (the operator's terminal is built; the WIP board, dispatch, trace and stock pages, schedule view and offline capture remain); analytics; MES-aware AI answers and actions.
 - [ ] Run the parity checklist; only then discuss removing the separate MES (see below).
 
 ## Phase 5 - harden

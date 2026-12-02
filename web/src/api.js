@@ -360,6 +360,22 @@ export const objects = {
 // Unified My work. `get` lists work from the workflow, lifecycle, change, reference-data
 // and quality modules; `perform` calls the ORIGINAL API an item names for an action
 // (approve, reject, complete, history), so decisions are checked where they always were.
+// MES core: the operator's shop-floor terminal. Every call is checked again by the server (assignment, readiness, quantities, permissions).
+const MES = "/api/v1/mes-core";
+const seg = encodeURIComponent;
+export const mes = {
+  myWork: () => api(`${MES}/my-work`),
+  start: (workOrder, operation, body = {}) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions`, { method: "POST", body }),
+  record: (workOrder, operation, body) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions/record`, { method: "POST", body }),
+  end: (id, body) => api(`${MES}/executions/${seg(id)}/end`, { method: "POST", body }),
+  pause: (id, body) => api(`${MES}/executions/${seg(id)}/pause`, { method: "POST", body }),
+  resume: (id) => api(`${MES}/executions/${seg(id)}/resume`, { method: "POST", body: {} }),
+  consume: (id, body) => api(`${MES}/executions/${seg(id)}/consume`, { method: "POST", body }),
+  measure: (id, body) => api(`${MES}/executions/${seg(id)}/measurements`, { method: "POST", body }),
+  sign: (id, body) => api(`${MES}/executions/${seg(id)}/sign`, { method: "POST", body }),
+  raiseNonConformance: (id, body = {}) => api(`${MES}/executions/${seg(id)}/non-conformance`, { method: "POST", body }),
+};
+
 export const myWork = {
   get: (qs) => api(`/api/my-work${qs || ""}`),
   perform: ({ method, path, body }) => api(path, { method, body }),
