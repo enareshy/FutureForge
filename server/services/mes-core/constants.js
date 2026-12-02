@@ -8,6 +8,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   factory: "iam.mes-core.factory",
   resources: "iam.mes-core.resources",
   plans: "iam.mes-core.plans",
+  workOrders: "iam.mes-core.work-orders",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -33,7 +34,13 @@ export const PLAN_STATUSES = ["DRAFT", "RELEASED", "SUPERSEDED", "OBSOLETE"];
 // An operation is performed at a work centre: a line or a cell of the factory.
 export const WORK_CENTRE_NODE_TYPES = ["LINE", "CELL"];
 
-export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource", plan: "mes_process_plan" });
+// Work orders: what to make, how many, by when, from which frozen plan revision. DRAFT and RELEASED (handed to the floor) are
+// managed here; IN_PROGRESS and COMPLETED belong to production execution (a later phase) and are reserved in the schema.
+export const WORK_ORDER_STATUSES = ["DRAFT", "RELEASED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
+export const WORK_ORDER_OPERATION_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "SKIPPED"];
+export const WORK_ORDER_PRIORITIES = { min: 1, max: 5, default: 3 }; // 1 is the most urgent
+
+export const OBJECT_TYPES = Object.freeze({ node: "mes_factory_node", resource: "mes_resource", plan: "mes_process_plan", workOrder: "mes_work_order" });
 
 export const EVENT_CODES = Object.freeze({
   NODE_CREATED: "MesFactoryNodeCreated",
@@ -50,6 +57,11 @@ export const EVENT_CODES = Object.freeze({
   PLAN_OBSOLETED: "MesProcessPlanObsoleted",
   PLAN_DELETED: "MesProcessPlanDeleted",
   OPERATION_CHANGED: "MesOperationChanged",
+  WORK_ORDER_CREATED: "MesWorkOrderCreated",
+  WORK_ORDER_UPDATED: "MesWorkOrderUpdated",
+  WORK_ORDER_RELEASED: "MesWorkOrderReleased",
+  WORK_ORDER_CANCELLED: "MesWorkOrderCancelled",
+  WORK_ORDER_DELETED: "MesWorkOrderDeleted",
 });
 
 // { code, description } each.
@@ -68,6 +80,11 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.PLAN_OBSOLETED, description: "A process plan revision was made obsolete." },
   { code: EVENT_CODES.PLAN_DELETED, description: "A draft process plan was deleted." },
   { code: EVENT_CODES.OPERATION_CHANGED, description: "An operation of a draft process plan was added, changed or removed (including its resources and materials)." },
+  { code: EVENT_CODES.WORK_ORDER_CREATED, description: "A work order was created from a released process plan." },
+  { code: EVENT_CODES.WORK_ORDER_UPDATED, description: "A work order was changed." },
+  { code: EVENT_CODES.WORK_ORDER_RELEASED, description: "A work order was released to the floor." },
+  { code: EVENT_CODES.WORK_ORDER_CANCELLED, description: "A work order was cancelled." },
+  { code: EVENT_CODES.WORK_ORDER_DELETED, description: "A draft work order was deleted." },
 ];
 
 // { code, name, description } each. Search registration comes with the digital thread / AI sync item.

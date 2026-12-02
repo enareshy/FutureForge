@@ -256,8 +256,8 @@ export async function deleteNode(db, tenantId, ref, actor = null, ip = null) {
     db,
     `SELECT (SELECT COUNT(*) FROM mes_factory_nodes WHERE parent_id = ?) AS nodes,
             (SELECT COUNT(*) FROM mes_resources WHERE node_id = ?) AS resources,
-            (SELECT COUNT(*) FROM mes_operations WHERE node_id = ?) AS operations`,
-    [row.id, row.id, row.id]
+            (SELECT COUNT(*) FROM mes_operations WHERE node_id = ?) + (SELECT COUNT(*) FROM mes_work_order_operations WHERE node_id = ?) AS operations`,
+    [row.id, row.id, row.id, row.id]
   );
   if (Number(used.nodes) > 0 || Number(used.resources) > 0 || Number(used.operations) > 0) {
     throw nodeInUse("A node with children, resources or operations cannot be deleted", { children: Number(used.nodes), resources: Number(used.resources), operations: Number(used.operations) });

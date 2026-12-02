@@ -22,12 +22,19 @@
 //   GET/POST /process-plans/:ref/operations  GET/PATCH/DELETE .../operations/:op (id or code)
 //   POST   .../operations/:op/resources  DELETE .../resources/:id     what the operation needs
 //   POST   .../operations/:op/materials  DELETE .../materials/:id     MBOM lines it consumes
+//   GET    /work-orders                      list (status, q, plan_id, priority, due_before, due_after)
+//   POST   /work-orders                      create from a released plan revision (plan, quantity, due_date, priority ...)
+//   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
+//   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
+//   POST   /work-orders/:ref/release         draft -> released
+//   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Factory from "./factory.js";
 import * as Operations from "./operations.js";
 import * as Plans from "./plans.js";
 import * as Resources from "./resources.js";
+import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   const router = express.Router();
@@ -35,6 +42,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   const tenantOf = (req) => req.tenantId ?? null;
   const nodes = (action) => [authAsync, scoped(R.factory, OBJECT_TYPES.node, action)];
   const plans = (action) => [authAsync, scoped(R.plans, OBJECT_TYPES.plan, action)];
+  const workOrders = (action) => [authAsync, scoped(R.workOrders, OBJECT_TYPES.workOrder, action)];
   const resources = (action) => [authAsync, scoped(R.resources, OBJECT_TYPES.resource, action)];
 
   router.get(
@@ -136,6 +144,33 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.delete("/process-plans/:ref/operations/:op/resources/:id", ...plans("update"), wrap(async (req, res) => res.json(await Operations.removeOperationResource(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
   router.post("/process-plans/:ref/operations/:op/materials", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Operations.addOperationMaterial(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
   router.delete("/process-plans/:ref/operations/:op/materials/:id", ...plans("update"), wrap(async (req, res) => res.json(await Operations.removeOperationMaterial(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
+
+  // ── Work orders ────────────────────────────────────────────────────────────
+  router.get(
+    "/work-orders",
+    ...workOrders("read"),
+    wrap(async (req, res) =>
+      res.json(
+        await WorkOrders.listWorkOrders(db, {
+          tenantId: tenantOf(req),
+          status: req.query.status,
+          q: req.query.q,
+          planId: req.query.plan_id,
+          priority: req.query.priority,
+          dueBefore: req.query.due_before,
+          dueAfter: req.query.due_after,
+          page: req.query.page,
+          pageSize: req.query.pageSize ?? req.query.page_size,
+        })
+      )
+    )
+  );
+  router.post("/work-orders", ...workOrders("create"), wrap(async (req, res) => res.status(201).json(await WorkOrders.createWorkOrder(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/work-orders/:ref", ...workOrders("read"), wrap(async (req, res) => res.json(await WorkOrders.getWorkOrder(...A(req), req.params.ref))));
+  router.patch("/work-orders/:ref", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.updateWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/work-orders/:ref", ...workOrders("delete"), wrap(async (req, res) => res.json(await WorkOrders.deleteWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/work-orders/:ref/cancel", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.cancelWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   return router;
 }

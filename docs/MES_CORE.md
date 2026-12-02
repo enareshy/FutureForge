@@ -1,8 +1,8 @@
 # MES core
 
 The first MES module of the platform (`mes_core`, licensed per customer, same database, `mes_` tables, same access rules as PDM).
-This document covers what exists: factory structure, resources, and process plans with operations. Work orders and scheduling
-are the next items of Phase 3 (`docs/PLATFORM_COMPLETION_PLAN.md`).
+This document covers what exists: factory structure, resources, process plans with operations, and work orders. Scheduling
+(resource availability, booking, capacity, the dispatch list) is the next item of Phase 3 (`docs/PLATFORM_COMPLETION_PLAN.md`).
 
 ## What exists: factory structure and resource master data
 
@@ -62,10 +62,32 @@ while the plan is a draft. Two further lists hang off it:
 A resource or a node that a plan uses cannot be deleted (retire the resource instead). Plan totals (operations, setup minutes,
 run minutes per unit) are in the plan's detail.
 
+### Work orders
+
+A **work order** (`mes_work_orders`) says what to make, how many, and by when. It is created from a **released** process plan revision
+(`plan`: an id, a code for the latest revision, or `CODE@2`) and **freezes** it: plan revisions are immutable, so the order keeps the
+exact routing it was planned with even when the plan is revised later. The MBOM revision of the plan is copied onto the order.
+
+| | |
+|---|---|
+| Number | `WO-000001`, running per customer, or given by the caller (letters, digits, dot, dash, underscore; unique). |
+| Fields | name (default: the plan's), description, reference (for example the sales order), quantity (> 0), unit (default `EA`), priority 1 (most urgent) to 5 (default 3), due date. |
+| Operations | one row per plan operation (`mes_work_order_operations`), created with the order: sequence, code, name, work centre, **planned minutes** (setup + run per unit x quantity), status `PENDING`, and planned start / end (filled in by scheduling). |
+| Status | `DRAFT` -> `RELEASED` (handed to the floor) and `CANCELLED` (from draft or released, with a reason). `IN_PROGRESS` and `COMPLETED` exist in the schema for production execution (a later phase); nothing sets them yet. |
+| Draft | any field can change; a new quantity recomputes the planned minutes. The plan revision and the number never change. |
+| Released | only priority, due date, description and reference change. Cancel instead of delete. |
+| Release | needs the frozen plan revision to be released or superseded; an obsolete (or draft) one blocks it. |
+| Delete | a draft only. |
+
+A work order is a protected record (`mes_work_order`, `iam.mes-core.work-orders`) owned by an organization (default: the plan's), so
+department scoping applies like everywhere else; its operations follow it. List order: earliest due date first (undated last), then
+most urgent, then number. A work centre used by an order cannot be deleted.
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
-`iam.mes-core.resources`; process plans: `mes_process_plan`, `iam.mes-core.plans`). A user sees and changes the records of the departments their grants reach, nothing else: a record outside
+`iam.mes-core.resources`; process plans: `mes_process_plan`, `iam.mes-core.plans`; work orders: `mes_work_order`,
+`iam.mes-core.work-orders`). A user sees and changes the records of the departments their grants reach, nothing else: a record outside
 their reach answers 404, one they can see but may not change answers 403. In the tree, a node whose parent the user cannot read is
 shown at the top with `parent_hidden: true`. Nothing is granted automatically: give the roles the permissions as usual.
 
@@ -81,13 +103,14 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /resources`, `GET/PATCH/DELETE /resources/:ref` | filters: `type`, `status`, `node_id` (+ `include_descendants=true`), `q`, `calibration_due_before` |
 | `GET/POST /process-plans`, `GET/PATCH/DELETE /process-plans/:ref` | list filters: `status`, `code`, `q`, `mbom_revision_id`, `latest_only=true` |
 | `POST /process-plans/:ref/release`, `/revise`, `/obsolete`; `GET /process-plans/:ref/coverage` | see the rules above |
+| `GET/POST /work-orders`, `GET/PATCH/DELETE /work-orders/:ref`, `POST .../release`, `POST .../cancel` | list filters: `status`, `q`, `plan_id`, `priority`, `due_before`, `due_after` |
 | `GET/POST /process-plans/:ref/operations`, `GET/PATCH/DELETE .../operations/:op` | `:op` is the id or the code |
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
 
 Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` including `MES_PLAN_NOT_EDITABLE` and
-`MES_PLAN_NOT_RELEASABLE`, `MES_OPERATION_*`). Every change is audited (`mes.factory_node.*`, `mes.resource.*`,
-`mes.process_plan.*`, `mes.operation.*`) and published as a domain event (`MesFactoryNode*`, `MesResource*`, `MesProcessPlan*`,
-`MesOperationChanged`, registered at boot).
+`MES_PLAN_NOT_RELEASABLE`, `MES_OPERATION_*`, `MES_WORK_ORDER_*`). Every change is audited (`mes.factory_node.*`,
+`mes.resource.*`, `mes.process_plan.*`, `mes.operation.*`, `mes.work_order.*`) and published as a domain event (`MesFactoryNode*`,
+`MesResource*`, `MesProcessPlan*`, `MesOperationChanged`, `MesWorkOrder*`, registered at boot).
 
 ## Decisions
 
@@ -111,10 +134,12 @@ Errors carry stable codes (`MES_NODE_*`, `MES_RESOURCE_*`, `MES_PLAN_*` includin
   AI sync" does that for all MES objects together).
 - No classification link and no numbering scheme for resource codes (codes are entered).
 - FR-018's 3D layout view is not built (hierarchy only).
-- Work orders and scheduling: the next Phase 3 items. Work instructions as documents (an operation holds text instructions only).
+- Scheduling (availability, booking, capacity, the dispatch list): the next Phase 3 item. Work orders carry no dates of their own yet
+  beyond the due date. Work orders do not follow the platform workflow engine (FR-007 asks for status that "follows workflow"); their
+  states are fixed. Numbers do not use the platform numbering service. Work instructions as documents (an operation holds text instructions only).
 - Standard times are per unit and per setup; no learning curves, no per-resource speed factors.
 - A plan cannot yet be generated from an MBOM automatically (operations are added by hand; coverage shows what is left).
 
-Parity: FR-016 is Done, FR-013 and FR-014 are Done, FR-018 is Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
-`server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases) and
-the standard module contract `server/tests/mes-core-module.test.js`.
+Parity: FR-013, FR-014 and FR-016 are Done; FR-007 and FR-018 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
+`server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
+`server/tests/mes-core-work-orders.test.js` (work orders, 11 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

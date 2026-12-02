@@ -1,0 +1,294 @@
+// Work orders: what to make, how many, by when, from which process plan revision.
+//
+// A work order is created from a RELEASED process plan revision and freezes it (plan revisions are immutable, so the order keeps
+// the exact routing it was planned with even when the plan is later revised). One row per operation of the plan is created with
+// the order; scheduling records planned dates on those rows and production execution (a later phase) records progress on them.
+// Statuses managed here: DRAFT -> RELEASED (handed to the floor), and CANCELLED. A work order is a protected record owned by an
+// organization (docs/ACCESS_MANAGEMENT.md); its operations follow it.
+import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
+import { nowIso } from "../../db.js";
+import { writeAuditAsync } from "../audit.js";
+import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
+import { EVENT_CODES, MES_CORE_RESOURCES, OBJECT_TYPES, SOURCE_MODULE, WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "./constants.js";
+import { invalidWorkOrder, workOrderConflict, workOrderNotFound, workOrderState } from "./errors.js";
+import { publishMesEvent } from "./events.js";
+import { requirePlan } from "./plans.js";
+import * as v from "./validation.js";
+
+const RESOURCE = MES_CORE_RESOURCES.workOrders;
+const OBJECT_TYPE = OBJECT_TYPES.workOrder;
+const bad = (message, details) => invalidWorkOrder(message, details);
+const isId = (ref) => /^[0-9]+$/.test(String(ref).trim());
+const MAX_QUANTITY = 1_000_000_000;
+
+export function publicWorkOrder(row, extras = {}) {
+  return {
+    id: Number(row.id),
+    number: row.number,
+    name: row.name,
+    description: row.description,
+    reference: row.reference,
+    organization_id: row.organization_id == null ? null : Number(row.organization_id),
+    plan_id: Number(row.plan_id),
+    mbom_revision_id: row.mbom_revision_id == null ? null : Number(row.mbom_revision_id),
+    quantity: Number(row.quantity),
+    uom: row.uom,
+    priority: Number(row.priority),
+    due_date: row.due_date || null,
+    status: row.status,
+    cancel_reason: row.cancel_reason || null,
+    released_at: row.released_at || null,
+    released_by: row.released_by == null ? null : Number(row.released_by),
+    created_by: row.created_by == null ? null : Number(row.created_by),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    source_module: SOURCE_MODULE,
+    ...extras,
+  };
+}
+
+export const publicWorkOrderOperation = (row) => ({
+  id: Number(row.id),
+  work_order_id: Number(row.work_order_id),
+  plan_operation_id: Number(row.plan_operation_id),
+  sequence: Number(row.sequence),
+  code: row.code,
+  name: row.name,
+  node_id: row.node_id == null ? null : Number(row.node_id),
+  planned_minutes: Number(row.planned_minutes),
+  status: row.status,
+  planned_start: row.planned_start || null,
+  planned_end: row.planned_end || null,
+});
+
+export async function getWorkOrderRow(db, tenantId, ref) {
+  const key = String(ref ?? "").trim();
+  if (!key) return null;
+  return isId(key)
+    ? queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
+    : queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE number = ? AND tenant_id = ?", [key.toUpperCase(), Number(tenantId)]);
+}
+
+export async function requireWorkOrder(db, tenantId, ref, { action = "read" } = {}) {
+  const row = await getWorkOrderRow(db, tenantId, ref);
+  if (!row) throw workOrderNotFound(ref);
+  await guardRecord(db, { tenantId, resource: RESOURCE, action, objectType: OBJECT_TYPE, row });
+  return row;
+}
+
+const plannedMinutes = (op, quantity) => Number(op.setup_minutes) + Number(op.run_minutes_per_unit) * Number(quantity);
+
+function quantityOf(value, fail = bad) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_QUANTITY) throw fail(`quantity must be a number above 0 and at most ${MAX_QUANTITY}`);
+  return n;
+}
+
+function priorityOf(value, fail = bad) {
+  const n = Number(value ?? WORK_ORDER_PRIORITIES.default);
+  if (!Number.isInteger(n) || n < WORK_ORDER_PRIORITIES.min || n > WORK_ORDER_PRIORITIES.max) {
+    throw fail(`priority must be a whole number from ${WORK_ORDER_PRIORITIES.min} (most urgent) to ${WORK_ORDER_PRIORITIES.max}`);
+  }
+  return n;
+}
+
+export async function listWorkOrders(db, { tenantId, status, q, planId, priority, dueBefore, dueAfter, page, pageSize } = {}) {
+  const clauses = ["tenant_id = ?"];
+  const params = [Number(tenantId)];
+  if (status) {
+    clauses.push("status = ?");
+    params.push(v.oneOf(status, WORK_ORDER_STATUSES, { label: "status", fail: bad }));
+  }
+  if (planId) {
+    clauses.push("plan_id = ?");
+    params.push(Number(planId));
+  }
+  if (priority) {
+    clauses.push("priority = ?");
+    params.push(priorityOf(priority));
+  }
+  if (dueBefore) {
+    clauses.push("due_date <> '' AND due_date <= ?");
+    params.push(v.dateText(dueBefore, { label: "due_before", fail: bad }));
+  }
+  if (dueAfter) {
+    clauses.push("due_date <> '' AND due_date >= ?");
+    params.push(v.dateText(dueAfter, { label: "due_after", fail: bad }));
+  }
+  if (q) {
+    clauses.push("(number ILIKE ? OR name ILIKE ? OR reference ILIKE ?)");
+    const like = `%${String(q).trim()}%`;
+    params.push(like, like, like);
+  }
+  const access = await listFilter(db, { tenantId, resource: RESOURCE, objectType: OBJECT_TYPE });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
+  const where = `WHERE ${clauses.join(" AND ")}`;
+  const { limit, offset } = v.pageOf({ page, pageSize });
+  const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM mes_work_orders ${where}`, params))?.c || 0);
+  // Earliest due date first (orders without one last), then the most urgent, then by number.
+  const rows = await queryAllAsync(db, `SELECT * FROM mes_work_orders ${where} ORDER BY (due_date = ''), due_date, priority, number LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  return { items: rows.map((r) => publicWorkOrder(r)), total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE };
+}
+
+async function assertOrganizationInTenant(db, tenantId, organizationId) {
+  if (organizationId == null) return;
+  const org = await queryOneAsync(db, "SELECT id FROM organizations WHERE id = ? AND (id = ? OR tenant_id = ?)", [Number(organizationId), Number(tenantId), Number(tenantId)]);
+  if (!org) throw bad("organization_id is not an organization of this customer");
+}
+
+export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  if (body.plan === undefined || body.plan === null || body.plan === "") throw bad("plan is required (id, code, or CODE@revision)");
+  const plan = await requirePlan(db, tenant, body.plan);
+  if (plan.status !== "RELEASED") throw bad(`A work order is made from a released process plan (this revision is ${plan.status.toLowerCase()})`, { plan_status: plan.status });
+  const quantity = quantityOf(body.quantity);
+  const uom = v.text(body.uom ?? "EA", { max: 20, label: "uom", required: true, fail: bad }).toUpperCase();
+  const priority = priorityOf(body.priority);
+  const dueDate = v.dateText(body.due_date, { label: "due_date", fail: bad });
+  const name = v.text(body.name ?? plan.name, { max: 200, label: "name", fail: bad });
+  const description = v.text(body.description, { max: 2000, label: "description", fail: bad });
+  const reference = v.text(body.reference, { max: 200, label: "reference", fail: bad });
+  const owner = body.organization_id != null && body.organization_id !== "" ? Number(body.organization_id) : plan.organization_id != null ? Number(plan.organization_id) : defaultOwnerOrg(null);
+  await assertOrganizationInTenant(db, tenant, owner);
+  await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: owner });
+  const givenNumber = body.number !== undefined && body.number !== null && body.number !== "" ? v.code(body.number, { label: "number", fail: bad }) : null;
+  if (givenNumber && (await queryOneAsync(db, "SELECT id FROM mes_work_orders WHERE tenant_id = ? AND number = ?", [tenant, givenNumber]))) {
+    throw workOrderConflict(`A work order ${givenNumber} already exists`, { number: givenNumber });
+  }
+  const planOps = await queryAllAsync(db, "SELECT * FROM mes_operations WHERE plan_id = ? ORDER BY sequence", [plan.id]);
+  if (!planOps.length) throw bad("The plan has no operations");
+
+  const ts = nowIso();
+  let id = null;
+  // The running number is the highest so far plus one; two orders created at once can pick the same one, so a lost race retries.
+  for (let attempt = 0; attempt < 6 && id == null; attempt += 1) {
+    try {
+      id = await transactionAsync(db, async () => {
+        const max = await queryOneAsync(db, "SELECT COALESCE(MAX(seq), 0) AS m FROM mes_work_orders WHERE tenant_id = ?", [tenant]);
+        const seq = Number(max.m) + 1;
+        const number = givenNumber || `WO-${String(seq).padStart(6, "0")}`;
+        const created = await runAsync(
+          db,
+          `INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, name, description, reference, plan_id, mbom_revision_id, quantity, uom, priority, due_date, status, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+          [tenant, owner, seq, number, name, description, reference, plan.id, plan.mbom_revision_id, quantity, uom, priority, dueDate, actor?.id ?? null, ts, ts]
+        );
+        const woId = Number(created.lastInsertId);
+        for (const op of planOps) {
+          await runAsync(
+            db,
+            `INSERT INTO mes_work_order_operations (tenant_id, work_order_id, plan_operation_id, sequence, code, name, node_id, planned_minutes, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+            [tenant, woId, op.id, op.sequence, op.code, op.name, op.node_id, plannedMinutes(op, quantity), ts, ts]
+          );
+        }
+        return woId;
+      });
+    } catch (error) {
+      if (!v.isUniqueViolation(error)) throw error;
+      if (givenNumber) throw workOrderConflict(`A work order ${givenNumber} already exists`, { number: givenNumber });
+    }
+  }
+  if (id == null) throw workOrderConflict("Could not allocate a work order number; try again");
+  const row = await queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ?", [id]);
+  await writeAuditAsync(db, { actor, action: "mes.work_order.create", resourceType: OBJECT_TYPE, resourceId: id, ip, details: { number: row.number, plan: plan.code, plan_revision: Number(plan.revision), quantity, organization_id: owner } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_CREATED, objectType: OBJECT_TYPE, objectId: id, tenantId: tenant, organizationId: owner, payload: { number: row.number, plan: plan.code, plan_revision: Number(plan.revision), quantity } }, actor);
+  return publicWorkOrder(row, { plan: { id: Number(plan.id), code: plan.code, revision: Number(plan.revision), status: plan.status } });
+}
+
+export async function getWorkOrder(db, tenantId, ref) {
+  const row = await requireWorkOrder(db, tenantId, ref);
+  const plan = await queryOneAsync(db, "SELECT id, code, revision, status, name FROM mes_process_plans WHERE id = ?", [row.plan_id]);
+  const ops = await queryAllAsync(db, "SELECT * FROM mes_work_order_operations WHERE work_order_id = ? ORDER BY sequence", [row.id]);
+  return publicWorkOrder(row, {
+    plan: { id: Number(plan.id), code: plan.code, revision: Number(plan.revision), status: plan.status, name: plan.name },
+    operations: ops.map(publicWorkOrderOperation),
+    totals: { operations: ops.length, planned_minutes: ops.reduce((sum, o) => sum + Number(o.planned_minutes), 0) },
+  });
+}
+
+export async function updateWorkOrder(db, tenantId, ref, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireWorkOrder(db, tenant, ref, { action: "update" });
+  if (!["DRAFT", "RELEASED"].includes(row.status)) throw workOrderState(`A ${row.status.toLowerCase().replace("_", " ")} work order cannot be changed`, { status: row.status });
+  const draft = row.status === "DRAFT";
+  for (const field of ["plan", "plan_id", "number", "uom", "quantity", "name"]) {
+    if (!draft && body[field] !== undefined) throw workOrderState(`${field} can only be changed while the work order is a draft`, { status: row.status, field });
+  }
+  if (body.plan !== undefined || body.plan_id !== undefined || (body.number !== undefined && String(body.number).trim().toUpperCase() !== row.number)) {
+    throw bad("The plan revision and the number of a work order cannot be changed; create a new work order");
+  }
+  const quantity = body.quantity !== undefined ? quantityOf(body.quantity) : Number(row.quantity);
+  const next = {
+    name: v.text(body.name ?? row.name, { max: 200, label: "name", fail: bad }),
+    description: v.text(body.description ?? row.description, { max: 2000, label: "description", fail: bad }),
+    reference: v.text(body.reference ?? row.reference, { max: 200, label: "reference", fail: bad }),
+    uom: v.text(body.uom ?? row.uom, { max: 20, label: "uom", required: true, fail: bad }).toUpperCase(),
+    priority: body.priority !== undefined ? priorityOf(body.priority) : Number(row.priority),
+    due_date: body.due_date !== undefined ? v.dateText(body.due_date, { label: "due_date", fail: bad }) : row.due_date,
+  };
+  const before = publicWorkOrder(row);
+  const ts = nowIso();
+  await transactionAsync(db, async () => {
+    await runAsync(
+      db,
+      "UPDATE mes_work_orders SET name = ?, description = ?, reference = ?, uom = ?, quantity = ?, priority = ?, due_date = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+      [next.name, next.description, next.reference, next.uom, quantity, next.priority, next.due_date, ts, row.id, tenant]
+    );
+    if (quantity !== Number(row.quantity)) {
+      await runAsync(
+        db,
+        `UPDATE mes_work_order_operations w SET planned_minutes = o.setup_minutes + o.run_minutes_per_unit * ?, updated_at = ?
+         FROM mes_operations o WHERE o.id = w.plan_operation_id AND w.work_order_id = ?`,
+        [quantity, ts, row.id]
+      );
+    }
+  });
+  const updated = await queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ?", [row.id]);
+  const after = publicWorkOrder(updated);
+  await writeAuditAsync(db, { actor, action: "mes.work_order.update", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { number: row.number, before, after } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_UPDATED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number } }, actor);
+  return after;
+}
+
+/** DRAFT -> RELEASED. The frozen plan revision must not have been made obsolete in the meantime (a superseded one is fine). */
+export async function releaseWorkOrder(db, tenantId, ref, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireWorkOrder(db, tenant, ref, { action: "update" });
+  if (row.status !== "DRAFT") throw workOrderState(`Only a draft work order can be released (this one is ${row.status.toLowerCase().replace("_", " ")})`, { status: row.status });
+  const plan = await queryOneAsync(db, "SELECT code, revision, status FROM mes_process_plans WHERE id = ?", [row.plan_id]);
+  if (plan.status === "OBSOLETE" || plan.status === "DRAFT") throw bad(`The process plan revision is ${plan.status.toLowerCase()}; the work order cannot be released`, { plan_status: plan.status });
+  const ts = nowIso();
+  await runAsync(db, "UPDATE mes_work_orders SET status = 'RELEASED', released_at = ?, released_by = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", [ts, actor?.id ?? null, ts, row.id, tenant]);
+  const updated = await queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ?", [row.id]);
+  await writeAuditAsync(db, { actor, action: "mes.work_order.release", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { number: row.number, plan: plan.code, plan_revision: Number(plan.revision) } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_RELEASED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number } }, actor);
+  return publicWorkOrder(updated);
+}
+
+export async function cancelWorkOrder(db, tenantId, ref, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireWorkOrder(db, tenant, ref, { action: "update" });
+  if (!["DRAFT", "RELEASED"].includes(row.status)) throw workOrderState(`A ${row.status.toLowerCase().replace("_", " ")} work order cannot be cancelled`, { status: row.status });
+  const reason = v.text(body.reason, { max: 500, label: "reason", required: true, fail: bad });
+  if (reason.length < 3) throw bad("reason is required");
+  const ts = nowIso();
+  await runAsync(db, "UPDATE mes_work_orders SET status = 'CANCELLED', cancel_reason = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", [reason, ts, row.id, tenant]);
+  const updated = await queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ?", [row.id]);
+  await writeAuditAsync(db, { actor, action: "mes.work_order.cancel", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { number: row.number, from: row.status, reason } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_CANCELLED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, reason } }, actor);
+  return publicWorkOrder(updated);
+}
+
+export async function deleteWorkOrder(db, tenantId, ref, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireWorkOrder(db, tenant, ref, { action: "delete" });
+  if (row.status !== "DRAFT") throw workOrderState("Only a draft work order can be deleted; cancel a released one", { status: row.status });
+  await runAsync(db, "DELETE FROM mes_work_orders WHERE id = ? AND tenant_id = ?", [row.id, tenant]);
+  await writeAuditAsync(db, { actor, action: "mes.work_order.delete", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { number: row.number } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_DELETED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number } }, actor);
+  return { deleted: true, id: Number(row.id) };
+}

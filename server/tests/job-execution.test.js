@@ -372,7 +372,10 @@ describe("job scheduling & execution engine", () => {
         { code: "ENGINE_SWEEP", job_type_code: "ENGINE_SUCCESS", schedule_type: "interval", interval_seconds: 3600 },
         admin
       );
-      run(db, "UPDATE job_schedules SET next_run_at = to_char((now() at time zone 'utc') + interval '-2 minutes','YYYY-MM-DD HH24:MI:SS') WHERE id = ?", [schedule.id]);
+      // One fixed due time for both sweeps: an occurrence is identified by its due time, so computing "now - 2 minutes" twice
+      // would be two different occurrences whenever a second boundary falls between the two statements (a flaky test).
+      const due = queryOne(db, "SELECT to_char((now() at time zone 'utc') + interval '-2 minutes','YYYY-MM-DD HH24:MI:SS') AS due").due;
+      run(db, "UPDATE job_schedules SET next_run_at = ? WHERE id = ?", [due, schedule.id]);
       const first = e.sweepSchedules(db);
       assert.equal(first.locked, true);
       assert.equal(first.due, 1);
@@ -389,7 +392,7 @@ describe("job scheduling & execution engine", () => {
       assert.equal(runs[0].status, "enqueued");
 
       // Re-running the same occurrence must not duplicate work.
-      run(db, "UPDATE job_schedules SET next_run_at = to_char((now() at time zone 'utc') + interval '-2 minutes','YYYY-MM-DD HH24:MI:SS') WHERE id = ?", [schedule.id]);
+      run(db, "UPDATE job_schedules SET next_run_at = ? WHERE id = ?", [due, schedule.id]);
       const second = e.sweepSchedules(db);
       assert.equal(second.enqueued, 0);
       assert.equal(queryAll(db, "SELECT * FROM jobs WHERE schedule_id = ?", [schedule.id]).length, 1);
