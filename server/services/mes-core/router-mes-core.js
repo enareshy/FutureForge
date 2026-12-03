@@ -26,6 +26,7 @@
 //   POST   /work-orders                      create from a released plan revision (plan, quantity, due_date, priority ...)
 //   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
+//   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance)
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
 //   GET/POST /factory/nodes/:ref/shifts      shift calendar of a node (weekdays, start_time, end_time, break_minutes); PATCH/DELETE .../shifts/:shift
@@ -65,6 +66,7 @@ import * as Signoff from "./signoff.js";
 import * as Scheduling from "./scheduling.js";
 import * as Wip from "./wip.js";
 import * as Analytics from "./analytics.js";
+import * as Service from "./service.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -302,6 +304,19 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/lots/:ref/label", ...lots("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "lot", req.params.ref))));
   router.get("/serials/:ref/label", ...serials("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "serial", req.params.ref))));
   router.post("/scan", ...stock("read"), wrap(async (req, res) => res.json(await StockIdentity.scan(...A(req), req.body || {}, req.actor, req.ip))));
+
+  // ── Service and maintenance (FR-037) ─────────────────────────────────────────
+  const service = (action) => [authAsync, scoped(R.service, OBJECT_TYPES.serviceRequest, action)];
+  router.get("/service/requests", ...service("read"), wrap(async (req, res) => res.json(await Service.listRequests(...A(req), { status: req.query.status, serial: req.query.serial, q: req.query.q, assigned: req.query.assigned, ...page(req) }, req.actor))));
+  router.post("/service/requests", ...service("create"), wrap(async (req, res) => res.status(201).json(await Service.createRequest(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/service/requests/:ref", ...service("read"), wrap(async (req, res) => res.json(await Service.getRequest(...A(req), req.params.ref))));
+  router.post("/service/requests/:ref/plan", ...service("update"), wrap(async (req, res) => res.json(await Service.planRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/service/requests/:ref/start", ...service("update"), wrap(async (req, res) => res.json(await Service.startService(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/service/requests/:ref/actions", ...service("update"), wrap(async (req, res) => res.status(201).json(await Service.recordAction(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/service/requests/:ref/complete", ...service("update"), wrap(async (req, res) => res.json(await Service.completeRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/service/requests/:ref/cancel", ...service("update"), wrap(async (req, res) => res.json(await Service.cancelRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/service/report", ...service("read"), wrap(async (req, res) => res.json(await Service.serviceReport(...A(req), { from: req.query.from, to: req.query.to }))));
+  router.get("/serials/:ref/as-maintained", ...serials("read"), wrap(async (req, res) => res.json(await Service.asMaintained(...A(req), req.params.ref, { item: req.query.item }))));
 
   // ── Quality: activity kinds, characteristics, measurements, inspection reports ─
   const kinds = (action) => [authAsync, scoped(R.plans, undefined, action)];

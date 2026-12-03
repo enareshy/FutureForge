@@ -185,6 +185,32 @@ const TYPES = {
       attributes: { serial_number: row.serial_number, item_number: row.item_number, status: row.status, organization_id: row.organization_id ?? null, work_order: row.wo_number || null },
     }),
   },
+  mes_service_request: {
+    table: "mes_service_requests",
+    select: `SELECT q.*, s.serial_number, i.item_number, w.number AS wo_number FROM mes_service_requests q JOIN mes_serials s ON s.id = q.serial_id
+             JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_work_orders w ON w.id = s.work_order_id WHERE q.id = ?`,
+    resource: MES_CORE_RESOURCES.service,
+    registration: {
+      title_attribute: "title",
+      subtitle_attribute: "number",
+      summary_attribute: "customer_ref",
+      body_attributes: ["number", "title", "description", "customer_ref", "serial_number", "item_number", "status"],
+      facet_attributes: ["status", "priority"],
+      filter_attributes: ["status", "priority", "organization_id", "item_number"],
+      display_order: 157,
+    },
+    document: (row) => ({
+      code: row.number,
+      title: row.title,
+      subtitle: `${row.item_number} ${row.serial_number}`,
+      summary: row.customer_ref || "",
+      searchableText: text([row.number, row.title, row.description, row.customer_ref, row.serial_number, row.item_number, row.wo_number, row.status]),
+      status: row.status,
+      ownerId: row.requested_by ?? null,
+      tags: [row.status, `P${row.priority}`],
+      attributes: { number: row.number, status: row.status, priority: Number(row.priority), organization_id: row.organization_id ?? null, item_number: row.item_number, serial_number: row.serial_number },
+    }),
+  },
   mes_operation_execution: {
     table: "mes_operation_executions",
     select: `SELECT e.*, w.number AS wo_number, o.code AS op_code, o.name AS op_name, u.display_name AS operator_name FROM mes_operation_executions e

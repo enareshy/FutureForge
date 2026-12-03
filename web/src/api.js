@@ -400,6 +400,13 @@ export const mes = {
   createResource: (body) => api(`${MES}/resources`, { method: "POST", body }),
   updateResource: (id, body) => api(`${MES}/resources/${seg(id)}`, { method: "PATCH", body }),
   availability: (ref, qs) => api(`${MES}/resources/${seg(ref)}/availability${qs || ""}`),
+  // Service and maintenance: requests on units in the field, the work done, and a unit's as-maintained record.
+  serviceRequests: (qs) => api(`${MES}/service/requests${qs || ""}`),
+  serviceRequest: (ref) => api(`${MES}/service/requests/${seg(ref)}`),
+  createServiceRequest: (body) => api(`${MES}/service/requests`, { method: "POST", body }),
+  serviceStep: (ref, step, body = {}) => api(`${MES}/service/requests/${seg(ref)}/${step}`, { method: "POST", body }),
+  serviceReport: (qs) => api(`${MES}/service/report${qs || ""}`),
+  asMaintained: (ref, item) => api(`${MES}/serials/${seg(ref)}/as-maintained${item ? `?item=${seg(item)}` : ""}`),
   // Analytics: yield, downtime and OEE of ended executions.
   analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
   // Stock: where material is, the ledger, requests and returns.

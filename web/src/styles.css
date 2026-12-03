@@ -1297,3 +1297,11 @@ nav[aria-label="Factory tree"] > .fy-tree { padding-left: 0; }
 .fy-legend { list-style: none; padding: 0; margin: 10px 0 0; columns: 2; font-size: 0.9rem; }
 .fy-edit { display: grid; gap: 12px; }
 @media (max-width: 800px) { .fy-cols { grid-template-columns: 1fr; } }
+
+/* Service */
+.sv-detail { border: 1px solid var(--line); border-radius: 14px; background: var(--bg-panel); padding: 14px 16px; margin-top: 16px; display: grid; gap: 10px; }
+.sv-part { border: 1px solid var(--line); border-radius: 10px; display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 10px; }
+.sv-report { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 0 0 14px; }
+.sv-report div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.sv-report dt { color: var(--muted); font-size: 0.85rem; }
+.sv-report dd { margin: 2px 0 0; font-size: 1.3rem; font-weight: 600; }
