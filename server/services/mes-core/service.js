@@ -382,7 +382,7 @@ export async function asMaintained(db, tenantId, ref, { item } = {}) {
 
 /** Service performance for a period (requests created in it): by status, how long they wait and take, work minutes, and parts replaced most. */
 export async function serviceReport(db, tenantId, { from, to } = {}) {
-  const end = to ? parseInstantText(to, "to") : new Date();
+  const end = to ? parseInstantText(to, "to") : new Date(Date.now() + 2000); // timestamps are in whole seconds: "now" must include what happened in this second
   const start = from ? parseInstantText(from, "from") : new Date(end.getTime() - 90 * 86_400_000);
   if (start >= end) throw bad("from must be before to");
   if (end - start > 366 * 86_400_000) throw bad("The period is at most 366 days");
