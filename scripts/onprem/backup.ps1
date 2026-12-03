@@ -10,6 +10,9 @@
   -Drill              takes a backup, restores the database dump into a scratch database (helix_drill) in the same server, compares the row count
                       of every table with the live one, checks the files were copied whole, drops the scratch database, and writes drill-evidence.json
                       next to the backup: what was done, when, by whom, how long it took, and whether it passed. Exit code 0 only when it passed.
+  -Keep <n>           with -Backup or -Drill: afterwards delete the oldest ff-* backup folders under -Out so that n remain (never touches anything else; 0 = keep all)
+  -Schedule <HH:mm>   registers a daily Windows scheduled task "FutureForge backup" that runs -Backup -Keep 14 at that time (add -Keep to change it) as the current user;
+                      -Unschedule removes it. The folder, retention and time are shown by: schtasks /Query /TN "FutureForge backup" /V /FO LIST
   -Verify <folder>    checks a backup folder against its manifest (every file present, every hash equal) without touching the install.
 
   The secrets (deploy\compose\secrets) are NOT part of the backup: keep them somewhere else. Without the database password the dump is
@@ -26,7 +29,10 @@ param(
   [switch] $Backup,
   [switch] $Drill,
   [string] $Verify = "",
-  [string] $ComposeFile = ""
+  [string] $ComposeFile = "",
+  [int] $Keep = 0,
+  [string] $Schedule = "",
+  [switch] $Unschedule
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -45,6 +51,30 @@ function Counts([string] $database) {
   $map = [ordered]@{}
   foreach ($l in $lines) { if ($l -match "^(.+?)=(\d+)$") { $map[$Matches[1]] = [int64]$Matches[2] } }
   return $map
+}
+
+# ── Scheduled task ───────────────────────────────────────────────────────────
+$taskName = "FutureForge backup"
+if ($Unschedule) {
+  schtasks /Delete /TN $taskName /F | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "could not remove the scheduled task (is it registered?)" }
+  Write-Host "Removed the scheduled task '$taskName'."; exit 0
+}
+if ($Schedule) {
+  if ($Schedule -notmatch "^\d{2}:\d{2}$") { throw "-Schedule takes a time like 02:00" }
+  $retain = if ($Keep -gt 0) { $Keep } else { 14 }
+  $outAbs = (New-Item -ItemType Directory -Force $Out).FullName
+  $self = $MyInvocation.MyCommand.Path
+  $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $self + '" -Backup -Keep ' + $retain + ' -Out "' + $outAbs + '" -ComposeFile "' + $ComposeFile + '"'
+  schtasks /Create /TN $taskName /SC DAILY /ST $Schedule /TR $cmd /F | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "could not register the scheduled task" }
+  Write-Host "Registered '$taskName': daily at $Schedule, keeping the newest $retain backups in $outAbs."; exit 0
+}
+
+function Prune-Backups {
+  if ($Keep -le 0) { return }
+  $old = Get-ChildItem (Resolve-Path $Out).Path -Directory | Where-Object { $_.Name -match "^ff-\d{8}-\d{6}$" } | Sort-Object Name -Descending | Select-Object -Skip $Keep
+  foreach ($d in $old) { Remove-Item -Recurse -Force -LiteralPath $d.FullName; Write-Host "Removed old backup $($d.Name)" }
 }
 
 # ── Verify a backup folder ───────────────────────────────────────────────────
@@ -97,7 +127,7 @@ $manifest | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 (Join-Path $des
 $dump = Get-Item (Join-Path $dest "helix.dump")
 Write-Host ("Backup done: database {0:N1} MB, {1} tables, {2} files." -f ($dump.Length / 1MB), $liveCounts.Count, @($entries | Where-Object { $_.path -like "files/*" }).Count)
 
-if (-not $Drill) { Write-Host "Check it any time with: backup.ps1 -Verify `"$dest`""; exit 0 }
+if (-not $Drill) { Prune-Backups; Write-Host "Check it any time with: backup.ps1 -Verify `"$dest`""; exit 0 }
 
 # ── Restore drill ────────────────────────────────────────────────────────────
 Write-Host "Restore drill: restoring into a scratch database (helix_drill) ..."
@@ -109,7 +139,11 @@ try {
   Compose exec -T db psql -U helix_app -d postgres -c "CREATE DATABASE helix_drill" | Out-Null
   Compose cp (Join-Path $dest "helix.dump") db:/tmp/drill.dump
   $t = Get-Date
+  # TimescaleDB asks for these two calls around a restore (they stop its background jobs and rebuild its catalog links); with no hypertables they do nothing.
+  $hasTimescale = (Compose exec -T db psql -U helix_app -d helix_drill -At -c "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'") -contains "1"
+  if ($hasTimescale) { Compose exec -T db psql -U helix_app -d helix_drill -q -c "SELECT timescaledb_pre_restore()" | Out-Null }
   Compose exec -T db pg_restore -U helix_app -d helix_drill --no-owner --exit-on-error /tmp/drill.dump
+  if ($hasTimescale) { Compose exec -T db psql -U helix_app -d helix_drill -q -c "SELECT timescaledb_post_restore()" | Out-Null }
   $restoreSeconds = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
   $restored = Counts "helix_drill"
 } catch {
@@ -140,7 +174,7 @@ $evidence = [ordered]@{
   dump_sha256 = (Sha256 (Join-Path $dest "helix.dump")); differences = $differences; failures = $failures
 }
 $evidence | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 (Join-Path $dest "drill-evidence.json")
-if ($passed) { Write-Host ("Drill PASSED: {0} tables and {1} rows restored in {2}s. Evidence: {3}" -f $restored.Count, $evidence.rows_backed_up, $restoreSeconds, (Join-Path $dest "drill-evidence.json")); exit 0 }
+if ($passed) { Prune-Backups; Write-Host ("Drill PASSED: {0} tables and {1} rows restored in {2}s. Evidence: {3}" -f $restored.Count, $evidence.rows_backed_up, $restoreSeconds, (Join-Path $dest "drill-evidence.json")); exit 0 }
 $failures | ForEach-Object { Write-Host "FAILED: $_" }
 $differences | ForEach-Object { Write-Host ("  {0}: backup {1}, restored {2}" -f $_.table, $_.backup, $_.restored) }
 Write-Host "Drill FAILED. Evidence: $(Join-Path $dest 'drill-evidence.json')"
