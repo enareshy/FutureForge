@@ -97,3 +97,26 @@ export function documentBody(form) {
   if (!document) return { errors: ["Give the item number of the document."] };
   return { body: { document, kind: form.kind || "OTHER", ...(String(form.note || "").trim() ? { note: form.note.trim() } : {}) } };
 }
+
+/** A new work order as typed: a released plan, a quantity, and optional header fields. */
+export function buildWorkOrderBody(form) {
+  const errors = [];
+  if (!String(form.plan || "").trim()) errors.push("Choose the process plan to make it from.");
+  const quantity = Number(form.quantity);
+  if (!(quantity > 0)) errors.push("Quantity must be above 0.");
+  const priority = form.priority === "" || form.priority === undefined ? undefined : Number(form.priority);
+  if (priority !== undefined && !(Number.isInteger(priority) && priority >= 1 && priority <= 5)) errors.push("Priority is from 1 (most urgent) to 5.");
+  const start = String(form.start_date || "").trim();
+  const end = String(form.end_date || "").trim();
+  if (start && end && end < start) errors.push("The end date must not precede the start date.");
+  if (errors.length) return { errors };
+  const body = { plan: form.plan.trim(), quantity };
+  for (const key of ["name", "customer", "reference", "due_date", "start_date", "end_date"]) if (String(form[key] || "").trim()) body[key] = form[key].trim();
+  if (priority !== undefined) body.priority = priority;
+  return { body };
+}
+
+/** What can be done to a work order in this status. */
+export function orderActions(status) {
+  return { release: status === "DRAFT", cancel: status === "DRAFT" || status === "RELEASED" };
+}

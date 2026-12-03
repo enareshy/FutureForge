@@ -1311,3 +1311,7 @@ nav[aria-label="Factory tree"] > .fy-tree { padding-left: 0; }
 .sf-steps li { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .sf-steps li.done { opacity: 0.75; }
 .sf-steps p { margin: 0 0 6px; }
+
+/* Plans */
+.pl-op { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0; display: grid; gap: 6px; }
+.pl-op h5 { margin: 8px 0 2px; }

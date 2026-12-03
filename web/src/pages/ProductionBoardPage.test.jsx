@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
+  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), createWorkOrder: vi.fn(), workOrderStep: vi.fn(), plans: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -146,6 +146,58 @@ describe("ProductionBoardPage: header and documents", () => {
     await waitFor(() => expect(mes.addWorkOrderDocument).toHaveBeenCalledWith("WO-000001", { document: "DWG-200", kind: "DRAWING" }));
     await user.click(within(list).getByRole("button", { name: "Remove DWG-100" }));
     await waitFor(() => expect(mes.removeWorkOrderDocument).toHaveBeenCalledWith("WO-000001", 3));
+  });
+});
+
+describe("ProductionBoardPage: making and releasing work orders", () => {
+  it("checks a new work order, creates it as a draft from a released plan, and opens it", async () => {
+    board([order()]);
+    mes.plans.mockResolvedValue({ items: [{ id: 1, code: "PP-1", revision: 2, name: "Pump" }] });
+    mes.createWorkOrder.mockResolvedValue({ number: "WO-000009" });
+    mes.wip.mockResolvedValue({ items: [], total: 0, summary: {} });
+    mes.workOrder.mockResolvedValue({ number: "WO-000009", name: "Pump", quantity: 5, uom: "EA", status: "DRAFT", operations: [], plan: { code: "PP-1", revision: 2 } });
+    const user = userEvent.setup();
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("tab", { name: "New work order" }));
+    const form = await screen.findByRole("region", { name: "New work order" });
+    await user.click(within(form).getByRole("button", { name: "Create work order" }));
+    expect(await within(form).findByText("Choose the process plan to make it from.")).toBeInTheDocument();
+    expect(mes.createWorkOrder).not.toHaveBeenCalled();
+    await user.selectOptions(within(form).getByLabelText("Process plan"), "PP-1@2");
+    await user.type(within(form).getByLabelText("Quantity"), "5");
+    await user.type(within(form).getByLabelText("Customer"), "Acme");
+    await user.click(within(form).getByRole("button", { name: "Create work order" }));
+    await waitFor(() => expect(mes.createWorkOrder).toHaveBeenCalledWith({ plan: "PP-1@2", quantity: 5, customer: "Acme", priority: 3 }));
+    await waitFor(() => expect(mes.workOrder).toHaveBeenCalledWith("WO-000009"));
+    expect(await screen.findByRole("complementary", { name: "Work order WO-000009" })).toBeInTheDocument();
+  });
+
+  it("lists drafts, and a draft can be released or cancelled with a reason", async () => {
+    mes.wip.mockImplementation(async (qs) => (qs === "?status=DRAFT" ? { items: [{ id: 9, number: "WO-000009", name: "Pump", quantity: 5, uom: "EA", due_date: "2031-04-01" }], total: 1 } : { items: [], total: 0, summary: {} }));
+    mes.workOrder.mockResolvedValue({ number: "WO-000009", name: "Pump", quantity: 5, uom: "EA", status: "DRAFT", operations: [], plan: { code: "PP-1", revision: 2 } });
+    mes.workOrderStep.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("tab", { name: "Drafts" }));
+    await user.click(await screen.findByRole("button", { name: "WO-000009" }));
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    await user.click(within(actions).getByRole("button", { name: "Release to the floor" }));
+    await waitFor(() => expect(mes.workOrderStep).toHaveBeenCalledWith("WO-000009", "release", {}));
+    await user.click(within(actions).getByRole("button", { name: "Cancel work order" }));
+    expect(await within(actions).findByText("Say why it is cancelled.")).toBeInTheDocument();
+    await user.type(within(actions).getByLabelText("Reason for cancelling"), "Customer withdrew");
+    await user.click(within(actions).getByRole("button", { name: "Cancel work order" }));
+    await waitFor(() => expect(mes.workOrderStep).toHaveBeenLastCalledWith("WO-000009", "cancel", { reason: "Customer withdrew" }));
+  });
+
+  it("a started work order offers no release or cancel", async () => {
+    board([order()]);
+    mes.workOrder.mockResolvedValue({ number: "WO-000001", name: "Late shafts", quantity: 10, uom: "EA", status: "IN_PROGRESS", operations: [], plan: { code: "PP", revision: 1 } });
+    const user = userEvent.setup();
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("button", { name: "Open WO-000001" }));
+    await screen.findByRole("complementary", { name: "Work order WO-000001" });
+    expect(screen.queryByRole("region", { name: "Actions" })).toBeNull();
   });
 });
 
