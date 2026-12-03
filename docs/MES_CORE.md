@@ -514,6 +514,28 @@ filter by kind of resource. Colours show pending, running and completed.
 The dispatch list now includes the id of each booked resource (the chart needs it to move an operation keeping its resources). Not built: an automatic scheduler or
 finite-capacity suggestion, and a vertical drag to change resource (done in the editor).
 
+### Offline capture (AR-10)
+
+Shop floors lose their network, so the terminal keeps working. **On the device** (`web/src/shopfloor/offline.js`, `terminal.js`): while there is no network, what the operator does
+(Start, Pause, Resume, record material, record a measurement, End) is kept in a queue in the browser's storage, in order, each action with its own id and the time on the device
+clock; the page shows the operation as running (saved on this device), counts a saved reading as taken, and lists what is waiting. The last list of operations is kept too, so the
+terminal opens with work even when it starts without a network (and says so). While anything is waiting, a new action joins the queue rather than going straight out, so the server
+always sees the operator's actions in the order they happened. When the network returns (or on **Send now**, or every 30 seconds) the queue is sent as one batch. A saved End shows what
+was entered; the serial numbers, sign-off and non-conformance come once it is sent. What the server refused stays on the screen with its reason and a Dismiss button.
+
+**On the server** (`POST /terminal/batch`, `terminal.js`): the batch carries `operator_user_id`, `sent_at` (the device clock when it was sent) and the actions
+(`client_id`, `type`, `device_time`, `payload`). The server works out how far the device clock is from its own (`now - sent_at`) and **corrects every action's time by that
+difference**, so a terminal that is ten minutes slow still records the right times. Then:
+- the batch must be for the signed-in operator (a shared terminal cannot replay one person's work under another's name; otherwise 403), and the device clock may not be more than a week away;
+- actions are applied **in order** with the same rules as live ones (assignment, readiness, quantities, mandatory measurements, buyoff, serials); a later action names an execution
+  started in the same batch as `client:<client_id>`; within an execution the times never go backwards (one that would is moved to the previous time and flagged `adjusted`);
+- a time still in the future after correcting, or more than a week old, is refused, and so is a start that would begin before another execution of the operator ended;
+- each action is **claimed** in `mes_terminal_actions` before it is applied, so sending a batch again is harmless (every action is reported as a duplicate) and two sends that overlap
+  apply each action once: the second waits for the first. A refused action is reported with its reason and the actions that depend on it are refused too;
+- executions started this way have `time_source: DEVICE`.
+
+Not built: offline manual entry of times (needs the server), offline sign-off and non-conformance, and resolving a conflict automatically (a refused action is shown to the operator, who decides).
+
 ### Access
 
 Both record types are registered with the access layer (`mes_factory_node`, `mes_resource`; resources `iam.mes-core.factory` and
@@ -551,6 +573,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST /executions/:id/pause`, `POST .../resume`, `GET .../pauses` | pause and resume |
 | `GET /wip` | the production board: orders on the floor with progress, operation chips and who is working |
 | `GET /schedule/queue` | pending operations of released orders with no start yet, with what they need |
+| `POST /terminal/batch` | actions a terminal kept while offline, sent in order with the device clock corrected |
 | `POST /work-orders/:ref/operations/:op/executions/record` | enter an execution's times by hand |
 | `POST /intake/events`; `GET /resources/:ref/machine-events`, `/availability`, `/telemetry` | machine events and what they show |
 | `GET/POST /lots`, `GET/PATCH /lots/:ref`; `GET /serials`, `GET /serials/:ref`; `GET /work-orders/:ref/identities` | lots (received or produced) and serials; filters `item`, `status`, `source`, `expired`, `expiring_before`, `work_order`, `q` |
@@ -581,8 +604,8 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 - Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
-- Web pages so far: the operator's shop-floor terminal, the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. Offline capture is
-  still to build (it needs a server step as well).
+- Web pages: the operator's shop-floor terminal (with offline capture), the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. Analytics
+  and MES-aware AI answers are still to build.
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
   platform do not include MES yet), and operation instructions stay in the enterprise.
 - No classification link and no numbering scheme for resource codes (codes are entered).
@@ -601,5 +624,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12); offline capture has `server/tests/mes-core-offline.test.js` (6, including two overlapping sends), `web/src/shopfloor/offline.test.js` (15), `terminal.test.js` (11) and `web/src/pages/ShopFloorPage.offline.test.jsx` (8), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

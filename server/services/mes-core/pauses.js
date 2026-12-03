@@ -40,14 +40,14 @@ export async function listPauses(db, tenantId, executionId) {
   return { execution_id: Number(row.id), items, total: items.length, paused_minutes: Math.round(items.reduce((s, p) => s + p.minutes, 0) * 100) / 100, setup_minutes: Math.round(items.filter((p) => p.kind === "SETUP").reduce((s, p) => s + p.minutes, 0) * 100) / 100, source_module: SOURCE_MODULE };
 }
 
-export async function pause(db, tenantId, executionId, body = {}, actor = null, ip = null) {
+export async function pause(db, tenantId, executionId, body = {}, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An operator must be signed in to pause");
   const row = await requireOwnExecution(db, tenant, executionId, actor, "update");
   const kind = v.oneOf(String(body.kind ?? "OTHER").toUpperCase(), PAUSE_KINDS, { label: "kind", fail: bad });
   const reason = v.text(body.reason, { max: 300, label: "reason", fail: bad }) || DEFAULT_REASON[kind] || "";
   if (reason.length < 3) throw bad(`A ${kind.toLowerCase().replace("_", " ")} pause needs a reason`);
-  const startedStore = toStore(new Date(Math.max(Date.now(), fromStore(row.started_at).getTime() + SECOND)));
+  const startedStore = toStore(new Date(Math.max(internal.at ? internal.at.getTime() : Date.now(), fromStore(row.started_at).getTime() + SECOND)));
   try {
     await runAsync(db, "INSERT INTO mes_execution_pauses (tenant_id, organization_id, execution_id, kind, reason, started_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)", [tenant, row.organization_id, row.id, kind, reason, startedStore, actor.id]);
   } catch (error) {
@@ -59,13 +59,13 @@ export async function pause(db, tenantId, executionId, body = {}, actor = null, 
   return listPauses(db, tenant, row.id);
 }
 
-export async function resume(db, tenantId, executionId, actor = null, ip = null) {
+export async function resume(db, tenantId, executionId, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An operator must be signed in to resume");
   const row = await requireOwnExecution(db, tenant, executionId, actor, "update");
   const open = await queryOneAsync(db, "SELECT * FROM mes_execution_pauses WHERE execution_id = ? AND ended_at IS NULL", [row.id]);
   if (!open) throw executionState("The execution is not paused");
-  const endedStore = toStore(new Date(Math.max(Date.now(), fromStore(open.started_at).getTime() + SECOND))); // a pause lasts at least a second
+  const endedStore = toStore(new Date(Math.max(internal.at ? internal.at.getTime() : Date.now(), fromStore(open.started_at).getTime() + SECOND))); // a pause lasts at least a second
   await runAsync(db, "UPDATE mes_execution_pauses SET ended_at = ? WHERE id = ?", [endedStore, open.id]);
   await writeAuditAsync(db, { actor, action: "mes.execution.resume", resourceType: OBJECT_TYPES.execution, resourceId: row.id, ip, details: { kind: open.kind } });
   await publishMesEvent(db, { eventType: EVENT_CODES.EXECUTION_RESUMED, objectType: OBJECT_TYPES.execution, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { kind: open.kind } }, actor);

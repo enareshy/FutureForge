@@ -54,6 +54,7 @@ import * as Identities from "./identities.js";
 import * as Intake from "./intake.js";
 import * as Inventory from "./inventory.js";
 import * as StockIdentity from "./stock-identity.js";
+import * as Terminal from "./terminal.js";
 import * as Tracking from "./tracking.js";
 import * as Operations from "./operations.js";
 import * as Pauses from "./pauses.js";
@@ -341,6 +342,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
 
   // ── Production board ─────────────────────────────────────────────────────────
   router.get("/wip", ...workOrders("read"), wrap(async (req, res) => res.json(await Wip.wipBoard(...A(req), { status: req.query.status, q: req.query.q, overdue: req.query.overdue, ...page(req) }))));
+
+  // ── Offline capture: what a terminal did while it had no network ─────────────
+  router.post("/terminal/batch", ...exec("create"), wrap(async (req, res) => res.json(await Terminal.applyBatch(...A(req), req.body || {}, req.actor, req.ip))));
 
   return router;
 }

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { queuedEnd } from "./offline.js";
+import { useTerminal } from "./TerminalContext.js";
 import {
   PAUSE_KINDS,
   STATE_LABEL,
@@ -79,7 +81,7 @@ function EndFields({ form, set, item }) {
   );
 }
 
-function Material({ item, execution, run }) {
+function Material({ item, execution, run, terminal }) {
   const items = materialItems(item);
   const [form, setForm] = useState({ item: items[0] || "", kind: "lot", number: "", quantity: "" });
   const [done, setDone] = useState([]);
@@ -87,8 +89,9 @@ function Material({ item, execution, run }) {
     run(
       async () => {
         const body = { item: form.item, ...(form.kind === "lot" ? { lot_number: form.number, quantity: Number(form.quantity) } : { serial_number: form.number }) };
-        const res = await mes.consume(execution.id, body);
-        setDone((d) => [...d, `${res.item_number} ${res.lot_number ? `lot ${res.lot_number} × ${res.quantity}` : `serial ${res.serial_number}`}`]);
+        const res = await terminal.consume(execution.id, body);
+        const text = res.queued ? `${form.item} ${form.kind === "lot" ? `lot ${form.number} × ${form.quantity}` : `serial ${form.number}`} (saved on this device)` : `${res.item_number} ${res.lot_number ? `lot ${res.lot_number} × ${res.quantity}` : `serial ${res.serial_number}`}`;
+        setDone((d) => [...d, text]);
         setForm((f) => ({ ...f, number: "", quantity: "" }));
         return res;
       },
@@ -133,14 +136,14 @@ function Material({ item, execution, run }) {
   );
 }
 
-function Measurements({ item, execution, run }) {
+function Measurements({ item, execution, run, terminal }) {
   const [values, setValues] = useState({});
   const [last, setLast] = useState({});
   const record = (c) =>
     run(
       async () => {
-        const res = await mes.measure(execution.id, { characteristic: c.ref, actual: Number(values[c.ref]) });
-        setLast((l) => ({ ...l, [c.ref]: res }));
+        const res = await terminal.measure(execution.id, { characteristic: c.ref, actual: Number(values[c.ref]) });
+        setLast((l) => ({ ...l, [c.ref]: res.queued ? { conforming: judge(c, values[c.ref]) === "ok", queued: true } : res }));
         setValues((v) => ({ ...v, [c.ref]: "" }));
         return res;
       },
@@ -173,7 +176,7 @@ function Measurements({ item, execution, run }) {
                 </td>
                 <td>
                   {c.measured}
-                  {result ? <span className={result.conforming ? "sf-ok" : "sf-out"}> {result.conforming ? "in tolerance" : "OUT of tolerance"}</span> : null}
+                  {result ? <span className={result.conforming ? "sf-ok" : "sf-out"}> {result.conforming ? "in tolerance" : "OUT of tolerance"}{result.queued ? " (saved on this device)" : ""}</span> : null}
                 </td>
                 <td>
                   <input aria-label={`Reading for ${c.ref}`} inputMode="decimal" value={values[c.ref] ?? ""} onChange={(e) => setValues({ ...values, [c.ref]: e.target.value })} />
@@ -195,6 +198,7 @@ function Measurements({ item, execution, run }) {
 
 function Running({ item, onChanged, onEnded }) {
   const execution = item.open_execution;
+  const terminal = useTerminal();
   const feedback = useFeedback();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -213,7 +217,9 @@ function Running({ item, onChanged, onEnded }) {
     setError(null);
     try {
       const res = await fn();
-      if (success) feedback.success(success);
+      // An action kept on the device is not done yet: say so rather than that it worked.
+      if (res?.queued) feedback.info("Saved on this device. It will be sent when the network is back.");
+      else if (success) feedback.success(success);
       await onChanged();
       return res;
     } catch (e) {
@@ -228,8 +234,8 @@ function Running({ item, onChanged, onEnded }) {
     const built = buildEndBody(form, item);
     setProblems(built.errors || []);
     if (built.errors) return;
-    const res = await run(() => mes.end(execution.id, built.body));
-    if (res) onEnded({ ...res, item });
+    const res = await run(() => terminal.end(execution.id, built.body));
+    if (res) onEnded(res.queued ? queuedEnd(item, built.body) : { ...res, item });
   };
 
   const paused = stateOf(item) === "paused";
@@ -243,7 +249,7 @@ function Running({ item, onChanged, onEnded }) {
       </p>
       {paused ? (
         <div className="sf-actions">
-          <button type="button" className="btn" disabled={busy} onClick={() => run(() => mes.resume(execution.id), "Resumed.")}>
+          <button type="button" className="btn" disabled={busy} onClick={() => run(() => terminal.resume(execution.id), "Resumed.")}>
             Resume
           </button>
         </div>
@@ -265,15 +271,15 @@ function Running({ item, onChanged, onEnded }) {
               <input value={pause.reason} onChange={(e) => setPause({ ...pause, reason: e.target.value })} />
             </label>
           ) : null}
-          <button type="button" className="btn secondary" disabled={busy || (pauseNeedsReason(pause.kind) && pause.reason.trim().length < 3)} onClick={() => run(() => mes.pause(execution.id, pause), "Paused.")}>
+          <button type="button" className="btn secondary" disabled={busy || (pauseNeedsReason(pause.kind) && pause.reason.trim().length < 3)} onClick={() => run(() => terminal.pause(execution.id, pause), "Paused.")}>
             Pause
           </button>
         </div>
       )}
       {!paused ? (
         <>
-          <Material item={item} execution={execution} run={run} />
-          {item.characteristics.length ? <Measurements item={item} execution={execution} run={run} /> : null}
+          <Material item={item} execution={execution} run={run} terminal={terminal} />
+          {item.characteristics.length ? <Measurements item={item} execution={execution} run={run} terminal={terminal} /> : null}
           <section className="sf-section" aria-label="End the operation">
             <h4>End</h4>
             <EndFields form={form} set={set} item={item} />
@@ -371,6 +377,7 @@ function ManualEntry({ item, onChanged, onEnded }) {
 }
 
 export default function OperationPanel({ item, onChanged, onEnded }) {
+  const terminal = useTerminal();
   const feedback = useFeedback();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -382,8 +389,9 @@ export default function OperationPanel({ item, onChanged, onEnded }) {
     setBusy(true);
     setError(null);
     try {
-      await mes.start(item.work_order, item.operation, override.trim() ? { override_reason: override.trim() } : {});
-      feedback.success("Started.");
+      const res = await terminal.start(item.work_order, item.operation, override.trim() ? { override_reason: override.trim() } : {});
+      if (res?.queued) feedback.info("Saved on this device. It will be sent when the network is back.");
+      else feedback.success("Started.");
       await onChanged();
     } catch (e) {
       setError(e);

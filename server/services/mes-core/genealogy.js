@@ -16,6 +16,7 @@ import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } fro
 import { executionNotFound, executionNotReady, executionState, identityConflict, identityNotFound, invalidIdentity } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { findSerialByNumber } from "./identities.js";
+import { toStore } from "./time.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
 
@@ -58,7 +59,7 @@ export async function mayOverrideExpiry(db, actor, tenantId, ownerOrg) {
 }
 
 /** Record that an open execution used a lot (a quantity) or a serial. */
-export async function consume(db, tenantId, executionId, body = {}, actor = null, ip = null) {
+export async function consume(db, tenantId, executionId, body = {}, actor = null, ip = null, internal = {}) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("An operator must be signed in to record material");
   const exec = isId(executionId) ? await queryOneAsync(db, "SELECT * FROM mes_operation_executions WHERE id = ? AND tenant_id = ?", [Number(executionId), tenant]) : null;
@@ -108,7 +109,7 @@ export async function consume(db, tenantId, executionId, body = {}, actor = null
       const result = await runAsync(
         db,
         "INSERT INTO mes_consumptions (tenant_id, organization_id, execution_id, work_order_id, item_id, lot_id, quantity, uom, expiry_override_reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [tenant, wo.organization_id, exec.id, wo.id, itemRow.id, row.id, quantity, row.uom, override, actor.id, ts]
+        [tenant, wo.organization_id, exec.id, wo.id, itemRow.id, row.id, quantity, row.uom, override, actor.id, internal.at ? toStore(internal.at) : ts]
       );
       created = Number(result.lastInsertId);
     } else {
@@ -117,7 +118,7 @@ export async function consume(db, tenantId, executionId, body = {}, actor = null
       const result = await runAsync(
         db,
         "INSERT INTO mes_consumptions (tenant_id, organization_id, execution_id, work_order_id, item_id, serial_id, quantity, uom, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'EA', ?, ?)",
-        [tenant, wo.organization_id, exec.id, wo.id, itemRow.id, row.id, actor.id, ts]
+        [tenant, wo.organization_id, exec.id, wo.id, itemRow.id, row.id, actor.id, internal.at ? toStore(internal.at) : ts]
       );
       created = Number(result.lastInsertId);
     }
