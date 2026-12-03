@@ -97,6 +97,10 @@ export function applyQueue(items, queue) {
       s.measured = s.measured || {};
       s.measured[a.payload.characteristic] = (s.measured[a.payload.characteristic] || 0) + 1; // readings saved on the device count as taken
     }
+    if (a.type === "STEP") {
+      s.stepsDone = s.stepsDone || new Set();
+      s.stepsDone.add(Number(a.payload.step)); // a step ticked on the device counts as done
+    }
     if (a.type === "PAUSE") s.paused = true;
     else if (a.type === "RESUME") s.paused = false;
     else if (a.type === "END") s.ended = true;
@@ -112,7 +116,8 @@ export function applyQueue(items, queue) {
     if (s.ended) continue; // done on the device; it leaves the list
     const open = s.open ? { ...s.open, paused: s.paused, paused_minutes: 0, run_minutes: 0, machine_counts: null, offline: true } : { ...item.open_execution, paused: s.paused, offline: true };
     const characteristics = (item.characteristics || []).map((c) => (s.measured?.[c.ref] ? { ...c, measured: Number(c.measured) + s.measured[c.ref] } : c));
-    out.push({ ...item, characteristics, open_execution: open, ready: true, blockers: [] });
+    const steps = item.instructions?.steps?.length && s.stepsDone ? item.instructions.steps.map((st) => (s.stepsDone.has(Number(st.id)) ? { ...st, done: true, offline: true } : st)) : item.instructions?.steps;
+    out.push({ ...item, characteristics, ...(steps ? { instructions: { ...item.instructions, steps } } : {}), open_execution: open, ready: true, blockers: [] });
   }
   return out;
 }
@@ -123,12 +128,12 @@ export function queueSummary(queue) {
   return { waiting: queue.length - failed.length, failed: failed.length, total: queue.length };
 }
 
-const LABEL = { START: "Start", PAUSE: "Pause", RESUME: "Resume", CONSUME: "Material", MEASURE: "Measurement", END: "End" };
+const LABEL = { START: "Start", PAUSE: "Pause", RESUME: "Resume", CONSUME: "Material", MEASURE: "Measurement", STEP: "Step", END: "End" };
 /** One line for the list of what is waiting. */
 export function describeAction(a) {
   const p = a.payload || {};
   const where = p.work_order ? ` ${p.work_order} ${p.operation}` : "";
-  const detail = a.type === "CONSUME" ? ` ${p.item || ""} ${p.lot_number || p.serial_number || ""}` : a.type === "MEASURE" ? ` ${p.characteristic} ${p.actual}` : a.type === "END" ? ` accepted ${p.accepted ?? 0}` : "";
+  const detail = a.type === "CONSUME" ? ` ${p.item || ""} ${p.lot_number || p.serial_number || ""}` : a.type === "MEASURE" ? ` ${p.characteristic} ${p.actual}` : a.type === "STEP" ? ` ${p.seq ?? p.step} done` : a.type === "END" ? ` accepted ${p.accepted ?? 0}` : "";
   return `${LABEL[a.type] || a.type}${where}${detail}`.replace(/\s+/g, " ").trim();
 }
 

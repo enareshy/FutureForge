@@ -8,6 +8,7 @@ const direct = {
   resume: (execution) => mes.resume(execution),
   consume: (execution, body) => mes.consume(execution, body),
   measure: (execution, body) => mes.measure(execution, body),
+  step: (execution, body) => mes.completeStep(execution, body.step, { acknowledged: body.acknowledged }),
   end: (execution, body) => mes.end(execution, body),
 };
 

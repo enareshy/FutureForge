@@ -1836,3 +1836,8 @@ CREATE INDEX IF NOT EXISTS idx_mes_purchase_agreements_vendor ON mes_purchase_ag
 CREATE INDEX IF NOT EXISTS idx_mes_purchase_agreements_bid ON mes_purchase_agreements(bid_id);
 CREATE INDEX IF NOT EXISTS idx_mes_purchase_agreements_sent_by ON mes_purchase_agreements(sent_by);
 CREATE INDEX IF NOT EXISTS idx_mes_purchase_agreements_created_by ON mes_purchase_agreements(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_operation_steps_tenant_id ON mes_operation_steps(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_operation_steps_document ON mes_operation_steps(document_item_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_tenant_id ON mes_execution_steps(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_step ON mes_execution_steps(step_id);
+CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_completed_by ON mes_execution_steps(completed_by);

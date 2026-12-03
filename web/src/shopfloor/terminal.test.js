@@ -42,6 +42,19 @@ describe("createTerminal: with a network", () => {
   });
 });
 
+describe("createTerminal: steps", () => {
+  it("completes a step live, and keeps it with the device time when there is no network", async () => {
+    const api = fakeApi({ completeStep: vi.fn().mockResolvedValue({}) });
+    const live = make(api);
+    await live.t.step(9, { step: 4, seq: 2, acknowledged: true });
+    expect(api.completeStep).toHaveBeenCalledWith(9, 4, { acknowledged: true });
+    const offline = make(fakeApi(), { online: () => false });
+    const res = await offline.t.step(9, { step: 4, seq: 2 });
+    expect(res.queued).toBe(true);
+    expect(offline.t.queue()[0]).toMatchObject({ type: "STEP", payload: { execution: 9, step: 4, seq: 2 } });
+  });
+});
+
 describe("createTerminal: without one", () => {
   it("keeps the action when the call fails on the network, with the device time", async () => {
     const api = fakeApi({ start: vi.fn().mockRejectedValue(network()), terminalBatch: vi.fn().mockRejectedValue(network()) });

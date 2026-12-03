@@ -102,6 +102,21 @@ describe("applyQueue: the list as the operator should see it", () => {
   });
 });
 
+describe("work instruction steps kept on the device", () => {
+  it("counts a step ticked offline as done and says so", () => {
+    const steps = [{ id: 1, seq: 1, done: false }, { id: 2, seq: 2, done: false }];
+    const item = { work_order: "WO-1", operation: "OP10", open_execution: { id: 77, paused: false }, instructions: { steps } };
+    const q = [{ client_id: "s", type: "STEP", payload: { execution: 77, step: 2, seq: 2 } }];
+    const [shown] = applyQueue([item], q);
+    expect(shown.instructions.steps.map((s) => [s.id, s.done, Boolean(s.offline)])).toEqual([[1, false, false], [2, true, true]]);
+  });
+  it("leaves an item without steps alone, and describes the action", () => {
+    const item = { work_order: "WO-1", operation: "OP10", open_execution: { id: 77, paused: false }, instructions: {} };
+    expect(applyQueue([item], [{ client_id: "s", type: "STEP", payload: { execution: 77, step: 2 } }])[0].instructions.steps).toBeUndefined();
+    expect(describeAction({ type: "STEP", payload: { seq: 3 } })).toBe("Step 3 done");
+  });
+});
+
 describe("words", () => {
   it("describes each action in a line", () => {
     expect(describeAction({ type: "START", payload: { work_order: "WO-1", operation: "OP10" } })).toBe("Start WO-1 OP10");

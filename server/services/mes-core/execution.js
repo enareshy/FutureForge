@@ -25,6 +25,7 @@ import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.
 import { getWorkOrderRow } from "./work-orders.js";
 import { captureProducedIdentities, finishSerials } from "./identities.js";
 import { nonconformingCount, unmeasuredMandatory } from "./quality.js";
+import { incompleteMandatory, stepsForOperation } from "./steps.js";
 import { trackingModeOf } from "./tracking.js";
 import { recordSignature, verifyOwnPassword } from "./signature.js";
 import * as v from "./validation.js";
@@ -409,6 +410,9 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
     if (complete) {
       const missing = await unmeasuredMandatory(db, op);
       if (missing.length) throw executionState("Mandatory characteristics are not measured yet", { unmeasured: missing });
+      // And when each mandatory work instruction step has been done (FR-015).
+      const stepsLeft = await incompleteMandatory(db, op);
+      if (stepsLeft.length) throw executionState("Mandatory work instruction steps are not completed yet", { steps_left: stepsLeft });
     }
     await runAsync(db, "UPDATE mes_execution_pauses SET ended_at = ? WHERE execution_id = ? AND ended_at IS NULL", [endedStore, row.id]); // ending while paused ends the pause
     // Merged in code, not in SQL: untyped parameters in a CASE are rejected by PostgreSQL.
@@ -613,7 +617,7 @@ export async function myWork(db, tenantId, actor) {
       work_centre: node ? { code: node.code, name: node.name } : null,
       machines_and_tools: booked.filter((r) => r.resource_type !== "OPERATOR").map((r) => ({ code: r.code, name: r.name, type: r.resource_type })),
       raw_material: materials.map((m) => ({ find_number: m.find_number, item: m.child_object_id, type: m.child_object_type, per_unit: Number(m.quantity), required: Number(m.quantity) * Number(wo.quantity), uom: m.uom })),
-      instructions: { text: plan?.instructions || "", description: plan?.description || "", inspection_required: plan?.inspection_required === true || plan?.inspection_required === "t" },
+      instructions: { text: plan?.instructions || "", description: plan?.description || "", inspection_required: plan?.inspection_required === true || plan?.inspection_required === "t", steps: await stepsForOperation(db, op.plan_operation_id, op.id, open ? open.id : null) },
       balance: publicBalance(await balanceOf(db, wo, op)),
       ready: readiness.ready,
       blockers: readiness.blockers,
