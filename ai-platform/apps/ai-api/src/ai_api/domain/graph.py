@@ -90,6 +90,24 @@ ENTITY_TYPES: tuple[EntityTypeSpec, ...] = (
         "manufacturing",
         "An order to make a quantity of a product from a process plan revision.",
     ),
+    EntityTypeSpec(
+        "mes_lot",
+        "Lot",
+        "manufacturing",
+        "A lot of material, received from a supplier or produced by a work order.",
+    ),
+    EntityTypeSpec(
+        "mes_serial",
+        "Serial number",
+        "manufacturing",
+        "One produced unit with its own serial number.",
+    ),
+    EntityTypeSpec(
+        "mes_operation_execution",
+        "Operation execution",
+        "manufacturing",
+        "An operator doing an operation of a work order, from start to end.",
+    ),
     EntityTypeSpec("supplier", "Supplier", "supply", "An external supplier."),
     EntityTypeSpec("quality_issue", "Quality Issue", "quality", "A quality problem."),
     EntityTypeSpec("nonconformance", "Nonconformance", "quality", "A nonconforming item."),
@@ -178,6 +196,34 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
         "A work order has a resource booked for one of its operations.",
         ("mes_work_order",),
         ("mes_resource",),
+    ),
+    RelationshipTypeSpec(
+        "mes_produces",
+        "MES_PRODUCES",
+        "A work order made a lot or a serial number.",
+        ("mes_work_order",),
+        ("mes_lot", "mes_serial"),
+    ),
+    RelationshipTypeSpec(
+        "mes_performs",
+        "MES_PERFORMS",
+        "An execution is work done on a work order.",
+        ("mes_operation_execution",),
+        ("mes_work_order",),
+    ),
+    RelationshipTypeSpec(
+        "mes_consumes",
+        "MES_CONSUMES",
+        "An execution used up a lot or a serial number (genealogy).",
+        ("mes_operation_execution",),
+        ("mes_lot", "mes_serial"),
+    ),
+    RelationshipTypeSpec(
+        "mes_split_from",
+        "MES_SPLIT_FROM",
+        "A lot was split off another lot.",
+        ("mes_lot",),
+        ("mes_lot",),
     ),
     RelationshipTypeSpec(
         "has_bom", "HAS_BOM", "A product has an engineering BOM.", ("product",), ("ebom", "mbom")
@@ -298,9 +344,7 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
     ),
 )
 
-RELATIONSHIP_TYPE_CODES: frozenset[str] = frozenset(
-    spec.code for spec in RELATIONSHIP_TYPES
-)
+RELATIONSHIP_TYPE_CODES: frozenset[str] = frozenset(spec.code for spec in RELATIONSHIP_TYPES)
 RELATIONSHIP_TYPE_BY_CODE: dict[str, RelationshipTypeSpec] = {
     spec.code: spec for spec in RELATIONSHIP_TYPES
 }

@@ -25,4 +25,8 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   // A work order moving through execution changes its status (and its operations'): the AI copy follows. The executions themselves
   // (who, when, how many) are not synced until genealogy (docs/MES_EXECUTION_PROPOSAL.md, step E3).
   "MesWorkOrderStarted", "MesWorkOrderCompleted", "MesOperationCompleted",
+  // Genealogy: lots, serials and the executions that made and used them. Pauses, measurements, stock movements, material requests and
+  // quality books stay out for now (docs/MES_CORE.md); machine events are telemetry, not records the AI answers from.
+  "MesLotCreated", "MesLotUpdated", "MesLotSplit", "MesSerialCreated", "MesSerialUpdated", "MesSerialRenumbered",
+  "MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed",
 ]);

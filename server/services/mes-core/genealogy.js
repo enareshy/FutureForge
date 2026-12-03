@@ -14,7 +14,7 @@ import { canReadRecord, guardRecord, resolveScope } from "../access-control/engi
 import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { executionNotFound, executionNotReady, executionState, identityConflict, identityNotFound, invalidIdentity } from "./errors.js";
-import { publishMesEvent, touchMesIndex } from "./events.js";
+import { publishMesEvent } from "./events.js";
 import { findSerialByNumber } from "./identities.js";
 import { toStore } from "./time.js";
 import { getWorkOrderRow } from "./work-orders.js";
@@ -126,8 +126,9 @@ export async function consume(db, tenantId, executionId, body = {}, actor = null
   const out = await queryOneAsync(db, `${SELECT_CONSUMPTION} WHERE c.id = ?`, [created]);
   await writeAuditAsync(db, { actor, action: override ? "mes.consume.expired_override" : "mes.consume", resourceType: OBJECT_TYPES.execution, resourceId: exec.id, ip, details: { work_order: wo.number, item: out.item_number, lot: out.lot_number, serial: out.serial_number, quantity: Number(out.quantity), override: override || undefined } });
   await publishMesEvent(db, { eventType: EVENT_CODES.MATERIAL_CONSUMED, objectType: OBJECT_TYPES.execution, objectId: exec.id, tenantId: tenant, organizationId: exec.organization_id, payload: { work_order: wo.number, item: out.item_number, lot: out.lot_number, serial: out.serial_number, quantity: Number(out.quantity) } }, actor);
-  // What was drawn down is part of the lot's and serial's index entry (status, quantity left).
-  await touchMesIndex(db, { objectType: out.lot_id != null ? OBJECT_TYPES.lot : OBJECT_TYPES.serial, objectId: out.lot_id ?? out.serial_id, tenantId: tenant, reason: EVENT_CODES.MATERIAL_CONSUMED });
+  // What was drawn down changes the lot's quantity and status, or the serial's status: the copies elsewhere (search, AI) follow.
+  if (out.lot_id != null) await publishMesEvent(db, { eventType: EVENT_CODES.LOT_UPDATED, objectType: OBJECT_TYPES.lot, objectId: out.lot_id, tenantId: tenant, organizationId: wo.organization_id, payload: { lot: out.lot_number, drawn: true } }, actor);
+  else await publishMesEvent(db, { eventType: EVENT_CODES.SERIAL_UPDATED, objectType: OBJECT_TYPES.serial, objectId: out.serial_id, tenantId: tenant, organizationId: wo.organization_id, payload: { serial: out.serial_number, status: "CONSUMED" } }, actor);
   return publicConsumption(out);
 }
 

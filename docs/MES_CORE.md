@@ -205,6 +205,15 @@ scope the AI API fetches from `/api/v1/access/scope` already lists the MES recor
 references, so a re-run is a no-op for unchanged records. Tenants are subscribed to the new event types by
 `ensureAiSyncSubscriptions`, as for the others.
 
+**Genealogy in the AI sync.** Lots, serials and executions are forwarded too: 35 `Mes*` event types in all (`MesLot*`, `MesSerial*`, `MesExecutionStarted/Ended/Signed/Amended`,
+`MesMaterialConsumed`). Using a lot or finishing/using a serial publishes `MesLotUpdated` / `MesSerialUpdated`, so the AI copy keeps the right quantity and status. Snapshots are
+allowlists: a lot (item, number, source, quantities, expiry, supplier reference, work order, the lot it was split from), a serial (item, number, status, work order) and an execution
+(work order, operation, kind, times, quantities, whether signed, and the lots and serials it used). No operator, notes or reasons are sent. On the AI side they are graph entities
+`mes_lot` (keyed item:lot), `mes_serial` (keyed item#id, so a renumber updates the same entity) and `mes_operation_execution` (EX-id), with edges `MES_PRODUCES` (work order to lot or
+serial), `MES_PERFORMS` (execution to work order), `MES_CONSUMES` (execution to lot or serial) and `MES_SPLIT_FROM` (lot to lot); a record that points at one not yet projected waits and
+is retried. They carry their owner department, so the AI's answers respect department scope. The backfill sends lots, serials, then executions after the work orders. Pauses,
+measurements, stock movements, material requests, quality books and machine events are not synced.
+
 ### Execution
 
 Step E1 of `docs/MES_EXECUTION_PROPOSAL.md`: an operator doing a work order operation, from Start to End.
@@ -618,7 +627,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Lots, serials and executions are in the digital thread and search; consumptions, stock, requests and quality books are not, and none of them are in the AI sync yet; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
+- Lots, serials and executions are in the digital thread and search; consumptions (as edges of the execution), stock, requests and quality books are not in the thread or search, and lots, serials and executions are in the AI sync too; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - Web pages: the operator's shop-floor terminal (with offline capture), the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. Analytics

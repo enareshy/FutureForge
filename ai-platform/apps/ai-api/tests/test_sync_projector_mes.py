@@ -18,10 +18,13 @@ from ai_api.domain.sync_projection import (
     Unprojectable,
     access_owner,
     mes_deleted_ref,
+    mes_execution_fields,
+    mes_lot_fields,
     mes_node_fields,
     mes_order_fields,
     mes_plan_fields,
     mes_resource_fields,
+    mes_serial_fields,
 )
 from ai_api.infrastructure.repositories import InMemoryAiRepository
 from ai_api.infrastructure.sync import InMemorySyncInbox
@@ -570,3 +573,203 @@ async def test_the_owning_department_is_recorded_so_scope_can_be_applied(stack) 
         ("mes_resource", "5"),
     ):
         assert (TENANT, object_type, object_id) in repository.graph_access_links
+
+
+# --- genealogy: lots, serials, executions -----------------------------------------------
+
+
+def _lot(**kw: Any) -> dict:
+    snapshot = {
+        "id": 31,
+        "organization_id": 11,
+        "item_number": "NUT",
+        "lot_number": "RCV-1",
+        "source": "RECEIVED",
+        "status": "AVAILABLE",
+        "quantity_initial": 100,
+        "quantity_remaining": 96,
+        "uom": "EA",
+        "expires_on": None,
+        "supplier_ref": "PO-9",
+        "work_order": None,
+        "split_from": None,
+    }
+    snapshot.update(kw)
+    return snapshot
+
+
+def _serial(**kw: Any) -> dict:
+    snapshot = {
+        "id": 41,
+        "organization_id": 11,
+        "item_number": "SUB",
+        "serial_number": "SUB-001",
+        "status": "IN_PROCESS",
+        "work_order": "WO-000021",
+    }
+    snapshot.update(kw)
+    return snapshot
+
+
+def _execution(**kw: Any) -> dict:
+    snapshot = {
+        "id": 51,
+        "organization_id": 11,
+        "work_order": "WO-000021",
+        "operation": "OP10",
+        "kind": "NORMAL",
+        "status": "ENDED",
+        "started_at": "2027-03-15T05:00:00Z",
+        "ended_at": "2027-03-15T06:00:00Z",
+        "qty_accepted": 2,
+        "qty_rejected": 0,
+        "time_source": "SERVER",
+        "signed": False,
+        "consumed": [
+            {
+                "item_number": "NUT",
+                "lot_number": "RCV-1",
+                "serial_id": None,
+                "quantity": 4,
+                "uom": "EA",
+            }
+        ],
+        "consumed_truncated": False,
+    }
+    snapshot.update(kw)
+    return snapshot
+
+
+def test_genealogy_types_and_events_are_known() -> None:
+    for code in ("mes_lot", "mes_serial", "mes_operation_execution"):
+        assert code in ENTITY_TYPE_BY_CODE
+    assert RELATIONSHIP_TYPE_BY_CODE["mes_consumes"].target_types == ("mes_lot", "mes_serial")
+    assert RELATIONSHIP_TYPE_BY_CODE["mes_produces"].source_types == ("mes_work_order",)
+    for event in (
+        "MesLotCreated", "MesLotUpdated", "MesLotSplit", "MesSerialCreated", "MesSerialUpdated",
+        "MesSerialRenumbered", "MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned",
+        "MesExecutionAmended", "MesMaterialConsumed",
+    ):  # fmt: skip
+        assert event in PROJECTED_EVENTS, event
+    assert access_owner("MesLotCreated", _lot()) == ("mes_lot", "31", 11)
+    assert access_owner("MesMaterialConsumed", _execution()) == (
+        "mes_operation_execution",
+        "51",
+        11,
+    )
+
+
+def test_genealogy_mapping_keys_and_lifecycles() -> None:
+    lot = mes_lot_fields(_lot(split_from="RCV-0"))
+    assert lot["entity"]["stable_key"] == "NUT:RCV-1" and lot["split_from"] == "NUT:RCV-0"
+    assert {
+        s: mes_lot_fields(_lot(status=s))["entity"]["lifecycle_status"]
+        for s in ("AVAILABLE", "QUARANTINED", "CONSUMED", "SCRAPPED")
+    } == {
+        "AVAILABLE": "active",
+        "QUARANTINED": "inactive",
+        "CONSUMED": "inactive",
+        "SCRAPPED": "archived",
+    }
+    serial = mes_serial_fields(_serial(serial_number="NEW-9"))
+    assert serial["entity"]["stable_key"] == "SUB#41"  # the key survives a renumber
+    assert serial["entity"]["properties"]["serial_number"] == "NEW-9"
+    execution = mes_execution_fields(
+        _execution(
+            consumed=[
+                {"item_number": "SUB", "serial_id": 41, "lot_number": None},
+                {"item_number": "NUT", "lot_number": "RCV-1"},
+            ]
+        )
+    )
+    assert execution["entity"]["stable_key"] == "EX-51"
+    assert (execution["lots"], execution["serials"]) == (["NUT:RCV-1"], ["SUB#41"])
+    with pytest.raises(Unprojectable):
+        mes_lot_fields(_lot(status="LOST"))
+    with pytest.raises(Unprojectable):
+        mes_serial_fields(_serial(item_number=""))
+
+
+async def test_lots_serials_and_executions_make_the_genealogy_graph(stack) -> None:
+    projector, inbox, repository = stack
+    await _seed_factory(inbox)
+    await _seed_boms(inbox)
+    await _put(inbox, "P1", "MesProcessPlanReleased", _plan(), "mes_process_plan")
+    await _put(inbox, "W1", "MesWorkOrderReleased", _order(), "mes_work_order")
+    await _put(inbox, "L1", "MesLotCreated", _lot(), "mes_lot")
+    await _put(inbox, "S1", "MesSerialCreated", _serial(), "mes_serial")
+    await _put(
+        inbox, "L2", "MesLotCreated",
+        _lot(id=32, lot_number="RCV-1-B", split_from="RCV-1", quantity_initial=10, quantity_remaining=10),  # noqa: E501
+        "mes_lot",
+    )  # fmt: skip
+    await _put(inbox, "X1", "MesExecutionEnded", _execution(), "mes_operation_execution")
+    result = await projector.run_once()
+    assert (result.failed, result.retried) == (0, 0), result.errors
+    order = await _entity(repository, "mes_work_order", "WO-000021")
+    lot = await _entity(repository, "mes_lot", "NUT:RCV-1")
+    child = await _entity(repository, "mes_lot", "NUT:RCV-1-B")
+    serial = await _entity(repository, "mes_serial", "SUB#41")
+    execution = await _entity(repository, "mes_operation_execution", "EX-51")
+    assert await _targets(repository, int(order["id"]), "mes_produces") == {
+        int(serial["id"])
+    }  # the received lot has no order
+    assert await _targets(repository, int(execution["id"]), "mes_performs") == {int(order["id"])}
+    assert await _targets(repository, int(execution["id"]), "mes_consumes") == {int(lot["id"])}
+    assert await _targets(repository, int(child["id"]), "mes_split_from") == {int(lot["id"])}
+    assert lot["properties"]["quantity_remaining"] == 96
+    assert execution["lifecycle_status"] == "inactive"
+
+
+async def test_a_serial_is_linked_to_its_order_and_follows_its_status_and_number(stack) -> None:
+    projector, inbox, repository = stack
+    await _seed_factory(inbox)
+    await _seed_boms(inbox)
+    await _put(inbox, "P1", "MesProcessPlanReleased", _plan(), "mes_process_plan")
+    await _put(inbox, "W1", "MesWorkOrderReleased", _order(), "mes_work_order")
+    await _put(inbox, "S1", "MesSerialCreated", _serial(), "mes_serial")
+    await projector.run_once()
+    order = await _entity(repository, "mes_work_order", "WO-000021")
+    serial = await _entity(repository, "mes_serial", "SUB#41")
+    assert await _targets(repository, int(order["id"]), "mes_produces") == {int(serial["id"])}
+    await _put(inbox, "S2", "MesSerialUpdated", _serial(status="FINISHED"), "mes_serial")
+    await _put(
+        inbox,
+        "S3",
+        "MesSerialRenumbered",
+        _serial(status="FINISHED", serial_number="SUB-009"),
+        "mes_serial",
+    )
+    result = await projector.run_once()
+    assert (result.failed, result.retried) == (0, 0), result.errors
+    again = await _entity(repository, "mes_serial", "SUB#41")
+    assert again["id"] == serial["id"] and again["lifecycle_status"] == "released"
+    assert again["properties"]["serial_number"] == "SUB-009"
+    assert await _targets(repository, int(order["id"]), "mes_produces") == {int(serial["id"])}
+
+
+async def test_an_execution_waits_for_the_lot_it_used(stack) -> None:
+    projector, inbox, repository = stack
+    await _seed_factory(inbox)
+    await _seed_boms(inbox)
+    await _put(inbox, "P1", "MesProcessPlanReleased", _plan(), "mes_process_plan")
+    await _put(inbox, "W1", "MesWorkOrderReleased", _order(), "mes_work_order")
+    await _put(inbox, "X1", "MesExecutionEnded", _execution(), "mes_operation_execution")
+    first = await projector.run_once()
+    assert first.retried == 1
+    assert (
+        await repository.get_graph_entity_by_key(TENANT, "mes_operation_execution", "ex-51") is None
+    )
+    await _put(inbox, "L1", "MesLotCreated", _lot(), "mes_lot")
+    await projector.run_once()
+    await projector.run_once()
+    assert await _entity(repository, "mes_operation_execution", "EX-51")
+
+
+async def test_genealogy_owner_is_recorded_for_department_scope(stack) -> None:
+    projector, inbox, repository = stack
+    await _seed_factory(inbox)
+    await _put(inbox, "L1", "MesLotCreated", _lot(organization_id=14), "mes_lot")
+    await projector.run_once()
+    assert repository.record_access[(TENANT, "mes_lot", "31")] == 14
+    assert (TENANT, "mes_lot", "31") in repository.graph_access_links

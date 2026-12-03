@@ -17,7 +17,7 @@ import { guardCreate, guardRecord, listFilter, resolveScope } from "../access-co
 import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, EXECUTION_KINDS, EXECUTION_OPEN_LIMIT_HOURS, MES_CORE_RESOURCES, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { executionNotFound, executionNotReady, executionState, invalidExecution, workOrderNotFound, operationNotFound } from "./errors.js";
-import { publishMesEvent, touchMesIndex } from "./events.js";
+import { publishMesEvent } from "./events.js";
 import { effectiveCalendar } from "./calendar.js";
 import { lockResources } from "./bookings.js";
 import { readinessOf } from "./scheduling.js";
@@ -442,8 +442,8 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
   for (const s of outcome.identities.serials || []) await publishMesEvent(db, { eventType: EVENT_CODES.SERIAL_CREATED, objectType: OBJECT_TYPES.serial, objectId: s.id, tenantId: tenant, organizationId: wo.organization_id, payload: { serial: s.serial_number, work_order: wo.number } }, actor);
   for (const l of outcome.identities.lots || []) await publishMesEvent(db, { eventType: EVENT_CODES.LOT_CREATED, objectType: OBJECT_TYPES.lot, objectId: l.id, tenantId: tenant, organizationId: wo.organization_id, payload: { lot: l.lot_number, source: "PRODUCED", work_order: wo.number } }, actor);
   if (outcome.workOrderDone) {
-    // The serials of the order are finished goods now: their index entries carry the new status.
-    for (const s of await queryAllAsync(db, "SELECT id FROM mes_serials WHERE work_order_id = ? AND tenant_id = ?", [wo.id, tenant])) await touchMesIndex(db, { objectType: OBJECT_TYPES.serial, objectId: s.id, tenantId: tenant, reason: "MesSerialFinished" });
+    // The serials of the order are finished goods now.
+    for (const s of await queryAllAsync(db, "SELECT id, serial_number, organization_id FROM mes_serials WHERE work_order_id = ? AND tenant_id = ?", [wo.id, tenant])) await publishMesEvent(db, { eventType: EVENT_CODES.SERIAL_UPDATED, objectType: OBJECT_TYPES.serial, objectId: s.id, tenantId: tenant, organizationId: s.organization_id, payload: { serial: s.serial_number, status: "FINISHED" } }, actor);
   }
   if (outcome.workOrderDone) await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_COMPLETED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number } }, actor);
   const freshOp = await queryOneAsync(db, "SELECT * FROM mes_work_order_operations WHERE id = ?", [op.id]);
