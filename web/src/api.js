@@ -372,6 +372,10 @@ export const mes = {
   resume: (id) => api(`${MES}/executions/${seg(id)}/resume`, { method: "POST", body: {} }),
   consume: (id, body) => api(`${MES}/executions/${seg(id)}/consume`, { method: "POST", body }),
   measure: (id, body) => api(`${MES}/executions/${seg(id)}/measurements`, { method: "POST", body }),
+  completeStep: (id, step, body = {}) => api(`${MES}/executions/${seg(id)}/steps/${seg(step)}/complete`, { method: "POST", body }),
+  planSteps: (plan, op) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps`),
+  addPlanStep: (plan, op, body) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps`, { method: "POST", body }),
+  deletePlanStep: (plan, op, id) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps/${seg(id)}`, { method: "DELETE" }),
   sign: (id, body) => api(`${MES}/executions/${seg(id)}/sign`, { method: "POST", body }),
   // What a terminal did while it had no network, sent in order (the server corrects the device clock and applies each action).
   terminalBatch: (body) => api(`${MES}/terminal/batch`, { method: "POST", body }),

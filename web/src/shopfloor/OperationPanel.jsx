@@ -196,6 +196,56 @@ function Measurements({ item, execution, run, terminal }) {
   );
 }
 
+// The steps of the operation: a safety step carries a warning and is completed only with an explicit acknowledgement; a step done stays done.
+function Steps({ steps, execution, run, terminal }) {
+  const [ack, setAck] = useState({});
+  const mandatoryLeft = steps.filter((s) => s.mandatory && !s.done).length;
+  return (
+    <section className="sf-section" aria-label="Steps">
+      <h4>Steps</h4>
+      <ol className="sf-steps">
+        {steps.map((s) => (
+          <li key={s.id} className={s.done ? "done" : ""}>
+            <p>
+              {s.safety ? <span className="badge locked" role="img" aria-label="Safety step">⚠ Safety</span> : null}{" "}
+              <strong>{s.seq}.</strong> {s.text} {s.mandatory ? null : <span className="muted">(optional)</span>}
+            </p>
+            {s.document ? (
+              s.document.missing ? (
+                <p className="sf-out">The document for this step is missing. Tell your supervisor.</p>
+              ) : (
+                <p className="muted">Document: {s.document.item_number} {s.document.name}</p>
+              )
+            ) : null}
+            {s.done ? (
+              <p className="sf-ok">Done{s.offline ? " (saved on this device)" : ""}</p>
+            ) : execution ? (
+              <div className="row">
+                {s.safety ? (
+                  <label className="field">
+                    <span>I have read and understood the warning in step {s.seq}</span>
+                    <input type="checkbox" checked={Boolean(ack[s.id])} onChange={(e) => setAck({ ...ack, [s.id]: e.target.checked })} />
+                  </label>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={s.safety && !ack[s.id]}
+                  aria-label={`Mark step ${s.seq} done`}
+                  onClick={() => run(() => terminal.step(execution.id, { step: s.id, seq: s.seq, ...(s.safety ? { acknowledged: true } : {}) }), `Step ${s.seq} done.`)}
+                >
+                  Mark done
+                </button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {execution && mandatoryLeft ? <p className="muted">{mandatoryLeft} required step{mandatoryLeft === 1 ? "" : "s"} still to do before this operation can end.</p> : null}
+    </section>
+  );
+}
+
 function Running({ item, onChanged, onEnded }) {
   const execution = item.open_execution;
   const terminal = useTerminal();
@@ -279,6 +329,7 @@ function Running({ item, onChanged, onEnded }) {
       {!paused ? (
         <>
           <Material item={item} execution={execution} run={run} terminal={terminal} />
+          {item.instructions?.steps?.length ? <Steps steps={item.instructions.steps} execution={execution} run={run} terminal={terminal} /> : null}
           {item.characteristics.length ? <Measurements item={item} execution={execution} run={run} terminal={terminal} /> : null}
           <section className="sf-section" aria-label="End the operation">
             <h4>End</h4>
@@ -417,6 +468,7 @@ export default function OperationPanel({ item, onChanged, onEnded }) {
       <div className="sf-grid2">
         <section className="sf-section" aria-label="Work instructions">
           <h4>Work instructions</h4>
+          {state !== "running" && state !== "paused" && item.instructions?.steps?.length ? <Steps steps={item.instructions.steps} execution={null} run={() => {}} terminal={terminal} /> : null}
           {item.instructions?.text || item.instructions?.description ? <p className="sf-instructions">{item.instructions.text || item.instructions.description}</p> : <p className="muted">No instructions for this operation.</p>}
         </section>
         <section className="sf-section" aria-label="Material and machine">

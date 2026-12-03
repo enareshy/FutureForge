@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { myWork: vi.fn(), start: vi.fn(), record: vi.fn(), end: vi.fn(), pause: vi.fn(), resume: vi.fn(), consume: vi.fn(), measure: vi.fn(), sign: vi.fn(), raiseNonConformance: vi.fn() },
+  mes: { myWork: vi.fn(), start: vi.fn(), record: vi.fn(), end: vi.fn(), pause: vi.fn(), resume: vi.fn(), consume: vi.fn(), measure: vi.fn(), sign: vi.fn(), raiseNonConformance: vi.fn(), completeStep: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -166,6 +166,55 @@ describe("ShopFloorPage: while running", () => {
     await user.click(screen.getByRole("button", { name: "Record DIM-1" }));
     expect(mes.measure).toHaveBeenCalledWith(77, { characteristic: "DIM-1", actual: 10.4 });
     expect(await screen.findByText(/OUT of tolerance/)).toBeInTheDocument();
+  });
+});
+
+describe("ShopFloorPage: work instruction steps", () => {
+  const steps = () => [
+    { id: 1, seq: 1, text: "Wear gloves and safety glasses", safety: true, mandatory: true, document: null, done: false },
+    { id: 2, seq: 2, text: "Fit the housing", safety: false, mandatory: true, document: { item_number: "DWG-100", name: "Assembly drawing" }, done: false },
+    { id: 3, seq: 3, text: "Inspect visually", safety: false, mandatory: false, document: { missing: true }, done: true },
+  ];
+
+  it("shows the steps in order before the start, with the warning, the document and what is missing", async () => {
+    loaded(make({ instructions: { text: "", description: "", inspection_required: false, steps: steps() } }));
+    const user = userEvent.setup();
+    render(<ShopFloorPage />);
+    await open(user, "OP10");
+    const list = await screen.findByRole("region", { name: "Steps" });
+    expect(within(list).getByRole("img", { name: "Safety step" })).toBeInTheDocument();
+    expect(within(list).getByText(/DWG-100 Assembly drawing/)).toBeInTheDocument();
+    expect(within(list).getByText(/document for this step is missing/)).toBeInTheDocument();
+    expect(within(list).getByText("(optional)")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /Mark step/ })).toBeNull(); // nothing to tick before the start
+  });
+
+  it("while running: a safety step needs the acknowledgement, a plain one is ticked, and what is left is said", async () => {
+    mes.completeStep.mockResolvedValue({});
+    loaded(make({ open_execution: running(), instructions: { text: "", description: "", inspection_required: false, steps: steps() } }));
+    const user = userEvent.setup();
+    render(<ShopFloorPage />);
+    const list = await screen.findByRole("region", { name: "Steps" });
+    expect(within(list).getByText("2 required steps still to do before this operation can end.")).toBeInTheDocument();
+    const safety = within(list).getByRole("button", { name: "Mark step 1 done" });
+    expect(safety).toBeDisabled();
+    await user.click(within(list).getByLabelText("I have read and understood the warning in step 1"));
+    expect(safety).toBeEnabled();
+    await user.click(safety);
+    await waitFor(() => expect(mes.completeStep).toHaveBeenCalledWith(77, 1, { acknowledged: true }));
+    await user.click(within(list).getByRole("button", { name: "Mark step 2 done" }));
+    await waitFor(() => expect(mes.completeStep).toHaveBeenLastCalledWith(77, 2, { acknowledged: undefined }));
+  });
+
+  it("shows the server's refusal when a mandatory step blocks the End", async () => {
+    mes.end.mockRejectedValue(Object.assign(new Error("Mandatory work instruction steps are not completed yet"), { status: 409, method: "POST" }));
+    loaded(make({ open_execution: running(), instructions: { text: "", description: "", inspection_required: false, steps: steps() } }));
+    const user = userEvent.setup();
+    render(<ShopFloorPage />);
+    await screen.findByRole("region", { name: "Steps" });
+    await user.type(screen.getByLabelText("Accepted"), "10");
+    await user.click(screen.getByRole("button", { name: /^End/ }));
+    expect(await screen.findByText(/Mandatory work instruction steps are not completed yet/)).toBeInTheDocument();
   });
 });
 

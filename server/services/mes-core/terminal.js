@@ -19,13 +19,14 @@ import { invalidExecution } from "./errors.js";
 import { endExecution, startExecution } from "./execution.js";
 import { consume } from "./genealogy.js";
 import { pause, resume } from "./pauses.js";
+import { completeStep } from "./steps.js";
 import { recordMeasurement } from "./quality.js";
 import { fromStore, parseInstant, toStore } from "./time.js";
 import * as v from "./validation.js";
 
 const bad = (message, details) => invalidExecution(message, details);
 const isUniqueViolation = v.isUniqueViolation;
-const TYPES = ["START", "PAUSE", "RESUME", "CONSUME", "MEASURE", "END"];
+const TYPES = ["START", "PAUSE", "RESUME", "CONSUME", "MEASURE", "STEP", "END"];
 const MAX_ACTIONS = 200;
 const MAX_AGE_MS = 7 * 86_400_000;
 const FUTURE_MS = 60_000;
@@ -140,6 +141,7 @@ export async function applyBatch(db, tenantId, body = {}, actor = null, ip = nul
         else if (a.type === "RESUME") await resume(db, tenant, executionId, actor, ip, internal);
         else if (a.type === "CONSUME") await consume(db, tenant, executionId, payload, actor, ip, internal);
         else if (a.type === "MEASURE") await recordMeasurement(db, tenant, executionId, payload, actor, ip, internal);
+        else if (a.type === "STEP") await completeStep(db, tenant, executionId, payload.step, payload, actor, ip, internal);
         else {
           result = await endExecution(db, tenant, executionId, payload, actor, ip, { endedAt: corrected });
           out.accepted = result.execution.qty_accepted;

@@ -361,6 +361,12 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
       );
       await runAsync(
         db,
+        `INSERT INTO mes_operation_steps (tenant_id, operation_id, seq, text, safety, mandatory, document_item_id, created_at)
+         SELECT tenant_id, ?, seq, text, safety, mandatory, document_item_id, ? FROM mes_operation_steps WHERE operation_id = ?`,
+        [opId, ts, op.id]
+      );
+      await runAsync(
+        db,
         `INSERT INTO mes_operation_materials (tenant_id, operation_id, bom_line_id, notes, created_at)
          SELECT tenant_id, ?, bom_line_id, notes, ? FROM mes_operation_materials WHERE operation_id = ?`,
         [opId, ts, op.id]

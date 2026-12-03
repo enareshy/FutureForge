@@ -36,7 +36,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 |---|---|---|---|---|---|---|
 | 013 | Process plan (BOP) | Covered | `mes_core` process plans: numbered revisions, draft / released / superseded, linked to the MBOM revision and the BOP header; coverage of MBOM lines (`docs/MES_CORE.md`) | Parity test: `server/tests/mes-core-plans.test.js` (create plan, add operations, assign MBOM lines, coverage, release, revise). Operations are added by hand, not generated from the MBOM | Create plan with operations from mBOM | [x] |
 | 014 | Operation routing and resources | Covered | operations with sequence, work centre, standard times, resource needs (named or by type and skill) | Parity test: `mes-core-plans.test.js`. "Feeds scheduling" is checked when scheduling exists; the routing is linear | Route with resources feeds scheduling | [x] |
-| 015 | Digital work instruction delivery | Partial | the shop-floor terminal shows an operation's instructions, raw material and machine to the operator who opens it | Tested (`ShopFloorPage.test.jsx`). Instructions are the operation's text; documents and drawings, and step-by-step check-off, are not built | Operator opens WI, completes steps | [ ] |
+| 015 | Digital work instruction delivery | Covered | operation steps with safety warnings (acknowledgement required), mandatory steps (the operation cannot end while one is open), documents, the parts list (raw material), completion timestamps; shown on the shop-floor terminal, kept offline | Tested in `mes-core-steps.test.js` (authoring, flags, work list, acknowledgement, evidence stays, End gate, revise copies steps, offline, scope), `ShopFloorPage.test.jsx`, `offline.test.js`, `terminal.test.js`. 3D models are not built; steps are authored through the API | Operator opens WI, ticks steps, safety step needs acknowledgement | [x] |
 | 016 | Resource master data | Covered | `mes_core` resources (`docs/MES_CORE.md`): machine, tool, fixture, gauge, operator; operator skills; calibration date | Parity test: `server/tests/mes-core.test.js` (create machine, operator with skills, tool/gauge rules) | Create machine/tool/operator resource | [x] |
 | 017 | Resource availability and booking | Covered | `mes_core` bookings (job, maintenance, unavailable) with conflict rejection, resource status gates booking (`docs/MES_CORE.md`) | Parity test: `mes-core-scheduling.test.js` (overlap refused, touching allowed, concurrent requests: exactly one wins, maintenance blocks jobs) | Booking conflicts rejected | [x] |
 | 018 | Factory hierarchy and 3D layout | Covered | `mes_core` factory nodes as a tree with resources placed at nodes; the Factory page draws an isometric floor plan with the chosen zone highlighted, plus Resources, KPIs and Availability views for the same node | Hierarchy and delete guard tested (`mes-core.test.js`), layout validation (`mes-core-layout.test.js`), plan geometry and page (`factory/model.test.js`, `FactoryPage.test.jsx`); checked in a real browser. The 3D is an isometric SVG projection | Build site/area/line/machine tree, open it, see the zone highlighted | [x] |
@@ -72,9 +72,9 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 35 (FR-001 to 006, 008 to 014, 016 to 037, except 007 and 015)
-- Partial: 2 (FR-007, 015)
-- Done (parity test passing in CI): 25 (FR-012 to 014, 016 to 037, except 015)
+- Covered: 36 (FR-001 to 006, 008 to 037)
+- Partial: 1 (FR-007)
+- Done (parity test passing in CI): 26 (FR-012 to 037)
 
 ## Additional requirements (not in the MOM specification)
 
