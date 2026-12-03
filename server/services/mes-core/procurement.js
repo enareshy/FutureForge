@@ -20,6 +20,8 @@ import { invalidProcurement, procurementConflict, procurementNotFound } from "./
 import { publishMesEvent } from "./events.js";
 import { fromStore, parseInstant, toIso, toStore } from "./time.js";
 import { requireItem } from "./tracking.js";
+import { receiveLot } from "./identities.js";
+import { inventoryView, receiveStock, requireLocation } from "./inventory.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
 
@@ -225,7 +227,12 @@ export async function createEvent(db, tenantId, body = {}, actor = null, ip = nu
 /** Apply a change to an event, audit it, publish it, return it. */
 async function step(db, tenant, row, patch, action, actor, ip, extra = {}) {
   const keys = Object.keys(patch);
-  if (keys.length) await runAsync(db, `UPDATE mes_sourcing_events SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, [...keys.map((k) => patch[k]), nowIso(), row.id]);
+  if (keys.length) {
+    // A change of status only applies to the status the caller saw: of two people acting at once, one wins and the other is told.
+    const moves = "status" in patch;
+    const done = await runAsync(db, `UPDATE mes_sourcing_events SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?${moves ? " AND status = ?" : ""}`, [...keys.map((k) => patch[k]), nowIso(), row.id, ...(moves ? [row.status] : [])]);
+    if (moves && !done.changes) throw conflict("Someone else has just moved this sourcing event on; open it again to see where it stands");
+  }
   const out = await eventOut(db, row.id);
   await writeAuditAsync(db, { actor, action: `mes.sourcing.${action}`, resourceType: OBJECT_TYPES.sourcingEvent, resourceId: row.id, ip, details: { number: out.number, from: row.status, to: out.status, ...extra } });
   await publishMesEvent(db, { eventType: EVENT_CODES.SOURCING_CHANGED, objectType: OBJECT_TYPES.sourcingEvent, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: out.number, status: out.status, action } }, actor);
@@ -357,7 +364,12 @@ export async function recordBid(db, tenantId, ref, body = {}, actor = null, ip =
   if (!/^[A-Z]{3}$/.test(currency)) throw bad("currency must be a three-letter code");
   const lead = body.lead_time_days === undefined || body.lead_time_days === "" || body.lead_time_days === null ? null : v.wholeNumber(body.lead_time_days, { label: "lead_time_days", min: 0, max: 3650, fail: bad });
   const notes = v.text(body.notes, { max: 2000, label: "notes", fail: bad });
+  if (row.bids_due && new Date(`${String(row.bids_due).replace(" ", "T")}Z`).getTime() < Date.now()) {
+    throw conflict(`Bidding closed on ${toIso(fromStore(row.bids_due))}; extend the due date to take a late bid`, { bids_due: toIso(fromStore(row.bids_due)) });
+  }
   await transactionAsync(db, async () => {
+    const locked = await queryOneAsync(db, "SELECT status FROM mes_sourcing_events WHERE id = ? FOR UPDATE", [row.id]);
+    if (locked.status !== "RFP_ISSUED") throw conflict(`Bidding is closed: this event is ${label(locked.status)}`, { status: locked.status });
     const existing = await queryOneAsync(db, "SELECT id FROM mes_sourcing_bids WHERE event_id = ? AND vendor_id = ?", [row.id, vendor.id]);
     let bidId;
     if (existing) {
@@ -385,6 +397,87 @@ export async function declineBidder(db, tenantId, ref, body = {}, actor = null, 
   if (bidder.status === "BID_RECEIVED") throw conflict(`Vendor ${vendor.code} has already bid`);
   await runAsync(db, "UPDATE mes_sourcing_bidders SET status = 'DECLINED' WHERE id = ?", [bidder.id]);
   return step(db, tenant, row, {}, "decline_bidder", actor, ip, { vendor: vendor.code });
+}
+
+/** Give bidders more time (RFP issued only): the new date must be later than the old one, with a reason. */
+export async function extendBidding(db, tenantId, ref, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await eventRow(db, tenant, ref, "update");
+  must(row, "RFP_ISSUED");
+  let due;
+  try {
+    due = parseInstant(body.bids_due, "bids_due");
+  } catch (error) {
+    throw bad(error.message);
+  }
+  if (due.getTime() <= Date.now()) throw bad("The new due date must be in the future");
+  if (row.bids_due && due.getTime() <= new Date(`${String(row.bids_due).replace(" ", "T")}Z`).getTime()) throw bad("The new due date must be later than the current one");
+  const reason = v.text(body.reason, { max: 500, label: "reason", required: true, fail: bad });
+  return step(db, tenant, row, { bids_due: toStore(due) }, "extend_bidding", actor, ip, { reason, from: row.bids_due ? toIso(fromStore(row.bids_due)) : null, to: due.toISOString() });
+}
+
+/**
+ * The bids side by side: one row per item with every vendor's unit price (the lowest marked), and one row per vendor with total, lead time and reviews.
+ * Prices are compared only among bids in the same currency.
+ */
+export async function comparison(db, tenantId, ref) {
+  const event = await eventOut(db, (await eventRow(db, tenantId, ref)).id);
+  const currencies = [...new Set(event.bids.map((b) => b.currency))];
+  const lowest = new Map(); // `${currency}:${line}` -> lowest unit price
+  for (const bid of event.bids) {
+    for (const p of bid.prices) {
+      const key = `${bid.currency}:${p.line_id}`;
+      if (!lowest.has(key) || p.unit_price < lowest.get(key)) lowest.set(key, p.unit_price);
+    }
+  }
+  const cheapest = new Map(currencies.map((c) => [c, Math.min(...event.bids.filter((b) => b.currency === c).map((b) => b.total))]));
+  return {
+    event: { number: event.number, title: event.title, status: event.status, bids_due: event.bids_due },
+    mixed_currencies: currencies.length > 1,
+    items: event.lines.map((l) => ({
+      line_id: l.id, item_number: l.item_number, quantity: l.quantity, uom: l.uom,
+      prices: event.bids.map((b) => {
+        const price = b.prices.find((p) => p.line_id === l.id)?.unit_price ?? null;
+        return { vendor: b.vendor.code, currency: b.currency, unit_price: price, amount: price == null ? null : round(price * l.quantity, 2), lowest: price != null && price === lowest.get(`${b.currency}:${l.id}`) };
+      }),
+    })),
+    vendors: event.bids.map((b) => ({
+      vendor: b.vendor.code, name: b.vendor.name, currency: b.currency, total: b.total, lead_time_days: b.lead_time_days,
+      over_cheapest_percent: cheapest.get(b.currency) > 0 ? round(((b.total - cheapest.get(b.currency)) / cheapest.get(b.currency)) * 100, 1) : 0,
+      technical: b.technical, commercial: b.commercial, recommended: b.recommended,
+    })),
+    bidders_without_bid: event.bidders.filter((b) => !event.bids.some((x) => x.vendor.id === b.vendor_id)).map((b) => ({ vendor: b.code, status: b.status })),
+    source_module: SOURCE_MODULE,
+  };
+}
+
+/**
+ * "We need to buy this": a sourcing event drafted from what a work order is short of (required against stock and what was issued, the inventory view).
+ * Items already on a sourcing event for the same order that is still alive are left out and listed, so nothing is bought twice.
+ */
+export async function createFromShortages(db, tenantId, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  if (!body.work_order) throw bad("work_order is required");
+  const wo = await getWorkOrderRow(db, tenant, body.work_order);
+  if (!wo) throw procurementNotFound("Work order", body.work_order);
+  const view = await inventoryView(db, tenant, { workOrder: wo.id });
+  const allShort = view.lines.filter((l) => l.shortage && l.short_by > 0);
+  const notSetUp = allShort.filter((l) => l.item_type === null).map((l) => l.item_number); // required by the BOM but no item record: it cannot be put on an RFP
+  const short = allShort.filter((l) => l.item_type !== null);
+  if (!short.length && notSetUp.length) throw conflict(`Nothing short can be sourced: ${notSetUp.join(", ")} has no item record yet`, { not_set_up: notSetUp });
+  if (!short.length) throw conflict(`Work order ${wo.number} is not short of anything`, { work_order: wo.number });
+  const sourced = await queryAllAsync(db, `SELECT DISTINCT lower(i.item_number) AS item FROM mes_sourcing_lines l JOIN mes_sourcing_events e ON e.id = l.event_id JOIN pdm_items i ON i.id = l.item_id WHERE e.work_order_id = ? AND e.status NOT IN ('CANCELLED')`, [wo.id]);
+  const already = new Set(sourced.map((r) => r.item));
+  const lines = short.filter((l) => !already.has(String(l.item_number).toLowerCase()));
+  const skipped = short.filter((l) => already.has(String(l.item_number).toLowerCase())).map((l) => l.item_number);
+  if (!lines.length) throw conflict(`Everything work order ${wo.number} is short of is already being sourced`, { already_sourced: skipped });
+  const event = await createEvent(db, tenant, {
+    title: body.title || `Material for ${wo.number}`,
+    scope: body.scope || `Material short for work order ${wo.number}: ${lines.map((l) => `${l.item_number} x${l.short_by}`).join(", ")}`,
+    work_order: wo.number, organization_id: body.organization_id,
+    lines: lines.map((l) => ({ item: l.item_number, quantity: l.short_by, uom: l.uom })),
+  }, actor, ip);
+  return { event, skipped_already_sourced: skipped, not_set_up: notSetUp };
 }
 
 export async function closeBidding(db, tenantId, ref, actor = null, ip = null) {
@@ -492,7 +585,11 @@ async function agreementOut(db, id) {
 
 async function agreementStep(db, tenant, row, patch, action, actor, ip, payload = {}) {
   const keys = Object.keys(patch);
-  if (keys.length) await runAsync(db, `UPDATE mes_purchase_agreements SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, [...keys.map((k) => patch[k]), nowIso(), row.id]);
+  if (keys.length) {
+    const moves = "status" in patch;
+    const done = await runAsync(db, `UPDATE mes_purchase_agreements SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?${moves ? " AND status = ?" : ""}`, [...keys.map((k) => patch[k]), nowIso(), row.id, ...(moves ? [row.status] : [])]);
+    if (moves && !done.changes) throw conflict("Someone else has just moved this agreement on; open it again to see where it stands");
+  }
   const out = await agreementOut(db, row.id);
   await writeAuditAsync(db, { actor, action: `mes.purchase_agreement.${action}`, resourceType: OBJECT_TYPES.purchaseAgreement, resourceId: row.id, ip, details: { number: out.number, from: row.status, to: out.status, erp_reference: out.erp_reference } });
   await publishMesEvent(db, { eventType: EVENT_CODES.AGREEMENT_CHANGED, objectType: OBJECT_TYPES.purchaseAgreement, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: out.number, status: out.status, action, ...payload } }, actor);
@@ -508,7 +605,13 @@ export async function award(db, tenantId, ref, body = {}, actor = null, ip = nul
   const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE id = ?", [row.recommended_bid_id]);
   if (!bid) throw conflict("The recommended bid is missing");
   const terms = v.text(body.terms, { max: 4000, label: "terms", fail: bad });
+  const winner = await queryOneAsync(db, "SELECT v.code, v.status, b.technically_acceptable FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.id = ?", [bid.id]);
+  if (winner.status !== "QUALIFIED") throw conflict(`Vendor ${winner.code} is ${label(winner.status)} now; send the recommendation back for review`, { vendor: winner.code, status: winner.status });
+  if (winner.technically_acceptable !== true) throw conflict("The recommended bid is no longer technically acceptable");
   const id = await allocate(db, "mes_purchase_agreements", "PA", tenant, async (seq, number) => {
+    // Two people awarding at once: the second waits here, then finds the event already awarded.
+    const locked = await queryOneAsync(db, "SELECT status FROM mes_sourcing_events WHERE id = ? FOR UPDATE", [row.id]);
+    if (locked.status !== "APPROVED") throw conflict(`This event is ${label(locked.status)}; it was awarded or changed by someone else`, { status: locked.status });
     const ts = nowIso();
     const created = await runAsync(db, "INSERT INTO mes_purchase_agreements (tenant_id, organization_id, seq, number, event_id, vendor_id, bid_id, status, total, currency, terms, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)", [tenant, row.organization_id, seq, number, row.id, bid.vendor_id, bid.id, bid.total, bid.currency, terms, actor.id, ts, ts]);
     await runAsync(db, "UPDATE mes_sourcing_events SET status = 'AWARDED', updated_at = ? WHERE id = ?", [ts, row.id]);
@@ -550,6 +653,52 @@ export async function listAgreements(db, tenantId, { status, q, page, pageSize }
     items: rows.map((r) => ({ id: Number(r.id), number: r.number, status: r.status, total: round(Number(r.total), 2), currency: r.currency, erp_reference: r.erp_reference || null, vendor: { code: r.vendor_code, name: r.vendor_name }, event: r.event_number })),
     total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE,
   };
+}
+
+// ── Goods received against an executed agreement ─────────────────────────────
+
+const RECEIVED = "COALESCE((SELECT SUM(r.quantity) FROM mes_purchase_receipts r WHERE r.agreement_id = ? AND r.item_id = i.id), 0)";
+
+/** Per item: ordered, received and still open, and the receipts themselves. */
+export async function receiptsOf(db, tenantId, ref) {
+  const row = await agreementRow(db, tenantId, ref);
+  const lines = await queryAllAsync(db, `SELECT i.item_number, l.quantity, l.uom, ${RECEIVED} AS received FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.event_id = ? ORDER BY l.id`, [row.id, row.event_id]);
+  const receipts = await queryAllAsync(db, "SELECT r.id, r.quantity, r.uom, r.note, r.received_at, i.item_number, lt.lot_number, u.display_name AS by FROM mes_purchase_receipts r JOIN pdm_items i ON i.id = r.item_id LEFT JOIN mes_lots lt ON lt.id = r.lot_id LEFT JOIN users u ON u.id = r.received_by WHERE r.agreement_id = ? ORDER BY r.id", [row.id]);
+  const items = lines.map((l) => ({ item_number: l.item_number, ordered: Number(l.quantity), received: Number(l.received), open: Math.max(0, round(Number(l.quantity) - Number(l.received))), uom: l.uom }));
+  const all = items.every((i) => i.open <= 1e-9);
+  const any = items.some((i) => i.received > 0);
+  return {
+    agreement: row.number, status: row.status, receipt_status: all ? "COMPLETE" : any ? "PARTIAL" : "NONE", items,
+    receipts: receipts.map((r) => ({ id: Number(r.id), item_number: r.item_number, lot_number: r.lot_number ?? null, quantity: Number(r.quantity), uom: r.uom, note: r.note || null, received_by: r.by ?? null, received_at: r.received_at })),
+    source_module: SOURCE_MODULE,
+  };
+}
+
+/**
+ * Goods arrive against an executed agreement: a lot is received (the vendor and agreement are its supplier reference) and, when a location is given, put in stock.
+ * More than was ordered is refused, so a delivery that is too large is noticed at the door, not in the books.
+ */
+export async function receiveAgainstAgreement(db, tenantId, ref, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await agreementRow(db, tenant, ref, "update");
+  if (row.status !== "EXECUTED") throw conflict(`Goods are received against an executed agreement; this one is ${label(row.status)}`, { status: row.status });
+  const item = await requireItem(db, tenant, body.item);
+  const quantity = Number(body.quantity);
+  if (!(quantity > 0)) throw bad("quantity must be a number above 0");
+  const line = await queryOneAsync(db, `SELECT l.quantity, l.uom, ${RECEIVED} AS received FROM mes_sourcing_lines l WHERE l.event_id = ? AND l.item_id = ?`.replace("i.id", "l.item_id"), [row.id, row.event_id, item.id]);
+  if (!line) throw bad(`${item.item_number} is not on agreement ${row.number}`);
+  const open = Number(line.quantity) - Number(line.received);
+  if (quantity > open + 1e-9) throw conflict(`${item.item_number} has ${Math.max(0, open)} ${line.uom} still to arrive on ${row.number}; ${quantity} offered`, { open: Math.max(0, open) });
+  const location = body.location ? await requireLocation(db, tenant, body.location, "update") : null;
+  if (location && location.status !== "ACTIVE") throw bad(`Location ${location.code} is inactive`);
+  const vendor = await queryOneAsync(db, "SELECT code FROM mes_vendors WHERE id = ?", [row.vendor_id]);
+  const lot = await receiveLot(db, tenant, { item: item.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${vendor.code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip);
+  if (location) await receiveStock(db, tenant, { item: item.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip);
+  await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, item.id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
+  const result = await receiptsOf(db, tenant, row.id);
+  await writeAuditAsync(db, { actor, action: "mes.purchase_agreement.receive", resourceType: OBJECT_TYPES.purchaseAgreement, resourceId: row.id, ip, details: { number: row.number, item: item.item_number, lot: lot.lot_number, quantity } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.AGREEMENT_CHANGED, objectType: OBJECT_TYPES.purchaseAgreement, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, status: row.status, action: "receive", item: item.item_number, quantity, receipt_status: result.receipt_status } }, actor);
+  return result;
 }
 
 /** Hand the agreement to the ERP: it is published with everything the ERP needs; nothing in this system calls a particular ERP. */

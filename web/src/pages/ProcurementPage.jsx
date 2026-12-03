@@ -268,10 +268,140 @@ function ReviewRow({ event, bid, onDone }) {
   );
 }
 
+function Comparison({ number, version }) {
+  const { status, data, error } = useAsync(() => mes.sourcingComparison(number), `${number}:${version}`);
+  if (status === "loading" && !data) return <p role="status" className="muted">Loading the comparison…</p>;
+  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  if (!data) return null;
+  return (
+    <section aria-label="Bid comparison">
+      <h4>Bids side by side</h4>
+      {data.mixed_currencies ? <p className="muted">The bids are in different currencies; prices are marked lowest only among bids in the same currency.</p> : null}
+      <table aria-label="Prices by item">
+        <thead>
+          <tr>
+            <th>Item</th>
+            {data.vendors.map((v) => (
+              <th key={v.vendor}>{v.vendor}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((i) => (
+            <tr key={i.line_id}>
+              <td>{i.item_number} x{i.quantity}</td>
+              {i.prices.map((p) => (
+                <td key={p.vendor}>{p.unit_price == null ? "" : <span className={p.lowest ? "ok" : undefined}>{p.unit_price}{p.lowest ? " (lowest)" : ""}</span>}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table aria-label="Totals by vendor">
+        <thead>
+          <tr><th>Vendor</th><th>Total</th><th>Over the cheapest</th><th>Lead time</th><th>Technical</th><th>Commercial</th></tr>
+        </thead>
+        <tbody>
+          {data.vendors.map((v) => (
+            <tr key={v.vendor}>
+              <td>{v.vendor} {v.name}</td>
+              <td>{money(v.total, v.currency)}</td>
+              <td>{v.over_cheapest_percent ? `+${v.over_cheapest_percent}%` : "cheapest"}</td>
+              <td>{v.lead_time_days == null ? "" : `${v.lead_time_days} days`}</td>
+              <td>{v.technical.acceptable === null ? "not reviewed" : v.technical.acceptable ? "acceptable" : "not acceptable"}</td>
+              <td>{v.commercial.reviewed ? "reviewed" : "not reviewed"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {data.bidders_without_bid.length ? <p className="muted">No bid from: {data.bidders_without_bid.map((b) => `${b.vendor} (${b.status.toLowerCase().replace("_", " ")})`).join(", ")}</p> : null}
+    </section>
+  );
+}
+
+function Receipts({ agreement, onDone }) {
+  const { status, data, error, reload } = useAsync(() => mes.agreementReceipts(agreement.number), `${agreement.number}`);
+  const [form, setForm] = useState({ item: "", lot_number: "", quantity: "", location: "" });
+  const [problems, setProblems] = useState([]);
+  const w = useWrite(async () => {
+    reload();
+    onDone?.();
+  });
+  if (status === "loading" && !data) return <p role="status" className="muted">Loading receipts…</p>;
+  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  if (!data) return null;
+  return (
+    <section aria-label="Goods received">
+      <h4>Goods received: {data.receipt_status.toLowerCase()}</h4>
+      <table aria-label="Received against the agreement">
+        <thead>
+          <tr><th>Item</th><th>Ordered</th><th>Received</th><th>Still to arrive</th></tr>
+        </thead>
+        <tbody>
+          {data.items.map((i) => (
+            <tr key={i.item_number}>
+              <td>{i.item_number}</td>
+              <td>{i.ordered} {i.uom}</td>
+              <td>{i.received}</td>
+              <td>{i.open}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {data.receipts.length ? (
+        <ul aria-label="Receipts">
+          {data.receipts.map((r) => (
+            <li key={r.id}>
+              {r.item_number} lot {r.lot_number}: {r.quantity} {r.uom}
+              {r.note ? ` (${r.note})` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {data.receipt_status !== "COMPLETE" ? (
+        <div className="row" role="group" aria-label="Receive goods">
+          <Field label="Item received">
+            <input value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
+          </Field>
+          <Field label="Lot number">
+            <input value={form.lot_number} onChange={(e) => setForm({ ...form, lot_number: e.target.value })} />
+          </Field>
+          <Field label="Quantity received">
+            <input inputMode="decimal" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+          </Field>
+          <Field label="Stock location (optional)">
+            <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={w.busy}
+            onClick={async () => {
+              const errors = [];
+              if (!form.item.trim()) errors.push("Say which item arrived.");
+              if (!form.lot_number.trim()) errors.push("Give the lot number on the delivery.");
+              if (!(Number(form.quantity) > 0)) errors.push("Quantity received must be above 0.");
+              setProblems(errors);
+              if (errors.length) return;
+              const body = { item: form.item.trim(), lot_number: form.lot_number.trim(), quantity: Number(form.quantity), ...(form.location.trim() ? { location: form.location.trim() } : {}) };
+              if (await w.run(() => mes.agreementStep(agreement.number, "receipts", body), "Goods received.")) setForm({ item: "", lot_number: "", quantity: "", location: "" });
+            }}
+          >
+            Receive
+          </button>
+        </div>
+      ) : null}
+      <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+      <Errors list={problems} />
+    </section>
+  );
+}
+
 function SourcingDetail({ number, onChanged }) {
   const { status, data, error, reload } = useAsync(() => mes.sourcingEvent(number), number);
   const vendors = useAsync(() => mes.vendors("?status=QUALIFIED"), 0);
   const [due, setDue] = useState("");
+  const [extend, setExtend] = useState({ bids_due: "", reason: "" });
   const [invite, setInvite] = useState("");
   const [rec, setRec] = useState({ vendor: "", recommendation: "" });
   const [text, setText] = useState({ reason: "", note: "", terms: "" });
@@ -364,6 +494,30 @@ function SourcingDetail({ number, onChanged }) {
         </div>
       ) : null}
       {can.bid ? <BidForm event={e} onDone={done} /> : null}
+      {e.status === "RFP_ISSUED" ? (
+        <div className="row" role="group" aria-label="Extend bidding">
+          <Field label="New due date">
+            <input type="datetime-local" value={extend.bids_due} onChange={(ev) => setExtend({ ...extend, bids_due: ev.target.value })} />
+          </Field>
+          <Field label="Reason for more time" grow>
+            <input value={extend.reason} onChange={(ev) => setExtend({ ...extend, reason: ev.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={w.busy}
+            onClick={async () => {
+              if (!extend.bids_due) return setProblems(["Choose the new due date."]);
+              if (!extend.reason.trim()) return setProblems(["Say why bidders get more time."]);
+              setProblems([]);
+              if (await act("extend", { bids_due: new Date(extend.bids_due).toISOString(), reason: extend.reason.trim() }, "Bidding extended.")) setExtend({ bids_due: "", reason: "" });
+            }}
+          >
+            Extend bidding
+          </button>
+        </div>
+      ) : null}
+      {e.bids.length ? <Comparison number={e.number} version={`${e.status}:${e.bids.length}:${e.updated_at}`} /> : null}
       {can.close ? (
         <div className="row">
           <button type="button" className="btn" disabled={w.busy} onClick={() => act("close-bidding", {}, "Bidding closed.")}>
@@ -535,6 +689,19 @@ function Sourcing() {
           >
             Start
           </button>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={w.busy}
+            onClick={async () => {
+              if (!form.work_order.trim()) return setProblems(["Give the work order to draft from."]);
+              setProblems([]);
+              const made = await w.run(() => mes.sourcingFromShortages({ work_order: form.work_order.trim(), ...(form.title.trim() ? { title: form.title.trim() } : {}) }), "Drafted from the shortages.");
+              if (made?.event?.number) setOpen(made.event.number);
+            }}
+          >
+            Draft from the work order's shortages
+          </button>
         </div>
         <Errors list={problems} />
       </section>
@@ -647,6 +814,7 @@ function AgreementDetail({ number, onChanged }) {
           </button>
         </div>
       ) : null}
+      {a.status === "EXECUTED" ? <Receipts agreement={a} onDone={onChanged} /> : null}
       {["DRAFT", "SENT"].includes(a.status) ? (
         <div className="row" role="group" aria-label="Cancel agreement">
           <Field label="Reason for cancelling the agreement" grow>

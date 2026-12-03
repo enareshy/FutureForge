@@ -1856,3 +1856,8 @@ CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_serial ON mes_dispatch_lines(s
 CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_lot ON mes_dispatch_lines(lot_id);
 CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_work_order ON mes_dispatch_lines(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_added_by ON mes_dispatch_lines(added_by);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_tenant_id ON mes_purchase_receipts(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_agreement ON mes_purchase_receipts(agreement_id);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_item ON mes_purchase_receipts(item_id);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_lot ON mes_purchase_receipts(lot_id);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_received_by ON mes_purchase_receipts(received_by);

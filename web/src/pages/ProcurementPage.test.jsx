@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   mes: {
     vendors: vi.fn(), createVendor: vi.fn(), setVendorStatus: vi.fn(), sourcing: vi.fn(), sourcingEvent: vi.fn(), createSourcing: vi.fn(), updateSourcing: vi.fn(),
-    removeBidder: vi.fn(), sourcingStep: vi.fn(), agreements: vi.fn(), agreement: vi.fn(), agreementStep: vi.fn(),
+    removeBidder: vi.fn(), sourcingStep: vi.fn(), agreements: vi.fn(), agreement: vi.fn(), agreementStep: vi.fn(), sourcingComparison: vi.fn(), sourcingFromShortages: vi.fn(), agreementReceipts: vi.fn(),
   },
 }));
 
@@ -31,6 +31,8 @@ beforeEach(() => {
   mes.agreements.mockResolvedValue({ items: [{ id: 1, number: "PA-000001", status: "DRAFT", total: 3300, currency: "INR", vendor: { code: "PV-A", name: "Alpha Supplies" }, event: "SRC-000001", erp_reference: null }], total: 1 });
   mes.agreement.mockResolvedValue(agreement());
   mes.agreementStep.mockResolvedValue({});
+  mes.sourcingComparison.mockResolvedValue({ mixed_currencies: false, items: [], vendors: [], bidders_without_bid: [] });
+  mes.agreementReceipts.mockResolvedValue({ receipt_status: "NONE", items: [], receipts: [] });
 });
 
 describe("ProcurementPage: sourcing", () => {
@@ -196,5 +198,68 @@ describe("ProcurementPage: vendors and agreements", () => {
     await user.type(within(detail).getByLabelText("ERP reference"), "ERP-PO-1");
     await user.click(within(detail).getByRole("button", { name: "Confirm executed" }));
     await waitFor(() => expect(mes.agreementStep).toHaveBeenCalledWith("PA-000001", "confirm", { erp_reference: "ERP-PO-1" }));
+  });
+});
+
+describe("ProcurementPage: shortages, comparison, extension and receipts", () => {
+  it("drafts a sourcing event from a work order's shortages and opens it", async () => {
+    mes.sourcingFromShortages.mockResolvedValue({ event: { number: "SRC-000009" }, skipped_already_sourced: [] });
+    const user = userEvent.setup();
+    render(<ProcurementPage />);
+    const form = await screen.findByRole("region", { name: "New sourcing event" });
+    await user.click(within(form).getByRole("button", { name: "Draft from the work order's shortages" }));
+    expect(await screen.findByText("Give the work order to draft from.")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText("For work order (optional)"), "WO-000007");
+    await user.click(within(form).getByRole("button", { name: "Draft from the work order's shortages" }));
+    await waitFor(() => expect(mes.sourcingFromShortages).toHaveBeenCalledWith({ work_order: "WO-000007" }));
+    await waitFor(() => expect(mes.sourcingEvent).toHaveBeenCalledWith("SRC-000009"));
+  });
+
+  it("shows the bids side by side and lets bidding be extended with a reason", async () => {
+    mes.sourcingEvent.mockResolvedValue(event({ status: "RFP_ISSUED", bids: [bid("PV-A")], updated_at: "x" }));
+    mes.sourcingComparison.mockResolvedValue({
+      mixed_currencies: false,
+      items: [{ line_id: 1, item_number: "BEARING", quantity: 200, uom: "EA", prices: [{ vendor: "PV-A", unit_price: 9, lowest: true }, { vendor: "PV-B", unit_price: 10, lowest: false }] }],
+      vendors: [
+        { vendor: "PV-A", name: "Alpha", currency: "INR", total: 1800, lead_time_days: 14, over_cheapest_percent: 0, technical: { acceptable: null }, commercial: { reviewed: false } },
+        { vendor: "PV-B", name: "Beta", currency: "INR", total: 2000, lead_time_days: 7, over_cheapest_percent: 11.1, technical: { acceptable: true }, commercial: { reviewed: true } },
+      ],
+      bidders_without_bid: [{ vendor: "PV-C", status: "INVITED" }],
+    });
+    const user = userEvent.setup();
+    render(<ProcurementPage />);
+    await user.click(await screen.findByRole("button", { name: "SRC-000001" }));
+    const compare = await screen.findByRole("region", { name: "Bid comparison" });
+    expect(within(compare).getByText("9 (lowest)")).toBeInTheDocument();
+    expect(within(compare).getByText("+11.1%")).toBeInTheDocument();
+    expect(within(compare).getByText(/No bid from: PV-C/)).toBeInTheDocument();
+    const extend = screen.getByRole("group", { name: "Extend bidding" });
+    await user.click(within(extend).getByRole("button", { name: "Extend bidding" }));
+    expect(await screen.findByText("Choose the new due date.")).toBeInTheDocument();
+    await user.type(within(extend).getByLabelText("New due date"), "2031-06-01T09:00");
+    await user.click(within(extend).getByRole("button", { name: "Extend bidding" }));
+    expect(await screen.findByText("Say why bidders get more time.")).toBeInTheDocument();
+    await user.type(within(extend).getByLabelText("Reason for more time"), "Vendor asked");
+    await user.click(within(extend).getByRole("button", { name: "Extend bidding" }));
+    await waitFor(() => expect(mes.sourcingStep).toHaveBeenCalledWith("SRC-000001", "extend", { bids_due: new Date("2031-06-01T09:00").toISOString(), reason: "Vendor asked" }));
+  });
+
+  it("receives goods against an executed agreement, checking what the delivery note must say", async () => {
+    mes.agreement.mockResolvedValue(agreement({ status: "EXECUTED", erp_reference: "ERP-1" }));
+    mes.agreementReceipts.mockResolvedValue({ receipt_status: "PARTIAL", items: [{ item_number: "BEARING", ordered: 200, received: 50, open: 150, uom: "EA" }], receipts: [{ id: 1, item_number: "BEARING", lot_number: "L-1", quantity: 50, uom: "EA", note: null }] });
+    const user = userEvent.setup();
+    render(<ProcurementPage />);
+    await user.click(await screen.findByRole("tab", { name: "Purchase agreements" }));
+    await user.click(await screen.findByRole("button", { name: "PA-000001" }));
+    const goods = await screen.findByRole("region", { name: "Goods received" });
+    expect(within(goods).getByText("BEARING lot L-1: 50 EA")).toBeInTheDocument();
+    const form = within(goods).getByRole("group", { name: "Receive goods" });
+    await user.click(within(form).getByRole("button", { name: "Receive" }));
+    expect(await within(goods).findByText("Give the lot number on the delivery.")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText("Item received"), "BEARING");
+    await user.type(within(form).getByLabelText("Lot number"), "L-2");
+    await user.type(within(form).getByLabelText("Quantity received"), "150");
+    await user.click(within(form).getByRole("button", { name: "Receive" }));
+    await waitFor(() => expect(mes.agreementStep).toHaveBeenCalledWith("PA-000001", "receipts", { item: "BEARING", lot_number: "L-2", quantity: 150 }));
   });
 });

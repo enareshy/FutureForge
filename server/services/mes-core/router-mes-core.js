@@ -345,6 +345,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   post("/sourcing/:ref/issue", sourcing("update"), (req) => Procurement.issueRfp(...A(req), req.params.ref, req.actor, req.ip));
   post("/sourcing/:ref/bids", sourcing("update"), (req) => Procurement.recordBid(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
   post("/sourcing/:ref/decline", sourcing("update"), (req) => Procurement.declineBidder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  router.get("/sourcing/:ref/comparison", ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.comparison(...A(req), req.params.ref))));
+  post("/sourcing/from-shortages", sourcing("create"), (req) => Procurement.createFromShortages(...A(req), req.body || {}, req.actor, req.ip), 201);
+  post("/sourcing/:ref/extend", sourcing("update"), (req) => Procurement.extendBidding(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post("/sourcing/:ref/close-bidding", sourcing("update"), (req) => Procurement.closeBidding(...A(req), req.params.ref, req.actor, req.ip));
   post("/sourcing/:ref/technical-review", sourcing("update"), (req) => Procurement.technicalReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post("/sourcing/:ref/commercial-review", sourcing("update"), (req) => Procurement.commercialReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
@@ -355,6 +358,8 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   post("/sourcing/:ref/cancel", sourcing("update"), (req) => Procurement.cancelEvent(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   router.get("/purchase-agreements", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.listAgreements(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
   router.get("/purchase-agreements/:ref", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.getAgreement(...A(req), req.params.ref))));
+  router.get("/purchase-agreements/:ref/receipts", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.receiptsOf(...A(req), req.params.ref))));
+  post("/purchase-agreements/:ref/receipts", agreements("update"), (req) => Procurement.receiveAgainstAgreement(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
   post("/purchase-agreements/:ref/send", agreements("update"), (req) => Procurement.sendToErp(...A(req), req.params.ref, req.actor, req.ip));
   post("/purchase-agreements/:ref/confirm", agreements("update"), (req) => Procurement.confirmExecuted(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post("/purchase-agreements/:ref/cancel", agreements("update"), (req) => Procurement.cancelAgreement(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
