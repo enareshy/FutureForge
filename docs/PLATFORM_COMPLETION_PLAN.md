@@ -109,7 +109,7 @@ E6 intake and time-series store, then screens. Decisions made 2026-12-02 (sectio
 
 - [ ] Compliance evidence automation (ISO 27001, SOC 2, DPDP Act, CERT-In directions: confirm scope with counsel).
 - [ ] Offline signed bundle and installer for on-prem (air-gapped), local AI model packaging.
-- [ ] Warm-standby disaster recovery option in Hyderabad.
+- [ ] Warm-standby disaster recovery option in Hyderabad (AWS: deferred by the owner). Proven on this machine meanwhile: the Compose install has a backup, verify and restore drill with evidence (`scripts/onprem/backup.ps1`, docs/ONPREM_PROPOSAL.md).
 - [ ] Languages and localization; shop-floor terminals and mobile.
 - [ ] PLM extras: program and project management, supplier collaboration, cost and compliance (substances), service lifecycle.
 

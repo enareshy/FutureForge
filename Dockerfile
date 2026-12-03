@@ -27,6 +27,9 @@ COPY server ./server
 COPY scripts ./scripts
 COPY control-plane ./control-plane
 COPY ops/loadtest ./ops/loadtest
+# The default place for stored files (FILE_STORAGE_DIR in the Compose install). It must belong to "node" before the volume is first mounted: a new named
+# volume takes the ownership of this directory, and a root-owned one would make every upload fail.
+RUN mkdir -p /data/files && chown -R node:node /data
 # Runs as the unprivileged "node" user (uid 1000).
 USER node
 EXPOSE 3001

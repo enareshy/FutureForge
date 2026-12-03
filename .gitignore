@@ -9,3 +9,6 @@ dist/
 web/.env.local
 .dev-sync/
 deploy/compose/secrets/
+
+# Backups taken by scripts/onprem/backup.ps1 (default location)
+/backups/
