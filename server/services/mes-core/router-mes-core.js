@@ -64,6 +64,7 @@ import * as Resources from "./resources.js";
 import * as Signoff from "./signoff.js";
 import * as Scheduling from "./scheduling.js";
 import * as Wip from "./wip.js";
+import * as Analytics from "./analytics.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -341,6 +342,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/resources/:ref/telemetry", ...resources("read"), wrap(async (req, res) => res.json(await Intake.machineTelemetry(...A(req), req.params.ref, { metric: req.query.metric, from: req.query.from, to: req.query.to, bucket: req.query.bucket }))));
 
   // ── Production board ─────────────────────────────────────────────────────────
+  router.get("/analytics/production", ...exec("read"), wrap(async (req, res) => res.json(await Analytics.productionAnalytics(...A(req), req.query))));
   router.get("/wip", ...workOrders("read"), wrap(async (req, res) => res.json(await Wip.wipBoard(...A(req), { status: req.query.status, q: req.query.q, overdue: req.query.overdue, ...page(req) }))));
 
   // ── Offline capture: what a terminal did while it had no network ─────────────

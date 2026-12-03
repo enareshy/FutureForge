@@ -392,6 +392,8 @@ export const mes = {
   scan: (code) => api(`${MES}/scan`, { method: "POST", body: { code } }),
   renumberSerial: (id, body) => api(`${MES}/serials/${seg(id)}/renumber`, { method: "POST", body }),
   splitLot: (id, body) => api(`${MES}/lots/${seg(id)}/split`, { method: "POST", body }),
+  // Analytics: yield, downtime and OEE of ended executions.
+  analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
   // Stock: where material is, the ledger, requests and returns.
   stock: (qs) => api(`${MES}/stock${qs || ""}`),
   movements: (qs) => api(`${MES}/stock/movements${qs || ""}`),
