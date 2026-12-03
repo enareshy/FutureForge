@@ -27,6 +27,8 @@ import { registerAuditHandlers, runAuditMaintenance } from "../server/services/a
 import { registerIntegrationHandlers, runIntegrationMaintenance } from "../server/services/integration/jobs.js";
 import { registerEventHandlers, runEventMaintenance } from "../server/services/events/jobs.js";
 import { registerAiSyncHandler } from "../server/services/ai-sync/index.js";
+import { startMesIntakeWorker } from "../server/services/mes-core/intake-worker.js";
+import { registerKafkaBus } from "../server/services/events/bus-kafka.js";
 import { reconcileAiSyncTenants } from "../server/services/ai-sync/reconcile.js";
 import { registerNumberingHandlers, runNumberingMaintenance } from "../server/services/numbering/jobs.js";
 import { registerVersioningHandlers, runVersioningMaintenance } from "../server/services/versioning/jobs.js";
@@ -296,6 +298,11 @@ const migrationMaintenance = setInterval(() => {
 }, migrationMaintenanceMs);
 migrationMaintenance.unref?.();
 
+// MES machine events from the message broker (docs/MES_CORE.md): off unless MES_INTAKE_QUEUES names the queues to read.
+registerKafkaBus();
+const mesIntake = startMesIntakeWorker(db, { log });
+if (mesIntake.enabled) log("info", "MES intake worker started", { queues: mesIntake.queues });
+
 // Periodic classification housekeeping: prune change history beyond retention
 // and remove orphaned assignment values.
 const classificationMaintenanceMs = positive(process.env.CLASSIFICATION_MAINTENANCE_MS, 120000);
@@ -529,6 +536,7 @@ async function shutdown(signal) {
   clearInterval(catalogMaintenance);
   clearInterval(lifecycleMaintenance);
   clearInterval(classificationMaintenance);
+  mesIntake.stop();
   log("info", "Worker draining", { signal, drain_ms: drainMs, active_jobs: worker.active.size });
   try {
     await worker.stop({ timeoutMs: drainMs });
