@@ -1,0 +1,21 @@
+# HTTPS front for the Compose install (profile "tls"). Caddy terminates TLS and forwards to the console, setting
+# X-Forwarded-For and X-Forwarded-Proto. FF_TLS is "internal" (a certificate from Caddy's own local authority)
+# or "files" (certs/server.crt and server.key from deploy/compose/tls).
+{
+	auto_https disable_redirects
+}
+
+https://{$FF_TLS_HOST:localhost} {
+	import /etc/caddy/modes/tls-{$FF_TLS:internal}.caddy
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 64MB
+	}
+	reverse_proxy web:8080 {
+		flush_interval -1
+		transport http {
+			response_header_timeout 300s
+		}
+	}
+}

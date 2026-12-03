@@ -5,6 +5,7 @@
 #   2. docker compose -f deploy/compose/docker-compose.yml build
 #   3. docker compose -f deploy/compose/docker-compose.yml up -d
 #   4. open http://localhost:8088            (override with FF_WEB_PORT)
+#   5. optional HTTPS: FF_TRUST_HOPS=2 FF_WEB_BIND=127.0.0.1 docker compose -f ... --profile tls up -d   then open https://localhost:8443
 #
 # Optional shop-floor event bus (Redpanda): add `--profile events` to up and set KAFKA_BROKERS=redpanda:9092 for the worker's MES intake.
 # The AI platform is a separate stack (ai-platform/); without it the console works and the AI features answer "unavailable".
@@ -40,7 +41,7 @@ services:
       NODE_ENV: production
       PORT: "3001"
       HELIX_WEB_CONCURRENCY: "1"
-      HELIX_TRUST_PROXY: "1"
+      HELIX_TRUST_PROXY: "${FF_TRUST_HOPS:-1}"   # proxy hops in front of the API: 1 (the console) or 2 behind the tls profile
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: helix
@@ -101,7 +102,28 @@ services:
       API_UPSTREAM: http://api:3001
       AI_API_UPSTREAM: http://api:3001   # no AI platform in this stack: /api/v1/ai/ reaches the API and is answered "not found"
     ports:
-      - "${FF_WEB_PORT:-8088}:8080"
+      - "${FF_WEB_BIND:-0.0.0.0}:${FF_WEB_PORT:-8088}:8080"
+
+  # HTTPS in front of the console (profile tls). Caddy answers on 8443 (FF_TLS_PORT) for the host name in FF_TLS_HOST (default localhost):
+  # by default with a certificate from its own local authority (trust it once, see docs/ONPREM_PROPOSAL.md), or with your own certificate:
+  #   put server.crt and server.key in deploy/compose/tls/ and set FF_TLS=files
+  # Behind it set FF_TRUST_HOPS=2 and FF_WEB_BIND=127.0.0.1, so the plain port is no longer reachable from the network.
+  tls:
+    profiles: [tls]
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      web: { condition: service_healthy }
+    environment:
+      FF_TLS_HOST: ${FF_TLS_HOST:-localhost}
+      FF_TLS: ${FF_TLS:-internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy/modes:ro
+      - ./tls:/certs:ro
+      - ff_caddy_data:/data
+    ports:
+      - "${FF_TLS_PORT:-8443}:443"
 
   redpanda:
     profiles: [events]
@@ -125,3 +147,4 @@ volumes:
   ff_pgdata:
   ff_files:
   ff_redpanda:
+  ff_caddy_data:

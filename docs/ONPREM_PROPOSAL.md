@@ -77,6 +77,12 @@ product uses), the enterprise API, the job worker and the console, with an optio
 `sh deploy/compose/new-secrets.sh`; the folder is gitignored), `docker compose -f deploy/compose/docker-compose.yml build`, then `up -d`, then open `http://localhost:8088` (`FF_WEB_PORT` changes the port).
 The database is not published to the host; secrets are files mounted into the containers, never environment variables. The first start creates the schema and seeds it, which takes several minutes.
 
+**HTTPS in front of the Compose install** (profile `tls`, checked here on the running stack): a Caddy container terminates TLS on port 8443 (`FF_TLS_PORT`) for the name in `FF_TLS_HOST` (default `localhost`) and forwards to the console, with HSTS and the
+64 MB upload limit. Start it with `FF_TRUST_HOPS=2 FF_WEB_BIND=127.0.0.1 docker compose -f deploy/compose/docker-compose.yml --profile tls up -d`: the first variable tells the API there are two proxies in front of it (so rate limiting and audit see the real client address),
+the second closes the plain port to the network. By default the certificate comes from Caddy's own local authority (a browser warns until that authority's root, in the `ff_caddy_data` volume, is trusted on the client machine); with `FF_TLS=files` it uses `deploy/compose/tls/server.crt` and `server.key`
+(git-ignored), which is the way for a certificate from the customer's own authority. Verified: HTTPS answers 200 on localhost and on the machine's LAN address, the plain port no longer answers on the LAN address, a wrong login returns 401 through HTTPS with no proxy errors in the API log,
+and a self-made certificate with `FF_TLS=files` is served. Not verified: a browser session end to end over HTTPS with the local authority trusted, and certificate renewal (the local authority renews itself; files you supply do not).
+
 **Backup and restore drill for the Compose install** (`scripts/onprem/backup.ps1`, checked here on the running stack): `-Backup` writes a folder with the database dump (`pg_dump`, custom format, taken inside the
 database container), the stored files and a `manifest.json` (SHA-256 of every file, row count of every table); `-Verify <folder>` re-checks a folder against its manifest (a changed or missing file is reported, exit 1);
 `-Drill` takes a backup, restores the dump into a scratch database in the same server, compares the row count of every table with the live one, drops the scratch database and writes `drill-evidence.json`
