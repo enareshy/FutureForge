@@ -53,6 +53,9 @@ registerObjectType("mes_stock_location", { table: "mes_stock_locations", resourc
 registerObjectType("mes_material_request", { table: "mes_material_requests", resource: "iam.mes-core.material-requests", label: "Material request" });
 registerObjectType("mes_quality_book", { table: "mes_quality_books", resource: "iam.mes-core.quality-book", label: "Inspection report" });
 registerObjectType("mes_service_request", { table: "mes_service_requests", resource: "iam.mes-core.service", label: "Service request" });
+registerObjectType("mes_vendor", { table: "mes_vendors", resource: "iam.mes-core.procurement", label: "Vendor" });
+registerObjectType("mes_sourcing_event", { table: "mes_sourcing_events", resource: "iam.mes-core.procurement", label: "Sourcing event" });
+registerObjectType("mes_purchase_agreement", { table: "mes_purchase_agreements", resource: "iam.mes-core.procurement", label: "Purchase agreement" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 
@@ -70,6 +73,6 @@ registerSearchType("pdm_item", { objectType: "pdm_item" });
 registerSearchType("bom", { objectType: "bom_header" });
 registerSearchType("requirement", { objectType: "requirement" });
 registerSearchType("pdm_revision", { resourceOf: "pdm_item" });
-for (const type of ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request"]) registerSearchType(type, { objectType: type });
+for (const type of ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request", "mes_vendor", "mes_sourcing_event", "mes_purchase_agreement"]) registerSearchType(type, { objectType: type });
 registerSearchType("bom_revision", { resourceOf: "bom_header" });
 registerSearchType("bom_line", { resourceOf: "bom_header" });

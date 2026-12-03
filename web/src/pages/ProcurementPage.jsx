@@ -1,0 +1,746 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { mes } from "../api.js";
+import ErrorNotice from "../components/ErrorNotice.jsx";
+import { DataState } from "../components/states/States.jsx";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { AGREEMENT_LABEL, EVENT_LABEL, VENDOR_LABEL, buildBidBody, buildEventBody, buildRecommendBody, buildTechnicalBody, buildVendorBody, listQuery, money, stepsOf, unreviewed } from "../procurement/model.js";
+
+// Procurement: vendors and their qualification, sourcing events (scope of work, bidders, bids, technical and commercial review, a recommendation, an approval)
+// and the purchase agreements that come out of them, handed to the ERP and confirmed back. The server holds every rule; this page walks through the steps
+// and shows the server's answer plainly.
+
+function useAsync(loader, key) {
+  const [state, setState] = useState({ status: "loading", data: null, error: null });
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState((s) => ({ ...s, status: "loading" }));
+    Promise.resolve()
+      .then(loader)
+      .then((data) => live && setState({ status: "ready", data, error: null }))
+      .catch((error) => live && setState({ status: "error", data: null, error }));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
+  return { ...state, reload: useCallback(() => setNonce((n) => n + 1), []) };
+}
+
+function useWrite(onDone) {
+  const feedback = useFeedback();
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (fn, message) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fn();
+      feedback.success(message);
+      await onDone?.(res);
+      return res;
+    } catch (e) {
+      setError(e);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { run, error, busy, clear: () => setError(null) };
+}
+
+const Errors = ({ list }) =>
+  list?.length ? (
+    <ul className="sf-errors" role="alert">
+      {list.map((e) => (
+        <li key={e}>{e}</li>
+      ))}
+    </ul>
+  ) : null;
+
+const Field = ({ label, children, grow }) => (
+  <label className={`field ${grow ? "grow" : ""}`}>
+    <span>{label}</span>
+    {children}
+  </label>
+);
+
+// ── Vendors ─────────────────────────────────────────────────────────────────
+
+function Vendors() {
+  const [filters, setFilters] = useState({ status: "", q: "" });
+  const query = listQuery(filters);
+  const list = useAsync(() => mes.vendors(query), query);
+  const [form, setForm] = useState({ code: "", name: "", contact: "" });
+  const [problems, setProblems] = useState([]);
+  const [reason, setReason] = useState("");
+  const w = useWrite(list.reload);
+  const items = list.data?.items || [];
+  const change = (vendor, status) => w.run(() => mes.setVendorStatus(vendor.code, { status, ...(reason.trim() ? { reason: reason.trim() } : {}) }), `${vendor.code} is now ${VENDOR_LABEL[status].toLowerCase()}.`);
+  return (
+    <div>
+      <section className="sk-form" aria-label="New vendor">
+        <h4>Add a vendor</h4>
+        <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+        <div className="row">
+          <Field label="Code">
+            <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+          </Field>
+          <Field label="Name">
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <Field label="Contact" grow>
+            <input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={w.busy}
+            onClick={async () => {
+              const built = buildVendorBody(form);
+              setProblems(built.errors || []);
+              if (built.errors) return;
+              if (await w.run(() => mes.createVendor(built.body), "Vendor added.")) setForm({ code: "", name: "", contact: "" });
+            }}
+          >
+            Add vendor
+          </button>
+        </div>
+        <Errors list={problems} />
+      </section>
+      <div className="row">
+        <Field label="Status">
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            {Object.entries(VENDOR_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Search vendors">
+          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+        </Field>
+        <Field label="Reason for a suspension or disqualification" grow>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+      </div>
+      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="vendors" emptyTitle="No vendors yet" emptyMessage="Add a vendor above; a vendor must be qualified before it can bid.">
+        <table aria-label="Vendors">
+          <thead>
+            <tr><th>Code</th><th>Name</th><th>Status</th><th>Contact</th><th>Change</th></tr>
+          </thead>
+          <tbody>
+            {items.map((v) => (
+              <tr key={v.id}>
+                <td>{v.code}</td>
+                <td>{v.name}</td>
+                <td>{VENDOR_LABEL[v.status]}{v.status_reason ? <span className="muted"> ({v.status_reason})</span> : null}</td>
+                <td>{v.contact}</td>
+                <td>
+                  {Object.keys(VENDOR_LABEL)
+                    .filter((s) => s !== v.status)
+                    .map((s) => (
+                      <button key={s} type="button" className="btn ghost" disabled={w.busy} aria-label={`${VENDOR_LABEL[s]} ${v.code}`} onClick={() => change(v, s)}>
+                        {VENDOR_LABEL[s]}
+                      </button>
+                    ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataState>
+    </div>
+  );
+}
+
+// ── Sourcing ────────────────────────────────────────────────────────────────
+
+function BidForm({ event, onDone }) {
+  const [form, setForm] = useState({ vendor: "", prices: "", currency: "INR", lead_time_days: "", notes: "" });
+  const [problems, setProblems] = useState([]);
+  const w = useWrite(onDone);
+  const bidders = event.bidders.filter((b) => b.status !== "DECLINED");
+  return (
+    <section className="sk-form" aria-label="Record a bid">
+      <h4>Record a bid</h4>
+      <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+      <div className="row">
+        <Field label="Vendor that bid">
+          <select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>
+            <option value="">Choose…</option>
+            {bidders.map((b) => (
+              <option key={b.code} value={b.code}>
+                {b.code} {b.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Currency">
+          <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} />
+        </Field>
+        <Field label="Lead time (days)">
+          <input inputMode="numeric" value={form.lead_time_days} onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })} />
+        </Field>
+      </div>
+      <div className="row">
+        <label className="field grow">
+          <span>Unit prices, one per line: {event.lines.map((l) => `${l.item_number}=price`).join(", ")}</span>
+          <textarea rows={Math.max(2, event.lines.length)} value={form.prices} onChange={(e) => setForm({ ...form, prices: e.target.value })} />
+        </label>
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={w.busy}
+          onClick={async () => {
+            const built = buildBidBody(form, event.lines);
+            setProblems(built.errors || []);
+            if (built.errors) return;
+            if (await w.run(() => mes.sourcingStep(event.number, "bids", built.body), "Bid recorded.")) setForm({ ...form, prices: "", notes: "" });
+          }}
+        >
+          Record bid
+        </button>
+      </div>
+      <Errors list={problems} />
+    </section>
+  );
+}
+
+function ReviewRow({ event, bid, onDone }) {
+  const [tech, setTech] = useState({ acceptable: bid.technical.acceptable ?? undefined, score: bid.technical.score ?? "", note: bid.technical.note || "" });
+  const [commercial, setCommercial] = useState(bid.commercial.note || "");
+  const [problems, setProblems] = useState([]);
+  const w = useWrite(onDone);
+  return (
+    <tr>
+      <td>
+        {bid.vendor.code} {bid.vendor.name}
+        <div className="muted">
+          {money(bid.total, bid.currency)}
+          {bid.lead_time_days != null ? ` · ${bid.lead_time_days} days` : ""}
+          {bid.commercial.rank ? ` · price rank ${bid.commercial.rank}` : ""}
+        </div>
+      </td>
+      <td>
+        <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+        <Errors list={problems} />
+        <div className="row" role="group" aria-label={`Technical review of ${bid.vendor.code}`}>
+          <Field label={`Acceptable (${bid.vendor.code})`}>
+            <select value={tech.acceptable === undefined ? "" : String(tech.acceptable)} onChange={(e) => setTech({ ...tech, acceptable: e.target.value === "" ? undefined : e.target.value === "true" })}>
+              <option value="">Not decided</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </Field>
+          <Field label={`Score (${bid.vendor.code})`}>
+            <input inputMode="decimal" value={tech.score} onChange={(e) => setTech({ ...tech, score: e.target.value })} />
+          </Field>
+          <Field label={`Technical note (${bid.vendor.code})`} grow>
+            <input value={tech.note} onChange={(e) => setTech({ ...tech, note: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={w.busy}
+            aria-label={`Save technical review of ${bid.vendor.code}`}
+            onClick={async () => {
+              const built = buildTechnicalBody(bid.vendor.code, tech);
+              setProblems(built.errors || []);
+              if (!built.errors) await w.run(() => mes.sourcingStep(event.number, "technical-review", built.body), "Technical review saved.");
+            }}
+          >
+            Save technical
+          </button>
+        </div>
+        <div className="row" role="group" aria-label={`Commercial review of ${bid.vendor.code}`}>
+          <Field label={`Commercial note (${bid.vendor.code})`} grow>
+            <input value={commercial} onChange={(e) => setCommercial(e.target.value)} />
+          </Field>
+          <button type="button" className="btn secondary" disabled={w.busy} aria-label={`Mark commercial review of ${bid.vendor.code} done`} onClick={() => w.run(() => mes.sourcingStep(event.number, "commercial-review", { vendor: bid.vendor.code, note: commercial.trim() }), "Commercial review saved.")}>
+            {bid.commercial.reviewed ? "Commercial reviewed" : "Mark commercial reviewed"}
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function SourcingDetail({ number, onChanged }) {
+  const { status, data, error, reload } = useAsync(() => mes.sourcingEvent(number), number);
+  const vendors = useAsync(() => mes.vendors("?status=QUALIFIED"), 0);
+  const [due, setDue] = useState("");
+  const [invite, setInvite] = useState("");
+  const [rec, setRec] = useState({ vendor: "", recommendation: "" });
+  const [text, setText] = useState({ reason: "", note: "", terms: "" });
+  const [problems, setProblems] = useState([]);
+  const done = async () => {
+    reload();
+    onChanged?.();
+  };
+  const w = useWrite(done);
+  if (status === "loading" && !data) return <p role="status" className="muted">Loading…</p>;
+  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  const e = data;
+  const can = stepsOf(e.status);
+  const act = (path, body, message) => w.run(() => mes.sourcingStep(e.number, path, body), message);
+  const open = unreviewed(e.bids);
+  const available = (vendors.data?.items || []).filter((v) => !e.bidders.some((b) => b.code === v.code));
+  return (
+    <section className="sv-detail" aria-label={`Sourcing ${e.number}`}>
+      <h3>
+        {e.number} <span className="pill info">{EVENT_LABEL[e.status]}</span>
+      </h3>
+      <p>
+        <strong>{e.title}</strong>
+        {e.work_order ? ` · for ${e.work_order}` : ""}
+        {e.bids_due ? ` · bids due ${new Date(e.bids_due).toLocaleDateString()}` : ""}
+      </p>
+      {e.scope ? <p className="muted">{e.scope}</p> : null}
+      <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+      <Errors list={problems} />
+      <table aria-label="Items to buy">
+        <thead>
+          <tr><th>Item</th><th>Quantity</th></tr>
+        </thead>
+        <tbody>
+          {e.lines.map((l) => (
+            <tr key={l.id}>
+              <td>{l.item_number}</td>
+              <td>{l.quantity} {l.uom}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h4>Bidders</h4>
+      <ul aria-label="Bidders">
+        {e.bidders.map((b) => (
+          <li key={b.id}>
+            {b.code} {b.name} <span className="muted">{b.status.toLowerCase().replace("_", " ")}</span>
+            {can.bidders ? (
+              <button type="button" className="link" disabled={w.busy} aria-label={`Remove ${b.code}`} onClick={() => w.run(() => mes.removeBidder(e.number, b.code), "Bidder removed.")}>
+                remove
+              </button>
+            ) : null}
+          </li>
+        ))}
+        {!e.bidders.length ? <li className="muted">No bidders yet.</li> : null}
+      </ul>
+      {can.bidders ? (
+        <div className="row" role="group" aria-label="Prepare the RFP">
+          <Field label="Invite a qualified vendor">
+            <select value={invite} onChange={(ev) => setInvite(ev.target.value)}>
+              <option value="">Choose…</option>
+              {available.map((v) => (
+                <option key={v.code} value={v.code}>
+                  {v.code} {v.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <button type="button" className="btn secondary" disabled={w.busy || !invite} onClick={async () => (await act("bidders", { vendor: invite }, "Vendor invited.")) && setInvite("")}>
+            Invite
+          </button>
+          <Field label="Bids due">
+            <input type="datetime-local" value={due} onChange={(ev) => setDue(ev.target.value)} />
+          </Field>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={w.busy}
+            onClick={() => {
+              if (!due) return setProblems(["Choose when bids are due."]);
+              setProblems([]);
+              w.run(() => mes.updateSourcing(e.number, { bids_due: new Date(due).toISOString() }), "Due date saved.");
+            }}
+          >
+            Save due date
+          </button>
+          <button type="button" className="btn" disabled={w.busy} onClick={() => act("issue", {}, "RFP issued.")}>
+            Issue RFP
+          </button>
+        </div>
+      ) : null}
+      {can.bid ? <BidForm event={e} onDone={done} /> : null}
+      {can.close ? (
+        <div className="row">
+          <button type="button" className="btn" disabled={w.busy} onClick={() => act("close-bidding", {}, "Bidding closed.")}>
+            Close bidding
+          </button>
+        </div>
+      ) : null}
+      {e.bids.length ? (
+        <table aria-label="Bids">
+          <thead>
+            <tr><th>Vendor and bid</th><th>Review</th></tr>
+          </thead>
+          <tbody>
+            {can.review
+              ? e.bids.map((b) => <ReviewRow key={`${b.id}-${b.technical.acceptable}-${b.commercial.reviewed}`} event={e} bid={b} onDone={done} />)
+              : e.bids.map((b) => (
+                  <tr key={b.id}>
+                    <td>
+                      {b.vendor.code} {b.vendor.name} {b.recommended ? <strong>(recommended)</strong> : null}
+                      <div className="muted">{money(b.total, b.currency)}{b.lead_time_days != null ? ` · ${b.lead_time_days} days` : ""}</div>
+                    </td>
+                    <td>
+                      {b.technical.acceptable === null ? "Not reviewed" : b.technical.acceptable ? "Technically acceptable" : "Not acceptable"}
+                      {b.technical.score != null ? ` (${b.technical.score})` : ""}
+                      {b.commercial.rank ? ` · price rank ${b.commercial.rank}` : ""}
+                    </td>
+                  </tr>
+                ))}
+          </tbody>
+        </table>
+      ) : null}
+      {can.recommend ? (
+        <section className="sk-form" aria-label="Recommend">
+          <h4>Letter of recommendation</h4>
+          {open.length ? <p className="muted">Still to review: {open.join(", ")}.</p> : null}
+          <div className="row">
+            <Field label="Recommended vendor">
+              <select value={rec.vendor} onChange={(ev) => setRec({ ...rec, vendor: ev.target.value })}>
+                <option value="">Choose…</option>
+                {e.bids.map((b) => (
+                  <option key={b.id} value={b.vendor.code}>
+                    {b.vendor.code}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Letter" grow>
+              <input value={rec.recommendation} onChange={(ev) => setRec({ ...rec, recommendation: ev.target.value })} />
+            </Field>
+            <button
+              type="button"
+              className="btn"
+              disabled={w.busy}
+              onClick={() => {
+                const built = buildRecommendBody(rec);
+                setProblems(built.errors || []);
+                if (!built.errors) w.run(() => mes.sourcingStep(e.number, "recommend", built.body), "Recommendation made.");
+              }}
+            >
+              Recommend
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {e.recommendation ? (
+        <p>
+          <strong>Recommendation{e.recommended_by ? ` by ${e.recommended_by}` : ""}:</strong> {e.recommendation}
+        </p>
+      ) : null}
+      {e.decision_note ? <p className="muted">Decision note: {e.decision_note}</p> : null}
+      {can.decide ? (
+        <div className="row" role="group" aria-label="Decide">
+          <Field label="Note or reason" grow>
+            <input value={text.note} onChange={(ev) => setText({ ...text, note: ev.target.value })} />
+          </Field>
+          <button type="button" className="btn" disabled={w.busy} onClick={() => act("approve", { note: text.note.trim() }, "Approved.")}>
+            Approve
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={w.busy}
+            onClick={() => {
+              if (!text.note.trim()) return setProblems(["Say why it is returned."]);
+              setProblems([]);
+              act("return", { reason: text.note.trim() }, "Returned for review.");
+            }}
+          >
+            Return for review
+          </button>
+        </div>
+      ) : null}
+      {can.award ? (
+        <div className="row" role="group" aria-label="Award">
+          <Field label="Terms" grow>
+            <input value={text.terms} onChange={(ev) => setText({ ...text, terms: ev.target.value })} />
+          </Field>
+          <button type="button" className="btn" disabled={w.busy} onClick={() => act("award", { terms: text.terms.trim() }, "Awarded: purchase agreement created.")}>
+            Award and create the purchase agreement
+          </button>
+        </div>
+      ) : null}
+      {can.cancel ? (
+        <div className="row" role="group" aria-label="Cancel">
+          <Field label="Reason for cancelling" grow>
+            <input value={text.reason} onChange={(ev) => setText({ ...text, reason: ev.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={w.busy}
+            onClick={() => {
+              if (!text.reason.trim()) return setProblems(["Say why it is cancelled."]);
+              setProblems([]);
+              act("cancel", { reason: text.reason.trim() }, "Sourcing event cancelled.");
+            }}
+          >
+            Cancel event
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Sourcing() {
+  const [filters, setFilters] = useState({ status: "", q: "" });
+  const query = listQuery(filters);
+  const list = useAsync(() => mes.sourcing(query), query);
+  const [open, setOpen] = useState(null);
+  const [form, setForm] = useState({ title: "", scope: "", lines: "", work_order: "" });
+  const [problems, setProblems] = useState([]);
+  const w = useWrite((created) => {
+    list.reload();
+    if (created?.number) setOpen(created.number);
+  });
+  const items = list.data?.items || [];
+  return (
+    <div>
+      <section className="sk-form" aria-label="New sourcing event">
+        <h4>Start a sourcing event</h4>
+        <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+        <div className="row">
+          <Field label="Title">
+            <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          </Field>
+          <Field label="For work order (optional)">
+            <input value={form.work_order} onChange={(e) => setForm({ ...form, work_order: e.target.value })} />
+          </Field>
+          <Field label="Scope of work" grow>
+            <input value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
+          </Field>
+        </div>
+        <div className="row">
+          <label className="field grow">
+            <span>What to buy, one per line: ITEM=QUANTITY</span>
+            <textarea rows={3} value={form.lines} onChange={(e) => setForm({ ...form, lines: e.target.value })} />
+          </label>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={w.busy}
+            onClick={async () => {
+              const built = buildEventBody(form);
+              setProblems(built.errors || []);
+              if (built.errors) return;
+              if (await w.run(() => mes.createSourcing(built.body), "Sourcing event started.")) setForm({ title: "", scope: "", lines: "", work_order: "" });
+            }}
+          >
+            Start
+          </button>
+        </div>
+        <Errors list={problems} />
+      </section>
+      <div className="row">
+        <Field label="Status">
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            {Object.entries(EVENT_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Search sourcing events">
+          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+        </Field>
+      </div>
+      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="sourcing events" emptyTitle="No sourcing events" emptyMessage="Start one above when something has to be bought.">
+        <table aria-label="Sourcing events">
+          <thead>
+            <tr><th>Event</th><th>Title</th><th>Status</th><th>Bidders</th><th>Bids</th></tr>
+          </thead>
+          <tbody>
+            {items.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <button type="button" className="link" onClick={() => setOpen(s.number)}>
+                    {s.number}
+                  </button>
+                </td>
+                <td>{s.title}</td>
+                <td>{EVENT_LABEL[s.status]}</td>
+                <td>{s.bidders}</td>
+                <td>{s.bids}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataState>
+      {open ? <SourcingDetail key={open} number={open} onChanged={list.reload} /> : null}
+    </div>
+  );
+}
+
+// ── Purchase agreements ─────────────────────────────────────────────────────
+
+function AgreementDetail({ number, onChanged }) {
+  const { status, data, error, reload } = useAsync(() => mes.agreement(number), number);
+  const [text, setText] = useState({ erp: "", reason: "" });
+  const [problems, setProblems] = useState([]);
+  const w = useWrite(async () => {
+    reload();
+    onChanged?.();
+  });
+  if (status === "loading" && !data) return <p role="status" className="muted">Loading…</p>;
+  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  const a = data;
+  const act = (path, body, message) => w.run(() => mes.agreementStep(a.number, path, body), message);
+  return (
+    <section className="sv-detail" aria-label={`Agreement ${a.number}`}>
+      <h3>
+        {a.number} <span className="pill info">{AGREEMENT_LABEL[a.status]}</span>
+      </h3>
+      <p>
+        {a.vendor.code} {a.vendor.name} · from {a.event.number} · <strong>{money(a.total, a.currency)}</strong>
+        {a.erp_reference ? ` · ERP reference ${a.erp_reference}` : ""}
+      </p>
+      {a.terms ? <p className="muted">{a.terms}</p> : null}
+      <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
+      <Errors list={problems} />
+      <table aria-label="Agreement lines">
+        <thead>
+          <tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Amount</th></tr>
+        </thead>
+        <tbody>
+          {a.lines.map((l) => (
+            <tr key={l.item_number}>
+              <td>{l.item_number}</td>
+              <td>{l.quantity} {l.uom}</td>
+              <td>{l.unit_price}</td>
+              <td>{l.amount}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {a.status === "DRAFT" ? (
+        <div className="row">
+          <button type="button" className="btn" disabled={w.busy} onClick={() => act("send", {}, "Handed to the ERP.")}>
+            Send to ERP
+          </button>
+        </div>
+      ) : null}
+      {a.status === "SENT" ? (
+        <div className="row" role="group" aria-label="Confirm">
+          <Field label="ERP reference" grow>
+            <input value={text.erp} onChange={(e) => setText({ ...text, erp: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn"
+            disabled={w.busy}
+            onClick={() => {
+              if (!text.erp.trim()) return setProblems(["Enter the reference the ERP gave."]);
+              setProblems([]);
+              act("confirm", { erp_reference: text.erp.trim() }, "Agreement executed.");
+            }}
+          >
+            Confirm executed
+          </button>
+        </div>
+      ) : null}
+      {["DRAFT", "SENT"].includes(a.status) ? (
+        <div className="row" role="group" aria-label="Cancel agreement">
+          <Field label="Reason for cancelling the agreement" grow>
+            <input value={text.reason} onChange={(e) => setText({ ...text, reason: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={w.busy}
+            onClick={() => {
+              if (!text.reason.trim()) return setProblems(["Say why it is cancelled."]);
+              setProblems([]);
+              act("cancel", { reason: text.reason.trim() }, "Agreement cancelled.");
+            }}
+          >
+            Cancel agreement
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Agreements() {
+  const [filters, setFilters] = useState({ status: "", q: "" });
+  const query = listQuery(filters);
+  const list = useAsync(() => mes.agreements(query), query);
+  const [open, setOpen] = useState(null);
+  const items = list.data?.items || [];
+  return (
+    <div>
+      <div className="row">
+        <Field label="Status">
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            {Object.entries(AGREEMENT_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Search agreements">
+          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+        </Field>
+      </div>
+      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="purchase agreements" emptyTitle="No purchase agreements" emptyMessage="They are made when an approved sourcing event is awarded.">
+        <table aria-label="Purchase agreements">
+          <thead>
+            <tr><th>Agreement</th><th>Vendor</th><th>From</th><th>Total</th><th>Status</th><th>ERP reference</th></tr>
+          </thead>
+          <tbody>
+            {items.map((a) => (
+              <tr key={a.id}>
+                <td>
+                  <button type="button" className="link" onClick={() => setOpen(a.number)}>
+                    {a.number}
+                  </button>
+                </td>
+                <td>{a.vendor.name}</td>
+                <td>{a.event}</td>
+                <td>{money(a.total, a.currency)}</td>
+                <td>{AGREEMENT_LABEL[a.status]}</td>
+                <td>{a.erp_reference}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DataState>
+      {open ? <AgreementDetail key={open} number={open} onChanged={list.reload} /> : null}
+    </div>
+  );
+}
+
+export default function ProcurementPage() {
+  const [tab, setTab] = useState("sourcing");
+  return (
+    <div className="pc-page">
+      <div className="page-head">
+        <div>
+          <h2>Procurement</h2>
+          <p className="muted">Qualified vendors, sourcing events from scope of work to recommendation and approval, and the purchase agreements that follow.</p>
+        </div>
+      </div>
+      <div className="pb-tabs" role="tablist" aria-label="Views">
+        {[["sourcing", "Sourcing"], ["vendors", "Vendors"], ["agreements", "Purchase agreements"]].map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`btn ${tab === key ? "" : "ghost"}`} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "sourcing" ? <Sourcing /> : null}
+      {tab === "vendors" ? <Vendors /> : null}
+      {tab === "agreements" ? <Agreements /> : null}
+    </div>
+  );
+}
