@@ -1,0 +1,91 @@
+# On-prem and AWS dedicated installs: the proposal (hardware, Windows, AWS)
+
+Decision (owner, 2026-12-03): **we propose the hardware and everything**, for customers who run on **Windows** and for those on **AWS**. The language is English only.
+This is a proposal with working estimates, in the same spirit as `PLATFORM_SIZING_AND_ORCHESTRATION.md`: the numbers are starting points to be replaced by measurements,
+and what could not be tested here is marked *not verified*.
+
+## What is installed
+
+The same software as the SaaS cell, `onprem` profile (`deploy/kubernetes/enterprise/overlays/onprem` and the AI platform's matching overlay): the enterprise API, job
+worker, web console, the AI API and workers, PostgreSQL (plus pgvector for the AI side), TimescaleDB for machine telemetry (or plain PostgreSQL through the adapter for a small plant), an
+event bus (Redpanda) for shop-floor events, S3-compatible object storage (MinIO), and a local model server for the AI. No outbound calls, no licence server: entitlements
+are a signed file.
+
+## A. Windows customers: a Windows host running a Linux appliance
+
+The software is Linux containers, so a Windows machine hosts them in a **Hyper-V virtual machine** (Windows Server 2022 or 2025, Hyper-V role). Inside the VM runs a single-node
+Kubernetes (k3s) with our manifests. The customer's team sees a Windows server and a signed installer; the Kubernetes is an implementation detail we operate or they operate with our runbook.
+
+### Reference hardware (we supply or specify)
+
+Sized for one customer. "Users" are named users; concurrent is about a third of that.
+
+| Size | Named users | Hosts | Per host | Storage | Notes |
+|---|---|---|---|---|---|
+| **Small** | up to 100 | 1 | 16 cores, 128 GB RAM | 2 x 1 TB NVMe (mirror) for the VM, 4 TB SATA SSD (mirror) for files and backups | Single host: no automatic failover; recovery is from backup (RTO hours). |
+| **Medium** | up to 500 | 3 (a three-node cluster in three Hyper-V VMs, one per host) | 24 cores, 192 GB RAM | 2 x 2 TB NVMe each; 8 TB SSD on a separate backup/file host | Survives the loss of one host; database streaming replication across hosts. |
+| **Large / regulated** | 500 to 5,000 | 3 compute + 1 GPU host for the local model + 1 backup host | compute 32 cores / 256 GB; backup host 12 TB | NVMe pools, 3-way copy for the database | Sized from a load test with the customer's data; GPU sized by the chosen model. |
+| Local AI model | any | the GPU host above | 1 x 24 to 48 GB GPU class card, 64 GB RAM | model weights 50 to 150 GB | Optional; without it the AI features are off, everything else works. |
+
+Network: two NICs bonded, 10 GbE between hosts for Medium and Large, a UPS, and NTP from the customer's time source. Disks are ordinary enterprise NVMe/SSD; no special hardware. **Not verified:**
+the sizing against measurements (there are none yet), and vendor SKUs (we name specifications; the customer or we buy to them).
+
+### How it is installed (the bundle)
+
+A **signed offline bundle** (`scripts/onprem/build-bundle.ps1` builds it, `scripts/onprem/install.ps1` installs it):
+
+- container images saved as tar files, the rendered Kubernetes manifests of the profile, database migrations are inside the API image, the AI model weights as a separate optional bundle,
+- a `manifest.json` with every file's SHA-256 and the product version, and a `SHA256SUMS` file; the manifest is signed (Authenticode for the scripts, a detached signature for the manifest),
+- a Linux VM image (an Ubuntu base with k3s and its air-gap images) is part of the bundle; it is built on a build machine (not by the installer).
+
+The installer: checks the host (Windows version, Hyper-V, RAM, disk, free ports, clock), **verifies every checksum and the signature before touching anything**, creates the VM, imports the
+images, applies the manifests, generates the secrets (kept in a local vault file and on the VM, never in the bundle), runs the migrations and a health check. **Upgrades** are the same:
+import the next signed bundle; the installer refuses an older version or a bundle whose signature does not verify. **Not verified:** the VM creation and the full run on a Hyper-V host
+(this machine has neither), and the VM image build. What is built and tested here is the bundle manifest and verification and the host preflight (`install.ps1 -PreflightOnly`).
+
+### Backup and recovery
+
+Nightly full plus continuous WAL archive to the backup host (or a customer share), restore drills scripted and logged as evidence, an encrypted off-site copy if the customer wants one.
+Targets for Small: RPO of minutes with the WAL archive, RTO of hours from backup; Medium: RTO about an hour with a surviving replica.
+
+## B. AWS customers: a dedicated cell in their own account
+
+The same chart with the `dedicated` profile, placed in **the customer's own AWS account** (`dedicated-account`, default for regulated customers) or in a namespace of ours
+(`shared-account`). Infrastructure is `infrastructure/terraform` (already validated by `terraform validate` in CI; **a real plan and apply have not been run**, they need an AWS sandbox account).
+
+| Piece | Choice |
+|---|---|
+| Region | Mumbai `ap-south-1` primary; Hyderabad `ap-south-2` for backups and the optional warm standby |
+| Compute | EKS, three AZs, node groups of 8 to 16 vCPU instances; sizes per the cell table in `PLATFORM_SIZING_AND_ORCHESTRATION.md` (dedicated L starts at about 12 API replicas) |
+| Database | RDS PostgreSQL Multi-AZ (16 to 32 vCPU / 128 GB for L) with point-in-time recovery; TimescaleDB on EC2 or in the cluster because RDS has not offered the extension (**to re-verify** against AWS's current extension list) |
+| Files | S3 with versioning and cross-region copy to Hyderabad; customer-managed KMS key |
+| Event bus | MSK (Kafka) or Redpanda on the cluster |
+| AI | Claude on Amazon Bedrock with the India geographic inference profile |
+| Secrets | Secrets Manager through the External Secrets Operator (already in the `dedicated` overlay) |
+
+### Disaster recovery in Hyderabad
+
+Day one: database backups, WAL, and S3 objects are copied to Hyderabad. Optional per customer: a **pilot-light** standby (network, empty cluster and database replica kept ready; RTO about 1 to 4 hours) or
+**warm standby** (a running reduced cluster; RTO under an hour). The restore into Hyderabad is rehearsed by script; the evidence of each drill is kept. Needs the AWS sandbox account to prove.
+
+## What is proven, and where (owner decision, 2026-12-03: this machine and Docker only, for now)
+
+Everything is verified on one machine with Docker. The AWS and Hyper-V parts above are design, not tested, until a sandbox account and a Windows Server host exist; the owner has put those aside.
+
+**A single-machine install with Docker Compose** (`deploy/compose/docker-compose.yml`) runs the same images as the cluster profiles: the database (TimescaleDB image, plain PostgreSQL features are what the
+product uses), the enterprise API, the job worker and the console, with an optional Redpanda event bus (`--profile events`). Steps: create the secrets once (`scripts/onprem/new-secrets.ps1` or
+`sh deploy/compose/new-secrets.sh`; the folder is gitignored), `docker compose -f deploy/compose/docker-compose.yml build`, then `up -d`, then open `http://localhost:8088` (`FF_WEB_PORT` changes the port).
+The database is not published to the host; secrets are files mounted into the containers, never environment variables. The first start creates the schema and seeds it, which takes several minutes.
+
+Checked here on a clean start (no volumes): all four services reach healthy, the console is served, the API answers through the console's proxy, and the seeded administrator can sign in.
+Not in this stack: the AI platform (its own stack under `ai-platform/`), so AI features answer "unavailable"; backups (the nightly job and restore drill are described for the cluster profile);
+TLS in front of the console (put the customer's reverse proxy or certificate in front; the compose file serves plain HTTP on the host port).
+
+**The signed offline bundle** (`scripts/onprem/build-bundle.ps1`, `install.ps1`) is verified here too: tampered, missing and unlisted files, an unsigned bundle, an altered manifest and a signature from the wrong
+certificate are all refused, and a correctly signed bundle verifies when the vendor certificate is pinned (`-VendorCertThumbprint`). Its Hyper-V installation step and the VM image are not run.
+
+## Later, when the owner wants them proven
+
+- An AWS sandbox account (or access to create one) to run a real `terraform plan` and `apply`, the first restore drill, and the Hyderabad copy.
+- A Windows Server host with Hyper-V (a lab machine is enough) to run the installer end to end and to build the VM image.
+- A first customer's real numbers (users, files, retention) to replace the estimates.

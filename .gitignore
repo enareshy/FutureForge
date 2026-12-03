@@ -8,3 +8,4 @@ dist/
 .env.*.local
 web/.env.local
 .dev-sync/
+deploy/compose/secrets/
