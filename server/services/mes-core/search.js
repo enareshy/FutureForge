@@ -286,6 +286,31 @@ const TYPES = {
       attributes: { number: row.number, status: row.status, organization_id: row.organization_id ?? null, vendor: row.vendor_code, erp_reference: row.erp_reference || null },
     }),
   },
+  mes_dispatch_list: {
+    table: "mes_dispatch_lists",
+    select: "SELECT d.* FROM mes_dispatch_lists d WHERE d.id = ?",
+    resource: MES_CORE_RESOURCES.dispatch,
+    registration: {
+      title_attribute: "number",
+      subtitle_attribute: "customer",
+      summary_attribute: "customer_ref",
+      body_attributes: ["number", "customer", "customer_ref", "tracking_ref", "carrier", "status"],
+      facet_attributes: ["status"],
+      filter_attributes: ["status", "organization_id"],
+      display_order: 161,
+    },
+    document: (row) => ({
+      code: row.number,
+      title: `${row.number} ${row.customer}`,
+      subtitle: row.status.toLowerCase(),
+      summary: row.customer_ref || "",
+      searchableText: text([row.number, row.customer, row.customer_ref, row.ship_to, row.carrier, row.tracking_ref, row.status]),
+      status: row.status,
+      ownerId: row.created_by ?? null,
+      tags: [row.status],
+      attributes: { number: row.number, status: row.status, organization_id: row.organization_id ?? null, customer: row.customer },
+    }),
+  },
   mes_operation_execution: {
     table: "mes_operation_executions",
     select: `SELECT e.*, w.number AS wo_number, o.code AS op_code, o.name AS op_name, u.display_name AS operator_name FROM mes_operation_executions e

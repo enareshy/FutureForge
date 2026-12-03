@@ -22,6 +22,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   service: "iam.mes-core.service",
   procurement: "iam.mes-core.procurement",
   procurementApproval: "iam.mes-core.procurement-approval",
+  dispatch: "iam.mes-core.dispatch",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -91,6 +92,7 @@ export const OBJECT_TYPES = Object.freeze({
   vendor: "mes_vendor",
   sourcingEvent: "mes_sourcing_event",
   purchaseAgreement: "mes_purchase_agreement",
+  dispatchList: "mes_dispatch_list",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -151,6 +153,7 @@ export const EVENT_CODES = Object.freeze({
   SOURCING_CHANGED: "MesSourcingEventChanged",
   SOURCING_BID_RECEIVED: "MesSourcingBidReceived",
   AGREEMENT_CHANGED: "MesPurchaseAgreementChanged",
+  DISPATCH_LIST_CHANGED: "MesDispatchListChanged",
 });
 
 // { code, description } each.
@@ -211,6 +214,7 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.SOURCING_CHANGED, description: "A sourcing event was created or moved on: RFP issued, bidding closed, recommended, approved, returned, awarded or cancelled." },
   { code: EVENT_CODES.SOURCING_BID_RECEIVED, description: "A bid was recorded for a sourcing event." },
   { code: EVENT_CODES.AGREEMENT_CHANGED, description: "A purchase agreement was created, handed to the ERP, executed or cancelled." },
+  { code: EVENT_CODES.DISPATCH_LIST_CHANGED, description: "A dispatch list of finished goods was created, changed, marked ready, dispatched, delivered or cancelled." },
   { code: EVENT_CODES.EXECUTION_RESUMED, description: "An operator resumed a paused execution." },
 ];
 
@@ -227,5 +231,6 @@ export const SEARCH_OBJECT_TYPES = [
   { code: "mes_vendor", name: "Vendors", description: "Vendors with qualification status." },
   { code: "mes_sourcing_event", name: "Sourcing events", description: "Scope of work, bidders, bids and recommendation for something to buy." },
   { code: "mes_purchase_agreement", name: "Purchase agreements", description: "Purchase agreements awarded from a sourcing event, with the ERP reference." },
+  { code: "mes_dispatch_list", name: "Dispatch lists", description: "Finished goods leaving for a customer: number, customer, reference, carrier, tracking and status." },
   { code: "mes_operation_execution", name: "Operation executions", description: "What an operator did on an operation: work order, operation, operator, quantities." },
 ];

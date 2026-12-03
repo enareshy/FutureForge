@@ -103,4 +103,4 @@ removal of the old MES unless the owner says so.
 2. The row's gap is closed or recorded as an accepted difference.
 3. The row is ticked here in the same PR.
 
-FR-036, FR-037 and the 3D layout in FR-018 were confirmed in scope by the owner on 2026-12-03 and are built. Open: FR-026 (is Orders the dispatch list?).
+FR-036, FR-037 and the 3D layout in FR-018 were confirmed in scope by the owner on 2026-12-03 and are built. FR-026 was decided by the owner on 2026-12-03: the order list is the list of orders and the dispatch list is the list of finished goods, one order can feed several dispatch lists; built as dispatch lists (docs/MES_CORE.md).

@@ -117,7 +117,8 @@ skill) the resources booked to the operation, grouped as operator, machine and t
 not released, operation not scheduled, anything unmet). **Material is not checked yet** and says so: it needs inventory, which comes with
 production execution.
 
-**Dispatch list** (`GET /dispatch`, default today UTC; `from`, `to`, `node_id` including everything below it, `resource_id`): the pending or
+**Operation queue** (named "dispatch" in the API, `GET /dispatch`; *not* the dispatch lists of finished goods, see below)
+(`GET /dispatch`, default today UTC; `from`, `to`, `node_id` including everything below it, `resource_id`): the pending or
 running operations of **released** work orders whose scheduled interval overlaps the range, by start time, then priority, then number, with
 the resources booked. Only work orders the caller may read appear.
 
@@ -236,6 +237,22 @@ among the acceptable bids the cheapest is ranked 1) -> `RECOMMENDED` (the letter
 `confirm` records the ERP's own reference (`EXECUTED`). Vendors, sourcing events and agreements are found in search and follow department rules; permission `iam.mes-core.procurement`.
 The **Procurement** page (Production menu) walks through all of it: sourcing, vendors, purchase agreements. Not built: vendor self-service bidding (bids are recorded by procurement staff),
 document attachments on a sourcing event, multi-currency comparison (bids in different currencies are not ranked against each other), and the digital thread and AI sync for these records.
+
+### Dispatch lists (FR-026)
+
+An **order** (work order) is what is to be made; a **dispatch list** (`DSP-000001`...) is what is sent out: the finished goods of one or several orders going to a customer
+(owner's definition, 2026-12-03). One order can be sent in several lists (partial shipments), and one list can carry goods of several orders. A list has a customer (an
+order's customer is used when none is given), a customer reference, a ship-to address, a planned date, a carrier and a tracking reference, and **lines**: a serial number (a unit
+the order made, **FINISHED**) or a lot with a quantity (a lot the order produced, available).
+
+`DRAFT` (lines are added and taken off) -> `READY` (frozen; only carrier and tracking can still change; can go back to draft) -> `DISPATCHED` -> `DELIVERED`; a draft or ready list
+can be `CANCELLED` with a reason, a list that has gone out cannot. Rules, checked under a row lock on the goods: **a unit is on one list that is not cancelled**, a lot's quantity on
+open and dispatched lists together cannot exceed what the lot made, and at dispatch every line is checked again (a unit scrapped or a lot quarantined since stops the dispatch and
+nothing is drawn down). **Dispatching draws the lots down** (a lot at 0 becomes `CONSUMED`); a serial stays `FINISHED`, because a unit in the field is what service works on later.
+`GET /work-orders/:ref/finished-goods` shows an order's totals (ordered, made, on open lists, dispatched, free, still to make), each unit as free / on a list / sent, each lot's
+quantities and the lists the order feeds. Lists belong to the creator's department, are found in search, and publish `MesDispatchListChanged`. Permission:
+`iam.mes-core.dispatch`. The **Dispatch** page (Production menu) picks goods from an order into a new list and walks a list to delivery.
+Not built: the digital thread and AI sync for dispatch lists, returns of goods that went out, and shipping documents (packing list, delivery note) as printable output.
 
 ### Service and maintenance (FR-037)
 
@@ -733,7 +750,8 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `GET/POST /work-orders`, `GET/PATCH/DELETE /work-orders/:ref`, `POST .../release`, `POST .../cancel` | list filters: `status`, `q`, `plan_id`, `priority`, `due_before`, `due_after` |
 | `GET/POST /factory/nodes/:ref/shifts`, `PATCH/DELETE .../shifts/:shift`; `GET/POST .../calendar-exceptions`, `DELETE .../calendar-exceptions/:date`; `GET .../calendar` | shift calendar of a node |
 | `GET/POST /resources/:ref/bookings`, `DELETE .../bookings/:id`; `GET /resources/:ref/capacity` | bookings (hand-made kinds) and capacity per day |
-| `POST/DELETE /work-orders/:ref/operations/:op/schedule`, `GET .../operations/:op/readiness`, `GET /dispatch` | scheduling, readiness, dispatch list |
+| `POST/DELETE /work-orders/:ref/operations/:op/schedule`, `GET .../operations/:op/readiness`, `GET /dispatch` | scheduling, readiness, the operation queue |
+| `GET/POST /dispatch-lists`, `GET/PATCH /dispatch-lists/:ref`, `POST .../lines`, `DELETE .../lines/:line`, `POST .../release`, `.../reopen`, `.../dispatch`, `.../deliver`, `.../cancel`, `GET /work-orders/:ref/finished-goods` | dispatch lists of finished goods (FR-026) |
 | `GET/POST /process-plans/:ref/operations`, `GET/PATCH/DELETE .../operations/:op` | `:op` is the id or the code |
 | `POST .../operations/:op/resources`, `DELETE .../resources/:id`; `POST .../materials`, `DELETE .../materials/:id` | what the operation needs and consumes |
 | `GET /tracking`, `GET/PUT /items/:ref/tracking` | how items are tracked (none, serial, lot), shelf life, serial pattern |
@@ -796,7 +814,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 and 029 are Partial in `docs/MES_PARITY_CHECKLIST.md`. Tests:
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
-`server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
+`server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, the operation queue, 16 cases including concurrent requests), `server/tests/mes-core-dispatch.test.js` (dispatch lists of finished goods, 8 cases),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases), `server/tests/mes-core-thread-records.test.js` (lots, serials and executions in the thread and search, 8 cases),
 `server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-wo-header.test.js` (header, phase, documents, search, scope, 5 cases), `server/tests/mes-core-steps.test.js` (work instruction steps, 7 cases), `server/tests/mes-core-configuration.test.js` (5), `server/tests/mes-core-operators.test.js` (3), `web/src/pages/OperatorsPage.test.jsx` (4), `server/tests/mes-core-procurement.test.js` (vendors, sourcing, bids, review, approval, award, ERP, search, 8 cases), `web/src/procurement/model.test.js` (9) and `web/src/pages/ProcurementPage.test.jsx` (10), `server/tests/mes-core-service.test.js` (service and maintenance, 10 cases), `web/src/service/model.test.js` (8) and `web/src/pages/ServicePage.test.jsx` (8), `web/src/setup/model.test.js` (4) and `web/src/pages/SetupPage.test.jsx` (6), `web/src/plans/model.test.js` (8) and `web/src/pages/PlansPage.test.jsx` (7), `server/tests/mes-core-layout.test.js` (layout validation, 2 cases), `web/src/factory/model.test.js` (13) and `web/src/pages/FactoryPage.test.jsx` (7), `server/tests/mes-core-intake-worker.test.js` (the worker, 4 cases), `server/tests/mes-core-analytics.test.js` (yield, OEE, downtime, grouping, department rules, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12); offline capture has `server/tests/mes-core-offline.test.js` (6, including two overlapping sends), `web/src/shopfloor/offline.test.js` (15), `terminal.test.js` (11) and `web/src/pages/ShopFloorPage.offline.test.jsx` (8); analytics has `web/src/analytics/model.test.js` (8) and `web/src/pages/AnalyticsPage.test.jsx` (4), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.

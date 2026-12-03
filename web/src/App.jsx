@@ -44,6 +44,7 @@ const StockPage = React.lazy(() => import("./pages/StockPage.jsx"));
 const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 const FactoryPage = React.lazy(() => import("./pages/FactoryPage.jsx"));
 const ServicePage = React.lazy(() => import("./pages/ServicePage.jsx"));
+const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
@@ -196,6 +197,7 @@ const NAV_SECTIONS = [
       { to: "/factory", label: "Factory", feature: "mes_core" },
       { to: "/plans", label: "Plans", feature: "mes_core" },
       { to: "/mes-setup", label: "Setup", feature: "mes_core" },
+      { to: "/dispatch", label: "Dispatch", feature: "mes_core" },
       { to: "/service", label: "Service", feature: "mes_core" },
       { to: "/procurement", label: "Procurement", feature: "mes_core" },
       { to: "/operators", label: "Operators", feature: "mes_core" },
@@ -635,6 +637,7 @@ export default function App() {
         <Route path="/factory" element={<FactoryPage />} />
         <Route path="/plans" element={<PlansPage />} />
         <Route path="/mes-setup" element={<SetupPage />} />
+        <Route path="/dispatch" element={<DispatchPage />} />
         <Route path="/service" element={<ServicePage />} />
         <Route path="/procurement" element={<ProcurementPage />} />
         <Route path="/operators" element={<OperatorsPage />} />

@@ -26,6 +26,7 @@
 //   POST   /work-orders                      create from a released plan revision (plan, quantity, due_date, priority ...)
 //   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
+//   GET/POST /dispatch-lists  ... /lines /release /reopen /dispatch /deliver /cancel, GET /work-orders/:ref/finished-goods (finished goods and their dispatch lists, FR-026)
 //   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance)
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
@@ -68,6 +69,7 @@ import * as Wip from "./wip.js";
 import * as Analytics from "./analytics.js";
 import * as Service from "./service.js";
 import * as Procurement from "./procurement.js";
+import * as Dispatch from "./dispatch-lists.js";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
 import * as WoDocuments from "./work-order-documents.js";
@@ -356,6 +358,21 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   post("/purchase-agreements/:ref/send", agreements("update"), (req) => Procurement.sendToErp(...A(req), req.params.ref, req.actor, req.ip));
   post("/purchase-agreements/:ref/confirm", agreements("update"), (req) => Procurement.confirmExecuted(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post("/purchase-agreements/:ref/cancel", agreements("update"), (req) => Procurement.cancelAgreement(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+
+  // ── Dispatch lists (FR-026): finished goods leaving for a customer ───────────
+  const dsp = (action) => [authAsync, scoped(R.dispatch, OBJECT_TYPES.dispatchList, action)];
+  router.get("/dispatch-lists", ...dsp("read"), wrap(async (req, res) => res.json(await Dispatch.listLists(...A(req), { status: req.query.status, q: req.query.q, workOrder: req.query.work_order, serial: req.query.serial, ...page(req) }))));
+  post("/dispatch-lists", dsp("create"), (req) => Dispatch.createList(...A(req), req.body || {}, req.actor, req.ip), 201);
+  router.get("/dispatch-lists/:ref", ...dsp("read"), wrap(async (req, res) => res.json(await Dispatch.getList(...A(req), req.params.ref))));
+  router.patch("/dispatch-lists/:ref", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.updateList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  post("/dispatch-lists/:ref/lines", dsp("update"), (req) => Dispatch.addLines(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
+  router.delete("/dispatch-lists/:ref/lines/:line", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.removeLine(...A(req), req.params.ref, req.params.line, req.actor, req.ip))));
+  post("/dispatch-lists/:ref/release", dsp("update"), (req) => Dispatch.releaseList(...A(req), req.params.ref, req.actor, req.ip));
+  post("/dispatch-lists/:ref/reopen", dsp("update"), (req) => Dispatch.reopenList(...A(req), req.params.ref, req.actor, req.ip));
+  post("/dispatch-lists/:ref/dispatch", dsp("update"), (req) => Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  post("/dispatch-lists/:ref/deliver", dsp("update"), (req) => Dispatch.deliverList(...A(req), req.params.ref, req.actor, req.ip));
+  post("/dispatch-lists/:ref/cancel", dsp("update"), (req) => Dispatch.cancelList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  router.get("/work-orders/:ref/finished-goods", ...workOrders("read"), wrap(async (req, res) => res.json(await Dispatch.workOrderGoods(...A(req), req.params.ref))));
 
   // ── Service and maintenance (FR-037) ─────────────────────────────────────────
   const service = (action) => [authAsync, scoped(R.service, OBJECT_TYPES.serviceRequest, action)];
