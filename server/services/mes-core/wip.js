@@ -6,6 +6,7 @@ import { listFilter } from "../access-control/engine.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE, WORK_ORDER_STATUSES } from "./constants.js";
 import { invalidExecution } from "./errors.js";
 import { balanceOf } from "./execution.js";
+import { phaseOf } from "./work-orders.js";
 import { fromStore, toIso } from "./time.js";
 import * as v from "./validation.js";
 
@@ -78,6 +79,8 @@ export async function wipBoard(db, tenantId, { status, q, overdue, page, pageSiz
       number: wo.number,
       name: wo.name,
       status: wo.status,
+      phase: await phaseOf(db, wo),
+      customer: wo.customer || null,
       priority: Number(wo.priority),
       due_date: wo.due_date || null,
       overdue: Boolean(wo.due_date) && wo.due_date < today(),

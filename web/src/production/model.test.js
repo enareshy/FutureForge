@@ -48,3 +48,24 @@ describe("dispatch", () => {
     expect(groupByDay(undefined)).toEqual([]);
   });
 });
+
+
+import { documentBody as docBody, headerChange as hdrChange, PHASE_LABEL as PHASES } from "./model.js";
+
+describe("work order header and documents", () => {
+  it("sends only what changed, and refuses an end before the start", () => {
+    const cur = { customer: "Acme", start_date: "2027-05-01", end_date: "2027-05-20" };
+    expect(hdrChange({ customer: "Acme", start_date: "2027-05-01", end_date: "2027-05-20" }, cur).errors).toEqual(["Nothing has changed."]);
+    expect(hdrChange({ customer: " Acme Corp ", start_date: "2027-05-01", end_date: "2027-05-20" }, cur).body).toEqual({ customer: "Acme Corp" });
+    expect(hdrChange({ customer: "Acme", start_date: "2027-06-01", end_date: "2027-05-20" }, cur).errors).toEqual(["The end date must not precede the start date."]);
+    expect(hdrChange({ customer: "", start_date: "", end_date: "" }, cur).body).toEqual({ customer: "", start_date: "", end_date: "" });
+  });
+  it("builds a document link", () => {
+    expect(docBody({}).errors).toEqual(["Give the item number of the document."]);
+    expect(docBody({ document: " DWG-1 ", kind: "SPECIFICATION", note: " Rev C " }).body).toEqual({ document: "DWG-1", kind: "SPECIFICATION", note: "Rev C" });
+    expect(docBody({ document: "DWG-1" }).body).toEqual({ document: "DWG-1", kind: "OTHER" });
+  });
+  it("names the phases", () => {
+    expect(PHASES.QUALITY).toBe("Quality");
+  });
+});

@@ -70,6 +70,7 @@ import * as Service from "./service.js";
 import * as Procurement from "./procurement.js";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
+import * as WoDocuments from "./work-order-documents.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -311,6 +312,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/work-orders/:ref/configuration-check", ...workOrders("read"), wrap(async (req, res) => res.json(await Configuration.verifyConfiguration(...A(req), req.params.ref))));
   router.post("/work-orders/:ref/configuration-check/non-conformance", ...workOrders("update"), wrap(async (req, res) => res.status(201).json(await Configuration.raiseConfigurationNonConformance(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
+  router.get("/work-orders/:ref/documents", ...workOrders("read"), wrap(async (req, res) => res.json(await WoDocuments.listDocuments(...A(req), req.params.ref))));
+  router.post("/work-orders/:ref/documents", ...workOrders("update"), wrap(async (req, res) => res.status(201).json(await WoDocuments.addDocument(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/work-orders/:ref/documents/:id", ...workOrders("update"), wrap(async (req, res) => res.json(await WoDocuments.removeDocument(...A(req), req.params.ref, req.params.id, req.actor, req.ip))));
   // Work instruction steps (FR-015): authored on the plan operation, completed by the operator.
   router.get("/process-plans/:ref/operations/:op/steps", ...plans("read"), wrap(async (req, res) => res.json(await Steps.listSteps(...A(req), req.params.ref, req.params.op))));
   router.post("/process-plans/:ref/operations/:op/steps", ...plans("update"), wrap(async (req, res) => res.status(201).json(await Steps.addStep(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));

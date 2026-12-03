@@ -71,3 +71,29 @@ export function discrepancyLabel(d) {
   const what = { MISSING: "not used", SHORT: "short", OVER: "too many" }[d.kind] || d.kind.toLowerCase();
   return `${d.item}: ${what} (${d.required} needed, ${d.consumed} used)`;
 }
+
+export const PHASE_LABEL = { PLANNING: "Planning", PRODUCTION: "Production", QUALITY: "Quality", COMPLETE: "Complete", CANCELLED: "Cancelled" };
+export const DOCUMENT_KINDS = [["DRAWING", "Drawing"], ["SPECIFICATION", "Specification"], ["OTHER", "Other"]];
+
+/** The header form as the body of a change: only what differs, dates checked (the end may not precede the start). */
+export function headerChange(form, current) {
+  const errors = [];
+  const start = String(form.start_date || "").trim();
+  const end = String(form.end_date || "").trim();
+  if (start && end && end < start) errors.push("The end date must not precede the start date.");
+  if (errors.length) return { errors };
+  const body = {};
+  const customer = String(form.customer || "").trim();
+  if (customer !== (current.customer || "")) body.customer = customer;
+  if (start !== (current.start_date || "")) body.start_date = start;
+  if (end !== (current.end_date || "")) body.end_date = end;
+  if (!Object.keys(body).length) return { errors: ["Nothing has changed."] };
+  return { body };
+}
+
+/** A document link as typed: the item number of a document and what it is. */
+export function documentBody(form) {
+  const document = String(form.document || "").trim();
+  if (!document) return { errors: ["Give the item number of the document."] };
+  return { body: { document, kind: form.kind || "OTHER", ...(String(form.note || "").trim() ? { note: form.note.trim() } : {}) } };
+}

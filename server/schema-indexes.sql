@@ -1841,3 +1841,7 @@ CREATE INDEX IF NOT EXISTS idx_mes_operation_steps_document ON mes_operation_ste
 CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_tenant_id ON mes_execution_steps(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_step ON mes_execution_steps(step_id);
 CREATE INDEX IF NOT EXISTS idx_mes_execution_steps_completed_by ON mes_execution_steps(completed_by);
+CREATE INDEX IF NOT EXISTS idx_mes_work_orders_project_manager ON mes_work_orders(project_manager_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_tenant_id ON mes_work_order_documents(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_document ON mes_work_order_documents(document_item_id);
+CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_linked_by ON mes_work_order_documents(linked_by);
