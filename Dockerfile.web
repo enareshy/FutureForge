@@ -21,6 +21,7 @@ ENV API_UPSTREAM=http://helix-api:3001 \
     AI_API_UPSTREAM=http://ai-api.enterprise-ai.svc.cluster.local:8000 \
     NGINX_ENVSUBST_FILTER=^(API_UPSTREAM|AI_API_UPSTREAM)$
 COPY deploy/nginx/web.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=0755 deploy/nginx/40-resolver.sh /docker-entrypoint.d/40-resolver.sh
 COPY --from=builder /app/web/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
