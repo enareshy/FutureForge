@@ -28,7 +28,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
 | 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
 | 011 | BOM line CRUD and controls | Covered | BOM lines, substitutes | Role limit on delete to be confirmed | Add, edit, delete line as allowed role | [ ] |
-| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built against the MBOM per work order built (E3, `GET /work-orders/:ref/as-built`); comparison to the engineering BOM and raising an NC come with E5 | Compare as-built to design, raise NC | [ ] |
+| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built against the MBOM per work order built (E3, `GET /work-orders/:ref/as-built`); a non-conformance can be raised from an execution (E5b); the comparison of as-built to the engineering BOM is not built | Compare as-built to design, raise NC | [ ] |
 
 ## Planning and master data (MES core, Phase 3)
 
@@ -43,7 +43,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
 | 025 | Interactive scheduling (Gantt) | Covered | the Schedule page: lanes per resource, drag or edit to move an operation, a queue of operations still to place, with the server computing the end from the calendar and refusing clashes (`docs/MES_CORE.md`, Schedule) | Parity test: `mes-core-scheduling.test.js` (the rules), `mes-core-schedule-queue.test.js`, `SchedulePage.test.jsx` (move by drag and by editor, refusal shown). Moving and the no-double-booking check were tested earlier; the chart is the new part | Move job, verify, no double-booking | [x] |
 | 026 | Daily dispatch list | Covered | the Dispatch tab of the production board and `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
-| 027 | Job readiness and assignment | Partial | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Material is checked at Start for stock-controlled items (E4a) | Job blocked until all four ready | [ ] |
+| 027 | Job readiness and assignment | Covered | readiness per operation (operator, machine, tool requirements against the resources booked, with blockers) and **now enforced at Start**: the operation cannot be started unless the operator is assigned and it is ready, except by a supervisor override with a reason | Tested (`mes-core-scheduling.test.js`, `mes-core-execution.test.js`). Material is checked at Start for stock-controlled items (E4a) | Job blocked until all four ready | [x] |
 
 ## Execution, inventory and quality (MES execution, Phase 4)
 
@@ -59,23 +59,23 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 031 | Inspection book generation | Covered | numbered immutable inspection reports (`INS-REP-nnnnnn`) compiled from an operation's measurements, blocked while a mandatory characteristic is unmeasured | Parity test: `mes-core-quality.test.js`. Attaching the report as a file is not built | Book blocked until complete | [x] |
 | 032 | Digital job buyoff / e-signature | Covered | operator and quality signatures by re-entering the signer's own password, stamped by the server; kinds of work that require buyoff are signed at End; an amendment invalidates earlier signatures (`docs/MES_CORE.md`, Buyoff) | Parity test: `mes-core-signoff.test.js`. Password only: no drawn signature or biometrics (the owner's decision) | Buyoff needs authorised signer, audited | [x] |
 | 033 | Non-conformance and CAPA link | Covered | a non-conformance raised from an execution that rejected quantity or measured out of tolerance, created in the manufacturing-quality module and linked to the execution and work order | Parity test: `mes-core-signoff.test.js`. Assignment, disposition, CAPA and escalation are the quality module's own; the SLA escalation in the spec is unconfirmed | Raise NC, assign, disposition, close | [x] |
-| 034 | Parts issue and WIP genealogy | Partial | digital thread links parts | Serials and lots made by an operation (E2) and the material each execution used (E3) are recorded; trace both ways at work-order level (`mes-core-genealogy.test.js`). Unit-level link and issue from inventory (E4) missing | Trace unit to lots and operations | [ ] |
+| 034 | Parts issue and WIP genealogy | Covered | genealogy (`GET /trace/...`), inventory issue and return, the digital thread | Serials and lots made by an operation and the material each execution used are recorded; trace both ways (`mes-core-genealogy.test.js`); material is issued from stock against a request (`mes-core-inventory.test.js`); the digital thread links a serial to the execution that made it and the lots that execution used (`mes-core-thread-records.test.js`) | Trace unit to lots and operations | [x] |
 
 ## Reporting and out-of-scope-for-now
 
 | FR | Requirement | Status | Enterprise feature | Gap / next step | Parity test | Done |
 |---|---|---|---|---|---|---|
-| 019 | Factory-level KPI snapshot | Partial | reporting KPIs/dashboards | MES KPIs need MES data (Phase 4) | KPI snapshot matches source | [ ] |
-| 035 | Operational dashboard and analytics | Partial | reporting dashboards, observability | As above | Dashboard shows MES KPIs | [ ] |
+| 019 | Factory-level KPI snapshot | Covered | `GET /analytics/production`: yield, run, pause and downtime time, OEE (availability x performance x quality), per day, machine, operation or work order | Exact figures from a timed shift checked in `mes-core-analytics.test.js`. Figures come from operator-recorded executions; targets are not built | KPI snapshot matches source | [x] |
+| 035 | Operational dashboard and analytics | Covered | the Analytics page (`AnalyticsPage.jsx`): totals, biggest loss, table per group, downtime and scrap by reason, OEE by day; the Copilot answers the same questions (`mes.analytics`) | Page tested (`AnalyticsPage.test.jsx`); the Copilot's MES tools in `test_copilot_mes_tools.py`. Targets and alerts are not built | Dashboard shows MES KPIs | [x] |
 | 036 | Vendor approval and purchase agreements | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
 | 037 | Service request, as-maintained BOM | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
 
 ## Totals
 
-- Covered: 26 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 020 to 026, 028, 030 to 033)
-- Partial: 9 (FR-007, 012, 015, 018, 019, 027, 029, 034, 035)
+- Covered: 30 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 019 to 028, 030 to 035)
+- Partial: 5 (FR-007, 012, 015, 018, 029)
 - Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 16 (FR-013, 014, 016, 017, 020 to 026, 028, 030 to 033)
+- Done (parity test passing in CI): 20 (FR-013, 014, 016, 017, 019, 020 to 028, 030 to 035)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -93,11 +93,11 @@ removal of the old MES unless the owner says so.
 | AR-06 | Rework and repeat executions keep their history; totals come from all executions | Done | E1 | Reject, rework, re-execute: both executions listed, totals add up | [x] |
 | AR-07 | Signed amendments instead of editing an ended execution | Done | E5b | An ended execution cannot be edited; an amendment keeps the original (`mes-core-signoff.test.js`) | [x] |
 | AR-08 | Forward and backward trace (where did lot L go; what is in serial S), department-scoped | Done | E3 | Trace both ways (`mes-core-genealogy.test.js`); a record outside the caller's reach is left out by the same access check as every read | [x] |
-| AR-09 | Pause and resume with a reason | Proposed | E6 | Setup, run and idle time from pauses | [ ] |
+| AR-09 | Pause and resume with a reason | Done | E6a | Setup, run and idle time from pauses; a pause kind needing a reason refuses without one (`mes-core-pauses.test.js`) | [x] |
 | AR-10 | Offline-tolerant capture on the shop floor (events queued on the device, stamped with a device time and corrected by the server) | Done | Screens | Events queued offline are applied in order with stamps corrected; a resend and an overlapping resend change nothing (`mes-core-offline.test.js`, `ShopFloorPage.offline.test.jsx`) | [x] |
 | AR-11 | Operator work list: assigned operations with raw material, machine or station, tools, work centre and work instructions | Done | E1 | An operator sees only their operations, each with material, station and instructions | [x] |
 | AR-12 | A serial number can be renumbered at finished goods, with a reason; the old number is kept and traceable | Done | E4b | Renumber a serial; both numbers find the unit; a duplicate is refused (`mes-core-stock-identity.test.js`) | [x] |
-| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving (E2) and consuming (E3) a lot are built; the stock ledger comes with E4 | Approved | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units | [ ] |
+| AR-13 | Input lots: received material is a lot with a source (received or produced) and is consumed like any lot. Receiving (E2) and consuming (E3) a lot are built; the stock ledger comes with E4 | Done | E2, E3, E4 | Receive a lot of nuts, consume part of it into two units (`mes-core-genealogy.test.js`, `mes-core-inventory.test.js`) | [x] |
 
 ## How a row becomes Done
 
