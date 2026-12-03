@@ -446,6 +446,15 @@ export const mes = {
   serviceStep: (ref, step, body = {}) => api(`${MES}/service/requests/${seg(ref)}/${step}`, { method: "POST", body }),
   serviceReport: (qs) => api(`${MES}/service/report${qs || ""}`),
   asMaintained: (ref, item) => api(`${MES}/serials/${seg(ref)}/as-maintained${item ? `?item=${seg(item)}` : ""}`),
+  // Dispatch lists (FR-026): finished goods leaving for a customer, and what an order has made and sent.
+  dispatchLists: (qs) => api(`${MES}/dispatch-lists${qs || ""}`),
+  dispatchList: (ref) => api(`${MES}/dispatch-lists/${seg(ref)}`),
+  createDispatchList: (body) => api(`${MES}/dispatch-lists`, { method: "POST", body }),
+  updateDispatchList: (ref, body) => api(`${MES}/dispatch-lists/${seg(ref)}`, { method: "PATCH", body }),
+  addDispatchLines: (ref, lines) => api(`${MES}/dispatch-lists/${seg(ref)}/lines`, { method: "POST", body: { lines } }),
+  removeDispatchLine: (ref, line) => api(`${MES}/dispatch-lists/${seg(ref)}/lines/${seg(line)}`, { method: "DELETE" }),
+  dispatchStep: (ref, step, body = {}) => api(`${MES}/dispatch-lists/${seg(ref)}/${step}`, { method: "POST", body }),
+  finishedGoods: (wo) => api(`${MES}/work-orders/${seg(wo)}/finished-goods`),
   // Procurement: vendors, sourcing events (scope, bidders, bids, reviews, recommendation, approval) and purchase agreements.
   vendors: (qs) => api(`${MES}/vendors${qs || ""}`),
   createVendor: (body) => api(`${MES}/vendors`, { method: "POST", body }),

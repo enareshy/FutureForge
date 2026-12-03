@@ -1845,3 +1845,14 @@ CREATE INDEX IF NOT EXISTS idx_mes_work_orders_project_manager ON mes_work_order
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_tenant_id ON mes_work_order_documents(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_document ON mes_work_order_documents(document_item_id);
 CREATE INDEX IF NOT EXISTS idx_mes_work_order_documents_linked_by ON mes_work_order_documents(linked_by);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_tenant_id ON mes_dispatch_lists(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_organization_id ON mes_dispatch_lists(organization_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_status ON mes_dispatch_lists(tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_created_by ON mes_dispatch_lists(created_by);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_released_by ON mes_dispatch_lists(released_by);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lists_dispatched_by ON mes_dispatch_lists(dispatched_by);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_tenant_id ON mes_dispatch_lines(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_serial ON mes_dispatch_lines(serial_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_lot ON mes_dispatch_lines(lot_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_work_order ON mes_dispatch_lines(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_mes_dispatch_lines_added_by ON mes_dispatch_lines(added_by);
