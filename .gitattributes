@@ -1,0 +1,5 @@
+
+# mounted into Linux containers: must keep LF endings on Windows checkouts
+deploy/compose/ai-init.sh text eol=lf
+deploy/compose/Caddyfile text eol=lf
+deploy/compose/caddy/*.caddy text eol=lf
