@@ -172,8 +172,7 @@ full re-index is `reindexTenant`.
 ### AI sync
 
 The four record types are forwarded to the AI platform through the same signed bridge as PDM, BOM, change and quality
-(`docs/AI_SYNC_DESIGN.md`): 24 event types (`Mes*`; calendar changes, hand-made bookings and the per-execution events are left out: planning detail the AI does not model, and the
-executions themselves follow with genealogy; a work order that starts or completes is re-sent with its new status), a bounded snapshot per event, a backfill, and a projection on the AI side into the knowledge graph.
+(`docs/AI_SYNC_DESIGN.md`): the first 24 event types (`Mes*`; calendar changes and hand-made bookings are left out: planning detail the AI does not model; a work order that starts or completes is re-sent with its new status), a bounded snapshot per event, a backfill, and a projection on the AI side into the knowledge graph.
 
 **Snapshots** (`server/services/ai-sync/snapshots-mes.js`) are explicit allowlists. A node carries its code, name, type, status, time zone
 and parent code; a resource its code, type, status, maker, model, serial number, capacity, skills and node code; a plan its code,
