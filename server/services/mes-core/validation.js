@@ -95,3 +95,29 @@ const defaultFail = (message) => new HttpError(422, message);
 
 // A unique-constraint violation from Postgres.
 export const isUniqueViolation = (error) => error?.code === "23505" || /duplicate key|unique constraint/i.test(String(error?.message || ""));
+
+/**
+ * The place of a factory node or a resource in the floor plan, kept in its metadata as `layout`: { x, y, w, d, h? } in metres from the corner of the
+ * parent (x, y), its footprint (w wide, d deep) and optionally its height. Returns the metadata unchanged when there is no layout; refuses a
+ * malformed one, so the 3D view never has to guess.
+ */
+export function withValidLayout(metadata, { fail = defaultFail } = {}) {
+  const layout = metadata?.layout;
+  if (layout === undefined || layout === null) return metadata;
+  if (typeof layout !== "object" || Array.isArray(layout)) throw fail("layout must be { x, y, w, d }");
+  const unknown = Object.keys(layout).filter((k) => !["x", "y", "w", "d", "h"].includes(k));
+  if (unknown.length) throw fail(`layout has unknown fields: ${unknown.join(", ")}`);
+  const out = {};
+  for (const key of ["x", "y", "w", "d"]) {
+    const n = layout[key];
+    if (typeof n !== "number" || !Number.isFinite(n)) throw fail(`layout.${key} must be a number`);
+    if ((key === "x" || key === "y") && (n < 0 || n > 100000)) throw fail(`layout.${key} must be from 0 to 100000`);
+    if ((key === "w" || key === "d") && (n <= 0 || n > 100000)) throw fail(`layout.${key} must be above 0 and at most 100000`);
+    out[key] = n;
+  }
+  if (layout.h !== undefined) {
+    if (typeof layout.h !== "number" || !(layout.h > 0 && layout.h <= 1000)) throw fail("layout.h must be above 0 and at most 1000");
+    out.h = layout.h;
+  }
+  return { ...metadata, layout: out };
+}

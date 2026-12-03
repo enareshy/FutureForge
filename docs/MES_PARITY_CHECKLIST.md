@@ -39,7 +39,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 015 | Digital work instruction delivery | Partial | the shop-floor terminal shows an operation's instructions, raw material and machine to the operator who opens it | Tested (`ShopFloorPage.test.jsx`). Instructions are the operation's text; documents and drawings, and step-by-step check-off, are not built | Operator opens WI, completes steps | [ ] |
 | 016 | Resource master data | Covered | `mes_core` resources (`docs/MES_CORE.md`): machine, tool, fixture, gauge, operator; operator skills; calibration date | Parity test: `server/tests/mes-core.test.js` (create machine, operator with skills, tool/gauge rules) | Create machine/tool/operator resource | [x] |
 | 017 | Resource availability and booking | Covered | `mes_core` bookings (job, maintenance, unavailable) with conflict rejection, resource status gates booking (`docs/MES_CORE.md`) | Parity test: `mes-core-scheduling.test.js` (overlap refused, touching allowed, concurrent requests: exactly one wins, maintenance blocks jobs) | Booking conflicts rejected | [x] |
-| 018 | Factory hierarchy and 3D layout | Partial | `mes_core` factory nodes: site, area, floor, line, cell as a tree, resources placed at nodes | Hierarchy done and tested (`mes-core.test.js`); the 3D layout view is not built and may not be required | Build site/area/line/machine tree | [ ] |
+| 018 | Factory hierarchy and 3D layout | Covered | `mes_core` factory nodes as a tree with resources placed at nodes; the Factory page draws an isometric floor plan with the chosen zone highlighted, plus Resources, KPIs and Availability views for the same node | Hierarchy and delete guard tested (`mes-core.test.js`), layout validation (`mes-core-layout.test.js`), plan geometry and page (`factory/model.test.js`, `FactoryPage.test.jsx`); checked in a real browser. The 3D is an isometric SVG projection | Build site/area/line/machine tree, open it, see the zone highlighted | [x] |
 | 024 | Shift-based capacity planning | Covered | shift calendars at factory nodes (zones, daylight saving, overnight shifts, breaks, closed dates) and `GET /resources/:ref/capacity` | Parity test: `mes-core-scheduling.test.js` and `mes-core-time.test.js`. Break time is taken from the end of the shift | Capacity per shift per resource | [x] |
 | 025 | Interactive scheduling (Gantt) | Covered | the Schedule page: lanes per resource, drag or edit to move an operation, a queue of operations still to place, with the server computing the end from the calendar and refusing clashes (`docs/MES_CORE.md`, Schedule) | Parity test: `mes-core-scheduling.test.js` (the rules), `mes-core-schedule-queue.test.js`, `SchedulePage.test.jsx` (move by drag and by editor, refusal shown). Moving and the no-double-booking check were tested earlier; the chart is the new part | Move job, verify, no double-booking | [x] |
 | 026 | Daily dispatch list | Covered | the Dispatch tab of the production board and `GET /dispatch`: released work orders' operations in a range, by start, priority, number, with resources, filterable by work centre or resource | Parity test: `mes-core-scheduling.test.js`. Open: the spec's "Orders = dispatch list?" question is still to be confirmed | Dispatch list follows schedule | [x] |
@@ -72,10 +72,10 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 30 (FR-001 to 006, 008 to 011, 013, 014, 016, 017, 019 to 028, 030 to 035)
-- Partial: 5 (FR-007, 012, 015, 018, 029)
+- Covered: 31 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 035)
+- Partial: 4 (FR-007, 012, 015, 029)
 - Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 20 (FR-013, 014, 016, 017, 019, 020 to 028, 030 to 035)
+- Done (parity test passing in CI): 21 (FR-013, 014, 016 to 028, 030 to 035)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -105,4 +105,4 @@ removal of the old MES unless the owner says so.
 2. The row's gap is closed or recorded as an accepted difference.
 3. The row is ticked here in the same PR.
 
-Open: FR-026 (is Orders the dispatch list?), FR-036 and FR-037 (in scope or not), and whether the 3D layout in FR-018 is required for parity.
+FR-036 and FR-037 are in scope (owner, 2026-12-03) and are built next, as is the 3D layout in FR-018 (done). Open: FR-026 (is Orders the dispatch list?).

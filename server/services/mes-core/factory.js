@@ -163,7 +163,7 @@ function normalizeInput(body, current = null) {
     status: v.oneOf(pick("status") ?? "ACTIVE", NODE_STATUSES, { label: "status", fail: bad }),
     time_zone: v.timeZone(pick("time_zone"), { fail: bad }),
     sort_order: v.wholeNumber(pick("sort_order") ?? 0, { label: "sort_order", min: -100000, max: 100000, fail: bad }),
-    metadata: v.jsonObject(body.metadata !== undefined ? body.metadata : current ? v.parseJson(current.metadata_json, {}) : {}, { fail: bad }),
+    metadata: v.withValidLayout(v.jsonObject(body.metadata !== undefined ? body.metadata : current ? v.parseJson(current.metadata_json, {}) : {}, { fail: bad }), { fail: bad }),
   };
 }
 
