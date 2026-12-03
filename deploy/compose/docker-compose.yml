@@ -221,6 +221,8 @@ services:
       AI_DB_ROLE_PROFILE: api
       AI_DB_EXPECTED_ROLE: ai_api
       AI_SYNC_ENABLED: "true"
+      ENTERPRISE_API_BASE_URL: http://api:3001
+      AI_INGEST_INLINE: "false"
       S3_ENDPOINT: http://ai-objectstore:8333
       S3_BUCKET: ai-knowledge
       S3_ACCESS_KEY_ID: local
@@ -255,6 +257,97 @@ services:
         target: ai/POSTGRES_PASSWORD
       - source: ai_sync_secret
         target: ai/AI_SYNC_SECRET
+
+  # The AI platform's other workers (one replica each: they are not safe to scale out, see ai-platform/docs/WORKER_DEPLOYMENT.md).
+  ai-indexer:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.indexer", "--watch", "--metrics-port", "9100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    environment: &ai_worker_env
+      <<: *ai_env
+      POSTGRES_USER: ai_worker
+      AI_DB_ROLE_PROFILE: worker
+      AI_DB_EXPECTED_ROLE: ai_worker
+      AI_INGEST_INLINE: "false"      # the indexer owns the queue of index jobs
+    secrets: &ai_worker_secrets
+      - source: ai_worker_pw
+        target: ai/POSTGRES_PASSWORD
+      - source: ai_sync_secret
+        target: ai/AI_SYNC_SECRET
+
+  ai-reconciler:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.reconciler", "--watch", "--metrics-port", "9100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    environment:
+      <<: *ai_worker_env
+    secrets: *ai_worker_secrets
+
+  ai-event-consumer:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.event_consumer", "--watch", "--metrics-port", "9100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    environment:
+      <<: *ai_worker_env
+    secrets: *ai_worker_secrets
+
+  ai-agent:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.agent", "--watch", "--metrics-port", "9100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9100/readyz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    environment:
+      <<: *ai_worker_env
+    secrets: *ai_worker_secrets
+
+  ai-proposal-scanner:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.proposal_scanner", "--watch", "--metrics-port", "9100"]
+    healthcheck:
+      disable: true   # idle unless FF_AI_PROPOSALS=true, so a readiness probe would only say "not ready"
+    environment:
+      <<: *ai_worker_env
+      AI_PROPOSAL_SCANNER_ENABLED: ${FF_AI_PROPOSALS:-false}   # only proposes, never approves or applies; off until you turn it on
+    secrets: *ai_worker_secrets
 
   redpanda:
     profiles: [events]
