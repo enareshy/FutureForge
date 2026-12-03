@@ -256,3 +256,33 @@ async def test_late_retry_of_one_affected_item_is_not_superseded_by_another() ->
     await projector.run_once()
     await projector.run_once()
     assert (await inbox.get(TENANT, "A1"))["status"] == "projected"  # not "superseded"
+
+
+async def test_drift_counts_live_mes_records_and_leaves_archived_ones_out() -> None:
+    projector, inbox, service = _stack()
+    node = {
+        "id": 1, "organization_id": 11, "code": "PLANT", "name": "Plant", "description": "",
+        "node_type": "SITE", "status": "ACTIVE", "time_zone": "Asia/Kolkata", "parent_code": None,
+    }  # fmt: skip
+
+    def lot(lot_id: int, status: str) -> dict:
+        return {
+            "id": lot_id, "organization_id": 11, "item_number": "NUT", "lot_number": f"L{lot_id}",
+            "source": "RECEIVED", "status": status, "quantity_initial": 5, "quantity_remaining": 5,
+            "uom": "EA", "expires_on": None, "supplier_ref": "", "work_order": None, "split_from": None,  # noqa: E501
+        }  # fmt: skip
+
+    await inbox.record(
+        TENANT, _event("N1", "MesFactoryNodeCreated", node, "mes_core", "mes_factory_node")
+    )
+    await inbox.record(
+        TENANT, _event("L1", "MesLotCreated", lot(1, "AVAILABLE"), "mes_core", "mes_lot")
+    )
+    await inbox.record(
+        TENANT, _event("L2", "MesLotCreated", lot(2, "SCRAPPED"), "mes_core", "mes_lot")
+    )
+    await projector.run_once()
+    body = _post(_client(service), {"tenant_id": TENANT}).json()
+    assert body["counts"]["mes_nodes"] == 1
+    assert body["counts"]["mes_lots"] == 1  # the scrapped lot is archived on the AI side
+    assert body["counts"]["mes_serials"] == 0

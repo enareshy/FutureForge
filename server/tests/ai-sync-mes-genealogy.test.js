@@ -6,6 +6,7 @@ import { queryAll, queryOne, run } from "../db.js";
 import { startAccessHarness } from "./access-harness.js";
 import { mesSnapshotFor } from "../services/ai-sync/snapshots-mes.js";
 import { backfillTenant } from "../services/ai-sync/backfill.js";
+import { DRIFT_KINDS, enterpriseCounts } from "../services/ai-sync/drift.js";
 import { drainIndexQueueAsync } from "../services/search/indexing.js";
 
 const ALL = ["read", "create", "update", "delete"];
@@ -121,5 +122,14 @@ describe("AI sync of MES lots, serials and executions (enterprise side)", () => 
     const order = sent.map(([t]) => t);
     assert.ok(order.lastIndexOf("MesWorkOrderUpdated") < order.indexOf("MesLotUpdated"));
     assert.ok(order.lastIndexOf("MesSerialUpdated") < order.indexOf("MesExecutionEnded"));
+  });
+
+  test("the drift check counts MES records the way the AI side does", () => {
+    for (const kind of ["mes_nodes", "mes_resources", "mes_plans", "mes_work_orders", "mes_lots", "mes_serials", "mes_executions"]) assert.ok(DRIFT_KINDS.includes(kind), kind);
+    const counts = enterpriseCounts(h.db, h.tenant);
+    assert.equal(counts.mes_serials, 2);
+    assert.ok(counts.mes_lots >= 2 && counts.mes_executions === 1 && counts.mes_work_orders === 1 && counts.mes_nodes === 3, JSON.stringify(counts));
+    run(h.db, "UPDATE mes_lots SET status = 'SCRAPPED' WHERE id = ?", [nutLot.id]);
+    assert.equal(enterpriseCounts(h.db, h.tenant).mes_lots, counts.mes_lots - 1, "a scrapped lot is archived on the AI side, so it is not counted");
   });
 });

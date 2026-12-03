@@ -244,7 +244,8 @@ allowlists: a lot (item, number, source, quantities, expiry, supplier reference,
 (work order, operation, kind, times, quantities, whether signed, and the lots and serials it used). No operator, notes or reasons are sent. On the AI side they are graph entities
 `mes_lot` (keyed item:lot), `mes_serial` (keyed item#id, so a renumber updates the same entity) and `mes_operation_execution` (EX-id), with edges `MES_PRODUCES` (work order to lot or
 serial), `MES_PERFORMS` (execution to work order), `MES_CONSUMES` (execution to lot or serial) and `MES_SPLIT_FROM` (lot to lot); a record that points at one not yet projected waits and
-is retried. They carry their owner department, so the AI's answers respect department scope. The backfill sends lots, serials, then executions after the work orders. Pauses,
+is retried. They carry their owner department, so the AI's answers respect department scope. The backfill sends lots, serials, then executions after the work orders. The **drift check** (`npm run ai-sync -- drift`) now counts the seven MES kinds (nodes, resources, plans, work orders, lots, serials, executions) on both sides; a retired resource or a
+scrapped lot is archived on the AI side and is left out of both counts. Pauses,
 measurements, stock movements, material requests, quality books and machine events are not synced.
 
 ### Execution

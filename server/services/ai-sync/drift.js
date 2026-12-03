@@ -11,6 +11,7 @@ import { SIGNATURE_HEADER, signBody } from "./signing.js";
 export const DRIFT_KINDS = Object.freeze([
   "items", "bom_headers", "bom_lines", "bom_substitutes",
   "change_requests", "change_orders", "change_affected", "quality_issues", "quality_actions", "quality_inspections",
+  "mes_nodes", "mes_resources", "mes_plans", "mes_work_orders", "mes_lots", "mes_serials", "mes_executions",
 ]);
 
 // What the enterprise holds, counted with the same notion of "present" as the AI side (DOCUMENT items are
@@ -26,6 +27,14 @@ const COUNT_SQL = {
   quality_issues: "SELECT COUNT(*) AS c FROM quality_issues WHERE tenant_id = ?",
   quality_actions: "SELECT COUNT(*) AS c FROM quality_corrective_actions WHERE tenant_id = ?",
   quality_inspections: "SELECT COUNT(*) AS c FROM quality_inspections WHERE tenant_id = ?",
+  // MES: the AI keeps a deleted record archived (history) and counts only the live ones, so what maps to "archived" there is left out here.
+  mes_nodes: "SELECT COUNT(*) AS c FROM mes_factory_nodes WHERE tenant_id = ?",
+  mes_resources: "SELECT COUNT(*) AS c FROM mes_resources WHERE tenant_id = ? AND status <> 'RETIRED'",
+  mes_plans: "SELECT COUNT(*) AS c FROM mes_process_plans WHERE tenant_id = ?",
+  mes_work_orders: "SELECT COUNT(*) AS c FROM mes_work_orders WHERE tenant_id = ?",
+  mes_lots: "SELECT COUNT(*) AS c FROM mes_lots WHERE tenant_id = ? AND status <> 'SCRAPPED'",
+  mes_serials: "SELECT COUNT(*) AS c FROM mes_serials WHERE tenant_id = ? AND status <> 'SCRAPPED'",
+  mes_executions: "SELECT COUNT(*) AS c FROM mes_operation_executions WHERE tenant_id = ?",
 };
 
 export function enterpriseCounts(db, tenantId, { query = queryOne } = {}) {
