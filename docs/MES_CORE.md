@@ -183,10 +183,10 @@ by `day`, `machine`, `operation` or `work_order` (`group_by`; filters `work_orde
 | quality | accepted / (accepted + rejected) |
 | OEE | availability x performance x quality; empty when a part cannot be worked out (no time, no standard, nothing made) |
 
-The answer also has `downtime`, the minutes and count per pause reason (a Pareto), and `totals`. Everything comes from what operators recorded (or the terminal stamped),
+The answer also has `downtime`, the minutes and count per pause reason (a Pareto), `scrap`, the rejected quantity per reject reason (case-insensitive), and `totals`. Everything comes from what operators recorded (or the terminal stamped),
 not from machine events, so a plant that is not automated gets the same figures. A machine's line counts an execution once for each machine it used. Only executions the caller
 may read are counted (department rules); an answer stops at 20,000 executions and says `truncated`. Operators are not a grouping: this is about the process, not the person.
-Not built yet: a page for it, scrap by reason, targets and trends, and MES-aware answers in the AI assistant.
+Trends are the `day` grouping. Not built yet: targets, and MES-aware answers in the AI assistant.
 
 ### AI sync
 

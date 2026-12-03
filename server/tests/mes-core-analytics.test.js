@@ -89,6 +89,7 @@ describe("MES core: production analytics", () => {
     assert.equal(res.body.totals.executions, 2);
     assert.equal(res.body.totals.accepted, 12);
     assert.equal(res.body.totals.rejected, 2);
+    assert.deepEqual(res.body.scrap, [{ reason: "scrap", quantity: 2, count: 1 }]);
     assert.deepEqual(res.body.downtime.map((d) => [d.kind, d.minutes, d.count]), [["WAITING_MATERIAL", 20, 1]]);
   });
 

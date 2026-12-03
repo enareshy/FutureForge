@@ -91,7 +91,7 @@ export async function productionAnalytics(db, tenantId, query = {}) {
   }
   const rows = await queryAllAsync(
     db,
-    `SELECT e.id, e.started_at, e.ended_at, e.qty_accepted, e.qty_rejected, w.number AS wo_number, o.code AS op_code, p.run_minutes_per_unit,
+    `SELECT e.id, e.started_at, e.ended_at, e.qty_accepted, e.qty_rejected, e.reject_reason, w.number AS wo_number, o.code AS op_code, p.run_minutes_per_unit,
             (SELECT string_agg(r.code, ',' ORDER BY r.code) FROM mes_execution_resources x JOIN mes_resources r ON r.id = x.resource_id WHERE x.execution_id = e.id AND x.resource_type = 'MACHINE') AS machines
      FROM mes_operation_executions e
      JOIN mes_work_orders w ON w.id = e.work_order_id
@@ -115,6 +115,7 @@ export async function productionAnalytics(db, tenantId, query = {}) {
   const total = empty();
   const groups = new Map();
   const reasons = new Map();
+  const scrap = new Map();
   for (const row of used) {
     const elapsed = minutes(row.started_at, row.ended_at);
     const mine = { paused: 0, brk: 0, by: {} };
@@ -130,6 +131,13 @@ export async function productionAnalytics(db, tenantId, query = {}) {
     }
     const accepted = Number(row.qty_accepted || 0);
     const rejected = Number(row.qty_rejected || 0);
+    if (rejected > 0) {
+      const why = String(row.reject_reason || "").trim().toLowerCase() || "(no reason given)";
+      const entry = scrap.get(why) || { quantity: 0, count: 0 };
+      entry.quantity += rejected;
+      entry.count += 1;
+      scrap.set(why, entry);
+    }
     const ideal = Number(row.run_minutes_per_unit || 0) * (accepted + rejected);
     const keys =
       groupBy === "day" ? [String(row.ended_at).slice(0, 10)] : groupBy === "operation" ? [row.op_code] : groupBy === "work_order" ? [row.wo_number] : row.machines ? row.machines.split(",") : ["(no machine)"];
@@ -159,6 +167,7 @@ export async function productionAnalytics(db, tenantId, query = {}) {
       .filter(([kind]) => kind !== "BREAK")
       .map(([kind, r]) => ({ kind, minutes: round(r.minutes), count: r.count }))
       .sort((a, b) => b.minutes - a.minutes),
+    scrap: [...scrap.entries()].map(([reason, r]) => ({ reason, quantity: round(r.quantity, 3), count: r.count })).sort((a, b) => b.quantity - a.quantity),
     definitions: { downtime_kinds: DOWNTIME, planned_time: "elapsed less BREAK pauses", oee: "availability x performance x quality" },
   };
 }
