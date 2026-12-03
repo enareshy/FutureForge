@@ -116,7 +116,7 @@ function normalizeInput(body, current = null) {
     capacity_per_hour: v.nonNegative(pick("capacity_per_hour"), { label: "capacity_per_hour", fail: bad }),
     calibration_due_on: v.dateText(pick("calibration_due_on"), { label: "calibration_due_on", fail: bad }),
     skills: v.stringList(skills, { label: "skills", fail: bad }),
-    metadata: v.jsonObject(body.metadata !== undefined ? body.metadata : current ? v.parseJson(current.metadata_json, {}) : {}, { fail: bad }),
+    metadata: v.withValidLayout(v.jsonObject(body.metadata !== undefined ? body.metadata : current ? v.parseJson(current.metadata_json, {}) : {}, { fail: bad }), { fail: bad }),
   };
 }
 

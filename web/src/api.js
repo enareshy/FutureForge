@@ -392,6 +392,14 @@ export const mes = {
   scan: (code) => api(`${MES}/scan`, { method: "POST", body: { code } }),
   renumberSerial: (id, body) => api(`${MES}/serials/${seg(id)}/renumber`, { method: "POST", body }),
   splitLot: (id, body) => api(`${MES}/lots/${seg(id)}/split`, { method: "POST", body }),
+  // Factory: the tree, resources, the floor plan (kept in metadata.layout), and how long a machine was running.
+  factoryTree: () => api(`${MES}/factory/tree`),
+  createNode: (body) => api(`${MES}/factory/nodes`, { method: "POST", body }),
+  updateNode: (id, body) => api(`${MES}/factory/nodes/${seg(id)}`, { method: "PATCH", body }),
+  resources: (qs) => api(`${MES}/resources${qs || ""}`),
+  createResource: (body) => api(`${MES}/resources`, { method: "POST", body }),
+  updateResource: (id, body) => api(`${MES}/resources/${seg(id)}`, { method: "PATCH", body }),
+  availability: (ref, qs) => api(`${MES}/resources/${seg(ref)}/availability${qs || ""}`),
   // Analytics: yield, downtime and OEE of ended executions.
   analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
   // Stock: where material is, the ledger, requests and returns.
