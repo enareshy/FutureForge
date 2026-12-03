@@ -8,7 +8,7 @@
 #   5. optional HTTPS: FF_TRUST_HOPS=2 FF_WEB_BIND=127.0.0.1 docker compose -f ... --profile tls up -d   then open https://localhost:8443
 #
 # Optional shop-floor event bus (Redpanda): add `--profile events` to up and set KAFKA_BROKERS=redpanda:9092 for the worker's MES intake.
-# The AI platform is a separate stack (ai-platform/); without it the console works and the AI features answer "unavailable".
+# Optional AI platform: add --env-file deploy/compose/ai.env --profile ai (see the ai services below); without it the console works and the AI features answer "unavailable".
 name: futureforge
 
 services:
@@ -52,7 +52,8 @@ services:
       FILE_STORAGE_PROVIDER: local
       FILE_STORAGE_DIR: /data/files
       HELIX_SECRETS_DIR: /run/secrets/helix
-      AI_SYNC_ENABLED: "false"
+      AI_SYNC_ENABLED: "${FF_AI_SYNC:-false}"      # true with the ai profile: see ai.env
+      AI_SYNC_URL: http://ai-api:8000/api/v1/ai/sync/events
     secrets:
       - source: auth_secret
         target: helix/HELIX_AUTH_SECRET
@@ -60,6 +61,8 @@ services:
         target: helix/FILE_SIGNING_SECRET
       - source: pg_password
         target: helix/PGPASSWORD
+      - source: ai_sync_secret
+        target: helix/AI_SYNC_SECRET
     volumes:
       - ff_files:/data/files
     healthcheck:
@@ -87,6 +90,8 @@ services:
         target: helix/FILE_SIGNING_SECRET
       - source: pg_password
         target: helix/PGPASSWORD
+      - source: ai_sync_secret
+        target: helix/AI_SYNC_SECRET
     volumes:
       - ff_files:/data/files
 
@@ -100,7 +105,7 @@ services:
       api: { condition: service_healthy }
     environment:
       API_UPSTREAM: http://api:3001
-      AI_API_UPSTREAM: http://api:3001   # no AI platform in this stack: /api/v1/ai/ reaches the API and is answered "not found"
+      AI_API_UPSTREAM: ${FF_AI_UPSTREAM:-http://api:3001}   # without the ai profile /api/v1/ai/ reaches the API and is answered "not found"
     ports:
       - "${FF_WEB_BIND:-0.0.0.0}:${FF_WEB_PORT:-8088}:8080"
 
@@ -125,6 +130,89 @@ services:
     ports:
       - "${FF_TLS_PORT:-8443}:443"
 
+  # ── AI platform (profile ai) ─────────────────────────────────────────────────────────────────────────────────────────
+  # Start with:  docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/ai.env --profile ai up -d
+  # (ai.env turns on the enterprise -> AI sync and points the console at the AI API.) Its own database server (PostgreSQL with pgvector),
+  # prepared once by ai-init; the AI API answers the console, the projector turns synced records into the knowledge graph.
+  # Without a language model configured (LLM_* below) the assistant uses the built-in mock provider: search, graph and sync work, answers are not real.
+  ai-db:
+    profiles: [ai]
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: helix
+      POSTGRES_DB: helix
+      POSTGRES_PASSWORD_FILE: /run/secrets/ai_pg_password
+    secrets: [ai_pg_password]
+    volumes:
+      - ff_aipgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helix -d helix"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ai-init:
+    profiles: [ai]
+    image: pgvector/pgvector:pg16
+    depends_on:
+      ai-db: { condition: service_healthy }
+    restart: "no"
+    entrypoint: ["sh", "/ai-init.sh"]
+    secrets: [ai_pg_password, ai_api_pw, ai_worker_pw, ai_migrate_pw]
+    volumes:
+      - ./ai-init.sh:/ai-init.sh:ro
+      - ../../ai-platform/migrations:/migrations:ro
+      - ../../ai-platform/infrastructure/db/roles:/roles:ro
+
+  ai-api:
+    profiles: [ai]
+    build:
+      context: ../../ai-platform/apps/ai-api
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-init: { condition: service_completed_successfully }
+    environment: &ai_env
+      AI_ENV: ${FF_AI_ENV:-development}
+      AI_SECRETS_DIR: /run/secrets/ai
+      POSTGRES_HOST: ai-db
+      POSTGRES_DB: helix
+      POSTGRES_USER: ai_api
+      AI_DB_ROLE_PROFILE: api
+      AI_DB_EXPECTED_ROLE: ai_api
+      AI_SYNC_ENABLED: "true"
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-}
+    secrets:
+      - source: ai_api_pw
+        target: ai/POSTGRES_PASSWORD
+      - source: ai_sync_secret
+        target: ai/AI_SYNC_SECRET
+    # Not published to the host: the console reaches it as http://ai-api:8000.
+
+  ai-projector:
+    profiles: [ai]
+    image: futureforge/ai-api:local
+    restart: unless-stopped
+    depends_on:
+      ai-api: { condition: service_healthy }
+    command: ["python", "-m", "ai_api.workers.sync_projector", "--watch", "--metrics-port", "9105"]
+    healthcheck:
+      disable: true
+    environment:
+      <<: *ai_env
+      POSTGRES_USER: ai_worker
+      AI_DB_ROLE_PROFILE: worker
+      AI_DB_EXPECTED_ROLE: ai_worker
+    secrets:
+      - source: ai_worker_pw
+        target: ai/POSTGRES_PASSWORD
+      - source: ai_sync_secret
+        target: ai/AI_SYNC_SECRET
+
   redpanda:
     profiles: [events]
     image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
@@ -142,9 +230,20 @@ secrets:
     file: ./secrets/HELIX_AUTH_SECRET
   file_signing_secret:
     file: ./secrets/FILE_SIGNING_SECRET
+  ai_pg_password:
+    file: ./secrets/ai_pg_password
+  ai_api_pw:
+    file: ./secrets/ai_api_pw
+  ai_worker_pw:
+    file: ./secrets/ai_worker_pw
+  ai_migrate_pw:
+    file: ./secrets/ai_migrate_pw
+  ai_sync_secret:
+    file: ./secrets/ai_sync_secret
 
 volumes:
   ff_pgdata:
   ff_files:
   ff_redpanda:
   ff_caddy_data:
+  ff_aipgdata:
