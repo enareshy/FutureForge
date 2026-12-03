@@ -108,6 +108,12 @@ ENTITY_TYPES: tuple[EntityTypeSpec, ...] = (
         "manufacturing",
         "An operator doing an operation of a work order, from start to end.",
     ),
+    EntityTypeSpec(
+        "mes_service_request",
+        "Service request",
+        "manufacturing",
+        "Work on a unit already in the field: the parts put in and taken out.",
+    ),
     EntityTypeSpec("supplier", "Supplier", "supply", "An external supplier."),
     EntityTypeSpec("quality_issue", "Quality Issue", "quality", "A quality problem."),
     EntityTypeSpec("nonconformance", "Nonconformance", "quality", "A nonconforming item."),
@@ -224,6 +230,27 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
         "A lot was split off another lot.",
         ("mes_lot",),
         ("mes_lot",),
+    ),
+    RelationshipTypeSpec(
+        "mes_services",
+        "MES_SERVICES",
+        "A service request is for a unit (a serial number) in the field.",
+        ("mes_service_request",),
+        ("mes_serial",),
+    ),
+    RelationshipTypeSpec(
+        "mes_installs",
+        "MES_INSTALLS",
+        "A service request put a lot or a serial number into the unit.",
+        ("mes_service_request",),
+        ("mes_lot", "mes_serial"),
+    ),
+    RelationshipTypeSpec(
+        "mes_removes",
+        "MES_REMOVES",
+        "A service request took a lot or a serial number out of the unit.",
+        ("mes_service_request",),
+        ("mes_lot", "mes_serial"),
     ),
     RelationshipTypeSpec(
         "has_bom", "HAS_BOM", "A product has an engineering BOM.", ("product",), ("ebom", "mbom")

@@ -690,6 +690,9 @@ MES_EXECUTION_EVENTS = frozenset(
         "MesMaterialConsumed",
     }
 )
+MES_SERVICE_EVENTS = frozenset(
+    {"MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded"}
+)
 MES_DELETED_EVENTS: dict[str, str] = {
     "MesFactoryNodeDeleted": "mes_factory_node",
     "MesResourceDeleted": "mes_resource",
@@ -705,6 +708,7 @@ PROJECTED_EVENTS = (
     | MES_LOT_EVENTS
     | MES_SERIAL_EVENTS
     | MES_EXECUTION_EVENTS
+    | MES_SERVICE_EVENTS
     | frozenset(MES_DELETED_EVENTS)
 )
 
@@ -715,6 +719,7 @@ MES_ORDER = "mes_work_order"
 MES_LOT = "mes_lot"
 MES_SERIAL = "mes_serial"
 MES_EXECUTION = "mes_operation_execution"
+MES_SERVICE = "mes_service_request"
 
 # Enterprise status -> AI lifecycle state. The enterprise status is always kept in ``properties``.
 _MES_LIFECYCLE: dict[str, dict[str, str]] = {
@@ -751,6 +756,13 @@ _MES_LIFECYCLE: dict[str, dict[str, str]] = {
         "SCRAPPED": "archived",
     },
     MES_EXECUTION: {"OPEN": "active", "ENDED": "inactive"},
+    MES_SERVICE: {
+        "OPEN": "active",
+        "PLANNED": "active",
+        "IN_SERVICE": "active",
+        "COMPLETED": "inactive",
+        "CANCELLED": "archived",
+    },
 }
 
 
@@ -1032,6 +1044,57 @@ def mes_execution_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def mes_service_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a service request, the unit it is for and the parts it put in and took out."""
+
+    number = _text(snapshot, "number")
+    serial = snapshot.get("serial") if isinstance(snapshot.get("serial"), dict) else {}
+    serial_key = None
+    if _text(serial, "item_number") and serial.get("id") is not None:
+        serial_key = mes_serial_key(_text(serial, "item_number"), serial["id"])
+    installed: set[tuple[str, str]] = set()
+    removed: set[tuple[str, str]] = set()
+    actions = snapshot.get("actions") if isinstance(snapshot.get("actions"), list) else []
+
+    def part_key(part: Any) -> tuple[str, str] | None:
+        if not isinstance(part, dict) or not _text(part, "item_number"):
+            return None
+        if _text(part, "lot_number"):
+            return MES_LOT, mes_lot_key(_text(part, "item_number"), _text(part, "lot_number"))
+        if part.get("serial_id") is not None:
+            return MES_SERIAL, mes_serial_key(_text(part, "item_number"), part["serial_id"])
+        return None
+
+    for action in actions:
+        if not isinstance(action, dict):
+            continue
+        if (key := part_key(action.get("installed"))) is not None:
+            installed.add(key)
+        if (key := part_key(action.get("removed"))) is not None:
+            removed.add(key)
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_SERVICE,
+            key=number,
+            name=f"{number} {_text(snapshot, 'title')}".strip(),
+            properties={
+                "number": number,
+                "title": _text(snapshot, "title") or None,
+                "priority": snapshot.get("priority"),
+                "serial": serial or None,
+                "started_at": snapshot.get("started_at"),
+                "completed_at": snapshot.get("completed_at"),
+                "actions": actions,
+                "actions_truncated": bool(snapshot.get("actions_truncated")),
+            },
+        ),
+        "serial": serial_key,
+        "installed": sorted(installed),
+        "removed": sorted(removed),
+    }
+
+
 def mes_deleted_ref(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str]:
     """``(entity type, stable key)`` of the record a delete event names."""
 
@@ -1064,6 +1127,7 @@ ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (MES_LOT_EVENTS, "mes_lot"),
     (MES_SERIAL_EVENTS, "mes_serial"),
     (MES_EXECUTION_EVENTS, "mes_operation_execution"),
+    (MES_SERVICE_EVENTS, "mes_service_request"),
 )
 
 

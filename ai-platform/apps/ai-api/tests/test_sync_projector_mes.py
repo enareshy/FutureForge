@@ -25,6 +25,7 @@ from ai_api.domain.sync_projection import (
     mes_plan_fields,
     mes_resource_fields,
     mes_serial_fields,
+    mes_service_fields,
 )
 from ai_api.infrastructure.repositories import InMemoryAiRepository
 from ai_api.infrastructure.sync import InMemorySyncInbox
@@ -773,3 +774,66 @@ async def test_genealogy_owner_is_recorded_for_department_scope(stack) -> None:
     await projector.run_once()
     assert repository.record_access[(TENANT, "mes_lot", "31")] == 14
     assert (TENANT, "mes_lot", "31") in repository.graph_access_links
+
+
+# --- service requests -------------------------------------------------------------------
+
+
+def _service(**kw: Any) -> dict:
+    snapshot = {
+        "id": 61, "organization_id": 11, "number": "SVC-000001", "title": "Leaking seal",
+        "status": "COMPLETED", "priority": 2,
+        "serial": {"id": 41, "item_number": "SUB", "serial_number": "SUB-001"},
+        "started_at": "2027-03-16T05:00:00Z", "completed_at": "2027-03-16T06:00:00Z",
+        "actions": [
+            {"kind": "REPLACE", "quantity": 2, "minutes": 25,
+             "removed": {"item_number": "NUT", "lot_number": "RCV-1"},
+             "installed": {"item_number": "NUT", "lot_number": "RCV-9"}},
+        ],
+        "actions_truncated": False,
+    }  # fmt: skip
+    snapshot.update(kw)
+    return snapshot
+
+
+def test_service_mapping_names_the_unit_and_the_parts() -> None:
+    mapped = mes_service_fields(_service())
+    assert mapped["entity"]["stable_key"] == "SVC-000001"
+    assert mapped["serial"] == "SUB#41"
+    assert mapped["installed"] == [("mes_lot", "NUT:RCV-9")]
+    assert mapped["removed"] == [("mes_lot", "NUT:RCV-1")]
+    assert {
+        s: mes_service_fields(_service(status=s))["entity"]["lifecycle_status"]
+        for s in ("OPEN", "IN_SERVICE", "COMPLETED", "CANCELLED")
+    } == {
+        "OPEN": "active",
+        "IN_SERVICE": "active",
+        "COMPLETED": "inactive",
+        "CANCELLED": "archived",
+    }
+    assert access_owner("MesServiceActionRecorded", _service()) == ("mes_service_request", "61", 11)
+    assert "MesServiceRequestChanged" in PROJECTED_EVENTS
+
+
+async def test_a_service_request_links_the_unit_and_its_parts_and_waits_for_them(stack) -> None:
+    projector, inbox, repository = stack
+    await _put(inbox, "X1", "MesServiceRequestChanged", _service(), "mes_service_request")
+    first = await projector.run_once()
+    assert first.retried == 1  # the unit has not arrived
+    await _seed_factory(inbox)
+    await _seed_boms(inbox)
+    await _put(inbox, "P1", "MesProcessPlanReleased", _plan(), "mes_process_plan")
+    await _put(inbox, "W1", "MesWorkOrderReleased", _order(), "mes_work_order")
+    await _put(inbox, "S1", "MesSerialCreated", _serial(), "mes_serial")
+    for i, number in enumerate(("RCV-1", "RCV-9")):
+        await _put(inbox, f"L{i}", "MesLotCreated", _lot(id=70 + i, lot_number=number), "mes_lot")
+    for _ in range(3):
+        await projector.run_once()
+    request = await _entity(repository, "mes_service_request", "SVC-000001")
+    unit = await _entity(repository, "mes_serial", "SUB#41")
+    fitted = await _entity(repository, "mes_lot", "NUT:RCV-9")
+    taken = await _entity(repository, "mes_lot", "NUT:RCV-1")
+    assert await _targets(repository, int(request["id"]), "mes_services") == {int(unit["id"])}
+    assert await _targets(repository, int(request["id"]), "mes_installs") == {int(fitted["id"])}
+    assert await _targets(repository, int(request["id"]), "mes_removes") == {int(taken["id"])}
+    assert repository.record_access[(TENANT, "mes_service_request", "61")] == 11

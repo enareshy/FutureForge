@@ -29,4 +29,6 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   // quality books stay out for now (docs/MES_CORE.md); machine events are telemetry, not records the AI answers from.
   "MesLotCreated", "MesLotUpdated", "MesLotSplit", "MesSerialCreated", "MesSerialUpdated", "MesSerialRenumbered",
   "MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed",
+  // Service and maintenance: a request on a unit in the field and the parts it put in and took out.
+  "MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded",
 ]);
