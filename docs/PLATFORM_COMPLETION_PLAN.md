@@ -94,16 +94,16 @@ Approach proposed in `docs/MES_EXECUTION_PROPOSAL.md` (2026-12-02): operation ex
 first-class identities, as-built genealogy; build order E1 execution core, E2 tracking, E3 genealogy, E4 inventory, E5 quality additions,
 E6 intake and time-series store, then screens. Decisions made 2026-12-02 (section 6 of the proposal); E1 is next.
 
-- [ ] Production execution and as-built genealogy.
+- [x] Production execution and as-built genealogy (E1 to E3, `docs/MES_CORE.md`).
       Step E1 done (`docs/MES_CORE.md`, "Execution"): the operator's work list, operation executions (start and end by the signed-in operator,
       server-stamped, quantities, rework), readiness enforced at start with audited supervisor override, work order and operation status
       automation, forgotten-End flag, operator utilization; parity FR-028 Done, FR-027 and FR-029 Partial, AR-03, 05, 06 and 11 Done.
       Still to do: E2 serial and lot records, E3 genealogy.
-- [ ] Inventory: stock, material requests, returns.
-- [ ] Quality additions on the existing quality module (quality books, signatures, dimensional measurements).
-- [ ] Kafka intake for machine events and manual operator inputs (partial today); time-series store (TimescaleDB behind an adapter).
-- [ ] Shop-floor screens (all built: the operator's terminal with offline capture, the production board with dispatch, trace, stock and the schedule); analytics; MES-aware AI answers and actions.
-- [ ] Run the parity checklist; only then discuss removing the separate MES (see below).
+- [x] Inventory: stock, material requests, returns (E4a, E4b).
+- [x] Quality additions on the existing quality module (quality books, signatures, dimensional measurements) (E5a, E5b).
+- [x] Kafka intake for machine events and manual operator inputs; time-series store (TimescaleDB behind an adapter) (E6a to E6c, the intake worker, and a CI job that runs both adapters against real servers).
+- [x] Shop-floor screens (the operator's terminal with offline capture, the production board with dispatch, trace, stock, the schedule); analytics (yield, downtime, scrap, OEE, with a page); MES-aware AI answers (three Copilot tools) and actions (request material, release a work order, both approved by a second person).
+- [ ] Run the parity checklist; only then discuss removing the separate MES (see below). Run on 2026-12-03: 30 covered (20 with a passing parity test), 5 partial (FR-007, 012, 015, 018, 029), 2 missing and waiting for a scope decision (FR-036, 037). Removal is not discussed until those are settled.
 
 ## Phase 5 - harden
 
