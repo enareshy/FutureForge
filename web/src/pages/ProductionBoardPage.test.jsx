@@ -183,6 +183,7 @@ describe("ProductionBoardPage: making and releasing work orders", () => {
     const actions = await screen.findByRole("region", { name: "Actions" });
     await user.click(within(actions).getByRole("button", { name: "Release to the floor" }));
     await waitFor(() => expect(mes.workOrderStep).toHaveBeenCalledWith("WO-000009", "release", {}));
+    await waitFor(() => expect(mes.wip.mock.calls.filter(([q]) => q === "?status=DRAFT").length).toBe(2)); // the drafts list reloads: the released order leaves it
     await user.click(within(actions).getByRole("button", { name: "Cancel work order" }));
     expect(await within(actions).findByText("Say why it is cancelled.")).toBeInTheDocument();
     await user.type(within(actions).getByLabelText("Reason for cancelling"), "Customer withdrew");

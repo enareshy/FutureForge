@@ -308,6 +308,7 @@ function NewOrder({ onCreated }) {
 export default function ProductionBoardPage() {
   const [tab, setTab] = useState("floor");
   const [open, setOpen] = useState(null);
+  const [version, setVersion] = useState(0); // bumped when the open order changes, so the lists behind it reload
   return (
     <div className="pb-page">
       <div className="page-head">
@@ -325,9 +326,9 @@ export default function ProductionBoardPage() {
       </div>
       <div className={open ? "pb-split" : ""}>
         <div>
-          {tab === "floor" ? <Floor selected={open} onOpen={setOpen} /> : null}
+          {tab === "floor" ? <Floor key={version} selected={open} onOpen={setOpen} /> : null}
           {tab === "dispatch" ? <Dispatch onOpen={setOpen} /> : null}
-          {tab === "drafts" ? <Drafts onOpen={setOpen} /> : null}
+          {tab === "drafts" ? <Drafts key={version} onOpen={setOpen} /> : null}
           {tab === "new" ? (
             <NewOrder
               onCreated={(number) => {
@@ -337,7 +338,7 @@ export default function ProductionBoardPage() {
             />
           ) : null}
         </div>
-        {open ? <WorkOrderDetail key={open} number={open} onClose={() => setOpen(null)} /> : null}
+        {open ? <WorkOrderDetail key={open} number={open} onClose={() => setOpen(null)} onChanged={() => setVersion((n) => n + 1)} /> : null}
       </div>
     </div>
   );

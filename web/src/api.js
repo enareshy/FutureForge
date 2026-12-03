@@ -404,6 +404,18 @@ export const mes = {
   scan: (code) => api(`${MES}/scan`, { method: "POST", body: { code } }),
   renumberSerial: (id, body) => api(`${MES}/serials/${seg(id)}/renumber`, { method: "POST", body }),
   splitLot: (id, body) => api(`${MES}/lots/${seg(id)}/split`, { method: "POST", body }),
+  // Setup: shifts and closed dates of a node, activity kinds, stock locations.
+  shifts: (node) => api(`${MES}/factory/nodes/${seg(node)}/shifts`),
+  addShift: (node, body) => api(`${MES}/factory/nodes/${seg(node)}/shifts`, { method: "POST", body }),
+  updateShift: (node, id, body) => api(`${MES}/factory/nodes/${seg(node)}/shifts/${seg(id)}`, { method: "PATCH", body }),
+  deleteShift: (node, id) => api(`${MES}/factory/nodes/${seg(node)}/shifts/${seg(id)}`, { method: "DELETE" }),
+  closedDates: (node) => api(`${MES}/factory/nodes/${seg(node)}/calendar-exceptions`),
+  addClosedDate: (node, body) => api(`${MES}/factory/nodes/${seg(node)}/calendar-exceptions`, { method: "POST", body }),
+  removeClosedDate: (node, date) => api(`${MES}/factory/nodes/${seg(node)}/calendar-exceptions/${seg(date)}`, { method: "DELETE" }),
+  activityKinds: () => api(`${MES}/activity-kinds`),
+  createActivityKind: (body) => api(`${MES}/activity-kinds`, { method: "POST", body }),
+  updateActivityKind: (id, body) => api(`${MES}/activity-kinds/${seg(id)}`, { method: "PATCH", body }),
+  createLocation: (body) => api(`${MES}/stock/locations`, { method: "POST", body }),
   // Plans: process plans, their operations, needs, dimensions and steps.
   plans: (qs) => api(`${MES}/process-plans${qs || ""}`),
   plan: (ref) => api(`${MES}/process-plans/${seg(ref)}`),

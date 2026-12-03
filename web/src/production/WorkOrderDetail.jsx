@@ -298,7 +298,7 @@ function Actions({ wo, onDone }) {
   );
 }
 
-export default function WorkOrderDetail({ number, onClose }) {
+export default function WorkOrderDetail({ number, onClose, onChanged = () => {} }) {
   const [saved, setSaved] = useState(0);
   const order = useSection(() => mes.workOrder(number), `${number}:${saved}`);
   const runs = useSection(() => mes.executions(`?work_order=${encodeURIComponent(number)}&pageSize=100`), number);
@@ -324,7 +324,7 @@ export default function WorkOrderDetail({ number, onClose }) {
           {wo.plan ? ` · plan ${wo.plan.code} rev ${wo.plan.revision}` : ""}
         </p>
       ) : null}
-      {wo && mes.workOrderStep ? <Actions wo={wo} onDone={() => setSaved((n) => n + 1)} /> : null}
+      {wo && mes.workOrderStep ? <Actions wo={wo} onDone={() => { setSaved((n) => n + 1); onChanged(); }} /> : null}
       {wo && mes.updateWorkOrder ? <Header key={`${wo.customer}|${wo.start_date}|${wo.end_date}`} wo={wo} onSaved={() => setSaved((n) => n + 1)} /> : null}
       <Documents number={number} />
       <Section title="Operations" state={order} noun="operations">
