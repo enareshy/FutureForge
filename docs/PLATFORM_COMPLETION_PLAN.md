@@ -86,7 +86,7 @@ Why first: every later module needs it, and it removes the one partial that bloc
       Done (`docs/MES_CORE.md`): MES objects in the digital thread (thread provider with eight edge types, both directions, BOM-side
       discovery, department-scoped), in search (four types, indexed on every change, department-scoped) and in the AI sync (21 event types,
       allowlisted bounded snapshots, backfill, and the AI platform's projection into the knowledge graph with eight relationship types,
-      edges kept equal to the snapshot, deletions archived, department ownership recorded). Not yet: MES in the sync drift check, web pages.
+      edges kept equal to the snapshot, deletions archived, department ownership recorded). MES is in the sync drift check (seven kinds) and has web pages.
 
 ## Phase 4 - MES execution
 

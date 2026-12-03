@@ -23,7 +23,26 @@ KINDS = (
     "quality_issues",
     "quality_actions",
     "quality_inspections",
+    "mes_nodes",
+    "mes_resources",
+    "mes_plans",
+    "mes_work_orders",
+    "mes_lots",
+    "mes_serials",
+    "mes_executions",
 )
+
+# Drift kind -> the graph entity type MES records are projected to (live ones only: a deleted or
+# scrapped record is kept archived for history and is not counted, as on the enterprise side).
+_MES_ENTITY_TYPES = {
+    "mes_nodes": "mes_factory_node",
+    "mes_resources": "mes_resource",
+    "mes_plans": "mes_process_plan",
+    "mes_work_orders": "mes_work_order",
+    "mes_lots": "mes_lot",
+    "mes_serials": "mes_serial",
+    "mes_executions": "mes_operation_execution",
+}
 
 
 class SyncDrift(Protocol):
@@ -69,6 +88,15 @@ class InMemorySyncDrift:
             "quality_issues": len(mine("_quality_issues")),
             "quality_actions": len(mine("_quality_actions")),
             "quality_inspections": len(mine("_quality_inspections")),
+            **{
+                kind: sum(
+                    1
+                    for e in entities
+                    if e.get("entity_type") == entity_type
+                    and e.get("lifecycle_status") != "archived"
+                )
+                for kind, entity_type in _MES_ENTITY_TYPES.items()
+            },
         }
 
 
@@ -113,7 +141,24 @@ class PostgresSyncDrift:
             tenant_id,
             SOURCE_SYSTEM,
         )
-        return {kind: int(row[kind]) for kind in KINDS} if row else dict.fromkeys(KINDS, 0)
+        counts = {kind: int(row[kind]) for kind in KINDS[:10]} if row else {}
+        mes = await self._db.fetch(
+            """
+            SELECT entity_type, count(*) AS c FROM ai.graph_entities
+            WHERE tenant_id = $1 AND source_system = $2 AND deleted_at IS NULL
+              AND lifecycle_status <> 'archived' AND entity_type = ANY($3::text[])
+            GROUP BY entity_type
+            """,
+            tenant_id,
+            SOURCE_SYSTEM,
+            list(_MES_ENTITY_TYPES.values()),
+        )
+        by_type = {r["entity_type"]: int(r["c"]) for r in mes}
+        for kind in KINDS[:10]:
+            counts.setdefault(kind, 0)
+        for kind, entity_type in _MES_ENTITY_TYPES.items():
+            counts[kind] = by_type.get(entity_type, 0)
+        return counts
 
 
 def build_sync_drift(settings: Settings) -> SyncDrift:
