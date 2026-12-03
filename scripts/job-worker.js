@@ -34,7 +34,7 @@ import { registerNumberingHandlers, runNumberingMaintenance } from "../server/se
 import { registerVersioningHandlers, runVersioningMaintenance } from "../server/services/versioning/jobs.js";
 import { registerReferenceHandlers } from "../server/services/reference/jobs.js";
 import { registerContentProcessingHandlers, registerContentHandlers, runContentMaintenance } from "../server/services/content.js";
-import { registerDataGovernanceHandlers, runGovernanceMaintenance } from "../server/services/data-governance/index.js";
+import { registerDataGovernanceHandlers, registerEventEvaluationHandler, runGovernanceMaintenance } from "../server/services/data-governance/index.js";
 import { registerCatalogHandlers, runCatalogMaintenance } from "../server/services/data-catalog/index.js";
 import { registerLifecycleHandlers, runLifecycleMaintenance } from "../server/services/data-lifecycle/index.js";
 import { registerExchangeHandlers, runExchangeMaintenance } from "../server/services/data-exchange/index.js";
@@ -135,6 +135,9 @@ registerContentHandlers();
 // Data Governance & Data Quality background handlers (batch/scheduled quality
 // evaluation, duplicate scans and governance housekeeping).
 registerDataGovernanceHandlers();
+// The event consumer that re-evaluates a governed object after it changes. The API registers it at boot; the worker is the process that runs the deliveries, so it must
+// register it too, or every delivery to it is dead-lettered ("No handler registered").
+registerEventEvaluationHandler();
 
 // Data Catalog & Business Glossary background handlers (metadata import/export,
 // lineage convergence and search reindex).

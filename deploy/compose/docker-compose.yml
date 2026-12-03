@@ -1,0 +1,127 @@
+# A single-machine install of the enterprise side (API, job worker, console, database) with Docker Compose. It runs the same images as the cluster profiles
+# (see docs/ONPREM_PROPOSAL.md) and is how the product is installed and tested on one machine, with nothing but Docker.
+#
+#   1. scripts\onprem\new-secrets.ps1        (or: sh deploy/compose/new-secrets.sh)   creates deploy/compose/secrets/ once
+#   2. docker compose -f deploy/compose/docker-compose.yml build
+#   3. docker compose -f deploy/compose/docker-compose.yml up -d
+#   4. open http://localhost:8088            (override with FF_WEB_PORT)
+#
+# Optional shop-floor event bus (Redpanda): add `--profile events` to up and set KAFKA_BROKERS=redpanda:9092 for the worker's MES intake.
+# The AI platform is a separate stack (ai-platform/); without it the console works and the AI features answer "unavailable".
+name: futureforge
+
+services:
+  db:
+    image: timescale/timescaledb:2.17.2-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: helix_app
+      POSTGRES_DB: helix
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    volumes:
+      - ff_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helix_app -d helix"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Not published to the host: only the API and the worker reach it.
+
+  api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: futureforge/enterprise-api:local
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment: &app_env
+      NODE_ENV: production
+      PORT: "3001"
+      HELIX_WEB_CONCURRENCY: "1"
+      HELIX_TRUST_PROXY: "1"
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: helix
+      PGUSER: helix_app
+      PGSSL: "disable"            # the database is on the private compose network only
+      PG_POOL_MAX: "10"
+      DB_TENANT_RLS: "off"
+      FILE_STORAGE_PROVIDER: local
+      FILE_STORAGE_DIR: /data/files
+      HELIX_SECRETS_DIR: /run/secrets/helix
+      AI_SYNC_ENABLED: "false"
+    secrets:
+      - source: auth_secret
+        target: helix/HELIX_AUTH_SECRET
+      - source: file_signing_secret
+        target: helix/FILE_SIGNING_SECRET
+      - source: pg_password
+        target: helix/PGPASSWORD
+    volumes:
+      - ff_files:/data/files
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 300s         # the first start creates the schema (several minutes) and seeds it
+      retries: 10
+
+  worker:
+    image: futureforge/enterprise-api:local
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }   # the API owns the schema migration at start
+    command: ["node", "scripts/job-worker.js"]
+    healthcheck:
+      disable: true   # the image's check asks the API port; the worker has none (its liveness is the process and the job table's heartbeats)
+    environment:
+      <<: *app_env
+      JOB_WORKER_CONCURRENCY: "4"
+    secrets:
+      - source: auth_secret
+        target: helix/HELIX_AUTH_SECRET
+      - source: file_signing_secret
+        target: helix/FILE_SIGNING_SECRET
+      - source: pg_password
+        target: helix/PGPASSWORD
+    volumes:
+      - ff_files:/data/files
+
+  web:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.web
+    image: futureforge/enterprise-web:local
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_UPSTREAM: http://api:3001
+      AI_API_UPSTREAM: http://api:3001   # no AI platform in this stack: /api/v1/ai/ reaches the API and is answered "not found"
+    ports:
+      - "${FF_WEB_PORT:-8088}:8080"
+
+  redpanda:
+    profiles: [events]
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    restart: unless-stopped
+    command: >
+      redpanda start --mode dev-container --smp 1 --memory 512M --overprovisioned
+      --kafka-addr internal://0.0.0.0:9092 --advertise-kafka-addr internal://redpanda:9092
+    volumes:
+      - ff_redpanda:/var/lib/redpanda/data
+
+secrets:
+  pg_password:
+    file: ./secrets/pg_password
+  auth_secret:
+    file: ./secrets/HELIX_AUTH_SECRET
+  file_signing_secret:
+    file: ./secrets/FILE_SIGNING_SECRET
+
+volumes:
+  ff_pgdata:
+  ff_files:
+  ff_redpanda:
