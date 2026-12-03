@@ -90,6 +90,7 @@ export async function splitLot(db, tenantId, ref, body = {}, actor = null, ip = 
   });
   await writeAuditAsync(db, { actor, action: "mes.lot.split", resourceType: OBJECT_TYPES.lot, resourceId: source.id, ip, details: { from: source.lot_number, to: number, quantity } });
   await publishMesEvent(db, { eventType: EVENT_CODES.LOT_SPLIT, objectType: OBJECT_TYPES.lot, objectId: source.id, tenantId: tenant, organizationId: source.organization_id, payload: { from: source.lot_number, to: number, quantity } }, actor);
+  await publishMesEvent(db, { eventType: EVENT_CODES.LOT_CREATED, objectType: OBJECT_TYPES.lot, objectId: created, tenantId: tenant, organizationId: source.organization_id, payload: { lot: number, source: source.source, split_from: source.lot_number } }, actor);
   return { source: await getLot(db, tenant, source.id), created: await getLot(db, tenant, created) };
 }
 

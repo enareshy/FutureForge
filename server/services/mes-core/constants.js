@@ -198,4 +198,7 @@ export const SEARCH_OBJECT_TYPES = [
   { code: "mes_resource", name: "MES resources", description: "Machines, tools, fixtures, gauges and operators." },
   { code: "mes_process_plan", name: "Process plans", description: "Process plan revisions and their status." },
   { code: "mes_work_order", name: "Work orders", description: "Work orders with number, reference, plan, priority and status." },
+  { code: "mes_lot", name: "Lots", description: "Lots of material received or produced, with item, quantity, status and expiry." },
+  { code: "mes_serial", name: "Serial numbers", description: "Serial numbers of produced units, with item, status and work order." },
+  { code: "mes_operation_execution", name: "Operation executions", description: "What an operator did on an operation: work order, operation, operator, quantities." },
 ];

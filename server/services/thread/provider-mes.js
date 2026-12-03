@@ -12,6 +12,12 @@
 //   mes.plan.requires-resource  process plan  -> resource (named in an operation)
 //   mes.work-order.executes     work order    -> process plan (the frozen revision)
 //   mes.work-order.books        work order    -> resource (booked by a scheduled operation)
+//   mes.work-order.produces     work order    -> lot or serial it made
+//   mes.execution.performs      execution     -> work order it belongs to
+//   mes.execution.produces      execution     -> lot or serial made at its End
+//   mes.execution.consumes      execution     -> lot or serial it used up (genealogy)
+//   mes.lot.of-item / mes.serial.of-item   lot or serial -> PDM item
+//   mes.lot.split-from          lot           -> the lot it was split off
 //
 // The provider also answers for BOM revisions and BOP headers so that a walk that arrives from the BOM side finds the plans built
 // on them. Every node is a protected record (access registry), so the engine shows a node only to a caller who could open the record.
@@ -21,10 +27,12 @@ import { nodeRef } from "./providers.js";
 import { domainForType } from "./domains.js";
 import { PROVIDERS } from "./constants.js";
 import { bomProvider } from "./provider-bom.js";
+import { pdmProvider } from "./provider-pdm.js";
 
-const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order"];
+const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution"];
 const BRIDGE_TYPES = ["bom_revision", "bom_header"];
-const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"] };
+const ITEM_TYPE = "pdm_item"; // asked for its lots and serials; the PDM provider owns the node
+const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [] };
 
 const parseJson = (raw, fallback) => {
   try {
@@ -94,11 +102,51 @@ function nodeOfWorkOrder(row, definition) {
   };
 }
 
+function nodeOfLot(row, definition) {
+  return {
+    ...base("mes_lot", row),
+    domain: domainForType("mes_lot", definition),
+    display_name: `Lot ${row.lot_number}`,
+    number: row.lot_number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { item_id: Number(row.item_id), source: row.source, quantity_remaining: Number(row.quantity_remaining), quantity_initial: Number(row.quantity_initial), uom: row.uom, expires_on: row.expires_on || null },
+  };
+}
+
+function nodeOfSerial(row, definition) {
+  return {
+    ...base("mes_serial", row),
+    domain: domainForType("mes_serial", definition),
+    display_name: `Serial ${row.serial_number}`,
+    number: row.serial_number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { item_id: Number(row.item_id), work_order_id: row.work_order_id == null ? null : Number(row.work_order_id) },
+  };
+}
+
+function nodeOfExecution(row, definition) {
+  return {
+    ...base("mes_operation_execution", row),
+    domain: domainForType("mes_operation_execution", definition),
+    display_name: `Execution ${row.id}`,
+    number: String(row.id),
+    revision: "",
+    lifecycle_state: row.status || "",
+    // No operator in the node: who did the work is shown by the execution record itself, to those who may open it.
+    metadata: { work_order_id: Number(row.work_order_id), kind: row.kind, qty_accepted: row.qty_accepted == null ? null : Number(row.qty_accepted), qty_rejected: row.qty_rejected == null ? null : Number(row.qty_rejected), started_at: row.started_at, ended_at: row.ended_at || null },
+  };
+}
+
 const TABLES = {
   mes_factory_node: { table: "mes_factory_nodes", build: nodeOfFactoryNode },
   mes_resource: { table: "mes_resources", build: nodeOfResource },
   mes_process_plan: { table: "mes_process_plans", build: nodeOfPlan },
   mes_work_order: { table: "mes_work_orders", build: nodeOfWorkOrder },
+  mes_lot: { table: "mes_lots", build: nodeOfLot },
+  mes_serial: { table: "mes_serials", build: nodeOfSerial },
+  mes_operation_execution: { table: "mes_operation_executions", build: nodeOfExecution },
 };
 
 function edge(type, sourceType, sourceId, targetType, targetId, id, extra = {}) {
@@ -128,7 +176,7 @@ export const mesCoreProvider = {
   object_types: [...OWN_TYPES],
   accepts(ref) {
     const type = String(ref?.objectType || "").toLowerCase();
-    return OWN_TYPES.includes(type) || BRIDGE_TYPES.includes(type);
+    return OWN_TYPES.includes(type) || BRIDGE_TYPES.includes(type) || type === ITEM_TYPE;
   },
 
   // The synchronous traversal (CLI, seeders) predates MES and calls this without checking it exists; MES objects are walked through
@@ -153,6 +201,8 @@ export const mesCoreProvider = {
     // BOM revisions and BOP headers are also asked of this provider (it adds edges to them); the BOM provider owns their nodes.
     const bridged = refs.filter((r) => BRIDGE_TYPES.includes(String(r.objectType || "").toLowerCase()));
     if (bridged.length) nodes.push(...((await bomProvider.resolveManyAsync(db, tenantId, bridged, context)) || []));
+    const items = refs.filter((r) => String(r.objectType || "").toLowerCase() === ITEM_TYPE);
+    if (items.length) nodes.push(...((await pdmProvider.resolveManyAsync(db, tenantId, items, context)) || []));
     return nodes;
   },
   async resolveAsync(db, tenantId, ref, context = {}) {
@@ -168,6 +218,10 @@ export const mesCoreProvider = {
     const orderIds = idsOf(refs, "mes_work_order");
     const revisionIds = idsOf(refs, "bom_revision");
     const headerIds = idsOf(refs, "bom_header");
+    const lotIds = idsOf(refs, "mes_lot");
+    const serialIds = idsOf(refs, "mes_serial");
+    const executionIds = idsOf(refs, "mes_operation_execution");
+    const itemIds = idsOf(refs, ITEM_TYPE);
 
     if (nodeIds.length) {
       const rows = await queryAllAsync(db, `SELECT id, parent_id FROM mes_factory_nodes WHERE tenant_id = ? AND parent_id IS NOT NULL AND (parent_id IN (${marks(nodeIds)}) OR id IN (${marks(nodeIds)}))`, [tenant, ...nodeIds, ...nodeIds]);
@@ -223,6 +277,61 @@ export const mesCoreProvider = {
         [tenant, ...orderIds]
       );
       for (const r of booked) out.push(edge("mes.work-order.books", "mes_work_order", r.work_order_id, "mes_resource", r.resource_id, `${r.work_order_id}-${r.resource_id}`));
+    }
+
+    // What a work order made, and the executions that did it.
+    if (orderIds.length) {
+      const made = await queryAllAsync(db, `SELECT id, work_order_id, 'mes_lot' AS kind FROM mes_lots WHERE tenant_id = ? AND work_order_id IN (${marks(orderIds)}) AND source = 'PRODUCED'
+        UNION ALL SELECT id, work_order_id, 'mes_serial' AS kind FROM mes_serials WHERE tenant_id = ? AND work_order_id IN (${marks(orderIds)})`, [tenant, ...orderIds, tenant, ...orderIds]);
+      for (const r of made) out.push(edge("mes.work-order.produces", "mes_work_order", r.work_order_id, r.kind, r.id, `${r.work_order_id}-${r.kind}-${r.id}`));
+      const executions = await queryAllAsync(db, `SELECT id, work_order_id, status FROM mes_operation_executions WHERE tenant_id = ? AND work_order_id IN (${marks(orderIds)})`, [tenant, ...orderIds]);
+      for (const r of executions) out.push(edge("mes.execution.performs", "mes_operation_execution", r.id, "mes_work_order", r.work_order_id, r.id, { lifecycle_context: r.status }));
+    }
+
+    if (executionIds.length) {
+      const own = await queryAllAsync(db, `SELECT id, work_order_id, status FROM mes_operation_executions WHERE tenant_id = ? AND id IN (${marks(executionIds)})`, [tenant, ...executionIds]);
+      for (const r of own) out.push(edge("mes.execution.performs", "mes_operation_execution", r.id, "mes_work_order", r.work_order_id, r.id, { lifecycle_context: r.status }));
+    }
+    if (executionIds.length || lotIds.length || serialIds.length) {
+      // Consumption (what an execution used up) and production (what its End made), from whichever end the walk arrives at.
+      const used = await queryAllAsync(
+        db,
+        `SELECT id, execution_id, lot_id, serial_id FROM mes_consumptions WHERE tenant_id = ? AND (
+           ${executionIds.length ? `execution_id IN (${marks(executionIds)})` : "1 = 0"} OR ${lotIds.length ? `lot_id IN (${marks(lotIds)})` : "1 = 0"} OR ${serialIds.length ? `serial_id IN (${marks(serialIds)})` : "1 = 0"})`,
+        [tenant, ...executionIds, ...lotIds, ...serialIds]
+      );
+      for (const r of used) out.push(edge("mes.execution.consumes", "mes_operation_execution", r.execution_id, r.lot_id != null ? "mes_lot" : "mes_serial", r.lot_id ?? r.serial_id, r.id));
+      const madeBy = await queryAllAsync(
+        db,
+        `SELECT id, produced_by_execution_id, 'mes_lot' AS kind FROM mes_lots WHERE tenant_id = ? AND produced_by_execution_id IS NOT NULL AND (
+           ${executionIds.length ? `produced_by_execution_id IN (${marks(executionIds)})` : "1 = 0"} OR ${lotIds.length ? `id IN (${marks(lotIds)})` : "1 = 0"})
+         UNION ALL SELECT id, produced_by_execution_id, 'mes_serial' AS kind FROM mes_serials WHERE tenant_id = ? AND produced_by_execution_id IS NOT NULL AND (
+           ${executionIds.length ? `produced_by_execution_id IN (${marks(executionIds)})` : "1 = 0"} OR ${serialIds.length ? `id IN (${marks(serialIds)})` : "1 = 0"})`,
+        [tenant, ...executionIds, ...lotIds, tenant, ...executionIds, ...serialIds]
+      );
+      for (const r of madeBy) out.push(edge("mes.execution.produces", "mes_operation_execution", r.produced_by_execution_id, r.kind, r.id, `${r.produced_by_execution_id}-${r.kind}-${r.id}`));
+    }
+
+    if (lotIds.length) {
+      const lots = await queryAllAsync(db, `SELECT id, item_id, work_order_id, split_from_lot_id, source FROM mes_lots WHERE tenant_id = ? AND (id IN (${marks(lotIds)}) OR split_from_lot_id IN (${marks(lotIds)}))`, [tenant, ...lotIds, ...lotIds]);
+      for (const r of lots) {
+        out.push(edge("mes.lot.of-item", "mes_lot", r.id, ITEM_TYPE, r.item_id, r.id));
+        if (r.split_from_lot_id != null) out.push(edge("mes.lot.split-from", "mes_lot", r.id, "mes_lot", r.split_from_lot_id, r.id));
+        if (r.work_order_id != null && r.source === "PRODUCED") out.push(edge("mes.work-order.produces", "mes_work_order", r.work_order_id, "mes_lot", r.id, `${r.work_order_id}-mes_lot-${r.id}`));
+      }
+    }
+    if (serialIds.length) {
+      const serials = await queryAllAsync(db, `SELECT id, item_id, work_order_id FROM mes_serials WHERE tenant_id = ? AND id IN (${marks(serialIds)})`, [tenant, ...serialIds]);
+      for (const r of serials) {
+        out.push(edge("mes.serial.of-item", "mes_serial", r.id, ITEM_TYPE, r.item_id, r.id));
+        if (r.work_order_id != null) out.push(edge("mes.work-order.produces", "mes_work_order", r.work_order_id, "mes_serial", r.id, `${r.work_order_id}-mes_serial-${r.id}`));
+      }
+    }
+    if (itemIds.length) {
+      const lots = await queryAllAsync(db, `SELECT id, item_id FROM mes_lots WHERE tenant_id = ? AND item_id IN (${marks(itemIds)}) ORDER BY id DESC LIMIT 500`, [tenant, ...itemIds]);
+      for (const r of lots) out.push(edge("mes.lot.of-item", "mes_lot", r.id, ITEM_TYPE, r.item_id, r.id));
+      const serials = await queryAllAsync(db, `SELECT id, item_id FROM mes_serials WHERE tenant_id = ? AND item_id IN (${marks(itemIds)}) ORDER BY id DESC LIMIT 500`, [tenant, ...itemIds]);
+      for (const r of serials) out.push(edge("mes.serial.of-item", "mes_serial", r.id, ITEM_TYPE, r.item_id, r.id));
     }
 
     // Seen from the BOM side: the plans built on an MBOM revision, or following a BOP.

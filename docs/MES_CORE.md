@@ -137,6 +137,17 @@ execute it, and back. Edges:
 | `mes.plan.requires-resource` | process plan -> resource (named in an operation) |
 | `mes.work-order.executes` | work order -> process plan (the frozen revision) |
 | `mes.work-order.books` | work order -> resource (booked by a scheduled operation) |
+| `mes.work-order.produces` | work order -> lot or serial it made |
+| `mes.execution.performs` | execution -> work order |
+| `mes.execution.produces` | execution -> lot or serial made when it ended |
+| `mes.execution.consumes` | execution -> lot or serial it used up (the genealogy link) |
+| `mes.lot.of-item`, `mes.serial.of-item` | lot or serial -> PDM item |
+| `mes.lot.split-from` | lot -> the lot it was split off |
+
+Lots, serials and operation executions are nodes too (`mes_lot`, `mes_serial`, `mes_operation_execution`; Manufacturing stage), so a walk from
+a serial reaches its work order, the execution that made it, and the lots that execution used, and a walk from a PDM item reaches its lots
+and serials (the most recent 500 of each). An execution node carries quantities and times but not the operator. They are protected records
+of their own (`iam.mes-core.identities`, `iam.mes-core.execution`), so the thread hides what the caller could not open.
 
 The provider also answers for BOM revisions and BOP headers, so a walk that starts on the BOM side finds the plans built on them.
 Process plans sit in the thread's BOP stage and work orders in its Manufacturing stage (the built-in domain mapping, also applied to
@@ -145,6 +156,12 @@ the record, and drops the edges to a node it hides; a share opens one record. On
 uses) walks MES objects; the old synchronous traversal used by command-line tools does not.
 
 ### Search
+
+Lots (found by lot number, item, supplier reference, work order), serials (by number, item, work order) and operation executions (by work
+order, operation, operator) are search object types as well (`mes_lot`, `mes_serial`, `mes_operation_execution`). Their index entries are
+queued when a record is created and when it changes without an event of its own: a lot drawn down, a serial finished with its work order.
+A produced serial or lot now publishes `MesSerialCreated` / `MesLotCreated` (the events existed but were not sent), and a split publishes
+`MesLotCreated` for the new lot.
 
 Factory nodes, resources, process plans and work orders are search object types (`mes_factory_node`, `mes_resource`,
 `mes_process_plan`, `mes_work_order`), registered for every customer at boot. They are found by code, name, description, reference,
@@ -601,7 +618,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 
 ## Not done yet
 
-- Executions, lots, serials, consumptions, stock and requests are not yet in the digital thread, search or the AI sync; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
+- Lots, serials and executions are in the digital thread and search; consumptions, stock, requests and quality books are not, and none of them are in the AI sync yet; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
 - Web pages: the operator's shop-floor terminal (with offline capture), the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. Analytics
@@ -623,6 +640,6 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core.test.js` (factory and resources, 17 cases), `server/tests/mes-core-plans.test.js` (plans and operations, 16 cases),
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
-`server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases),
+`server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases), `server/tests/mes-core-thread-records.test.js` (lots, serials and executions in the thread and search, 8 cases),
 `server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12); offline capture has `server/tests/mes-core-offline.test.js` (6, including two overlapping sends), `web/src/shopfloor/offline.test.js` (15), `terminal.test.js` (11) and `web/src/pages/ShopFloorPage.offline.test.jsx` (8), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.
