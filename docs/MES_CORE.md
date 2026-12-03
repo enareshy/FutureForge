@@ -210,8 +210,12 @@ endpoints **with the asking user's own session**, so permissions and department 
 | `mes.trace` | `GET /trace/lots/:ref`, `/trace/serials/:ref` | `iam.mes-core.identities:read` | both directions for a lot or serial: what went into it, which work orders used it and what they made (recall scope) |
 
 The tool is chosen by keywords in the question (OEE, scrap, downtime, work order, overdue, recall, lot number ...). The answer reaches the model as a bounded summary (at most the
-configured number of rows, free text cut) and **never names operators**: what was done, not who did it. Tools for the agent platform's registry and tools that act (not only read)
-are not part of this step.
+configured number of rows, free text cut) and **never names operators**: what was done, not who did it. Tools for the agent platform's registry are not part of this step.
+
+**Actions.** Two MES actions join the Copilot's controlled actions (`enterprise_actions.py`): `mes.request_material` (a material request for a work order: lines of item and quantity, at most 20,
+validated up front) which the assistant may *propose*, and `mes.release_work_order`, which only a person may propose. Nothing runs on a proposal: a **different authorised person approves**
+the exact operation, and the write is made with the *approver's own session*, so the enterprise applies its permissions, department rules and audit trail. A release is checked against
+the work order's current status just before the write (it must still be a draft), so an old approval cannot act on an order that has moved on.
 
 ### AI sync
 

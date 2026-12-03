@@ -532,3 +532,123 @@ def test_the_scanner_can_never_re_raise_a_finished_proposal() -> None:
         )
     )
     assert again["id"] == first["id"] and again["duplicate"] is True
+
+
+# --- MES actions -------------------------------------------------------------------------
+
+WO = "WO-000021"
+MATERIAL = {
+    "work_order": WO,
+    "purpose": "First five pumps",
+    "lines": [{"item": "NUT-M8", "quantity": 12}, {"item": "SEAL-1", "quantity": 5}],
+}
+
+
+def test_the_ai_may_propose_a_material_request_and_a_person_approves_it() -> None:
+    calls, transport = _enterprise(201, {"number": "MR-000003", "status": "SUBMITTED"})
+    service = _service(transport)
+    proposed = _run(
+        service.propose(
+            _principal(1, "assistant"),
+            action_type="mes.request_material",
+            target=f"mes_work_order:{WO}",
+            summary="Material for the first five pumps",
+            arguments=MATERIAL,
+            system_requester="ai-assistant",
+        )
+    )
+    assert calls == [], "a proposal makes no enterprise call"
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {
+        "work_order": WO,
+        "request_number": "MR-000003",
+        "status": "SUBMITTED",
+        "lines": 2,
+    }
+    (post,) = calls
+    assert post.url.path == "/api/v1/mes-core/material-requests"
+    assert post.headers["authorization"] == "Bearer approver-session"
+    assert json.loads(post.content) == MATERIAL
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {**MATERIAL, "work_order": "../x"},
+        {**MATERIAL, "lines": []},
+        {**MATERIAL, "lines": [{"item": "A", "quantity": 0}]},
+        {**MATERIAL, "lines": [{"item": "A", "quantity": "5"}]},
+        {**MATERIAL, "lines": [{"item": "A", "quantity": 1}, {"item": "a", "quantity": 2}]},
+        {**MATERIAL, "lines": [{"item": "A", "quantity": 1, "lot": "x"}]},
+        {**MATERIAL, "lines": [{"item": "A; DROP", "quantity": 1}]},
+        {**MATERIAL, "lines": [{"item": f"I{i}", "quantity": 1} for i in range(21)]},
+        {**MATERIAL, "purpose": "p" * 301},
+        {**MATERIAL, "issue": True},
+    ],
+)
+def test_a_malformed_material_request_never_reaches_a_reviewer(arguments: dict[str, Any]) -> None:
+    _, transport = _enterprise()
+    with pytest.raises(ValidationError):
+        _propose_generic(
+            _service(transport), "mes.request_material", f"mes_work_order:{WO}", arguments
+        )
+
+
+def test_the_target_must_be_the_work_order_in_the_arguments() -> None:
+    _, transport = _enterprise()
+    with pytest.raises(ValidationError):
+        _propose_generic(
+            _service(transport), "mes.request_material", "mes_work_order:WO-9", MATERIAL
+        )
+
+
+def _wo_enterprise(current_status: str, post_body=None):
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"status": current_status})
+        return httpx.Response(200, json=post_body or {})
+
+    return calls, httpx.MockTransport(handler)
+
+
+def test_releasing_a_draft_work_order_checks_its_status_then_releases() -> None:
+    calls, transport = _wo_enterprise("DRAFT", {"status": "RELEASED"})
+    service = _service(transport)
+    proposed = _propose_generic(
+        service, "mes.release_work_order", f"mes_work_order:{WO}", {"work_order": WO}
+    )
+    executed = _approve_and_run(service, proposed["id"])
+    assert executed["result"] == {"work_order": WO, "status": "RELEASED"}
+    get, post = calls
+    assert get.url.path == f"/api/v1/mes-core/work-orders/{WO}"
+    assert post.url.path == f"/api/v1/mes-core/work-orders/{WO}/release"
+
+
+@pytest.mark.parametrize("current", ["RELEASED", "IN_PROGRESS", "CANCELLED"])
+def test_a_stale_release_does_not_act_on_a_work_order_that_moved_on(current: str) -> None:
+    calls, transport = _wo_enterprise(current)
+    service = _service(transport)
+    proposed = _propose_generic(
+        service, "mes.release_work_order", f"mes_work_order:{WO}", {"work_order": WO}
+    )
+    with pytest.raises(ConflictError):
+        _approve_and_run(service, proposed["id"])
+    assert [c.method for c in calls] == ["GET"]
+
+
+def test_the_ai_can_never_propose_a_release_on_its_own() -> None:
+    _, transport = _wo_enterprise("DRAFT")
+    with pytest.raises(AuthorizationError):
+        _run(
+            _service(transport).propose(
+                _principal(1, "x"),
+                action_type="mes.release_work_order",
+                target=f"mes_work_order:{WO}",
+                summary="x",
+                arguments={"work_order": WO},
+                system_requester="ai-assistant",
+            )
+        )
