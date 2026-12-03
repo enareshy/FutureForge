@@ -103,7 +103,7 @@ E6 intake and time-series store, then screens. Decisions made 2026-12-02 (sectio
 - [x] Quality additions on the existing quality module (quality books, signatures, dimensional measurements) (E5a, E5b).
 - [x] Kafka intake for machine events and manual operator inputs; time-series store (TimescaleDB behind an adapter) (E6a to E6c, the intake worker, and a CI job that runs both adapters against real servers).
 - [x] Shop-floor screens (the operator's terminal with offline capture, the production board with dispatch, trace, stock, the schedule); analytics (yield, downtime, scrap, OEE, with a page); MES-aware AI answers (three Copilot tools) and actions (request material, release a work order, both approved by a second person).
-- [ ] Run the parity checklist; only then discuss removing the separate MES (see below). Run on 2026-12-03: 30 covered (20 with a passing parity test), 5 partial (FR-007, 012, 015, 018, 029), 2 missing and waiting for a scope decision (FR-036, 037). Removal is not discussed until those are settled.
+- [x] Run the parity checklist (2026-12-03): all 37 requirements Covered, 27 with a passing parity test (the rest are Covered on tested features whose rows are not yet ticked in the checklist). FR-036, FR-037 and the 3D layout were confirmed in scope on 2026-12-03 and built. Only now can removal of the separate MES be discussed (see below); it needs the owner's word and an exact scope list first.
 
 ## Phase 5 - harden
 
