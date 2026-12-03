@@ -12,6 +12,7 @@ export const DRIFT_KINDS = Object.freeze([
   "items", "bom_headers", "bom_lines", "bom_substitutes",
   "change_requests", "change_orders", "change_affected", "quality_issues", "quality_actions", "quality_inspections",
   "mes_nodes", "mes_resources", "mes_plans", "mes_work_orders", "mes_lots", "mes_serials", "mes_executions", "mes_service_requests",
+  "mes_dispatch_lists", "mes_vendors", "mes_sourcing_events", "mes_purchase_agreements",
 ]);
 
 // What the enterprise holds, counted with the same notion of "present" as the AI side (DOCUMENT items are
@@ -36,6 +37,10 @@ const COUNT_SQL = {
   mes_serials: "SELECT COUNT(*) AS c FROM mes_serials WHERE tenant_id = ? AND status <> 'SCRAPPED'",
   mes_executions: "SELECT COUNT(*) AS c FROM mes_operation_executions WHERE tenant_id = ?",
   mes_service_requests: "SELECT COUNT(*) AS c FROM mes_service_requests WHERE tenant_id = ? AND status <> 'CANCELLED'",
+  mes_dispatch_lists: "SELECT COUNT(*) AS c FROM mes_dispatch_lists WHERE tenant_id = ? AND status <> 'CANCELLED'",
+  mes_vendors: "SELECT COUNT(*) AS c FROM mes_vendors WHERE tenant_id = ? AND status <> 'DISQUALIFIED'",
+  mes_sourcing_events: "SELECT COUNT(*) AS c FROM mes_sourcing_events WHERE tenant_id = ? AND status <> 'CANCELLED'",
+  mes_purchase_agreements: "SELECT COUNT(*) AS c FROM mes_purchase_agreements WHERE tenant_id = ? AND status <> 'CANCELLED'",
 };
 
 export function enterpriseCounts(db, tenantId, { query = queryOne } = {}) {

@@ -23,6 +23,10 @@ const SERIAL_EVENTS = new Set(["MesSerialCreated", "MesSerialUpdated", "MesSeria
 const EXECUTION_EVENTS = new Set(["MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed"]);
 const MAX_CONSUMED = 200;
 const SERVICE_EVENTS = new Set(["MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded"]);
+const DISPATCH_EVENTS = new Set(["MesDispatchListChanged"]);
+const VENDOR_EVENTS = new Set(["MesVendorChanged"]);
+const SOURCING_EVENTS = new Set(["MesSourcingEventChanged", "MesSourcingBidReceived"]);
+const AGREEMENT_EVENTS = new Set(["MesPurchaseAgreementChanged"]);
 
 const parseList = (raw) => {
   try {
@@ -162,6 +166,8 @@ export function workOrderSnapshot(db, row) {
     })),
     operations_truncated: operations.length > MAX_OPERATIONS,
     resources: booked.map((r) => r.code),
+    // Drawings and specifications linked to the order: the document's item number and kind (not the note).
+    documents: queryAll(db, "SELECT i.item_number, d.kind FROM mes_work_order_documents d JOIN pdm_items i ON i.id = d.document_item_id WHERE d.work_order_id = ? ORDER BY i.item_number LIMIT ?", [row.id, MAX_REFS]).map((d) => ({ item_number: d.item_number, kind: d.kind })),
     released_at: iso(row.released_at),
     updated_at: row.updated_at,
   };
@@ -270,6 +276,107 @@ export function serviceRequestSnapshot(db, row) {
   };
 }
 
+// Dispatch lists: the customer and the goods on the list. The ship-to address, notes, tracking reference and cancel reason are not sent.
+export function dispatchListSnapshot(db, row) {
+  const lines = queryAll(
+    db,
+    `SELECT l.serial_id, l.quantity, l.uom, s.serial_number, lt.lot_number, COALESCE(si.item_number, li.item_number) AS item_number, w.number AS wo_number
+     FROM mes_dispatch_lines l LEFT JOIN mes_serials s ON s.id = l.serial_id LEFT JOIN pdm_items si ON si.id = s.item_id LEFT JOIN mes_lots lt ON lt.id = l.lot_id
+     LEFT JOIN pdm_items li ON li.id = lt.item_id LEFT JOIN mes_work_orders w ON w.id = l.work_order_id WHERE l.dispatch_list_id = ? ORDER BY l.id LIMIT ?`,
+    [row.id, MAX_OPERATIONS + 1]
+  );
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    number: row.number,
+    customer: row.customer,
+    customer_ref: row.customer_ref || "",
+    status: row.status,
+    planned_date: row.planned_date || null,
+    carrier: row.carrier || "",
+    dispatched_at: iso(row.dispatched_at),
+    delivered_at: iso(row.delivered_at),
+    lines: lines.slice(0, MAX_OPERATIONS).map((l) => ({
+      item_number: l.item_number,
+      serial_id: l.serial_id == null ? null : Number(l.serial_id),
+      lot_number: l.lot_number ?? null,
+      quantity: Number(l.quantity),
+      uom: l.uom,
+      work_order: l.wo_number ?? null,
+    })),
+    lines_truncated: lines.length > MAX_OPERATIONS,
+    updated_at: row.updated_at,
+  };
+}
+
+// A vendor: code, name and qualification status. Contact details, notes and the reason for a status are not sent.
+export function vendorSnapshot(db, row) {
+  return { id: row.id, organization_id: row.organization_id ?? null, code: row.code, name: row.name || "", status: row.status, qualified_at: iso(row.qualified_at), updated_at: row.updated_at };
+}
+
+// A sourcing event: what is bought, who was invited, who bid (totals and the reviews' outcome, never the notes, scores or the letter of recommendation).
+export function sourcingEventSnapshot(db, row) {
+  const wo = row.work_order_id == null ? null : queryOne(db, "SELECT number FROM mes_work_orders WHERE id = ?", [row.work_order_id]);
+  const lines = queryAll(db, "SELECT i.item_number, l.quantity, l.uom FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.event_id = ? ORDER BY l.id LIMIT ?", [row.id, MAX_OPERATIONS]);
+  const bidders = queryAll(db, "SELECT v.code, b.status FROM mes_sourcing_bidders b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.event_id = ? ORDER BY b.id LIMIT ?", [row.id, MAX_REFS]);
+  const bids = queryAll(db, "SELECT b.id, b.currency, b.lead_time_days, b.total, b.technically_acceptable, b.commercial_reviewed, v.code FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.event_id = ? ORDER BY b.id LIMIT ?", [row.id, MAX_REFS]);
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    number: row.number,
+    title: row.title,
+    status: row.status,
+    work_order: wo?.number ?? null,
+    bids_due: iso(row.bids_due),
+    lines: lines.map((l) => ({ item_number: l.item_number, quantity: Number(l.quantity), uom: l.uom })),
+    bidders: bidders.map((b) => ({ vendor: b.code, status: b.status })),
+    bids: bids.map((b) => ({
+      vendor: b.code,
+      currency: b.currency,
+      total: Number(b.total),
+      lead_time_days: b.lead_time_days == null ? null : Number(b.lead_time_days),
+      technically_acceptable: b.technically_acceptable === null || b.technically_acceptable === undefined ? null : Boolean(b.technically_acceptable),
+      commercial_reviewed: Boolean(b.commercial_reviewed),
+      recommended: row.recommended_bid_id != null && Number(row.recommended_bid_id) === Number(b.id),
+    })),
+    updated_at: row.updated_at,
+  };
+}
+
+// A purchase agreement: vendor, event, total, lines at their prices and what has arrived. Terms and the cancel reason are not sent.
+export function purchaseAgreementSnapshot(db, row) {
+  const event = queryOne(db, "SELECT number FROM mes_sourcing_events WHERE id = ?", [row.event_id]);
+  const vendor = queryOne(db, "SELECT code FROM mes_vendors WHERE id = ?", [row.vendor_id]);
+  const lines = queryAll(
+    db,
+    `SELECT i.item_number, l.quantity, l.uom, bl.unit_price,
+            COALESCE((SELECT SUM(r.quantity) FROM mes_purchase_receipts r WHERE r.agreement_id = ? AND r.item_id = l.item_id), 0) AS received
+     FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id JOIN mes_sourcing_bid_lines bl ON bl.line_id = l.id AND bl.bid_id = ? WHERE l.event_id = ? ORDER BY l.id LIMIT ?`,
+    [row.id, row.bid_id, row.event_id, MAX_OPERATIONS]
+  );
+  const lots = queryAll(
+    db,
+    "SELECT DISTINCT i.item_number, t.lot_number FROM mes_purchase_receipts r JOIN mes_lots t ON t.id = r.lot_id JOIN pdm_items i ON i.id = t.item_id WHERE r.agreement_id = ? ORDER BY i.item_number, t.lot_number LIMIT ?",
+    [row.id, MAX_REFS]
+  );
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    number: row.number,
+    status: row.status,
+    event: event?.number ?? null,
+    vendor: vendor?.code ?? null,
+    total: Number(row.total),
+    currency: row.currency,
+    erp_reference: row.erp_reference || "",
+    sent_at: iso(row.sent_at),
+    executed_at: iso(row.executed_at),
+    lines: lines.map((l) => ({ item_number: l.item_number, quantity: Number(l.quantity), uom: l.uom, unit_price: Number(l.unit_price), received: Number(l.received) })),
+    received_lots: lots.map((l) => ({ item_number: l.item_number, lot_number: l.lot_number })),
+    updated_at: row.updated_at,
+  };
+}
+
 /** The snapshot for a MES event, or null (not a MES event, or the record has gone). A delete carries what the AI needs to archive its copy. */
 export function mesSnapshotFor(db, event, payload = {}) {
   const type = event.event_type_code;
@@ -307,6 +414,22 @@ export function mesSnapshotFor(db, event, payload = {}) {
   if (SERVICE_EVENTS.has(type)) {
     const row = read("mes_service_requests");
     return row ? serviceRequestSnapshot(db, row) : null;
+  }
+  if (DISPATCH_EVENTS.has(type)) {
+    const row = read("mes_dispatch_lists");
+    return row ? dispatchListSnapshot(db, row) : null;
+  }
+  if (VENDOR_EVENTS.has(type)) {
+    const row = read("mes_vendors");
+    return row ? vendorSnapshot(db, row) : null;
+  }
+  if (SOURCING_EVENTS.has(type)) {
+    const row = read("mes_sourcing_events");
+    return row ? sourcingEventSnapshot(db, row) : null;
+  }
+  if (AGREEMENT_EVENTS.has(type)) {
+    const row = read("mes_purchase_agreements");
+    return row ? purchaseAgreementSnapshot(db, row) : null;
   }
   if (EXECUTION_EVENTS.has(type)) {
     const row = read("mes_operation_executions");

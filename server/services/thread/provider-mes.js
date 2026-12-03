@@ -21,6 +21,15 @@
 //   mes.service.services        service request -> the serial (unit in the field) it is for
 //   mes.service.installs        service request -> lot or serial put into the unit
 //   mes.service.removes         service request -> lot or serial taken out of the unit
+//   mes.dispatch.carries        dispatch list -> lot or serial on it (finished goods leaving)
+//   mes.dispatch.fulfils        dispatch list -> work order whose goods it carries
+//   mes.sourcing.for            sourcing event -> the work order it buys material for
+//   mes.sourcing.buys           sourcing event -> PDM item it buys
+//   mes.sourcing.invites        sourcing event -> vendor invited to bid
+//   mes.agreement.awards        purchase agreement -> the sourcing event it was awarded from
+//   mes.agreement.with          purchase agreement -> vendor
+//   mes.agreement.received      purchase agreement -> lot received against it
+//   mes.work-order.documents    work order -> document item (drawing, specification) linked to it
 //
 // The provider also answers for BOM revisions and BOP headers so that a walk that arrives from the BOM side finds the plans built
 // on them. Every node is a protected record (access registry), so the engine shows a node only to a caller who could open the record.
@@ -32,10 +41,10 @@ import { PROVIDERS } from "./constants.js";
 import { bomProvider } from "./provider-bom.js";
 import { pdmProvider } from "./provider-pdm.js";
 
-const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request"];
+const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request", "mes_dispatch_list", "mes_vendor", "mes_sourcing_event", "mes_purchase_agreement"];
 const BRIDGE_TYPES = ["bom_revision", "bom_header"];
 const ITEM_TYPE = "pdm_item"; // asked for its lots and serials; the PDM provider owns the node
-const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [], mes_service_request: ["CANCELLED"] };
+const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [], mes_service_request: ["CANCELLED"], mes_dispatch_list: ["CANCELLED"], mes_vendor: ["DISQUALIFIED"], mes_sourcing_event: ["CANCELLED"], mes_purchase_agreement: ["CANCELLED"] };
 
 const parseJson = (raw, fallback) => {
   try {
@@ -154,6 +163,54 @@ function nodeOfServiceRequest(row, definition) {
   };
 }
 
+function nodeOfDispatchList(row, definition) {
+  return {
+    ...base("mes_dispatch_list", row),
+    domain: domainForType("mes_dispatch_list", definition),
+    display_name: `${row.number} ${row.customer}`,
+    number: row.number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { customer: row.customer, planned_date: row.planned_date || null, dispatched_at: row.dispatched_at || null, delivered_at: row.delivered_at || null },
+  };
+}
+
+function nodeOfVendor(row, definition) {
+  return {
+    ...base("mes_vendor", row),
+    domain: domainForType("mes_vendor", definition),
+    display_name: row.name || row.code,
+    number: row.code,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: {},
+  };
+}
+
+function nodeOfSourcingEvent(row, definition) {
+  return {
+    ...base("mes_sourcing_event", row),
+    domain: domainForType("mes_sourcing_event", definition),
+    display_name: `${row.number} ${row.title}`,
+    number: row.number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { work_order_id: row.work_order_id == null ? null : Number(row.work_order_id), bids_due: row.bids_due || null },
+  };
+}
+
+function nodeOfPurchaseAgreement(row, definition) {
+  return {
+    ...base("mes_purchase_agreement", row),
+    domain: domainForType("mes_purchase_agreement", definition),
+    display_name: row.number,
+    number: row.number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { event_id: Number(row.event_id), vendor_id: Number(row.vendor_id), currency: row.currency },
+  };
+}
+
 const TABLES = {
   mes_factory_node: { table: "mes_factory_nodes", build: nodeOfFactoryNode },
   mes_resource: { table: "mes_resources", build: nodeOfResource },
@@ -163,6 +220,10 @@ const TABLES = {
   mes_serial: { table: "mes_serials", build: nodeOfSerial },
   mes_operation_execution: { table: "mes_operation_executions", build: nodeOfExecution },
   mes_service_request: { table: "mes_service_requests", build: nodeOfServiceRequest },
+  mes_dispatch_list: { table: "mes_dispatch_lists", build: nodeOfDispatchList },
+  mes_vendor: { table: "mes_vendors", build: nodeOfVendor },
+  mes_sourcing_event: { table: "mes_sourcing_events", build: nodeOfSourcingEvent },
+  mes_purchase_agreement: { table: "mes_purchase_agreements", build: nodeOfPurchaseAgreement },
 };
 
 function edge(type, sourceType, sourceId, targetType, targetId, id, extra = {}) {
@@ -239,6 +300,10 @@ export const mesCoreProvider = {
     const executionIds = idsOf(refs, "mes_operation_execution");
     const itemIds = idsOf(refs, ITEM_TYPE);
     const serviceIds = idsOf(refs, "mes_service_request");
+    const dispatchIds = idsOf(refs, "mes_dispatch_list");
+    const vendorIds = idsOf(refs, "mes_vendor");
+    const sourcingIds = idsOf(refs, "mes_sourcing_event");
+    const agreementIds = idsOf(refs, "mes_purchase_agreement");
 
     if (nodeIds.length) {
       const rows = await queryAllAsync(db, `SELECT id, parent_id FROM mes_factory_nodes WHERE tenant_id = ? AND parent_id IS NOT NULL AND (parent_id IN (${marks(nodeIds)}) OR id IN (${marks(nodeIds)}))`, [tenant, ...nodeIds, ...nodeIds]);
@@ -379,6 +444,85 @@ export const mesCoreProvider = {
         part("installs", r.installed_lot_id, r.installed_serial_id);
         part("removes", r.removed_lot_id, r.removed_serial_id);
       }
+    }
+
+    // Dispatch lists: a list leads to the goods on it and the orders they came from; a unit, a lot or an order leads back to the lists that carried it.
+    if (dispatchIds.length || serialIds.length || lotIds.length || orderIds.length) {
+      const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
+      const lines = await queryAllAsync(
+        db,
+        `SELECT l.id AS line_id, l.dispatch_list_id, l.serial_id, l.lot_id, l.work_order_id
+         FROM mes_dispatch_lines l JOIN mes_dispatch_lists d ON d.id = l.dispatch_list_id
+         WHERE l.tenant_id = ? AND d.status <> 'CANCELLED' AND (l.dispatch_list_id IN (${marksOf(dispatchIds)}) OR l.serial_id IN (${marksOf(serialIds)})
+           OR l.lot_id IN (${marksOf(lotIds)}) OR l.work_order_id IN (${marksOf(orderIds)}))
+         ORDER BY l.id LIMIT 2000`,
+        [tenant, ...dispatchIds, ...serialIds, ...lotIds, ...orderIds]
+      );
+      // Only edges that touch a node asked about are returned: the engine remembers an edge it has seen and would not offer it again when its other end is expanded.
+      const asked = { list: new Set(dispatchIds), serial: new Set(serialIds), lot: new Set(lotIds), order: new Set(orderIds) };
+      const seenOrders = new Set();
+      for (const l of lines) {
+        const listAsked = asked.list.has(Number(l.dispatch_list_id));
+        if (l.serial_id != null && (listAsked || asked.serial.has(Number(l.serial_id)))) out.push(edge("mes.dispatch.carries", "mes_dispatch_list", l.dispatch_list_id, "mes_serial", l.serial_id, `${l.line_id}-serial`));
+        if (l.lot_id != null && (listAsked || asked.lot.has(Number(l.lot_id)))) out.push(edge("mes.dispatch.carries", "mes_dispatch_list", l.dispatch_list_id, "mes_lot", l.lot_id, `${l.line_id}-lot`));
+        const k = `${l.dispatch_list_id}:${l.work_order_id}`;
+        if (l.work_order_id != null && (listAsked || asked.order.has(Number(l.work_order_id))) && !seenOrders.has(k)) {
+          seenOrders.add(k);
+          out.push(edge("mes.dispatch.fulfils", "mes_dispatch_list", l.dispatch_list_id, "mes_work_order", l.work_order_id, k));
+        }
+      }
+    }
+
+    // Procurement: sourcing events lead to their order, items and vendors; an agreement to its event, vendor and the lots received against it.
+    if (sourcingIds.length || vendorIds.length || agreementIds.length || orderIds.length || itemIds.length || lotIds.length) {
+      const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
+      const events = await queryAllAsync(
+        db,
+        `SELECT e.id, e.work_order_id FROM mes_sourcing_events e WHERE e.tenant_id = ? AND e.status <> 'CANCELLED' AND (e.id IN (${marksOf(sourcingIds)}) OR e.work_order_id IN (${marksOf(orderIds)})
+           OR e.id IN (SELECT event_id FROM mes_sourcing_lines WHERE item_id IN (${marksOf(itemIds)}))
+           OR e.id IN (SELECT event_id FROM mes_sourcing_bidders WHERE vendor_id IN (${marksOf(vendorIds)}))
+           OR e.id IN (SELECT event_id FROM mes_purchase_agreements WHERE id IN (${marksOf(agreementIds)}))) ORDER BY e.id DESC LIMIT 500`,
+        [tenant, ...sourcingIds, ...orderIds, ...itemIds, ...vendorIds, ...agreementIds]
+      );
+      const eventIds = events.map((e) => Number(e.id));
+      const asked = { event: new Set(sourcingIds), vendor: new Set(vendorIds), agreement: new Set(agreementIds), order: new Set(orderIds), item: new Set(itemIds), lot: new Set(lotIds) };
+      for (const e of events) if (e.work_order_id != null && (asked.event.has(Number(e.id)) || asked.order.has(Number(e.work_order_id)))) out.push(edge("mes.sourcing.for", "mes_sourcing_event", e.id, "mes_work_order", e.work_order_id, e.id));
+      if (eventIds.length) {
+        const lines = await queryAllAsync(db, `SELECT id, event_id, item_id FROM mes_sourcing_lines WHERE event_id IN (${marks(eventIds)})`, eventIds);
+        for (const l of lines) if (asked.event.has(Number(l.event_id)) || asked.item.has(Number(l.item_id))) out.push(edge("mes.sourcing.buys", "mes_sourcing_event", l.event_id, ITEM_TYPE, l.item_id, l.id));
+        const bidders = await queryAllAsync(db, `SELECT id, event_id, vendor_id FROM mes_sourcing_bidders WHERE event_id IN (${marks(eventIds)})`, eventIds);
+        for (const b of bidders) if (asked.event.has(Number(b.event_id)) || asked.vendor.has(Number(b.vendor_id))) out.push(edge("mes.sourcing.invites", "mes_sourcing_event", b.event_id, "mes_vendor", b.vendor_id, b.id));
+      }
+      const agreements = await queryAllAsync(
+        db,
+        `SELECT a.id, a.event_id, a.vendor_id FROM mes_purchase_agreements a WHERE a.tenant_id = ? AND a.status <> 'CANCELLED' AND (a.id IN (${marksOf(agreementIds)}) OR a.event_id IN (${marksOf(eventIds)})
+           OR a.vendor_id IN (${marksOf(vendorIds)}) OR a.id IN (SELECT agreement_id FROM mes_purchase_receipts WHERE lot_id IN (${marksOf(lotIds)}))) ORDER BY a.id DESC LIMIT 500`,
+        [tenant, ...agreementIds, ...eventIds, ...vendorIds, ...lotIds]
+      );
+      for (const a of agreements) {
+        const mine = asked.agreement.has(Number(a.id));
+        if (mine || asked.event.has(Number(a.event_id))) out.push(edge("mes.agreement.awards", "mes_purchase_agreement", a.id, "mes_sourcing_event", a.event_id, a.id));
+        if (mine || asked.vendor.has(Number(a.vendor_id))) out.push(edge("mes.agreement.with", "mes_purchase_agreement", a.id, "mes_vendor", a.vendor_id, a.id));
+      }
+      if (agreements.length) {
+        const ids = agreements.map((a) => Number(a.id));
+        const received = await queryAllAsync(db, `SELECT id, agreement_id, lot_id FROM mes_purchase_receipts WHERE agreement_id IN (${marks(ids)}) AND lot_id IS NOT NULL`, ids);
+        const seen = new Set();
+        for (const r of received) {
+          const k = `${r.agreement_id}:${r.lot_id}`;
+          if (!seen.has(k) && (asked.agreement.has(Number(r.agreement_id)) || asked.lot.has(Number(r.lot_id)))) {
+            seen.add(k);
+            out.push(edge("mes.agreement.received", "mes_purchase_agreement", r.agreement_id, "mes_lot", r.lot_id, r.id));
+          }
+        }
+      }
+    }
+
+    // Documents (drawings, specifications) linked to a work order, and from a document item back to the orders that use it.
+    if (orderIds.length || itemIds.length) {
+      const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
+      const docs = await queryAllAsync(db, `SELECT id, work_order_id, document_item_id FROM mes_work_order_documents WHERE tenant_id = ? AND (work_order_id IN (${marksOf(orderIds)}) OR document_item_id IN (${marksOf(itemIds)})) LIMIT 2000`, [tenant, ...orderIds, ...itemIds]);
+      for (const d of docs) out.push(edge("mes.work-order.documents", "mes_work_order", d.work_order_id, ITEM_TYPE, d.document_item_id, d.id));
     }
 
     // Seen from the BOM side: the plans built on an MBOM revision, or following a BOP.

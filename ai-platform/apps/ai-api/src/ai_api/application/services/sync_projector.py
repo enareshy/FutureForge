@@ -37,7 +37,9 @@ from ai_api.domain.sync_projection import (
     CHANGE_REQUEST_EVENTS,
     ITEM_DELETED,
     ITEM_EVENTS,
+    MES_AGREEMENT_EVENTS,
     MES_DELETED_EVENTS,
+    MES_DISPATCH_EVENTS,
     MES_EXECUTION_EVENTS,
     MES_LOT,
     MES_LOT_EVENTS,
@@ -52,6 +54,10 @@ from ai_api.domain.sync_projection import (
     MES_SERIAL,
     MES_SERIAL_EVENTS,
     MES_SERVICE_EVENTS,
+    MES_SOURCING,
+    MES_SOURCING_EVENTS,
+    MES_VENDOR,
+    MES_VENDOR_EVENTS,
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
@@ -75,7 +81,9 @@ from ai_api.domain.sync_projection import (
     item_fields,
     item_ref_of,
     item_type_of,
+    mes_agreement_fields,
     mes_deleted_ref,
+    mes_dispatch_fields,
     mes_execution_fields,
     mes_lot_fields,
     mes_node_fields,
@@ -84,6 +92,8 @@ from ai_api.domain.sync_projection import (
     mes_resource_fields,
     mes_serial_fields,
     mes_service_fields,
+    mes_sourcing_fields,
+    mes_vendor_fields,
     quality_action_fields,
     quality_inspection_fields,
     quality_issue_fields,
@@ -269,6 +279,16 @@ class SyncProjector:
             await self._project_mes_execution(tenant_id, principal, snapshot)
         elif event_type in MES_SERVICE_EVENTS:
             await self._project_mes_service(tenant_id, principal, snapshot)
+        elif event_type in MES_DISPATCH_EVENTS:
+            await self._project_mes_dispatch(tenant_id, principal, snapshot)
+        elif event_type in MES_VENDOR_EVENTS:
+            await self._require_graph().create_or_update_entity(
+                principal, GraphEntityCreate(**mes_vendor_fields(snapshot)["entity"])
+            )
+        elif event_type in MES_SOURCING_EVENTS:
+            await self._project_mes_sourcing(tenant_id, principal, snapshot)
+        elif event_type in MES_AGREEMENT_EVENTS:
+            await self._project_mes_agreement(tenant_id, principal, snapshot)
         elif event_type in MES_DELETED_EVENTS:
             await self._archive_mes(tenant_id, principal, event_type, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
@@ -650,6 +670,99 @@ class SyncProjector:
         await self._mes_edges(tenant_id, principal, entity_id, "mes_services", units)
         await self._mes_edges(tenant_id, principal, entity_id, "mes_installs", installs)
         await self._mes_edges(tenant_id, principal, entity_id, "mes_removes", removes)
+
+    async def _mes_entity_with_edges(
+        self,
+        tenant_id: int,
+        principal: Principal,
+        fields: dict[str, Any],
+        edges: list[tuple[str, set[int]]],
+    ) -> None:
+        """Upsert a MES entity and make its edges equal ``edges``.
+
+        A record that ends in an archived state (a cancelled list) is hidden from the graph
+        service once it is archived, so for a record already known its edges are reconciled
+        *before* the new state is written.
+        """
+
+        existing = await self._repository.get_graph_entity_by_key(
+            tenant_id, fields["entity_type"], normalise_key(fields["stable_key"])
+        )
+        graph = self._require_graph()
+        if existing is not None:
+            for relationship_type, wanted in edges:
+                await self._mes_edges(
+                    tenant_id, principal, int(existing["id"]), relationship_type, wanted
+                )
+        entity = await graph.create_or_update_entity(principal, GraphEntityCreate(**fields))
+        if existing is None:
+            for relationship_type, wanted in edges:
+                await self._mes_edges(
+                    tenant_id, principal, int(entity["id"]), relationship_type, wanted
+                )
+
+    async def _project_mes_dispatch(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_dispatch_fields(snapshot)
+        goods = {
+            await self._mes_entity_id(tenant_id, kind, key, "goods")
+            for kind, key in mapped["goods"]
+        }
+        orders = {
+            await self._mes_entity_id(tenant_id, MES_ORDER, number, "work order")
+            for number in mapped["orders"]
+        }
+        await self._mes_entity_with_edges(
+            tenant_id,
+            principal,
+            mapped["entity"],
+            [("mes_carries", goods), ("mes_fulfils", orders)],
+        )
+
+    async def _project_mes_sourcing(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_sourcing_fields(snapshot)
+        orders: set[int] = set()
+        if mapped["order"]:
+            orders.add(
+                await self._mes_entity_id(tenant_id, MES_ORDER, mapped["order"], "work order")
+            )
+        vendors = {
+            await self._mes_entity_id(tenant_id, MES_VENDOR, code, "vendor")
+            for code in mapped["vendors"]
+        }
+        await self._mes_entity_with_edges(
+            tenant_id,
+            principal,
+            mapped["entity"],
+            [("mes_sources_for", orders), ("mes_invites", vendors)],
+        )
+
+    async def _project_mes_agreement(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_agreement_fields(snapshot)
+        events: set[int] = set()
+        if mapped["event"]:
+            events.add(
+                await self._mes_entity_id(
+                    tenant_id, MES_SOURCING, mapped["event"], "sourcing event"
+                )
+            )
+        vendors: set[int] = set()
+        if mapped["vendor"]:
+            vendors.add(
+                await self._mes_entity_id(tenant_id, MES_VENDOR, mapped["vendor"], "vendor")
+            )
+        lots = {await self._mes_entity_id(tenant_id, MES_LOT, key, "lot") for key in mapped["lots"]}
+        await self._mes_entity_with_edges(
+            tenant_id,
+            principal,
+            mapped["entity"],
+            [("mes_awards", events), ("mes_with_vendor", vendors), ("mes_received", lots)],
+        )
 
     async def _archive_mes(
         self, tenant_id: int, principal: Principal, event_type: str, snapshot: dict[str, Any]

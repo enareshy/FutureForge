@@ -31,4 +31,6 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   "MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed",
   // Service and maintenance: a request on a unit in the field and the parts it put in and took out.
   "MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded",
+  // Dispatch lists of finished goods, and procurement: vendors, sourcing events (with their bids) and purchase agreements.
+  "MesDispatchListChanged", "MesVendorChanged", "MesSourcingEventChanged", "MesSourcingBidReceived", "MesPurchaseAgreementChanged",
 ]);
