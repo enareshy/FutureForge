@@ -60,3 +60,14 @@ export function groupByDay(items) {
 /** How the as-built line reads: what was needed, used, and whether it matches. */
 export const AS_BUILT_LABEL = { MATCH: "Matches", SHORT: "Short", OVER: "Over", NOT_USED: "Not used" };
 export const AS_BUILT_TONE = { MATCH: "active", SHORT: "locked", OVER: "locked", NOT_USED: "inactive" };
+
+// The configuration check (as built against the MBOM and its approved substitutes).
+export const CHECK_LABEL = { VERIFIED: "Verified", DISCREPANCIES: "Discrepancies", INSUFFICIENT_DATA: "Not enough data", NO_BASELINE: "No MBOM" };
+export const CHECK_TONE = { VERIFIED: "ok", DISCREPANCIES: "locked", INSUFFICIENT_DATA: "", NO_BASELINE: "" };
+
+/** One discrepancy in words. */
+export function discrepancyLabel(d) {
+  if (d.kind === "UNAPPROVED_PART") return `${d.item} (${d.consumed}) went in but is neither in the MBOM nor an approved substitute`;
+  const what = { MISSING: "not used", SHORT: "short", OVER: "too many" }[d.kind] || d.kind.toLowerCase();
+  return `${d.item}: ${what} (${d.required} needed, ${d.consumed} used)`;
+}

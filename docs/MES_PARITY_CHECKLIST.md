@@ -28,7 +28,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
 | 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
 | 011 | BOM line CRUD and controls | Covered | BOM lines, substitutes | Role limit on delete to be confirmed | Add, edit, delete line as allowed role | [ ] |
-| 012 | As-built vs as-designed reconciliation | Partial | BOM compare | As-built against the MBOM per work order built (E3, `GET /work-orders/:ref/as-built`); a non-conformance can be raised from an execution (E5b); the comparison of as-built to the engineering BOM is not built | Compare as-built to design, raise NC | [ ] |
+| 012 | As-built vs as-designed reconciliation | Covered | configuration verification: what was consumed against the MBOM and its approved substitutes, a verdict (verified, discrepancies, not enough data, no MBOM), discrepancies in words, a non-conformance raised from them, shown on the work order detail | Tested in `mes-core-configuration.test.js` (insufficient data is not a pass, exact match, substitutes, short, over, missing, unapproved part, one open NC at a time, scope) and the production board tests. The comparison is against the MBOM | Compare as-built to design, raise NC | [x] |
 
 ## Planning and master data (MES core, Phase 3)
 
@@ -54,7 +54,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 022 | Material returns | Covered | `POST /stock/returns` up to what is outstanding (issued less returned less used), with a reason; scrapped or consumed lots blocked | Parity test: `mes-core-inventory.test.js`. A return is confirmed on entry (no separate receipt step) | Return reverses issue | [x] |
 | 023 | Barcode/RFID warehouse | Covered | locations, receipts and the ledger; labels and `POST /scan` resolve a lot, serial, location or item, reject unknown codes, flag expired lots and confirm a put-away | Parity test: `mes-core-stock-identity.test.js`. The spec marks the hardware (forklift scanners, RFID) as unconfirmed: the API takes decoded text, no device integration | Scan matches transaction; expired flagged | [x] |
 | 028 | Job start/stop and time capture | Covered | `mes_core` executions: the signed-in operator starts and ends an operation; server-stamped times; accepted and rejected quantities roll up through the routing and to the work order (`docs/MES_CORE.md`, "Execution") | Parity test: `mes-core-execution.test.js` (start, end, quantities, completion, rework, one open per operator) and `mes-core-intake.test.js` (times entered by hand, marked manual). The quality flag per job comes with E5 | Start, stop, quantities roll up to WIP | [x] |
-| 029 | Operator utilization | Partial | `GET /operators/utilization`: run, available and idle time and utilization per operator from the executions | Tested (`mes-core-execution.test.js`). Setup time is its own figure from pauses (E6a); qualified machines are not shown | Utilization from time capture | [ ] |
+| 029 | Operator utilization | Covered | `GET /operators/utilization` and the Operators page: availability, utilization, qualified machines (machines name the skills they need), current work order and operation, setup, run and idle time | Tested in `mes-core-execution.test.js`, `mes-core-operators.test.js` and `OperatorsPage.test.jsx`. Idle is available time less run and pause time | Utilization from time capture | [x] |
 | 030 | Dimensional inspection data | Covered | `mes_core` characteristics (ref, zone, nominal, min, max) and measurements with computed deviation, conformance and inspector (`docs/MES_CORE.md`, Quality) | Parity test: `mes-core-quality.test.js`. A characteristic cannot be waived; per-unit measurement is by a sample label, not linked to a serial | Record measurements against characteristics | [x] |
 | 031 | Inspection book generation | Covered | numbered immutable inspection reports (`INS-REP-nnnnnn`) compiled from an operation's measurements, blocked while a mandatory characteristic is unmeasured | Parity test: `mes-core-quality.test.js`. Attaching the report as a file is not built | Book blocked until complete | [x] |
 | 032 | Digital job buyoff / e-signature | Covered | operator and quality signatures by re-entering the signer's own password, stamped by the server; kinds of work that require buyoff are signed at End; an amendment invalidates earlier signatures (`docs/MES_CORE.md`, Buyoff) | Parity test: `mes-core-signoff.test.js`. Password only: no drawn signature or biometrics (the owner's decision) | Buyoff needs authorised signer, audited | [x] |
@@ -72,9 +72,9 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 33 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 037)
-- Partial: 4 (FR-007, 012, 015, 029)
-- Done (parity test passing in CI): 23 (FR-013, 014, 016 to 028, 030 to 037)
+- Covered: 35 (FR-001 to 006, 008 to 014, 016 to 037, except 007 and 015)
+- Partial: 2 (FR-007, 015)
+- Done (parity test passing in CI): 25 (FR-012 to 014, 016 to 037, except 015)
 
 ## Additional requirements (not in the MOM specification)
 

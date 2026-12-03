@@ -87,6 +87,21 @@ describe("FactoryPage", () => {
     await waitFor(() => expect(mes.factoryTree).toHaveBeenCalledTimes(2));
   });
 
+  it("adds a machine with the skills it takes to run it", async () => {
+    mes.createResource.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<FactoryPage />);
+    await screen.findByRole("group", { name: /Floor plan/ });
+    await user.click(screen.getByRole("tab", { name: "Edit" }));
+    const form = screen.getByRole("region", { name: "Add under this node" });
+    await user.selectOptions(within(form).getByLabelText("What"), "resource");
+    await user.type(within(form).getByLabelText("Code"), "CNC-9");
+    await user.type(within(form).getByLabelText("Name"), "New CNC");
+    await user.type(within(form).getByLabelText(/Skills needed to run it/), "cnc, safety");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(mes.createResource).toHaveBeenCalledWith({ resource_type: "MACHINE", code: "CNC-9", name: "New CNC", node_id: 1, skills: ["cnc", "safety"] }));
+  });
+
   it("saves a place for a resource, keeping the rest of its metadata", async () => {
     mes.resources.mockResolvedValue({ items: [machine(1, "CNC-1", 1, { metadata: { note: "keep" } })] });
     mes.updateResource.mockResolvedValue({});

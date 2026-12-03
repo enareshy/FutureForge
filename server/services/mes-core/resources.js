@@ -122,7 +122,8 @@ function normalizeInput(body, current = null) {
 
 function assertTypeRules(input, userId) {
   if (userId != null && input.resource_type !== "OPERATOR") throw bad("Only an operator resource can point at a user");
-  if (input.skills.length && input.resource_type !== "OPERATOR") throw bad("Skills belong to operator resources");
+  // An operator's skills are what they can do; a machine's are what it takes to run it (an operator is qualified on a machine that asks for nothing they lack).
+  if (input.skills.length && !["OPERATOR", "MACHINE"].includes(input.resource_type)) throw bad("Skills belong to operator and machine resources");
   if (input.calibration_due_on && !["GAUGE", "TOOL", "MACHINE"].includes(input.resource_type)) {
     throw bad("A calibration date belongs to a gauge, tool or machine");
   }

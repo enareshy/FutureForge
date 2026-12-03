@@ -68,6 +68,7 @@ import * as Wip from "./wip.js";
 import * as Analytics from "./analytics.js";
 import * as Service from "./service.js";
 import * as Procurement from "./procurement.js";
+import * as Configuration from "./configuration.js";
 import * as WorkOrders from "./work-orders.js";
 
 export function createMesCoreRouter({ express, db, authAsync, wrap }) {
@@ -305,6 +306,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/lots/:ref/label", ...lots("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "lot", req.params.ref))));
   router.get("/serials/:ref/label", ...serials("read"), wrap(async (req, res) => res.json(await StockIdentity.labelFor(...A(req), "serial", req.params.ref))));
   router.post("/scan", ...stock("read"), wrap(async (req, res) => res.json(await StockIdentity.scan(...A(req), req.body || {}, req.actor, req.ip))));
+
+  router.get("/work-orders/:ref/configuration-check", ...workOrders("read"), wrap(async (req, res) => res.json(await Configuration.verifyConfiguration(...A(req), req.params.ref))));
+  router.post("/work-orders/:ref/configuration-check/non-conformance", ...workOrders("update"), wrap(async (req, res) => res.status(201).json(await Configuration.raiseConfigurationNonConformance(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   // ── Procurement (FR-036): vendors, sourcing events, purchase agreements ──────
   const proc = (type, action) => [authAsync, scoped(R.procurement, type, action)];

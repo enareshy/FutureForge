@@ -167,7 +167,7 @@ function EditTab({ node, resources, onDone }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState([]);
-  const [add, setAdd] = useState({ kind: "node", code: "", name: "", type: "AREA" });
+  const [add, setAdd] = useState({ kind: "node", code: "", name: "", type: "AREA", skills: "" });
   const [place, setPlace] = useState({ target: "node", x: "", y: "", w: "", d: "", h: "" });
   const run = async (fn, message) => {
     setBusy(true);
@@ -190,14 +190,15 @@ function EditTab({ node, resources, onDone }) {
     if (!add.name.trim()) errs.push("Give a name.");
     setProblems(errs);
     if (errs.length) return;
+    const skills = add.skills.split(",").map((s) => s.trim()).filter(Boolean);
     const ok = await run(
       () =>
         add.kind === "node"
           ? mes.createNode({ node_type: add.type, code: add.code.trim(), name: add.name.trim(), parent_id: node.id })
-          : mes.createResource({ resource_type: add.type, code: add.code.trim(), name: add.name.trim(), node_id: node.id }),
+          : mes.createResource({ resource_type: add.type, code: add.code.trim(), name: add.name.trim(), node_id: node.id, ...(skills.length ? { skills } : {}) }),
       add.kind === "node" ? "Node added." : "Resource added."
     );
-    if (ok) setAdd({ ...add, code: "", name: "" });
+    if (ok) setAdd({ ...add, code: "", name: "", skills: "" });
   };
   const submitPlace = async () => {
     const target = place.target === "node" ? node : resources.find((r) => String(r.id) === place.target);
@@ -249,6 +250,12 @@ function EditTab({ node, resources, onDone }) {
             <span>Name</span>
             <input value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} />
           </label>
+          {add.kind === "resource" && ["MACHINE", "OPERATOR"].includes(add.type) ? (
+            <label className="field">
+              <span>{add.type === "MACHINE" ? "Skills needed to run it" : "Skills"} (comma separated)</span>
+              <input value={add.skills} onChange={(e) => setAdd({ ...add, skills: e.target.value })} />
+            </label>
+          ) : null}
           <button type="button" className="btn secondary" disabled={busy} onClick={submitAdd}>
             Add
           </button>
