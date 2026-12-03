@@ -11,7 +11,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 - **Partial** - part exists; the gap is named.
 - **Missing** - nothing yet; the phase that builds it is named.
 
-**Done** is ticked only when the parity test exists and passes in CI. No row is ticked yet.
+**Done** is ticked only when the parity test exists and passes in CI.
 
 ## Platform and PLM foundation
 
@@ -19,14 +19,14 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 |---|---|---|---|---|---|---|
 | 001 | Item / entity classification | Covered | classification (`services/classification`, `cla_*`) | Check "Has Expiration" rule is expressible for MES materials | Classify an item, inherit attributes, expiry flag | [ ] |
 | 002 | Attribute and revision rules | Covered | metadata attributes, numbering, versioning | Confirm revision-rule configuration matches spec | Configure rule, create revision, rule enforced | [ ] |
-| 003 | Configurable workflow designer | Covered | workflow engine (`workflow_*`) | none known | Design a workflow, run an instance | [ ] |
+| 003 | Configurable workflow designer | Covered | workflow engine (`workflow_*`) | none known | Parity tests: `workflow-api.test.js` ("creates a template, edits the designer graph and publishes it", "drives an instance through task, approval and completion") | [x] |
 | 004 | ECR/ECN workflow incl. Fast Track | Covered | change management (`change_requests/orders/notices`) | Fast Track path to be verified against the spec's 11 steps | Full ECR to close; Fast Track skips review | [ ] |
-| 005 | User accounts | Covered | users, authentication, MFA, SSO | none | Create user, log in | [ ] |
-| 006 | Role and group access control | Covered | roles, groups, access management | none | Role denies/permits per module | [ ] |
+| 005 | User accounts | Covered | users, authentication, MFA, SSO | none | Parity tests: `auth.test.js` (password login issues an opaque session; lockout; reset; MFA; OIDC, SAML, LDAP) and `auth-me-api.test.js` | [x] |
+| 006 | Role and group access control | Covered | roles, groups, access management | none | Parity tests: `authz.test.js` (deny by default, module permission, reader role allows read only, explicit deny wins) and `access-control-http.test.js` | [x] |
 | 007 | Project (work order) header | Covered | `mes_core` work orders: name, number, status and phase, customer, project manager, description, start and end dates (end not before start), frozen plan and MBOM revision, per-operation rows, release / cancel, documents linked from PDM | Tested in `mes-core-work-orders.test.js` and `mes-core-wo-header.test.js`, and the production board tests. **Accepted difference:** status stays the MES's fixed states; the derived phase (planning, production, quality, complete) gives the workflow-style view without a second source of truth | Create project header, status follows workflow | [x] |
 | 008 | Project documents | Covered | content/file management, folders | Link documents to a work order once it exists | Attach drawing to project, version it | [ ] |
 | 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
-| 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
+| 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Parity test: `bom-services.test.js` ("runs a controlled EBOM to MBOM transformation") | [x] |
 | 011 | BOM line CRUD and controls | Covered | BOM lines, substitutes | Role limit on delete to be confirmed | Add, edit, delete line as allowed role | [ ] |
 | 012 | As-built vs as-designed reconciliation | Covered | configuration verification: what was consumed against the MBOM and its approved substitutes, a verdict (verified, discrepancies, not enough data, no MBOM), discrepancies in words, a non-conformance raised from them, shown on the work order detail | Tested in `mes-core-configuration.test.js` (insufficient data is not a pass, exact match, substitutes, short, over, missing, unapproved part, one open NC at a time, scope) and the production board tests. The comparison is against the MBOM | Compare as-built to design, raise NC | [x] |
 
@@ -73,7 +73,8 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 ## Totals
 
 - Covered: 37 (FR-001 to 037)
-- Done (parity test passing in CI): 27 (FR-007, FR-012 to 037)
+- Done (parity test passing in CI, and run again on 2026-12-03: 38 tests across the five suites, none failing): 31 (FR-003, 005, 006, 007, 010, 012 to 037)
+- Not ticked, with the reason: FR-001 (the "Has Expiration" rule is not tested for classified items), FR-002 (no test of revision-rule configuration), FR-004 (no Fast Track path exists in change management: the spec's 11 steps are not implemented or tested), FR-008 (versioning of a work order's drawing not tested end to end), FR-009 (generic import is tested, an eBOM import into the structure view is not), FR-011 (role limit on deleting a line not confirmed)
 
 ## Additional requirements (not in the MOM specification)
 
