@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { LoadingState, UnavailableState, unavailableReason } from "../components/states/States.jsx";
-import { AS_BUILT_LABEL, AS_BUILT_TONE, STATUS_TONE, dueLabel, minutesLabel, statusLabel, whenLabel } from "./model.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { AS_BUILT_LABEL, AS_BUILT_TONE, CHECK_LABEL, CHECK_TONE, STATUS_TONE, discrepancyLabel, dueLabel, minutesLabel, statusLabel, whenLabel } from "./model.js";
 
 // One work order in full: its routing, what was done and by whom, what it made, what it used against the MBOM, and its non-conformances.
 // Each part loads on its own, so one the user may not see (or one that fails) does not hide the others.
@@ -34,6 +35,57 @@ function Section({ title, state, noun, children }) {
       ) : null}
       {state.status === "ready" ? children(state.data) : null}
     </section>
+  );
+}
+
+// The configuration check: what was built against the MBOM and its approved substitutions, as a verdict. Insufficient data is shown as such, never as a pass.
+function ConfigurationCheck({ number }) {
+  const feedback = useFeedback();
+  const [nonce, setNonce] = useState(0);
+  const check = useSection(() => mes.configurationCheck?.(number), `${number}:${nonce}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const raise = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await mes.raiseConfigurationNc(number, {});
+      feedback.success("Non-conformance raised.");
+      setNonce((n) => n + 1);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Configuration check" state={check} noun="the configuration check">
+      {(data) =>
+        data?.verdict ? (
+          <>
+            <p>
+              <span className={`badge ${CHECK_TONE[data.verdict] || ""}`}>{CHECK_LABEL[data.verdict] || data.verdict}</span> {data.message}
+            </p>
+            {data.discrepancies?.length ? (
+              <ul className="pb-plain" aria-label="Discrepancies">
+                {data.discrepancies.map((d) => (
+                  <li key={`${d.kind}-${d.item}`}>{discrepancyLabel(d)}</li>
+                ))}
+              </ul>
+            ) : null}
+            {data.non_conformances?.length ? <p className="muted">Raised: {data.non_conformances.map((n) => `${n.code} (${n.status})`).join(", ")}</p> : null}
+            <ErrorNotice error={error} ctx={{ method: "POST" }} onDismiss={() => setError(null)} compact />
+            {data.verdict === "DISCREPANCIES" ? (
+              <button type="button" className="btn secondary" disabled={busy} onClick={raise}>
+                Raise a non-conformance
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <p className="muted">No configuration check available.</p>
+        )
+      }
+    </Section>
   );
 }
 
@@ -178,6 +230,7 @@ export default function WorkOrderDetail({ number, onClose }) {
           )
         }
       </Section>
+      <ConfigurationCheck number={number} />
       <Section title="Non-conformances" state={ncs} noun="non-conformances">
         {(data) =>
           data.items?.length ? (

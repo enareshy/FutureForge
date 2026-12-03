@@ -637,6 +637,15 @@ async function availableMinutes(db, tenantId, nodeId, from, to) {
  * utilization in percent. Setup time as a separate figure arrives with pauses (step E6). An operator with no activity shows 0.
  * Default range: the last seven days. Only operators the caller may read appear.
  */
+const parseSkills = (raw) => {
+  try {
+    const list = JSON.parse(raw || "[]");
+    return Array.isArray(list) ? list.map((s) => String(s).trim().toLowerCase()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+};
+
 export async function operatorUtilization(db, tenantId, { from, to } = {}) {
   const tenant = Number(tenantId);
   let end;
@@ -650,9 +659,12 @@ export async function operatorUtilization(db, tenantId, { from, to } = {}) {
   if (end <= start) throw bad("to must be after from");
   if ((end - start) / 86_400_000 > 62) throw bad("The range may not be longer than 62 days");
   const access = await listFilter(db, { tenantId, resource: MES_CORE_RESOURCES.resources, objectType: OBJECT_TYPES.resource, orgColumn: "r.organization_id", idColumn: "r.id" });
+  const machines = (await queryAllAsync(db, "SELECT code, name, skills_json FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND status = 'ACTIVE' ORDER BY code", [tenant]))
+    .map((m) => ({ code: m.code, name: m.name, needs: parseSkills(m.skills_json) }))
+    .filter((m) => m.needs.length > 0); // a machine that asks for no skill is open to everyone and is not listed against anyone
   const operators = await queryAllAsync(
     db,
-    `SELECT r.id, r.code, r.name, r.user_id, r.node_id, u.username FROM mes_resources r JOIN users u ON u.id = r.user_id
+    `SELECT r.id, r.code, r.name, r.user_id, r.node_id, r.skills_json, r.status AS resource_status, u.username FROM mes_resources r JOIN users u ON u.id = r.user_id
      WHERE r.tenant_id = ? AND r.resource_type = 'OPERATOR' AND r.status <> 'RETIRED'${access ? ` AND ${access.sql}` : ""} ORDER BY r.code`,
     [tenant, ...(access ? access.params : [])]
   );
@@ -703,7 +715,10 @@ export async function operatorUtilization(db, tenantId, { from, to } = {}) {
       accepted: mine.reduce((s, e) => s + Number(e.qty_accepted || 0), 0),
       rejected: mine.reduce((s, e) => s + Number(e.qty_rejected || 0), 0),
       current: open ? { work_order: open.wo_number, operation: open.op_code, execution_id: Number(open.id) } : null,
+      availability: operator.resource_status !== "ACTIVE" ? operator.resource_status : open ? "WORKING" : "AVAILABLE",
+      skills: parseSkills(operator.skills_json),
+      qualified_machines: machines.filter((m) => m.needs.every((s) => parseSkills(operator.skills_json).includes(s))).map((m) => m.code),
     });
   }
-  return { from: toIso(start), to: toIso(end), operators: result, total: result.length, note: "Run time excludes pauses; setup time is the pauses of kind SETUP." };
+  return { from: toIso(start), to: toIso(end), operators: result, total: result.length, note: "Run time excludes pauses; setup time is the pauses of kind SETUP. Qualified machines are those whose required skills the operator has; a machine that asks for no skill is open to everyone and is not listed." };
 }

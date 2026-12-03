@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn() },
+  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -97,6 +97,46 @@ describe("ProductionBoardPage: a work order in full", () => {
     const built = within(detail).getByRole("region", { name: "As built against the MBOM" });
     await waitFor(() => expect(within(built).queryByText(/Loading/i)).not.toBeInTheDocument());
     expect(await within(detail).findByText(/SHAFT-0001/)).toBeInTheDocument(); // the other parts still show
+  });
+});
+
+describe("ProductionBoardPage: configuration check", () => {
+  const open = async () => {
+    const user = userEvent.setup();
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("button", { name: "Open WO-000001" }));
+    const detail = await screen.findByRole("complementary", { name: "Work order WO-000001" });
+    return { user, check: await within(detail).findByRole("region", { name: "Configuration check" }) };
+  };
+
+  it("shows a verified configuration and offers nothing to raise", async () => {
+    board([order()]);
+    mes.configurationCheck.mockResolvedValue({ verdict: "VERIFIED", message: "What was built matches the MBOM.", discrepancies: [], non_conformances: [] });
+    const { check } = await open();
+    expect(await within(check).findByText("Verified")).toBeInTheDocument();
+    expect(within(check).queryByRole("button", { name: "Raise a non-conformance" })).toBeNull();
+  });
+
+  it("says not enough data is not a pass", async () => {
+    board([order()]);
+    mes.configurationCheck.mockResolvedValue({ verdict: "INSUFFICIENT_DATA", message: "No material has been recorded against this work order yet; there is nothing to compare, which is not a pass.", discrepancies: [], non_conformances: [] });
+    const { check } = await open();
+    expect(await within(check).findByText("Not enough data")).toBeInTheDocument();
+    expect(within(check).getByText(/not a pass/)).toBeInTheDocument();
+  });
+
+  it("lists the discrepancies in words and raises a non-conformance, then reloads", async () => {
+    board([order()]);
+    const found = { verdict: "DISCREPANCIES", message: "2 discrepancy(ies) between what was built and the MBOM", discrepancies: [{ kind: "SHORT", item: "BOLT", required: 8, consumed: 6 }, { kind: "UNAPPROVED_PART", item: "RIVET", required: 0, consumed: 5 }], non_conformances: [] };
+    mes.configurationCheck.mockResolvedValueOnce(found).mockResolvedValue({ ...found, non_conformances: [{ code: "NC-9", status: "OPEN" }] });
+    mes.raiseConfigurationNc.mockResolvedValue({});
+    const { user, check } = await open();
+    const list = await within(check).findByRole("list", { name: "Discrepancies" });
+    expect(within(list).getByText("BOLT: short (8 needed, 6 used)")).toBeInTheDocument();
+    expect(within(list).getByText(/RIVET \(5\) went in but is neither in the MBOM nor an approved substitute/)).toBeInTheDocument();
+    await user.click(within(check).getByRole("button", { name: "Raise a non-conformance" }));
+    await waitFor(() => expect(mes.raiseConfigurationNc).toHaveBeenCalledWith("WO-000001", {}));
+    expect(await within(check).findByText(/NC-9 \(OPEN\)/)).toBeInTheDocument();
   });
 });
 

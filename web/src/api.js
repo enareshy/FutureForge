@@ -383,6 +383,8 @@ export const mes = {
   executions: (qs) => api(`${MES}/executions${qs || ""}`),
   identities: (ref) => api(`${MES}/work-orders/${seg(ref)}/identities`),
   asBuilt: (ref) => api(`${MES}/work-orders/${seg(ref)}/as-built`),
+  configurationCheck: (ref) => api(`${MES}/work-orders/${seg(ref)}/configuration-check`),
+  raiseConfigurationNc: (ref, body = {}) => api(`${MES}/work-orders/${seg(ref)}/configuration-check/non-conformance`, { method: "POST", body }),
   nonConformances: (ref) => api(`${MES}/work-orders/${seg(ref)}/non-conformances`),
   // Trace and identities.
   lots: (qs) => api(`${MES}/lots${qs || ""}`),
@@ -420,6 +422,7 @@ export const mes = {
   agreements: (qs) => api(`${MES}/purchase-agreements${qs || ""}`),
   agreement: (ref) => api(`${MES}/purchase-agreements/${seg(ref)}`),
   agreementStep: (ref, step, body = {}) => api(`${MES}/purchase-agreements/${seg(ref)}/${step}`, { method: "POST", body }),
+  operatorUtilization: (qs) => api(`${MES}/operators/utilization${qs || ""}`),
   // Analytics: yield, downtime and OEE of ended executions.
   analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
   // Stock: where material is, the ledger, requests and returns.
