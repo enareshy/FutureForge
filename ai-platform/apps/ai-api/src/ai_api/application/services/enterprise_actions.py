@@ -12,8 +12,9 @@ the exact operation (see ``copilot_actions.py``). Three properties keep that saf
   approver saw is computed over the same arguments, so nothing is swapped between approval
   and execution.
 
-Supported actions: add an affected item to a change order, create a change request, and
-create a corrective action on a quality issue.
+Supported actions: add an affected item to a change order, create a change request, create a
+corrective action on a quality issue, request material for a work order (which the AI may
+propose) and release a work order (only a person may propose it).
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ ACTION_CHANGE_CREATE_REQUEST = "change.create_request"
 ACTION_CHANGE_APPROVE_ORDER = "change.approve_order"
 ACTION_CHANGE_RELEASE_ORDER = "change.release_order"
 ACTION_QUALITY_CREATE_CORRECTIVE_ACTION = "quality.create_corrective_action"
+ACTION_MES_REQUEST_MATERIAL = "mes.request_material"
+ACTION_MES_RELEASE_WORK_ORDER = "mes.release_work_order"
 
 _ORDER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _OBJECT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,119}$")
@@ -159,6 +162,61 @@ def normalise_create_corrective_action(target: str, arguments: dict[str, Any]) -
     }
 
 
+_WORK_ORDER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_ITEM_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,119}$")
+_MAX_MATERIAL_LINES = 20
+
+
+def work_order_target(ref: str) -> str:
+    return f"mes_work_order:{ref}"
+
+
+def _work_order_ref_for(target: str, arguments: dict[str, Any]) -> str:
+    ref = str(arguments.get("work_order") or "").strip()
+    if not _WORK_ORDER_REF.match(ref):
+        raise ValidationError("work_order is missing or malformed")
+    if target != work_order_target(ref):
+        raise ValidationError("the action target must be the work order named in work_order")
+    return ref
+
+
+def normalise_request_material(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(arguments, frozenset({"work_order", "purpose", "lines"}))
+    work_order = _work_order_ref_for(target, arguments)
+    raw = arguments.get("lines")
+    if not isinstance(raw, list) or not raw:
+        raise ValidationError("lines is required: a list of {item, quantity}")
+    if len(raw) > _MAX_MATERIAL_LINES:
+        raise ValidationError("too many lines", details={"max": _MAX_MATERIAL_LINES})
+    lines: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, dict) or set(entry) - {"item", "quantity"}:
+            raise ValidationError("each line is {item, quantity}")
+        item = str(entry.get("item") or "").strip()
+        if not _ITEM_REF.match(item):
+            raise ValidationError("a line has no item or a malformed one")
+        if item.lower() in seen:
+            raise ValidationError("an item is on the request twice", details={"item": item})
+        seen.add(item.lower())
+        quantity = entry.get("quantity")
+        if isinstance(quantity, bool) or not isinstance(quantity, (int, float)):
+            raise ValidationError("quantity must be a number")
+        if not 0 < float(quantity) <= 1_000_000:
+            raise ValidationError("quantity must be above 0 and at most 1000000")
+        lines.append({"item": item, "quantity": quantity})
+    return {
+        "work_order": work_order,
+        "purpose": _text(arguments, "purpose", limit=300),
+        "lines": lines,
+    }
+
+
+def normalise_release_work_order(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown(arguments, frozenset({"work_order"}))
+    return {"work_order": _work_order_ref_for(target, arguments)}
+
+
 def normalise_approve_order(target: str, arguments: dict[str, Any]) -> dict[str, Any]:
     _reject_unknown(arguments, frozenset({"order_ref", "reason"}))
     order_ref = _order_ref_for(target, arguments)
@@ -192,6 +250,9 @@ class ActionSpec:
     # with the executing user's token, just before the write: an approval given yesterday must
     # not act on an order that has since moved on.
     expects_status: str | None = None
+    # Where to read that status and what to call the record in the message (default: change order).
+    status_path: Callable[[dict[str, Any]], str] | None = None
+    subject: str = "change order"
     # Never raised by the AI on its own: a person has to propose it.
     human_only: bool = False
 
@@ -201,6 +262,29 @@ def _created(created: Any) -> dict[str, Any]:
 
 
 _SPECS: dict[str, ActionSpec] = {
+    ACTION_MES_REQUEST_MATERIAL: ActionSpec(
+        normalise=normalise_request_material,
+        path=lambda a: "/api/v1/mes-core/material-requests",
+        body=lambda a: dict(a),
+        result=lambda a, c: {
+            "work_order": a["work_order"],
+            "request_number": _created(c).get("number"),
+            "status": _created(c).get("status"),
+            "lines": len(a["lines"]),
+        },
+        conflict_message="the material request cannot be made for that work order",
+    ),
+    ACTION_MES_RELEASE_WORK_ORDER: ActionSpec(
+        normalise=normalise_release_work_order,
+        path=lambda a: f"/api/v1/mes-core/work-orders/{quote(a['work_order'], safe='')}/release",
+        body=lambda a: {},
+        result=lambda a, c: {"work_order": a["work_order"], "status": _created(c).get("status")},
+        conflict_message="the work order cannot be released in its current state",
+        expects_status="DRAFT",
+        status_path=lambda a: f"/api/v1/mes-core/work-orders/{quote(a['work_order'], safe='')}",
+        subject="work order",
+        human_only=True,
+    ),
     ACTION_CHANGE_ADD_AFFECTED_ITEM: ActionSpec(
         normalise=normalise_add_affected_item,
         path=lambda a: f"/api/v1/change/orders/{quote(a['order_ref'], safe='')}/affected-items",
@@ -306,7 +390,7 @@ class EnterpriseActionExecutor:
             transport=self._transport,
         ) as client:
             if spec.expects_status:
-                await self._require_status(client, token, args, spec.expects_status)
+                await self._require_status(client, token, args, spec)
             response = await client.post(
                 spec.path(args),
                 json=spec.body(args),
@@ -331,23 +415,29 @@ class EnterpriseActionExecutor:
         return spec.result(args, created)
 
     async def _require_status(
-        self, client: httpx.AsyncClient, token: str, args: dict[str, Any], expected: str
+        self, client: httpx.AsyncClient, token: str, args: dict[str, Any], spec: ActionSpec
     ) -> None:
+        expected = spec.expects_status or ""
+        path = (
+            spec.status_path(args)
+            if spec.status_path
+            else f"/api/v1/change/orders/{quote(args['order_ref'], safe='')}"
+        )
         response = await client.get(
-            f"/api/v1/change/orders/{quote(args['order_ref'], safe='')}",
+            path,
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
         )
         if response.status_code in (401, 403):
             raise AuthorizationError("the enterprise refused this change for the executing user")
         if response.status_code == 404:
-            raise ValidationError("the change order no longer exists")
+            raise ValidationError(f"the {spec.subject} no longer exists")
         if response.status_code >= 400:
             raise RuntimeError(f"enterprise returned {response.status_code}")
         order = response.json() if response.content else {}
         current = str((order or {}).get("status") or "").upper()
         if current != expected:
             raise ConflictError(
-                f"the change order is {current or 'in an unknown state'}, not {expected}",
+                f"the {spec.subject} is {current or 'in an unknown state'}, not {expected}",
                 details={"expected_status": expected, "current_status": current},
             )
 
