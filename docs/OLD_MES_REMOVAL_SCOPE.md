@@ -1,7 +1,20 @@
-# Removing the separate MES: what it would involve (nothing has been deleted)
+# Removing the separate MES: scope, and what was removed on 2026-12-03
 
-Written 2026-12-03 after the parity run. This is a list for the owner to decide from. **No file, container, volume or database has been touched;** the
-inventory below was read-only. Removal needs the owner's word, item by item (`docs/PLATFORM_COMPLETION_PLAN.md`, "Decisions already made").
+Written 2026-12-03 after the parity run. The inventory below was read-only.
+
+## Done (owner's word, 2026-12-03: "if all features working then remove")
+
+The condition was checked first: all 37 requirements Covered, the 244 MES server tests (every `mes-core*` and `ai-sync-mes*` suite, with the TimescaleDB and Kafka adapter groups run against real servers) all passed, and CI on
+`main` was green. Then, and only this:
+
+- Backed up first, outside the repositories, in `Projects\_backups`: `MES-Platform-source-2026-12-03.zip` (the source without `node_modules`, 961 files) and `mes_platform-2026-12-03.dump` (a custom-format
+  `pg_dump`, 801 objects listed on restore check). Keep both; the dump restores into any PostgreSQL 16 with `pg_restore`.
+- **Dropped** the database `mes_platform` inside `mes-postgres-dev`.
+- **Deleted** the folder `Projects\MOM\MES-Platform`.
+- **Kept**: the container `mes-postgres-dev` and its volume (they hold the platform's `helix` dev database and the test databases), `mes-redis-dev` and `mes-kafka-dev` (this platform's AI settings
+  point at them), and all the specification and design documents in `Projects\MOM`, including `MES_Requirements_Specification.docx`.
+
+The rest of this file is the plan as it was written, for the record.
 
 ## Where things stand
 
