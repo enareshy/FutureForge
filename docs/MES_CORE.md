@@ -169,6 +169,25 @@ manufacturer, model, serial number, skills and status, with the usual facets, an
 Every change queues an index update for the record (a delete queues its removal), so the index follows within the indexer's cycle; a
 full re-index is `reindexTenant`.
 
+### Analytics
+
+`GET /analytics/production` adds up the executions that **ended** in a period (default the last 30 days, at most 366; `from`, `to` as dates or instants) and groups them
+by `day`, `machine`, `operation` or `work_order` (`group_by`; filters `work_order`, `operation`, `machine`). Each line has the executions, accepted and rejected, **yield**
+(accepted / made), elapsed, run, pause and downtime minutes, and the OEE parts:
+
+| Figure | Definition |
+|---|---|
+| planned time | elapsed time less BREAK pauses |
+| availability | run time / planned time (run time = elapsed less every pause; setup, waiting for material or machine, maintenance and other pauses are downtime) |
+| performance | ideal time / run time, at most 1 (ideal = the plan's run minutes per unit x units made) |
+| quality | accepted / (accepted + rejected) |
+| OEE | availability x performance x quality; empty when a part cannot be worked out (no time, no standard, nothing made) |
+
+The answer also has `downtime`, the minutes and count per pause reason (a Pareto), and `totals`. Everything comes from what operators recorded (or the terminal stamped),
+not from machine events, so a plant that is not automated gets the same figures. A machine's line counts an execution once for each machine it used. Only executions the caller
+may read are counted (department rules); an answer stops at 20,000 executions and says `truncated`. Operators are not a grouping: this is about the process, not the person.
+Not built yet: a page for it, scrap by reason, targets and trends, and MES-aware answers in the AI assistant.
+
 ### AI sync
 
 The four record types are forwarded to the AI platform through the same signed bridge as PDM, BOM, change and quality
@@ -597,6 +616,7 @@ entitlement. Open a customer with `PUT /api/v1/deployment/tenants/:id/modules/me
 | `POST /executions/:id/sign`, `GET .../signatures`, `POST/GET .../amendments`, `POST .../non-conformance`, `GET /work-orders/:ref/non-conformances` | buyoff, amendments, non-conformances |
 | `POST /executions/:id/pause`, `POST .../resume`, `GET .../pauses` | pause and resume |
 | `GET /wip` | the production board: orders on the floor with progress, operation chips and who is working |
+| `GET /analytics/production` | yield, run/pause/downtime and OEE for ended executions, grouped by day, machine, operation or work order |
 | `GET /schedule/queue` | pending operations of released orders with no start yet, with what they need |
 | `POST /terminal/batch` | actions a terminal kept while offline, sent in order with the device clock corrected |
 | `POST /work-orders/:ref/operations/:op/executions/record` | enter an execution's times by hand |
@@ -649,5 +669,5 @@ Parity: FR-013, 014, 016, 017, 024, 026 and 028 are Done; FR-007, 018, 025, 027 
 `server/tests/mes-core-work-orders.test.js` (work orders, 11 cases), `server/tests/mes-core-time.test.js` (time arithmetic, 14 cases, no database),
 `server/tests/mes-core-scheduling.test.js` (calendars, bookings, scheduling, dispatch, 16 cases including concurrent requests),
 `server/tests/mes-core-thread-search.test.js` (digital thread and search with department rules, 10 cases), `server/tests/mes-core-thread-records.test.js` (lots, serials and executions in the thread and search, 8 cases),
-`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12); offline capture has `server/tests/mes-core-offline.test.js` (6, including two overlapping sends), `web/src/shopfloor/offline.test.js` (15), `terminal.test.js` (11) and `web/src/pages/ShopFloorPage.offline.test.jsx` (8), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
+`server/tests/mes-core-execution.test.js` (production execution, 15 cases), `server/tests/mes-core-tracking.test.js` (tracking, serials and lots, 9 cases), `server/tests/mes-core-genealogy.test.js` (consumption, expiry gate, as-built, trace both ways, 5 cases), `server/tests/mes-core-inventory.test.js` (locations, ledger, requests, issue, returns, readiness, inventory view, 7 cases), `server/tests/mes-core-stock-identity.test.js` (renumbering, lot split, labels and scans, 4 cases), `server/tests/mes-core-quality.test.js` (activity kinds, characteristics, measurements, inspection reports, 4 cases), `server/tests/mes-core-signoff.test.js` (buyoff, amendments, non-conformances, 4 cases), `server/tests/mes-core-analytics.test.js` (yield, OEE, downtime, grouping, department rules, 4 cases), `server/tests/mes-core-pauses.test.js` (pause and resume, run and setup time, utilization, 2 cases), `server/tests/mes-core-intake.test.js` (manual entry, machine events, rejects, availability, bus queue, 4 cases), `server/tests/mes-core-adapters.test.js` (telemetry adapter contract on PostgreSQL and TimescaleDB, Kafka adapter, 11 cases, the last two groups need real servers); the terminal has `web/src/shopfloor/model.test.js` (19 cases) and `web/src/pages/ShopFloorPage.test.jsx` (15 cases); the board has `server/tests/mes-core-wip.test.js` (3 cases), `web/src/production/model.test.js` (6) and `web/src/pages/ProductionBoardPage.test.jsx` (7); trace has `web/src/trace/model.test.js` (7) and `web/src/pages/TracePage.test.jsx` (7); stock has `web/src/stock/model.test.js` (6) and `web/src/pages/StockPage.test.jsx` (9); the schedule has `server/tests/mes-core-schedule-queue.test.js` (3), `web/src/schedule/model.test.js` (15) and `web/src/pages/SchedulePage.test.jsx` (12); offline capture has `server/tests/mes-core-offline.test.js` (6, including two overlapping sends), `web/src/shopfloor/offline.test.js` (15), `terminal.test.js` (11) and `web/src/pages/ShopFloorPage.offline.test.jsx` (8), `server/tests/ai-sync-mes.test.js` (AI sync, enterprise side, 10 cases), `ai-platform/apps/ai-api/tests/test_sync_projector_mes.py` (AI sync,
 projection, 23 cases) and the standard module contract `server/tests/mes-core-module.test.js`.
