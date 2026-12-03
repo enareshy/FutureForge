@@ -677,6 +677,19 @@ MES_ORDER_EVENTS = frozenset(
         "MesOperationCompleted",
     }
 )
+# Genealogy: lots, serials and the executions that made and used them. A lot is keyed by item and
+# lot number, a serial by item and its id (a serial can be renumbered), an execution by its id.
+MES_LOT_EVENTS = frozenset({"MesLotCreated", "MesLotUpdated", "MesLotSplit"})
+MES_SERIAL_EVENTS = frozenset({"MesSerialCreated", "MesSerialUpdated", "MesSerialRenumbered"})
+MES_EXECUTION_EVENTS = frozenset(
+    {
+        "MesExecutionStarted",
+        "MesExecutionEnded",
+        "MesExecutionSigned",
+        "MesExecutionAmended",
+        "MesMaterialConsumed",
+    }
+)
 MES_DELETED_EVENTS: dict[str, str] = {
     "MesFactoryNodeDeleted": "mes_factory_node",
     "MesResourceDeleted": "mes_resource",
@@ -689,6 +702,9 @@ PROJECTED_EVENTS = (
     | MES_RESOURCE_EVENTS
     | MES_PLAN_EVENTS
     | MES_ORDER_EVENTS
+    | MES_LOT_EVENTS
+    | MES_SERIAL_EVENTS
+    | MES_EXECUTION_EVENTS
     | frozenset(MES_DELETED_EVENTS)
 )
 
@@ -696,6 +712,9 @@ MES_NODE = "mes_factory_node"
 MES_RESOURCE = "mes_resource"
 MES_PLAN = "mes_process_plan"
 MES_ORDER = "mes_work_order"
+MES_LOT = "mes_lot"
+MES_SERIAL = "mes_serial"
+MES_EXECUTION = "mes_operation_execution"
 
 # Enterprise status -> AI lifecycle state. The enterprise status is always kept in ``properties``.
 _MES_LIFECYCLE: dict[str, dict[str, str]] = {
@@ -719,6 +738,19 @@ _MES_LIFECYCLE: dict[str, dict[str, str]] = {
         "COMPLETED": "inactive",
         "CANCELLED": "inactive",
     },
+    MES_LOT: {
+        "AVAILABLE": "active",
+        "QUARANTINED": "inactive",
+        "CONSUMED": "inactive",
+        "SCRAPPED": "archived",
+    },
+    MES_SERIAL: {
+        "IN_PROCESS": "active",
+        "FINISHED": "released",
+        "CONSUMED": "inactive",
+        "SCRAPPED": "archived",
+    },
+    MES_EXECUTION: {"OPEN": "active", "ENDED": "inactive"},
 }
 
 
@@ -889,6 +921,117 @@ def mes_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def mes_lot_key(item: str, lot: str) -> str:
+    return f"{item.strip()}:{lot.strip()}"
+
+
+def mes_serial_key(item: str, serial_id: Any) -> str:
+    return f"{item.strip()}#{int(serial_id)}"
+
+
+def mes_execution_key(execution_id: Any) -> str:
+    return f"EX-{int(execution_id)}"
+
+
+def mes_lot_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a lot, the work order that made it and the lot it was split from."""
+
+    item = _text(snapshot, "item_number")
+    lot = _text(snapshot, "lot_number")
+    if not item or not lot:
+        raise Unprojectable("lot snapshot has no item or lot number")
+    split_from = _text(snapshot, "split_from")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_LOT,
+            key=mes_lot_key(item, lot),
+            name=f"Lot {lot} ({item})",
+            properties={
+                "item_number": item,
+                "lot_number": lot,
+                "source": _text(snapshot, "source") or None,
+                "quantity_initial": snapshot.get("quantity_initial"),
+                "quantity_remaining": snapshot.get("quantity_remaining"),
+                "uom": _text(snapshot, "uom") or None,
+                "expires_on": snapshot.get("expires_on"),
+                "supplier_ref": _text(snapshot, "supplier_ref") or None,
+                "work_order": _text(snapshot, "work_order") or None,
+                "split_from": split_from or None,
+            },
+        ),
+        "work_order": _text(snapshot, "work_order") or None,
+        "split_from": mes_lot_key(item, split_from) if split_from else None,
+    }
+
+
+def mes_serial_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a serial and the work order that made it."""
+
+    item = _text(snapshot, "item_number")
+    serial = _text(snapshot, "serial_number")
+    if not item or not serial or snapshot.get("id") is None:
+        raise Unprojectable("serial snapshot has no item, number or id")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_SERIAL,
+            key=mes_serial_key(item, snapshot["id"]),
+            name=f"Serial {serial} ({item})",
+            properties={
+                "item_number": item,
+                "serial_number": serial,
+                "work_order": _text(snapshot, "work_order") or None,
+            },
+        ),
+        "work_order": _text(snapshot, "work_order") or None,
+    }
+
+
+def mes_execution_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of an execution, its work order and what it used (lot keys and serial keys)."""
+
+    if snapshot.get("id") is None:
+        raise Unprojectable("execution snapshot has no id")
+    order = _text(snapshot, "work_order")
+    operation = _text(snapshot, "operation")
+    lots: list[str] = []
+    serials: list[str] = []
+    consumed = snapshot.get("consumed") if isinstance(snapshot.get("consumed"), list) else []
+    for use in consumed:
+        if not isinstance(use, dict):
+            continue
+        item = _text(use, "item_number")
+        if use.get("serial_id") is not None and item:
+            serials.append(mes_serial_key(item, use["serial_id"]))
+        elif _text(use, "lot_number") and item:
+            lots.append(mes_lot_key(item, _text(use, "lot_number")))
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_EXECUTION,
+            key=mes_execution_key(snapshot["id"]),
+            name=f"{order} {operation}".strip() or mes_execution_key(snapshot["id"]),
+            properties={
+                "work_order": order or None,
+                "operation": operation or None,
+                "kind": _text(snapshot, "kind") or None,
+                "started_at": snapshot.get("started_at"),
+                "ended_at": snapshot.get("ended_at"),
+                "qty_accepted": snapshot.get("qty_accepted"),
+                "qty_rejected": snapshot.get("qty_rejected"),
+                "time_source": _text(snapshot, "time_source") or None,
+                "signed": bool(snapshot.get("signed")),
+                "consumed": consumed,
+                "consumed_truncated": bool(snapshot.get("consumed_truncated")),
+            },
+        ),
+        "work_order": order or None,
+        "lots": sorted(set(lots)),
+        "serials": sorted(set(serials)),
+    }
+
+
 def mes_deleted_ref(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str]:
     """``(entity type, stable key)`` of the record a delete event names."""
 
@@ -918,6 +1061,9 @@ ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (MES_RESOURCE_EVENTS, "mes_resource"),
     (MES_PLAN_EVENTS, "mes_process_plan"),
     (MES_ORDER_EVENTS, "mes_work_order"),
+    (MES_LOT_EVENTS, "mes_lot"),
+    (MES_SERIAL_EVENTS, "mes_serial"),
+    (MES_EXECUTION_EVENTS, "mes_operation_execution"),
 )
 
 

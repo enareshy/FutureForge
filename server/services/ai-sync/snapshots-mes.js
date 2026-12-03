@@ -18,6 +18,11 @@ const ORDER_EVENTS = new Set([
   "MesWorkOrderStarted", "MesWorkOrderCompleted", "MesOperationCompleted",
 ]);
 
+const LOT_EVENTS = new Set(["MesLotCreated", "MesLotUpdated", "MesLotSplit"]);
+const SERIAL_EVENTS = new Set(["MesSerialCreated", "MesSerialUpdated", "MesSerialRenumbered"]);
+const EXECUTION_EVENTS = new Set(["MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed"]);
+const MAX_CONSUMED = 200;
+
 const parseList = (raw) => {
   try {
     const value = JSON.parse(raw || "[]");
@@ -161,6 +166,79 @@ export function workOrderSnapshot(db, row) {
   };
 }
 
+// Genealogy. A lot is keyed by item and lot number, a serial by item and its id (a serial can be renumbered; the id cannot change), an
+// execution by its id. No free text (notes, reasons), no user ids: who did the work is not sent, only what was done.
+export function lotSnapshot(db, row) {
+  const item = queryOne(db, "SELECT item_number FROM pdm_items WHERE id = ?", [row.item_id]);
+  const order = row.work_order_id == null ? null : queryOne(db, "SELECT number FROM mes_work_orders WHERE id = ?", [row.work_order_id]);
+  const from = row.split_from_lot_id == null ? null : queryOne(db, "SELECT lot_number FROM mes_lots WHERE id = ?", [row.split_from_lot_id]);
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    item_number: item?.item_number ?? null,
+    lot_number: row.lot_number,
+    source: row.source,
+    status: row.status,
+    quantity_initial: Number(row.quantity_initial),
+    quantity_remaining: Number(row.quantity_remaining),
+    uom: row.uom,
+    expires_on: row.expires_on || null,
+    supplier_ref: row.supplier_ref || "",
+    work_order: order?.number ?? null,
+    split_from: from?.lot_number ?? null,
+    updated_at: row.updated_at,
+  };
+}
+
+export function serialSnapshot(db, row) {
+  const item = queryOne(db, "SELECT item_number FROM pdm_items WHERE id = ?", [row.item_id]);
+  const order = row.work_order_id == null ? null : queryOne(db, "SELECT number FROM mes_work_orders WHERE id = ?", [row.work_order_id]);
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    item_number: item?.item_number ?? null,
+    serial_number: row.serial_number,
+    status: row.status,
+    work_order: order?.number ?? null,
+    updated_at: row.updated_at,
+  };
+}
+
+export function executionSnapshot(db, row) {
+  const order = queryOne(db, "SELECT number FROM mes_work_orders WHERE id = ?", [row.work_order_id]);
+  const op = queryOne(db, "SELECT code FROM mes_work_order_operations WHERE id = ?", [row.work_order_operation_id]);
+  const consumed = queryAll(
+    db,
+    `SELECT i.item_number, l.lot_number, s.id AS serial_id, c.quantity, c.uom FROM mes_consumptions c JOIN pdm_items i ON i.id = c.item_id
+     LEFT JOIN mes_lots l ON l.id = c.lot_id LEFT JOIN mes_serials s ON s.id = c.serial_id WHERE c.execution_id = ? ORDER BY c.id LIMIT ?`,
+    [row.id, MAX_CONSUMED + 1]
+  );
+  const signed = queryOne(db, "SELECT COUNT(*) AS c FROM mes_signatures WHERE execution_id = ? AND valid = true", [row.id]);
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    work_order: order?.number ?? null,
+    operation: op?.code ?? null,
+    kind: row.kind,
+    status: row.status,
+    started_at: iso(row.started_at),
+    ended_at: iso(row.ended_at),
+    qty_accepted: row.qty_accepted == null ? null : Number(row.qty_accepted),
+    qty_rejected: row.qty_rejected == null ? null : Number(row.qty_rejected),
+    time_source: row.time_source || "SERVER",
+    signed: Number(signed?.c || 0) > 0,
+    consumed: consumed.slice(0, MAX_CONSUMED).map((c) => ({
+      item_number: c.item_number,
+      lot_number: c.lot_number ?? null,
+      serial_id: c.serial_id == null ? null : Number(c.serial_id),
+      quantity: Number(c.quantity),
+      uom: c.uom,
+    })),
+    consumed_truncated: consumed.length > MAX_CONSUMED,
+    updated_at: row.created_at,
+  };
+}
+
 /** The snapshot for a MES event, or null (not a MES event, or the record has gone). A delete carries what the AI needs to archive its copy. */
 export function mesSnapshotFor(db, event, payload = {}) {
   const type = event.event_type_code;
@@ -186,6 +264,18 @@ export function mesSnapshotFor(db, event, payload = {}) {
   if (ORDER_EVENTS.has(type)) {
     const row = read("mes_work_orders");
     return row ? workOrderSnapshot(db, row) : null;
+  }
+  if (LOT_EVENTS.has(type)) {
+    const row = read("mes_lots");
+    return row ? lotSnapshot(db, row) : null;
+  }
+  if (SERIAL_EVENTS.has(type)) {
+    const row = read("mes_serials");
+    return row ? serialSnapshot(db, row) : null;
+  }
+  if (EXECUTION_EVENTS.has(type)) {
+    const row = read("mes_operation_executions");
+    return row ? executionSnapshot(db, row) : null;
   }
   return null;
 }

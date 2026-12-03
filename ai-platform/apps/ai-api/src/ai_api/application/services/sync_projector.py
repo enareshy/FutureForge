@@ -38,13 +38,19 @@ from ai_api.domain.sync_projection import (
     ITEM_DELETED,
     ITEM_EVENTS,
     MES_DELETED_EVENTS,
+    MES_EXECUTION_EVENTS,
+    MES_LOT,
+    MES_LOT_EVENTS,
     MES_NODE,
     MES_NODE_EVENTS,
+    MES_ORDER,
     MES_ORDER_EVENTS,
     MES_PLAN,
     MES_PLAN_EVENTS,
     MES_RESOURCE,
     MES_RESOURCE_EVENTS,
+    MES_SERIAL,
+    MES_SERIAL_EVENTS,
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
@@ -69,10 +75,13 @@ from ai_api.domain.sync_projection import (
     item_ref_of,
     item_type_of,
     mes_deleted_ref,
+    mes_execution_fields,
+    mes_lot_fields,
     mes_node_fields,
     mes_order_fields,
     mes_plan_fields,
     mes_resource_fields,
+    mes_serial_fields,
     quality_action_fields,
     quality_inspection_fields,
     quality_issue_fields,
@@ -250,6 +259,12 @@ class SyncProjector:
             await self._project_mes_plan(tenant_id, principal, snapshot)
         elif event_type in MES_ORDER_EVENTS:
             await self._project_mes_order(tenant_id, principal, snapshot)
+        elif event_type in MES_LOT_EVENTS:
+            await self._project_mes_lot(tenant_id, principal, snapshot)
+        elif event_type in MES_SERIAL_EVENTS:
+            await self._project_mes_serial(tenant_id, principal, snapshot)
+        elif event_type in MES_EXECUTION_EVENTS:
+            await self._project_mes_execution(tenant_id, principal, snapshot)
         elif event_type in MES_DELETED_EVENTS:
             await self._archive_mes(tenant_id, principal, event_type, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
@@ -550,6 +565,65 @@ class SyncProjector:
         await self._mes_edges(tenant_id, principal, entity_id, "mes_executes", plans)
         await self._mes_edges(tenant_id, principal, entity_id, "mes_books", resources)
 
+    async def _project_mes_lot(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_lot_fields(snapshot)
+        makers: set[int] = set()
+        if mapped["work_order"]:
+            makers.add(
+                await self._mes_entity_id(tenant_id, MES_ORDER, mapped["work_order"], "work order")
+            )
+        parents: set[int] = set()
+        if mapped["split_from"]:
+            parents.add(await self._mes_entity_id(tenant_id, MES_LOT, mapped["split_from"], "lot"))
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        entity_id = int(entity["id"])
+        await self._mes_edges(
+            tenant_id, principal, entity_id, "mes_produces", makers, incoming=True
+        )
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_split_from", parents)
+
+    async def _project_mes_serial(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_serial_fields(snapshot)
+        makers: set[int] = set()
+        if mapped["work_order"]:
+            makers.add(
+                await self._mes_entity_id(tenant_id, MES_ORDER, mapped["work_order"], "work order")
+            )
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        await self._mes_edges(
+            tenant_id, principal, int(entity["id"]), "mes_produces", makers, incoming=True
+        )
+
+    async def _project_mes_execution(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_execution_fields(snapshot)
+        orders: set[int] = set()
+        if mapped["work_order"]:
+            orders.add(
+                await self._mes_entity_id(tenant_id, MES_ORDER, mapped["work_order"], "work order")
+            )
+        used = {
+            await self._mes_entity_id(tenant_id, MES_LOT, key, "lot") for key in mapped["lots"]
+        } | {
+            await self._mes_entity_id(tenant_id, MES_SERIAL, key, "serial")
+            for key in mapped["serials"]
+        }
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        entity_id = int(entity["id"])
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_performs", orders)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_consumes", used)
+
     async def _archive_mes(
         self, tenant_id: int, principal: Principal, event_type: str, snapshot: dict[str, Any]
     ) -> None:
@@ -575,9 +649,7 @@ class SyncProjector:
             raise RuntimeError("graph service is not configured for the sync projector")
         return self._graph
 
-    async def _affect(
-        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
-    ) -> None:
+    async def _affect(self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]) -> None:
         """Link (or unlink) a change order to the item / BOM it affects (an ``affects`` edge)."""
 
         graph = self._require_graph()
