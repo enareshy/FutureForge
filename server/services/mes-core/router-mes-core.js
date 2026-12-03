@@ -220,6 +220,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.post("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.scheduleOperation(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
   router.delete("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.unscheduleOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
+  router.get("/schedule/queue", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.unscheduledQueue(...A(req), { limit: req.query.limit }))));
   router.get("/dispatch", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.dispatchList(...A(req), { from: req.query.from, to: req.query.to, nodeId: req.query.node_id, resourceId: req.query.resource_id }))));
 
   // ── Execution ──────────────────────────────────────────────────────────────

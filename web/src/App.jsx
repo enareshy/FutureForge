@@ -41,6 +41,7 @@ const ShopFloorPage = React.lazy(() => import("./pages/ShopFloorPage.jsx"));
 const ProductionBoardPage = React.lazy(() => import("./pages/ProductionBoardPage.jsx"));
 const TracePage = React.lazy(() => import("./pages/TracePage.jsx"));
 const StockPage = React.lazy(() => import("./pages/StockPage.jsx"));
+const SchedulePage = React.lazy(() => import("./pages/SchedulePage.jsx"));
 const PredictiveIntelligencePage = React.lazy(() => import("./pages/PredictiveIntelligencePage.jsx"));
 const DigitalThreadPage = React.lazy(() => import("./pages/DigitalThreadPage.jsx"));
 const TraceabilityPage = React.lazy(() => import("./pages/TraceabilityPage.jsx"));
@@ -180,6 +181,7 @@ const NAV_SECTIONS = [
     label: "Production",
     items: [
       { to: "/production", label: "Production board", feature: "mes_core" },
+      { to: "/schedule", label: "Schedule", feature: "mes_core" },
       { to: "/shop-floor", label: "Shop floor", feature: "mes_core" },
       { to: "/trace", label: "Trace", feature: "mes_core" },
       { to: "/stock", label: "Stock", feature: "mes_core" },
@@ -615,6 +617,7 @@ export default function App() {
         <Route path="/production" element={<ProductionBoardPage />} />
         <Route path="/trace" element={<TracePage />} />
         <Route path="/stock" element={<StockPage />} />
+        <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />
         <Route path="/digital-thread" element={<DigitalThreadPage />} />
         <Route path="/traceability" element={<TraceabilityPage />} />

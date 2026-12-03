@@ -238,8 +238,52 @@ export async function dispatchList(db, tenantId, { from, to, nodeId, resourceId 
       priority: Number(r.priority),
       due_date: r.due_date || null,
       status: r.status,
-      resources: bookings.filter((b) => Number(b.work_order_operation_id) === Number(r.id)).map((b) => ({ code: b.resource_code, type: b.resource_type })),
+      resources: bookings.filter((b) => Number(b.work_order_operation_id) === Number(r.id)).map((b) => ({ id: Number(b.resource_id), code: b.resource_code, type: b.resource_type })),
     })),
     total: rows.length,
   };
+}
+
+// ── The queue of operations still to schedule ─────────────────────────────────
+
+/**
+ * Pending operations of released work orders that have no start yet, most urgent first (priority, due date, number, sequence), each with what its
+ * plan asks for: the named resources (booked by default) and the others by type and skill. Only work orders the caller may read appear.
+ */
+export async function unscheduledQueue(db, tenantId, { limit = 200 } = {}) {
+  const clauses = ["o.tenant_id = ?", "w.status = 'RELEASED'", "o.status = 'PENDING'", "o.planned_start IS NULL"];
+  const params = [Number(tenantId)];
+  const access = await listFilter(db, { tenantId, resource: MES_CORE_RESOURCES.workOrders, objectType: OBJECT_TYPES.workOrder, orgColumn: "w.organization_id", idColumn: "w.id" });
+  if (access) {
+    clauses.push(access.sql);
+    params.push(...access.params);
+  }
+  const rows = await queryAllAsync(
+    db,
+    `SELECT o.*, w.number AS wo_number, w.name AS wo_name, w.priority, w.quantity, w.uom, w.due_date, n.code AS node_code
+     FROM mes_work_order_operations o JOIN mes_work_orders w ON w.id = o.work_order_id LEFT JOIN mes_factory_nodes n ON n.id = o.node_id
+     WHERE ${clauses.join(" AND ")} ORDER BY w.priority, (w.due_date = ''), w.due_date, w.number, o.sequence LIMIT ?`,
+    [...params, Math.min(Math.max(Number(limit) || 200, 1), 500)]
+  );
+  const items = [];
+  for (const r of rows) {
+    const needs = await queryAllAsync(db, "SELECT n.*, res.code AS resource_code FROM mes_operation_resources n LEFT JOIN mes_resources res ON res.id = n.resource_id WHERE n.operation_id = ? ORDER BY n.id", [r.plan_operation_id]);
+    items.push({
+      work_order: r.wo_number,
+      work_order_name: r.wo_name,
+      operation_id: Number(r.id),
+      operation: r.code,
+      operation_name: r.name,
+      sequence: Number(r.sequence),
+      work_centre: r.node_code,
+      planned_minutes: Number(r.planned_minutes),
+      quantity: Number(r.quantity),
+      uom: r.uom,
+      priority: Number(r.priority),
+      due_date: r.due_date || null,
+      default_resource_ids: needs.filter((n) => n.resource_id != null).map((n) => Number(n.resource_id)),
+      needs: needs.map((n) => ({ resource_type: n.resource_type, resource_id: n.resource_id == null ? null : Number(n.resource_id), resource_code: n.resource_code ?? null, skill: n.skill || null, quantity: Number(n.quantity) })),
+    });
+  }
+  return { items, total: items.length };
 }
