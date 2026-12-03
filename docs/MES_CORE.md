@@ -186,7 +186,22 @@ by `day`, `machine`, `operation` or `work_order` (`group_by`; filters `work_orde
 The answer also has `downtime`, the minutes and count per pause reason (a Pareto), `scrap`, the rejected quantity per reject reason (case-insensitive), and `totals`. Everything comes from what operators recorded (or the terminal stamped),
 not from machine events, so a plant that is not automated gets the same figures. A machine's line counts an execution once for each machine it used. Only executions the caller
 may read are counted (department rules); an answer stops at 20,000 executions and says `truncated`. Operators are not a grouping: this is about the process, not the person.
-Trends are the `day` grouping. The **Analytics** page (Production menu, `web/src/pages/AnalyticsPage.jsx`) shows it: period and filters, totals (OEE with a word for its band, yield, availability, performance, downtime), the biggest loss, a table per group, downtime and scrap by reason, and OEE by day as bars with the figure beside each. Not built yet: targets, and MES-aware answers in the AI assistant.
+Trends are the `day` grouping. The **Analytics** page (Production menu, `web/src/pages/AnalyticsPage.jsx`) shows it: period and filters, totals (OEE with a word for its band, yield, availability, performance, downtime), the biggest loss, a table per group, downtime and scrap by reason, and OEE by day as bars with the figure beside each. Not built yet: targets.
+
+### AI assistant tools
+
+The Copilot can answer shop-floor questions through three read-only tools (`ai-platform/apps/ai-api/.../enterprise_tools.py`). Like the other enterprise tools they call the MES
+endpoints **with the asking user's own session**, so permissions and department rules are applied by the enterprise, and a user without the permission is refused before any call:
+
+| Tool | Calls | Needs | Answers |
+|---|---|---|---|
+| `mes.analytics` | `GET /analytics/production` | `iam.mes-core.execution:read` | OEE, yield, downtime and scrap by reason for a period (`days`, up to 366), grouped by day, machine, operation or work order |
+| `mes.production_status` | `GET /wip` | `iam.mes-core.work-orders:read` | work orders on the floor: status, progress, current operation, due date, overdue |
+| `mes.trace` | `GET /trace/lots/:ref`, `/trace/serials/:ref` | `iam.mes-core.identities:read` | both directions for a lot or serial: what went into it, which work orders used it and what they made (recall scope) |
+
+The tool is chosen by keywords in the question (OEE, scrap, downtime, work order, overdue, recall, lot number ...). The answer reaches the model as a bounded summary (at most the
+configured number of rows, free text cut) and **never names operators**: what was done, not who did it. Tools for the agent platform's registry and tools that act (not only read)
+are not part of this step.
 
 ### AI sync
 
@@ -649,7 +664,7 @@ change is audited (`mes.factory_node.*`, `mes.resource.*`, `mes.process_plan.*`,
 - Lots, serials and executions are in the digital thread and search; consumptions (as edges of the execution), stock, requests and quality books are not in the thread or search, and lots, serials and executions are in the AI sync too; the TimescaleDB and Kafka adapters are not run in CI (no such servers in the workflow yet) and nothing polls the Kafka queue by itself; machine events are not yet in the AI sync;
   The genealogy link is the work order, not the unit. Material requests do
   not use the platform workflow engine and a user may approve their own request.
-- Web pages: the operator's shop-floor terminal (with offline capture), the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. the analytics page. MES-aware AI answers are still to build.
+- Web pages: the operator's shop-floor terminal (with offline capture), the production board (WIP, dispatch, work order detail), trace, stock and the planner's schedule. the analytics page, and the Copilot's MES tools.
 - The AI sync does not cover calendars, hand-made bookings or the drift check (the counts compared between the enterprise and the AI
   platform do not include MES yet), and operation instructions stay in the enterprise.
 - No classification link and no numbering scheme for resource codes (codes are entered).

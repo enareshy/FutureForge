@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -79,6 +81,16 @@ TOOL_PRED_RISK_LOOKUP = "predictive.risk_lookup"
 TOOL_PRED_EXPLAIN = "predictive.explain"
 TOOL_PRED_RECOMMENDATIONS = "predictive.recommendations"
 TOOL_PRED_RECOMMENDATION_FEEDBACK = "predictive.recommendation_feedback"
+
+# MES tools (docs/MES_CORE.md): answers from the shop floor. Like the other HTTP tools they call the
+# enterprise MES endpoints with the caller's own session token, so department rules and permissions
+# are applied by the enterprise; the answer is reduced to a bounded summary here. No operator names
+# reach the model: what was done, not who did it.
+TOOL_MES_ANALYTICS = "mes.analytics"
+TOOL_MES_PRODUCTION = "mes.production_status"
+TOOL_MES_TRACE = "mes.trace"
+_MES_TOOLS: frozenset[str] = frozenset({TOOL_MES_ANALYTICS, TOOL_MES_PRODUCTION, TOOL_MES_TRACE})
+_MES_GROUPS = ("day", "machine", "operation", "work_order")
 
 _LOCAL_PREDICTIVE_TOOLS: frozenset[str] = frozenset(
     {
@@ -366,6 +378,14 @@ class EnterpriseToolClient:
 
         rows, total = _as_rows(payload)
         limit = self._settings.ai_copilot_tool_result_limit
+        if spec.name in _MES_TOOLS:
+            return ToolOutcome(
+                name=name,
+                status="succeeded",
+                read_only=spec.read_only,
+                summary=_mes_summary(spec.name, payload, limit),
+                duration_ms=int((time.perf_counter() - started) * 1000),
+            )
         summary = {
             "tool": name,
             "total": total,
@@ -745,9 +765,7 @@ class EnterpriseToolClient:
                 ],
             }
         if name == TOOL_MFG_PROCESS_VALIDATE:
-            result = await self._manufacturing.validate(
-                principal, _int_arg("process_id")
-            )
+            result = await self._manufacturing.validate(principal, _int_arg("process_id"))
             return {
                 "tool": name,
                 "status": result["status"],
@@ -825,9 +843,7 @@ class EnterpriseToolClient:
                 "rows": result["rows"][:limit],
             }
         if name == TOOL_QUALITY_IMPACT:
-            result = await self._quality.impact(
-                principal, _int_arg("entity_id"), max_depth=3
-            )
+            result = await self._quality.impact(principal, _int_arg("entity_id"), max_depth=3)
             return {
                 "tool": name,
                 "inferred": result.get("inferred"),
@@ -862,9 +878,7 @@ class EnterpriseToolClient:
                 duration_ms=int((time.perf_counter() - started) * 1000),
             )
         except Exception as exc:  # noqa: BLE001 - never leak internals to model
-            logger.warning(
-                "copilot.predictive_tool.failed", tool=spec.name, error=str(exc)
-            )
+            logger.warning("copilot.predictive_tool.failed", tool=spec.name, error=str(exc))
             return ToolOutcome(
                 name=spec.name,
                 status="failed",
@@ -935,9 +949,7 @@ class EnterpriseToolClient:
                 ],
             }
         if name == TOOL_PRED_EXPLAIN:
-            result = await self._predictive.explain_prediction(
-                principal, _int_arg("prediction_id")
-            )
+            result = await self._predictive.explain_prediction(principal, _int_arg("prediction_id"))
             prediction = result["prediction"]
             return {
                 "tool": name,
@@ -1044,6 +1056,9 @@ def _prepare(
                 body["objectTypes"] = allowed
         return spec.path, {}, body
 
+    if spec.name in _MES_TOOLS:
+        return _prepare_mes(spec, args)
+
     query = _require_text(args, "query", required=False)
     params: dict[str, Any] = {"page": 1, "pageSize": 10}
     if query:
@@ -1052,6 +1067,146 @@ def _prepare(
     if spec.name == TOOL_PRODUCT_LOOKUP and item_type in ("PART", "PRODUCT"):
         params["itemType"] = item_type
     return spec.path, params, None
+
+
+def _prepare_mes(
+    spec: EnterpriseToolSpec, args: dict[str, Any]
+) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
+    params: dict[str, Any] = {}
+    if spec.name == TOOL_MES_ANALYTICS:
+        try:
+            days = int(args.get("days") or 30)
+        except (TypeError, ValueError):
+            days = 30
+        days = max(1, min(days, 366))
+        now = datetime.now(UTC)
+        params["from"] = (now - timedelta(days=days)).isoformat().replace("+00:00", "Z")
+        params["to"] = now.isoformat().replace("+00:00", "Z")
+        group = str(args.get("group_by") or "day").strip().lower()
+        params["group_by"] = group if group in _MES_GROUPS else "day"
+        for key in ("work_order", "operation", "machine"):
+            value = str(args.get(key) or "").strip()[:100]
+            if value:
+                params[key] = value
+        return spec.path, params, None
+    if spec.name == TOOL_MES_PRODUCTION:
+        query = _require_text(args, "query", required=False)
+        if query:
+            params["q"] = query
+        if args.get("overdue") is True:
+            params["overdue"] = "true"
+        status = str(args.get("status") or "").strip().upper()
+        if status in ("DRAFT", "RELEASED", "IN_PROGRESS", "COMPLETED", "CANCELLED"):
+            params["status"] = status
+        params["pageSize"] = 10
+        return spec.path, params, None
+    # Trace: a lot or serial by number (with its item) or by id.
+    kind = "serials" if str(args.get("kind") or "").strip().lower().startswith("serial") else "lots"
+    ref = _require_text(args, "ref", required=True)
+    item = str(args.get("item") or "").strip()[:100]
+    if item:
+        params["item"] = item
+    return f"{spec.path}/{kind}/{quote(ref, safe='')}", params, None
+
+
+def _num(value: Any) -> Any:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _mes_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
+    """Bounded, name-free reduction of an MES answer."""
+
+    data = payload if isinstance(payload, dict) else {}
+    if name == TOOL_MES_ANALYTICS:
+        keep = (
+            "executions", "accepted", "rejected", "yield", "run_minutes", "pause_minutes",
+            "downtime_minutes", "availability", "performance", "quality", "oee",
+        )  # fmt: skip
+
+        def line(row: dict[str, Any]) -> dict[str, Any]:
+            return {k: row.get(k) for k in keep if k in row}
+
+        groups = [g for g in data.get("groups") or [] if isinstance(g, dict)]
+        return {
+            "tool": name,
+            "from": _trim(data.get("from"), 40),
+            "to": _trim(data.get("to"), 40),
+            "group_by": _trim(data.get("group_by"), 20),
+            "truncated": bool(data.get("truncated")),
+            "totals": line(data.get("totals") or {}),
+            "total": len(groups),
+            "returned": min(len(groups), limit),
+            "rows": [{"key": _trim(g.get("key"), 100), **line(g)} for g in groups[:limit]],
+            "downtime": [
+                {
+                    "kind": _trim(d.get("kind"), 40),
+                    "minutes": _num(d.get("minutes")),
+                    "count": _num(d.get("count")),
+                }
+                for d in (data.get("downtime") or [])[:limit]
+                if isinstance(d, dict)
+            ],
+            "scrap": [
+                {
+                    "reason": _trim(d.get("reason"), 100),
+                    "quantity": _num(d.get("quantity")),
+                    "count": _num(d.get("count")),
+                }
+                for d in (data.get("scrap") or [])[:limit]
+                if isinstance(d, dict)
+            ],
+        }  # fmt: skip
+    if name == TOOL_MES_PRODUCTION:
+        items = [i for i in data.get("items") or [] if isinstance(i, dict)]
+        return {
+            "tool": name,
+            "total": _num(data.get("total")) or len(items),
+            "summary": {k: _num(v) for k, v in (data.get("summary") or {}).items()},
+            "returned": min(len(items), limit),
+            "rows": [
+                {
+                    "id": _trim(i.get("number"), 40),
+                    "title": _trim(i.get("name"), 200),
+                    "status": _trim(i.get("status"), 20),
+                    "due_date": _trim(i.get("due_date"), 20) or None,
+                    "overdue": bool(i.get("overdue")),
+                    "progress_percent": _num(i.get("progress_percent")),
+                    "current_operation": _trim(i.get("current_operation"), 40) or None,
+                    "working_now": _num(i.get("working_now")),
+                }
+                for i in items[:limit]
+            ],
+        }
+
+    # Trace: what went into it and where it went, as numbers and counts.
+    def numbers(nodes: Any) -> list[str]:
+        out: list[str] = []
+        for n in nodes or []:
+            if isinstance(n, dict):
+                out.append(_trim(n.get("lot_number") or n.get("serial_number"), 100))
+        return out
+
+    made_by = data.get("backward") if isinstance(data.get("backward"), dict) else {}
+    used_in = [u for u in data.get("forward") or [] if isinstance(u, dict)]
+    return {
+        "tool": name,
+        "type": _trim(data.get("type"), 10),
+        "item": _trim(data.get("item_number"), 100),
+        "number": _trim(data.get("lot_number") or data.get("serial_number"), 100),
+        "status": _trim(data.get("status"), 20),
+        "made_by_work_order": _trim(made_by.get("work_order"), 40) or None,
+        "consumed": numbers(made_by.get("consumed"))[: limit * 4],
+        "split_from": _trim((data.get("split_from") or {}).get("lot_number"), 100) or None,
+        "used_in": [
+            {
+                "work_order": _trim(u.get("work_order"), 40),
+                "quantity": _num(u.get("quantity")),
+                "produced": numbers(u.get("produced"))[: limit * 4],
+            }
+            for u in used_in[: limit * 2]
+        ],
+        "used_in_total": len(used_in),
+    }
 
 
 def _build_specs() -> list[EnterpriseToolSpec]:
@@ -1124,6 +1279,95 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             input_schema={
                 "type": "object",
                 "properties": {"query": {"type": "string"}},
+            },
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_MES_ANALYTICS,
+            description=(
+                "Shop-floor performance from recorded executions: yield, downtime by reason, "
+                "scrap by reason and OEE, grouped by day, machine, operation or work order."
+            ),
+            capability="iam.mes-core.execution:read",
+            method="GET",
+            path="/api/v1/mes-core/analytics/production",
+            intent_keywords=(
+                "oee",
+                "yield",
+                "downtime",
+                "scrap",
+                "utilization",
+                "utilisation",
+                "availability",
+                "shop floor performance",
+                "production performance",
+                "rejects",
+            ),  # fmt: skip
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "days": {"type": "integer", "minimum": 1, "maximum": 366},
+                    "group_by": {"type": "string", "enum": list(_MES_GROUPS)},
+                    "work_order": {"type": "string"},
+                    "operation": {"type": "string"},
+                    "machine": {"type": "string"},
+                },
+            },
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_MES_PRODUCTION,
+            description=(
+                "Work orders on the shop floor: status, progress, current operation, "
+                "due date and whether they are overdue."
+            ),
+            capability="iam.mes-core.work-orders:read",
+            method="GET",
+            path="/api/v1/mes-core/wip",
+            intent_keywords=(
+                "work order",
+                "wip",
+                "work in progress",
+                "on the floor",
+                "production status",
+                "overdue order",
+                "late order",
+                "shop floor",
+            ),  # fmt: skip
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "overdue": {"type": "boolean"},
+                    "status": {"type": "string"},
+                },
+            },
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_MES_TRACE,
+            description=(
+                "Trace a lot or serial number both ways: what went into it and which work "
+                "orders used it and what they made (genealogy, recall scope)."
+            ),
+            capability="iam.mes-core.identities:read",
+            method="GET",
+            path="/api/v1/mes-core/trace",
+            intent_keywords=(
+                "genealogy",
+                "recall",
+                "lot number",
+                "serial number",
+                "traceability of lot",
+                "which lot",
+                "was used in",
+                "went into",
+            ),  # fmt: skip
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["lot", "serial"]},
+                    "ref": {"type": "string", "minLength": 1},
+                    "item": {"type": "string"},
+                },
+                "required": ["ref"],
             },
         ),
         EnterpriseToolSpec(
@@ -1460,9 +1704,7 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             ),
             input_schema={
                 "type": "object",
-                "properties": {
-                    "window_days": {"type": "integer", "minimum": 1, "maximum": 3650}
-                },
+                "properties": {"window_days": {"type": "integer", "minimum": 1, "maximum": 3650}},
             },
         ),
         EnterpriseToolSpec(
@@ -1507,8 +1749,13 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             method="LOCAL",
             path=None,
             intent_keywords=(
-                "risk", "predict", "forecast", "elevated risk", "at risk",
-                "quality risk", "supplier risk",
+                "risk",
+                "predict",
+                "forecast",
+                "elevated risk",
+                "at risk",
+                "quality risk",
+                "supplier risk",
             ),
             input_schema={
                 "type": "object",
@@ -1530,7 +1777,10 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             method="LOCAL",
             path=None,
             intent_keywords=(
-                "why", "explain prediction", "what evidence", "how was",
+                "why",
+                "explain prediction",
+                "what evidence",
+                "how was",
                 "why classified",
             ),
             input_schema={
@@ -1549,8 +1799,11 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             method="LOCAL",
             path=None,
             intent_keywords=(
-                "recommendation", "recommended action", "overdue",
-                "what should we do", "next action",
+                "recommendation",
+                "recommended action",
+                "overdue",
+                "what should we do",
+                "next action",
             ),
             input_schema={
                 "type": "object",
@@ -1569,7 +1822,8 @@ def _build_specs() -> list[EnterpriseToolSpec]:
             method="LOCAL",
             path=None,
             intent_keywords=(
-                "recommendation feedback", "reviewer decision",
+                "recommendation feedback",
+                "reviewer decision",
                 "was recommendation accepted",
             ),
             input_schema={
