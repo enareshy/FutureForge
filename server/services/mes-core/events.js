@@ -25,6 +25,11 @@ async function touchIndex(db, { eventType, objectType, objectId, tenantId }) {
   await emitObjectIndexChangeAsync(db, { tenantId, objectType, objectId, operation: /Deleted$/.test(eventType) ? "delete" : "upsert", reason: eventType });
 }
 
+/** Queue an index update for a record whose change is not an event of its own (a serial finished with its work order, a lot drawn down). */
+export async function touchMesIndex(db, { objectType, objectId, tenantId, reason }) {
+  await touchIndex(db, { eventType: reason, objectType, objectId, tenantId });
+}
+
 export async function publishMesEvent(db, { eventType, objectType, objectId, tenantId, organizationId = null, payload = {} }, actor = null) {
   await touchIndex(db, { eventType, objectType, objectId, tenantId });
   try {
