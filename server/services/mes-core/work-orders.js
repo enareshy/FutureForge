@@ -36,6 +36,10 @@ export function publicWorkOrder(row, extras = {}) {
     uom: row.uom,
     priority: Number(row.priority),
     due_date: row.due_date || null,
+    customer: row.customer || null,
+    project_manager_id: row.project_manager_id == null ? null : Number(row.project_manager_id),
+    start_date: row.start_date || null,
+    end_date: row.end_date || null,
     status: row.status,
     cancel_reason: row.cancel_reason || null,
     released_at: row.released_at || null,
@@ -142,6 +146,45 @@ async function assertOrganizationInTenant(db, tenantId, organizationId) {
   if (!org) throw bad("organization_id is not an organization of this customer");
 }
 
+/** Customer, project manager and the planned start and end: the end may not precede the start; the manager is an active user of this customer. */
+async function headerOf(db, tenant, body, current = {}) {
+  const pick = (key, fallback) => (body[key] !== undefined ? body[key] : fallback);
+  const customer = v.text(pick("customer", current.customer ?? ""), { max: 200, label: "customer", fail: bad });
+  const start = v.dateText(pick("start_date", current.start_date ?? null), { label: "start_date", fail: bad });
+  const end = v.dateText(pick("end_date", current.end_date ?? null), { label: "end_date", fail: bad });
+  if (start && end && end < start) throw bad("end_date must not precede start_date", { start_date: start, end_date: end });
+  let manager = current.project_manager_id == null ? null : Number(current.project_manager_id);
+  if (body.project_manager_id !== undefined) {
+    if (body.project_manager_id === null || body.project_manager_id === "") manager = null;
+    else {
+      const user = await queryOneAsync(db, "SELECT id FROM users WHERE id = ? AND (tenant_id = ? OR organization_id = ?) AND status = 'active'", [Number(body.project_manager_id), tenant, tenant]);
+      if (!user) throw bad("project_manager_id is not an active user of this customer");
+      manager = Number(user.id);
+    }
+  }
+  return { customer, start_date: start, end_date: end, project_manager_id: manager };
+}
+
+/**
+ * The phase a work order is in, for the dashboard and the header (FR-007: "Planning / Production / Quality / Complete"). It follows the order's own state:
+ * PLANNING until work starts, PRODUCTION while it runs, QUALITY while a non-conformance raised on it is still open (even when the work is done), COMPLETE when it is done
+ * with nothing open.
+ */
+export async function phaseOf(db, row) {
+  if (row.status === "CANCELLED") return "CANCELLED";
+  if (row.status === "IN_PROGRESS" || row.status === "COMPLETED") {
+    const open = await queryOneAsync(
+      db,
+      `SELECT 1 AS x FROM mes_execution_ncs n JOIN quality_issues q ON q.tenant_id = n.tenant_id AND q.code = n.issue_code
+       WHERE n.work_order_id = ? AND q.status IN ('OPEN', 'INVESTIGATING', 'CONTAINED') LIMIT 1`,
+      [row.id]
+    );
+    if (open) return "QUALITY"; // work is done or running, but a non-conformance on it is still open
+    return row.status === "COMPLETED" ? "COMPLETE" : "PRODUCTION";
+  }
+  return "PLANNING";
+}
+
 export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   if (body.plan === undefined || body.plan === null || body.plan === "") throw bad("plan is required (id, code, or CODE@revision)");
@@ -154,6 +197,7 @@ export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip 
   const name = v.text(body.name ?? plan.name, { max: 200, label: "name", fail: bad });
   const description = v.text(body.description, { max: 2000, label: "description", fail: bad });
   const reference = v.text(body.reference, { max: 200, label: "reference", fail: bad });
+  const header = await headerOf(db, tenant, body);
   const owner = body.organization_id != null && body.organization_id !== "" ? Number(body.organization_id) : plan.organization_id != null ? Number(plan.organization_id) : defaultOwnerOrg(null);
   await assertOrganizationInTenant(db, tenant, owner);
   await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: owner });
@@ -175,9 +219,9 @@ export async function createWorkOrder(db, tenantId, body = {}, actor = null, ip 
         const number = givenNumber || `WO-${String(seq).padStart(6, "0")}`;
         const created = await runAsync(
           db,
-          `INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, name, description, reference, plan_id, mbom_revision_id, item_id, quantity, uom, priority, due_date, status, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
-          [tenant, owner, seq, number, name, description, reference, plan.id, plan.mbom_revision_id, plan.item_id, quantity, uom, priority, dueDate, actor?.id ?? null, ts, ts]
+          `INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, name, description, reference, customer, project_manager_id, start_date, end_date, plan_id, mbom_revision_id, item_id, quantity, uom, priority, due_date, status, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+          [tenant, owner, seq, number, name, description, reference, header.customer, header.project_manager_id, header.start_date, header.end_date, plan.id, plan.mbom_revision_id, plan.item_id, quantity, uom, priority, dueDate, actor?.id ?? null, ts, ts]
         );
         const woId = Number(created.lastInsertId);
         for (const op of planOps) {
@@ -206,7 +250,10 @@ export async function getWorkOrder(db, tenantId, ref) {
   const row = await requireWorkOrder(db, tenantId, ref);
   const plan = await queryOneAsync(db, "SELECT id, code, revision, status, name FROM mes_process_plans WHERE id = ?", [row.plan_id]);
   const ops = await queryAllAsync(db, "SELECT * FROM mes_work_order_operations WHERE work_order_id = ? ORDER BY sequence", [row.id]);
+  const manager = row.project_manager_id == null ? null : await queryOneAsync(db, "SELECT id, display_name FROM users WHERE id = ?", [row.project_manager_id]);
   return publicWorkOrder(row, {
+    phase: await phaseOf(db, row),
+    project_manager: manager ? { user_id: Number(manager.id), name: manager.display_name } : null,
     plan: { id: Number(plan.id), code: plan.code, revision: Number(plan.revision), status: plan.status, name: plan.name },
     operations: ops.map(publicWorkOrderOperation),
     totals: { operations: ops.length, planned_minutes: ops.reduce((sum, o) => sum + Number(o.planned_minutes), 0) },
@@ -232,14 +279,15 @@ export async function updateWorkOrder(db, tenantId, ref, body = {}, actor = null
     uom: v.text(body.uom ?? row.uom, { max: 20, label: "uom", required: true, fail: bad }).toUpperCase(),
     priority: body.priority !== undefined ? priorityOf(body.priority) : Number(row.priority),
     due_date: body.due_date !== undefined ? v.dateText(body.due_date, { label: "due_date", fail: bad }) : row.due_date,
+    ...(await headerOf(db, tenant, body, row)),
   };
   const before = publicWorkOrder(row);
   const ts = nowIso();
   await transactionAsync(db, async () => {
     await runAsync(
       db,
-      "UPDATE mes_work_orders SET name = ?, description = ?, reference = ?, uom = ?, quantity = ?, priority = ?, due_date = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
-      [next.name, next.description, next.reference, next.uom, quantity, next.priority, next.due_date, ts, row.id, tenant]
+      "UPDATE mes_work_orders SET name = ?, description = ?, reference = ?, customer = ?, project_manager_id = ?, start_date = ?, end_date = ?, uom = ?, quantity = ?, priority = ?, due_date = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+      [next.name, next.description, next.reference, next.customer, next.project_manager_id, next.start_date, next.end_date, next.uom, quantity, next.priority, next.due_date, ts, row.id, tenant]
     );
     if (quantity !== Number(row.quantity)) {
       await runAsync(

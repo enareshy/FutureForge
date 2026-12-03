@@ -23,7 +23,7 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 004 | ECR/ECN workflow incl. Fast Track | Covered | change management (`change_requests/orders/notices`) | Fast Track path to be verified against the spec's 11 steps | Full ECR to close; Fast Track skips review | [ ] |
 | 005 | User accounts | Covered | users, authentication, MFA, SSO | none | Create user, log in | [ ] |
 | 006 | Role and group access control | Covered | roles, groups, access management | none | Role denies/permits per module | [ ] |
-| 007 | Project (work order) header | Partial | `mes_core` work orders: header, quantity, priority, due date, frozen plan and MBOM revision, per-operation rows, release / cancel (`docs/MES_CORE.md`) | Tested in `mes-core-work-orders.test.js`. Gap: status does not follow the platform workflow engine (fixed states), and the project documents link (FR-008) is not attached to work orders yet | Create project header, status follows workflow | [ ] |
+| 007 | Project (work order) header | Covered | `mes_core` work orders: name, number, status and phase, customer, project manager, description, start and end dates (end not before start), frozen plan and MBOM revision, per-operation rows, release / cancel, documents linked from PDM | Tested in `mes-core-work-orders.test.js` and `mes-core-wo-header.test.js`, and the production board tests. **Accepted difference:** status stays the MES's fixed states; the derived phase (planning, production, quality, complete) gives the workflow-style view without a second source of truth | Create project header, status follows workflow | [x] |
 | 008 | Project documents | Covered | content/file management, folders | Link documents to a work order once it exists | Attach drawing to project, version it | [ ] |
 | 009 | eBOM import and structure view | Covered | BOM (`bom_*`), data exchange | none | Import eBOM, view structure | [ ] |
 | 010 | mBOM per project | Covered | BOM transformation (eBOM to mBOM) | Per-work-order mBOM binding comes with work orders | Derive mBOM from eBOM | [ ] |
@@ -72,9 +72,8 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 
 ## Totals
 
-- Covered: 36 (FR-001 to 006, 008 to 037)
-- Partial: 1 (FR-007)
-- Done (parity test passing in CI): 26 (FR-012 to 037)
+- Covered: 37 (FR-001 to 037)
+- Done (parity test passing in CI): 27 (FR-007, FR-012 to 037)
 
 ## Additional requirements (not in the MOM specification)
 

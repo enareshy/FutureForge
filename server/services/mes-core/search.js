@@ -128,7 +128,7 @@ const TYPES = {
       title: row.name || row.number,
       subtitle: row.number,
       summary: row.description || "",
-      searchableText: text([row.number, row.name, row.description, row.reference, row.status, row.plan_code, `priority ${row.priority}`]),
+      searchableText: text([row.number, row.name, row.description, row.reference, row.customer, row.status, row.plan_code, `priority ${row.priority}`]),
       status: row.status,
       ownerId: row.created_by ?? null,
       tags: [row.status, `P${row.priority}`],

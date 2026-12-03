@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn() },
+  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -97,6 +97,55 @@ describe("ProductionBoardPage: a work order in full", () => {
     const built = within(detail).getByRole("region", { name: "As built against the MBOM" });
     await waitFor(() => expect(within(built).queryByText(/Loading/i)).not.toBeInTheDocument());
     expect(await within(detail).findByText(/SHAFT-0001/)).toBeInTheDocument(); // the other parts still show
+  });
+});
+
+describe("ProductionBoardPage: header and documents", () => {
+  const openDetail = async () => {
+    const user = userEvent.setup();
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("button", { name: "Open WO-000001" }));
+    return { user, detail: await screen.findByRole("complementary", { name: "Work order WO-000001" }) };
+  };
+
+  it("shows the phase and the project manager, and saves only what changed; the end may not precede the start", async () => {
+    board([order()]);
+    mes.workOrder.mockResolvedValue({ number: "WO-000001", name: "Pump batch", quantity: 10, uom: "EA", status: "IN_PROGRESS", phase: "QUALITY", customer: "Acme", project_manager: { name: "Priya" }, start_date: "2027-05-01", end_date: "2027-05-20", operations: [], plan: { code: "PP", revision: 1 } });
+    mes.updateWorkOrder.mockResolvedValue({});
+    const { user, detail } = await openDetail();
+    const header = await within(detail).findByRole("region", { name: "Header" });
+    expect(within(header).getByText("Quality")).toBeInTheDocument();
+    expect(within(header).getByText("Project manager Priya")).toBeInTheDocument();
+    await user.click(within(header).getByRole("button", { name: "Save header" }));
+    expect(await within(header).findByText("Nothing has changed.")).toBeInTheDocument();
+    const end = within(header).getByLabelText("End date");
+    await user.clear(end);
+    await user.type(end, "2027-04-01");
+    await user.click(within(header).getByRole("button", { name: "Save header" }));
+    expect(await within(header).findByText("The end date must not precede the start date.")).toBeInTheDocument();
+    await user.clear(end);
+    await user.type(end, "2027-06-01");
+    await user.click(within(header).getByRole("button", { name: "Save header" }));
+    await waitFor(() => expect(mes.updateWorkOrder).toHaveBeenCalledWith("WO-000001", { end_date: "2027-06-01" }));
+  });
+
+  it("lists the attached documents, attaches one after checking, and removes one", async () => {
+    board([order()]);
+    mes.workOrderDocuments.mockResolvedValue({ items: [{ id: 3, item_number: "DWG-100", name: "Assembly drawing", kind: "DRAWING", note: "Rev C", missing: false }, { id: 4, item_number: "SPEC-1", name: "Spec", kind: "SPECIFICATION", missing: true }] });
+    mes.addWorkOrderDocument.mockResolvedValue({});
+    mes.removeWorkOrderDocument.mockResolvedValue({});
+    const { user, detail } = await openDetail();
+    const list = await within(detail).findByRole("list", { name: "Attached documents" });
+    expect(within(list).getByText(/Rev C/)).toBeInTheDocument();
+    expect(within(list).getByText("(no longer a document)")).toBeInTheDocument();
+    const docs = within(detail).getByRole("region", { name: "Documents" });
+    await user.click(within(docs).getByRole("button", { name: "Attach" }));
+    expect(await within(docs).findByText("Give the item number of the document.")).toBeInTheDocument();
+    await user.type(within(docs).getByLabelText("Document item number"), "DWG-200");
+    await user.click(within(docs).getByRole("button", { name: "Attach" }));
+    await waitFor(() => expect(mes.addWorkOrderDocument).toHaveBeenCalledWith("WO-000001", { document: "DWG-200", kind: "DRAWING" }));
+    await user.click(within(list).getByRole("button", { name: "Remove DWG-100" }));
+    await waitFor(() => expect(mes.removeWorkOrderDocument).toHaveBeenCalledWith("WO-000001", 3));
   });
 });
 
