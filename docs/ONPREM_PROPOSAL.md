@@ -77,9 +77,17 @@ product uses), the enterprise API, the job worker and the console, with an optio
 `sh deploy/compose/new-secrets.sh`; the folder is gitignored), `docker compose -f deploy/compose/docker-compose.yml build`, then `up -d`, then open `http://localhost:8088` (`FF_WEB_PORT` changes the port).
 The database is not published to the host; secrets are files mounted into the containers, never environment variables. The first start creates the schema and seeds it, which takes several minutes.
 
+**Backup and restore drill for the Compose install** (`scripts/onprem/backup.ps1`, checked here on the running stack): `-Backup` writes a folder with the database dump (`pg_dump`, custom format, taken inside the
+database container), the stored files and a `manifest.json` (SHA-256 of every file, row count of every table); `-Verify <folder>` re-checks a folder against its manifest (a changed or missing file is reported, exit 1);
+`-Drill` takes a backup, restores the dump into a scratch database in the same server, compares the row count of every table with the live one, drops the scratch database and writes `drill-evidence.json`
+(who, when, how long, tables and rows restored, the dump's hash, any differences; exit 0 only when it passed). The first run restored 572 tables and about 22,000 rows in under a minute. This is the evidence a customer's
+audit asks for ("we restore our backups, and here is the record"); run it on a schedule (Windows Task Scheduler) and keep the evidence files with the backups. The secrets (`deploy\compose\secrets`) are not in the
+backup and must be kept elsewhere. Limits: the dump is taken while the install runs, so tables that change constantly (sessions, jobs) can differ by a few rows on a busy system, and the evidence names them;
+a database that holds TimescaleDB hypertables (machine telemetry through the Timescale adapter) needs `timescaledb_pre_restore()` and `timescaledb_post_restore()` around the restore, which the drill does not
+do yet; a continuous (WAL) archive and an off-site copy are not part of this script.
+
 Checked here on a clean start (no volumes): all four services reach healthy, the console is served, the API answers through the console's proxy, and the seeded administrator can sign in.
-Not in this stack: the AI platform (its own stack under `ai-platform/`), so AI features answer "unavailable"; backups (the nightly job and restore drill are described for the cluster profile);
-TLS in front of the console (put the customer's reverse proxy or certificate in front; the compose file serves plain HTTP on the host port).
+Not in this stack: the AI platform (its own stack under `ai-platform/`), so AI features answer "unavailable"; TLS in front of the console (put the customer's reverse proxy or certificate in front; the compose file serves plain HTTP on the host port).
 
 **The signed offline bundle** (`scripts/onprem/build-bundle.ps1`, `install.ps1`) is verified here too: tampered, missing and unlisted files, an unsigned bundle, an altered manifest and a signature from the wrong
 certificate are all refused, and a correctly signed bundle verifies when the vendor certificate is pinned (`-VendorCertThumbprint`). Its Hyper-V installation step and the VM image are not run.
