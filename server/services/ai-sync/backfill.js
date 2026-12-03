@@ -12,7 +12,7 @@ import { resolveAffectedTarget, resolveBomRef } from "./resolve.js";
 import {
   affectedItemSnapshot, changeOrderSnapshot, changeRequestSnapshot, correctiveActionSnapshot, inspectionSnapshot, qualityIssueSnapshot,
 } from "./snapshots-change.js";
-import { executionSnapshot, lotSnapshot, nodeSnapshot, planSnapshot, resourceSnapshot, serialSnapshot, workOrderSnapshot } from "./snapshots-mes.js";
+import { executionSnapshot, lotSnapshot, nodeSnapshot, planSnapshot, resourceSnapshot, serialSnapshot, serviceRequestSnapshot, workOrderSnapshot } from "./snapshots-mes.js";
 import {
   bomLineSnapshot, bomRevisionSnapshot, bomSnapshot, bomSubstituteSnapshot, itemSnapshot, resolveItemRef, revisionSnapshot,
 } from "./snapshots.js";
@@ -54,7 +54,7 @@ export async function backfillTenant(
   const summary = {
     items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
     change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0, quality_actions: 0, quality_inspections: 0,
-    mes_nodes: 0, mes_resources: 0, mes_plans: 0, mes_work_orders: 0, mes_lots: 0, mes_serials: 0, mes_executions: 0,
+    mes_nodes: 0, mes_resources: 0, mes_plans: 0, mes_work_orders: 0, mes_lots: 0, mes_serials: 0, mes_executions: 0, mes_service_requests: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -317,6 +317,7 @@ export async function backfillTenant(
     ["mes_lots", "meslot", "MesLotUpdated", "mes_lot", lotSnapshot, "mes_lots"],
     ["mes_serials", "messerial", "MesSerialUpdated", "mes_serial", serialSnapshot, "mes_serials"],
     ["mes_operation_executions", "mesexec", "MesExecutionEnded", "mes_operation_execution", executionSnapshot, "mes_executions"],
+    ["mes_service_requests", "messvc", "MesServiceRequestChanged", "mes_service_request", serviceRequestSnapshot, "mes_service_requests"],
   ];
   for (const [table, kind, eventType, objectType, build, counter] of mes) {
     afterId = 0;

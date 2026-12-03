@@ -22,6 +22,7 @@ const LOT_EVENTS = new Set(["MesLotCreated", "MesLotUpdated", "MesLotSplit"]);
 const SERIAL_EVENTS = new Set(["MesSerialCreated", "MesSerialUpdated", "MesSerialRenumbered"]);
 const EXECUTION_EVENTS = new Set(["MesExecutionStarted", "MesExecutionEnded", "MesExecutionSigned", "MesExecutionAmended", "MesMaterialConsumed"]);
 const MAX_CONSUMED = 200;
+const SERVICE_EVENTS = new Set(["MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded"]);
 
 const parseList = (raw) => {
   try {
@@ -239,6 +240,36 @@ export function executionSnapshot(db, row) {
   };
 }
 
+// A service request: which unit, its state, and the parts put in and taken out. The description, customer reference, notes and who did it are not sent.
+export function serviceRequestSnapshot(db, row) {
+  const serial = queryOne(db, "SELECT s.id, s.serial_number, i.item_number FROM mes_serials s JOIN pdm_items i ON i.id = s.item_id WHERE s.id = ?", [row.serial_id]);
+  const actions = queryAll(
+    db,
+    `SELECT a.kind, a.quantity, a.minutes, i.item_number, il.lot_number AS installed_lot, isr.id AS installed_serial_id, rl.lot_number AS removed_lot, rs.id AS removed_serial_id,
+            ili.item_number AS installed_item, rli.item_number AS removed_item
+     FROM mes_service_actions a LEFT JOIN pdm_items i ON i.id = a.item_id LEFT JOIN mes_lots il ON il.id = a.installed_lot_id LEFT JOIN mes_serials isr ON isr.id = a.installed_serial_id
+     LEFT JOIN mes_lots rl ON rl.id = a.removed_lot_id LEFT JOIN mes_serials rs ON rs.id = a.removed_serial_id
+     LEFT JOIN pdm_items ili ON ili.id = COALESCE(il.item_id, isr.item_id) LEFT JOIN pdm_items rli ON rli.id = COALESCE(rl.item_id, rs.item_id)
+     WHERE a.request_id = ? ORDER BY a.id LIMIT ?`,
+    [row.id, MAX_OPERATIONS + 1]
+  );
+  const part = (item, lot, serialId) => (lot ? { item_number: item, lot_number: lot } : serialId != null ? { item_number: item, serial_id: Number(serialId) } : null);
+  return {
+    id: row.id,
+    organization_id: row.organization_id ?? null,
+    number: row.number,
+    title: row.title,
+    status: row.status,
+    priority: Number(row.priority),
+    serial: serial ? { id: Number(serial.id), item_number: serial.item_number, serial_number: serial.serial_number } : null,
+    started_at: iso(row.started_at),
+    completed_at: iso(row.completed_at),
+    actions: actions.slice(0, MAX_OPERATIONS).map((a) => ({ kind: a.kind, quantity: Number(a.quantity), minutes: Number(a.minutes), installed: part(a.installed_item, a.installed_lot, a.installed_serial_id), removed: part(a.removed_item, a.removed_lot, a.removed_serial_id) })),
+    actions_truncated: actions.length > MAX_OPERATIONS,
+    updated_at: row.updated_at,
+  };
+}
+
 /** The snapshot for a MES event, or null (not a MES event, or the record has gone). A delete carries what the AI needs to archive its copy. */
 export function mesSnapshotFor(db, event, payload = {}) {
   const type = event.event_type_code;
@@ -272,6 +303,10 @@ export function mesSnapshotFor(db, event, payload = {}) {
   if (SERIAL_EVENTS.has(type)) {
     const row = read("mes_serials");
     return row ? serialSnapshot(db, row) : null;
+  }
+  if (SERVICE_EVENTS.has(type)) {
+    const row = read("mes_service_requests");
+    return row ? serviceRequestSnapshot(db, row) : null;
   }
   if (EXECUTION_EVENTS.has(type)) {
     const row = read("mes_operation_executions");

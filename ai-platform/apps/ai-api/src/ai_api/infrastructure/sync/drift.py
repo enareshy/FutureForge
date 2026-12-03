@@ -30,6 +30,7 @@ KINDS = (
     "mes_lots",
     "mes_serials",
     "mes_executions",
+    "mes_service_requests",
 )
 
 # Drift kind -> the graph entity type MES records are projected to (live ones only: a deleted or
@@ -42,6 +43,7 @@ _MES_ENTITY_TYPES = {
     "mes_lots": "mes_lot",
     "mes_serials": "mes_serial",
     "mes_executions": "mes_operation_execution",
+    "mes_service_requests": "mes_service_request",
 }
 
 

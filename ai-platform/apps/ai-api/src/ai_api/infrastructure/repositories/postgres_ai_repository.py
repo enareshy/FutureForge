@@ -5559,6 +5559,7 @@ class PostgresAiRepository:
         "mes_lot": _GRAPH_DIRECT.format(entity="mes_lot"),
         "mes_serial": _GRAPH_DIRECT.format(entity="mes_serial"),
         "mes_operation_execution": _GRAPH_DIRECT.format(entity="mes_operation_execution"),
+        "mes_service_request": _GRAPH_DIRECT.format(entity="mes_service_request"),
     }
 
     async def record_owner(

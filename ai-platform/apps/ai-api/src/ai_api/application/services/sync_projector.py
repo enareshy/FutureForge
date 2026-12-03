@@ -51,6 +51,7 @@ from ai_api.domain.sync_projection import (
     MES_RESOURCE_EVENTS,
     MES_SERIAL,
     MES_SERIAL_EVENTS,
+    MES_SERVICE_EVENTS,
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
     PROJECTED_EVENTS,
@@ -82,6 +83,7 @@ from ai_api.domain.sync_projection import (
     mes_plan_fields,
     mes_resource_fields,
     mes_serial_fields,
+    mes_service_fields,
     quality_action_fields,
     quality_inspection_fields,
     quality_issue_fields,
@@ -265,6 +267,8 @@ class SyncProjector:
             await self._project_mes_serial(tenant_id, principal, snapshot)
         elif event_type in MES_EXECUTION_EVENTS:
             await self._project_mes_execution(tenant_id, principal, snapshot)
+        elif event_type in MES_SERVICE_EVENTS:
+            await self._project_mes_service(tenant_id, principal, snapshot)
         elif event_type in MES_DELETED_EVENTS:
             await self._archive_mes(tenant_id, principal, event_type, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
@@ -623,6 +627,29 @@ class SyncProjector:
         entity_id = int(entity["id"])
         await self._mes_edges(tenant_id, principal, entity_id, "mes_performs", orders)
         await self._mes_edges(tenant_id, principal, entity_id, "mes_consumes", used)
+
+    async def _project_mes_service(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = mes_service_fields(snapshot)
+        units: set[int] = set()
+        if mapped["serial"]:
+            units.add(await self._mes_entity_id(tenant_id, MES_SERIAL, mapped["serial"], "serial"))
+        installs = {
+            await self._mes_entity_id(tenant_id, kind, key, "part")
+            for kind, key in mapped["installed"]
+        }
+        removes = {
+            await self._mes_entity_id(tenant_id, kind, key, "part")
+            for kind, key in mapped["removed"]
+        }
+        entity = await self._require_graph().create_or_update_entity(
+            principal, GraphEntityCreate(**mapped["entity"])
+        )
+        entity_id = int(entity["id"])
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_services", units)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_installs", installs)
+        await self._mes_edges(tenant_id, principal, entity_id, "mes_removes", removes)
 
     async def _archive_mes(
         self, tenant_id: int, principal: Principal, event_type: str, snapshot: dict[str, Any]

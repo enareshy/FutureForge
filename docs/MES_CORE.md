@@ -216,6 +216,11 @@ name the skills it takes to run it (skills belong to operator and machine resour
 skill is open to everyone and is not listed against anyone. The **Operators** page (Production menu) shows it with the period's utilization, what each operator is doing now, and setup, run and idle
 time; an operator with no activity shows 0%.
 
+**Service in the thread and the AI sync.** A service request is a thread node (Manufacturing stage) with edges `mes.service.services` (to the unit it is for), `mes.service.installs` and
+`mes.service.removes` (the lots and serials put in and taken out), so a walk from a serial or a lot finds every service that touched it. It is forwarded to the AI platform with three more event types
+(41 in all), as an allowlist (unit, state, times, parts put in and taken out; not the description, customer reference, notes or who did it), is a graph entity `mes_service_request` with edges
+`MES_SERVICES`, `MES_INSTALLS` and `MES_REMOVES`, counts in the drift check (a cancelled request is archived there and not counted), and is sent by the backfill.
+
 ### Procurement (FR-036)
 
 The steps from "we need to buy this" to a purchase agreement in the customer's ERP, in generic terms (the specification's example names a client and an ERP; the code names neither).
@@ -243,8 +248,7 @@ finished unit and becomes consumed); the unit being serviced cannot be a part of
 The unit's **as-maintained record** (`GET /serials/:ref/as-maintained`) is what its work order consumed (the as-built) changed by the service actions since, oldest first: parts fitted
 appear as `service`, parts taken off are listed with the request that did it, and actions of a request still in service are marked pending. `GET /service/report` adds up a period
 (default 90 days): requests by status, average wait before work starts and time in service, work minutes, parts fitted most and items serviced most. Requests belong to the
-department that owns the serial, are found in search, and publish `MesServiceRequestCreated`, `MesServiceRequestChanged` and `MesServiceActionRecorded` (not in the AI sync or the digital
-thread yet, and not forwarded to the AI platform); the lot or serial a part came from is re-published so its copies follow. Permission: `iam.mes-core.service`.
+department that owns the serial, are found in search, and publish `MesServiceRequestCreated`, `MesServiceRequestChanged` and `MesServiceActionRecorded` (they are in the digital thread and the AI sync, see below); the lot or serial a part came from is re-published so its copies follow. Permission: `iam.mes-core.service`.
 The **Service** page (Production menu) has the requests with filters, a form to log one, the detail with plan / start / record work / complete / cancel, a unit's record, and the report.
 Not built: spare-part *procurement* (that is FR-036's purchase agreements), a service plan template per product, and customer-facing intake (a customer cannot log a request themselves).
 

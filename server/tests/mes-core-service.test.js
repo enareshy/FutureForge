@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { queryOne, run } from "../db.js";
 import { startAccessHarness } from "./access-harness.js";
 import * as search from "../services/search.js";
+import { mesSnapshotFor } from "../services/ai-sync/snapshots-mes.js";
+import { backfillTenant } from "../services/ai-sync/backfill.js";
+import { DRIFT_KINDS, enterpriseCounts } from "../services/ai-sync/drift.js";
 
 const ALL = ["read", "create", "update", "delete"];
 const GRANTS = {
@@ -21,6 +24,9 @@ const GRANTS = {
   "iam.bom.boms": ["read"],
   "iam.bom.revisions": ["read"],
   "iam.search.global": ["read"],
+  "iam.thread.explorer": ["read", "execute"],
+  "iam.thread.impact": ["read", "execute"],
+  "iam.thread.paths": ["read", "execute"],
 };
 
 describe("MES core: service and maintenance", () => {
@@ -185,5 +191,39 @@ describe("MES core: service and maintenance", () => {
     assert.ok(hits(await find("designer", "CUST-77")).includes("mes_service_request:SVC-000001"));
     assert.ok(hits(await find("designer", unit.serial_number)).includes("mes_service_request:SVC-000001"));
     assert.ok(!hits(await find("mfg", "leaking")).some((x) => x.startsWith("mes_service_request")));
+  });
+
+  test("in the digital thread a unit leads to its service requests and the parts they put in and took out, and back", async () => {
+    const traverse = (who, root, depth = 2) => h.api(who, "POST", "/api/v1/digital-thread/traverse", { root, direction: "BOTH", include_inactive: true, max_depth: depth });
+    const res = await traverse("designer", `mes_serial:${unit.id}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const refs = (res.body.nodes || []).map((n) => n.node_ref);
+    assert.ok(refs.includes(`mes_service_request:${request.id}`), refs.join(", "));
+    const types = new Set(res.body.edges.map((e) => e.relationship_type));
+    for (const t of ["mes.service.services", "mes.service.installs", "mes.service.removes"]) assert.ok(types.has(t), `${t} missing`);
+    const node = res.body.nodes.find((n) => n.node_ref === `mes_service_request:${request.id}`);
+    assert.equal(node.number, request.number);
+    assert.equal(node.domain, "MANUFACTURING");
+    // From the spare lot that was fitted, the request that used it is found.
+    const spare = (await api("designer", "GET", "/lots?q=SP-1")).body.items[0];
+    assert.ok(((await traverse("designer", `mes_lot:${spare.id}`, 1)).body.nodes || []).some((n) => n.node_ref === `mes_service_request:${request.id}`));
+    assert.equal((await traverse("mfg", `mes_service_request:${request.id}`)).status, 404);
+  });
+
+  test("for the AI sync a service request is an allowlist: the unit, state and the parts, not the description, customer or people", async () => {
+    const event = { event_type_code: "MesServiceRequestChanged", tenant_id: h.tenant, source_object_id: String(request.id), source_module: "mes_core" };
+    const snap = mesSnapshotFor(h.db, event);
+    assert.deepEqual(Object.keys(snap).sort(), ["actions", "actions_truncated", "completed_at", "id", "number", "organization_id", "priority", "serial", "started_at", "status", "title", "updated_at"]);
+    assert.deepEqual([snap.number, snap.status, snap.serial.serial_number, snap.serial.item_number], [request.number, "COMPLETED", unit.serial_number, "SV-PUMP"]);
+    const replace = snap.actions.find((a) => a.kind === "REPLACE");
+    assert.deepEqual([replace.removed, replace.installed], [{ item_number: "SV-SEAL", lot_number: "SEAL-1" }, { item_number: "SV-SPARE", lot_number: "SP-1" }]);
+    assert.ok(!JSON.stringify(snap).match(/CUST-77|Drips|Seal kit|Pressure test/), "no free text or customer reference");
+    assert.equal(mesSnapshotFor(h.db, { ...event, tenant_id: h.tenant + 999 }), null);
+    const sent = [];
+    const summary = await backfillTenant(h.db, h.tenant, { send: async (ev, snapshot) => (sent.push(ev.event_type_code), { status: "sent" }) });
+    assert.ok(summary.mes_service_requests >= 2, JSON.stringify(summary));
+    assert.ok(sent.includes("MesServiceRequestChanged"));
+    assert.ok(DRIFT_KINDS.includes("mes_service_requests"));
+    assert.equal(enterpriseCounts(h.db, h.tenant).mes_service_requests, 1, "the cancelled request is archived on the AI side and not counted");
   });
 });

@@ -18,6 +18,9 @@
 //   mes.execution.consumes      execution     -> lot or serial it used up (genealogy)
 //   mes.lot.of-item / mes.serial.of-item   lot or serial -> PDM item
 //   mes.lot.split-from          lot           -> the lot it was split off
+//   mes.service.services        service request -> the serial (unit in the field) it is for
+//   mes.service.installs        service request -> lot or serial put into the unit
+//   mes.service.removes         service request -> lot or serial taken out of the unit
 //
 // The provider also answers for BOM revisions and BOP headers so that a walk that arrives from the BOM side finds the plans built
 // on them. Every node is a protected record (access registry), so the engine shows a node only to a caller who could open the record.
@@ -29,10 +32,10 @@ import { PROVIDERS } from "./constants.js";
 import { bomProvider } from "./provider-bom.js";
 import { pdmProvider } from "./provider-pdm.js";
 
-const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution"];
+const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request"];
 const BRIDGE_TYPES = ["bom_revision", "bom_header"];
 const ITEM_TYPE = "pdm_item"; // asked for its lots and serials; the PDM provider owns the node
-const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [] };
+const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [], mes_service_request: ["CANCELLED"] };
 
 const parseJson = (raw, fallback) => {
   try {
@@ -139,6 +142,18 @@ function nodeOfExecution(row, definition) {
   };
 }
 
+function nodeOfServiceRequest(row, definition) {
+  return {
+    ...base("mes_service_request", row),
+    domain: domainForType("mes_service_request", definition),
+    display_name: row.title,
+    number: row.number,
+    revision: "",
+    lifecycle_state: row.status || "",
+    metadata: { serial_id: Number(row.serial_id), priority: Number(row.priority), started_at: row.started_at || null, completed_at: row.completed_at || null },
+  };
+}
+
 const TABLES = {
   mes_factory_node: { table: "mes_factory_nodes", build: nodeOfFactoryNode },
   mes_resource: { table: "mes_resources", build: nodeOfResource },
@@ -147,6 +162,7 @@ const TABLES = {
   mes_lot: { table: "mes_lots", build: nodeOfLot },
   mes_serial: { table: "mes_serials", build: nodeOfSerial },
   mes_operation_execution: { table: "mes_operation_executions", build: nodeOfExecution },
+  mes_service_request: { table: "mes_service_requests", build: nodeOfServiceRequest },
 };
 
 function edge(type, sourceType, sourceId, targetType, targetId, id, extra = {}) {
@@ -222,6 +238,7 @@ export const mesCoreProvider = {
     const serialIds = idsOf(refs, "mes_serial");
     const executionIds = idsOf(refs, "mes_operation_execution");
     const itemIds = idsOf(refs, ITEM_TYPE);
+    const serviceIds = idsOf(refs, "mes_service_request");
 
     if (nodeIds.length) {
       const rows = await queryAllAsync(db, `SELECT id, parent_id FROM mes_factory_nodes WHERE tenant_id = ? AND parent_id IS NOT NULL AND (parent_id IN (${marks(nodeIds)}) OR id IN (${marks(nodeIds)}))`, [tenant, ...nodeIds, ...nodeIds]);
@@ -332,6 +349,36 @@ export const mesCoreProvider = {
       for (const r of lots) out.push(edge("mes.lot.of-item", "mes_lot", r.id, ITEM_TYPE, r.item_id, r.id));
       const serials = await queryAllAsync(db, `SELECT id, item_id FROM mes_serials WHERE tenant_id = ? AND item_id IN (${marks(itemIds)}) ORDER BY id DESC LIMIT 500`, [tenant, ...itemIds]);
       for (const r of serials) out.push(edge("mes.serial.of-item", "mes_serial", r.id, ITEM_TYPE, r.item_id, r.id));
+    }
+
+    // Service: a request leads to the unit it is for and to the parts it put in and took out; a serial or lot leads back to the requests that touched it.
+    if (serviceIds.length || serialIds.length || lotIds.length) {
+      const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
+      const touched = await queryAllAsync(
+        db,
+        `SELECT r.id AS request_id, r.serial_id, a.id AS action_id, a.installed_lot_id, a.installed_serial_id, a.removed_lot_id, a.removed_serial_id
+         FROM mes_service_requests r LEFT JOIN mes_service_actions a ON a.request_id = r.id
+         WHERE r.tenant_id = ? AND (r.id IN (${marksOf(serviceIds)}) OR r.serial_id IN (${marksOf(serialIds)})
+           OR a.installed_lot_id IN (${marksOf(lotIds)}) OR a.removed_lot_id IN (${marksOf(lotIds)})
+           OR a.installed_serial_id IN (${marksOf(serialIds)}) OR a.removed_serial_id IN (${marksOf(serialIds)}))`,
+        [tenant, ...serviceIds, ...serialIds, ...lotIds, ...lotIds, ...serialIds, ...serialIds]
+      );
+      const seen = new Set();
+      const once = (type, from, to, id) => {
+        const k = `${type}:${from}:${to}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        return type;
+      };
+      for (const r of touched) {
+        if (once("s", r.request_id, `mes_serial:${r.serial_id}`)) out.push(edge("mes.service.services", "mes_service_request", r.request_id, "mes_serial", r.serial_id, r.request_id));
+        const part = (kind, lot, serial) => {
+          if (lot != null && once(kind, r.request_id, `lot:${lot}`)) out.push(edge(`mes.service.${kind}`, "mes_service_request", r.request_id, "mes_lot", lot, `${r.action_id}-lot-${lot}`));
+          if (serial != null && once(kind, r.request_id, `serial:${serial}`)) out.push(edge(`mes.service.${kind}`, "mes_service_request", r.request_id, "mes_serial", serial, `${r.action_id}-serial-${serial}`));
+        };
+        part("installs", r.installed_lot_id, r.installed_serial_id);
+        part("removes", r.removed_lot_id, r.removed_serial_id);
+      }
     }
 
     // Seen from the BOM side: the plans built on an MBOM revision, or following a BOP.
