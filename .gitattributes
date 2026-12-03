@@ -3,3 +3,4 @@
 deploy/compose/ai-init.sh text eol=lf
 deploy/compose/Caddyfile text eol=lf
 deploy/compose/caddy/*.caddy text eol=lf
+deploy/nginx/*.sh text eol=lf
