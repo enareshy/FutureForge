@@ -68,14 +68,14 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 | 019 | Factory-level KPI snapshot | Covered | `GET /analytics/production`: yield, run, pause and downtime time, OEE (availability x performance x quality), per day, machine, operation or work order | Exact figures from a timed shift checked in `mes-core-analytics.test.js`. Figures come from operator-recorded executions; targets are not built | KPI snapshot matches source | [x] |
 | 035 | Operational dashboard and analytics | Covered | the Analytics page (`AnalyticsPage.jsx`): totals, biggest loss, table per group, downtime and scrap by reason, OEE by day; the Copilot answers the same questions (`mes.analytics`) | Page tested (`AnalyticsPage.test.jsx`); the Copilot's MES tools in `test_copilot_mes_tools.py`. Targets and alerts are not built | Dashboard shows MES KPIs | [x] |
 | 036 | Vendor approval and purchase agreements | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
-| 037 | Service request, as-maintained BOM | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
+| 037 | Service request, as-maintained BOM | Covered | `mes_core` service: requests on finished serials (plan, start, record actions with parts drawn from stock, complete, cancel), the as-maintained record of a unit, a service report, a Service page | Tested in `mes-core-service.test.js` (flow, stock draw-down, refusals, as-maintained, report, department scope, search), `service/model.test.js` and `ServicePage.test.jsx`. Spec status was Assumption: scope confirmed by the owner 2026-12-03. Not built: service plan templates, customer intake, procurement of spares | Log a request on a unit, replace a part, see the as-maintained record | [x] |
 
 ## Totals
 
-- Covered: 31 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 035)
+- Covered: 32 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 035, 037)
 - Partial: 4 (FR-007, 012, 015, 029)
-- Missing: 2 (FR-036, 037)
-- Done (parity test passing in CI): 21 (FR-013, 014, 016 to 028, 030 to 035)
+- Missing: 1 (FR-036)
+- Done (parity test passing in CI): 22 (FR-013, 014, 016 to 028, 030 to 035, 037)
 
 ## Additional requirements (not in the MOM specification)
 

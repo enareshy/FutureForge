@@ -19,6 +19,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   intake: "iam.mes-core.intake",
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
+  service: "iam.mes-core.service",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -84,6 +85,7 @@ export const OBJECT_TYPES = Object.freeze({
   stockLocation: "mes_stock_location",
   materialRequest: "mes_material_request",
   qualityBook: "mes_quality_book",
+  serviceRequest: "mes_service_request",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -137,6 +139,9 @@ export const EVENT_CODES = Object.freeze({
   NON_CONFORMANCE_RAISED: "MesNonConformanceRaised",
   EXECUTION_PAUSED: "MesExecutionPaused",
   EXECUTION_RESUMED: "MesExecutionResumed",
+  SERVICE_REQUEST_CREATED: "MesServiceRequestCreated",
+  SERVICE_REQUEST_CHANGED: "MesServiceRequestChanged",
+  SERVICE_ACTION_RECORDED: "MesServiceActionRecorded",
 });
 
 // { code, description } each.
@@ -190,6 +195,9 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.EXECUTION_AMENDED, description: "An ended execution was amended by a supervisor, with a reason." },
   { code: EVENT_CODES.NON_CONFORMANCE_RAISED, description: "A non-conformance was raised from an execution." },
   { code: EVENT_CODES.EXECUTION_PAUSED, description: "An operator paused an execution (setup, waiting, break ...)." },
+  { code: EVENT_CODES.SERVICE_REQUEST_CREATED, description: "A service request was logged for a unit in the field." },
+  { code: EVENT_CODES.SERVICE_REQUEST_CHANGED, description: "A service request was planned, started, completed or cancelled." },
+  { code: EVENT_CODES.SERVICE_ACTION_RECORDED, description: "A part was replaced, added or removed, or a repair or inspection was recorded on a unit in service." },
   { code: EVENT_CODES.EXECUTION_RESUMED, description: "An operator resumed a paused execution." },
 ];
 
@@ -202,5 +210,6 @@ export const SEARCH_OBJECT_TYPES = [
   { code: "mes_work_order", name: "Work orders", description: "Work orders with number, reference, plan, priority and status." },
   { code: "mes_lot", name: "Lots", description: "Lots of material received or produced, with item, quantity, status and expiry." },
   { code: "mes_serial", name: "Serial numbers", description: "Serial numbers of produced units, with item, status and work order." },
+  { code: "mes_service_request", name: "Service requests", description: "Requests for work on units in the field: number, unit, title, customer reference and status." },
   { code: "mes_operation_execution", name: "Operation executions", description: "What an operator did on an operation: work order, operation, operator, quantities." },
 ];
