@@ -192,6 +192,76 @@ jobs:
             exit 1
           fi
 
+  mes-adapters:
+    name: MES adapters (TimescaleDB + Redpanda)
+    # The telemetry adapter and the Kafka bus adapter are skipped in the shards (no such servers there). This job runs them against real ones:
+    # server/tests/mes-core-adapters.test.js reads MES_TIMESCALE_TEST_URL and MES_KAFKA_TEST_BROKERS and runs the extra groups when they are set.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      timescale:
+        image: timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      MES_TIMESCALE_TEST_URL: postgres://postgres:postgres@127.0.0.1:5433/postgres
+      MES_KAFKA_TEST_BROKERS: 127.0.0.1:19093
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Mark this throwaway server as a FutureForge test environment
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS futureforge_guard;
+          CREATE TABLE IF NOT EXISTS futureforge_guard.environment_identity (environment_name TEXT NOT NULL);
+          DELETE FROM futureforge_guard.environment_identity;
+          INSERT INTO futureforge_guard.environment_identity VALUES ('futureforge_test');
+          SQL
+      - name: Start Redpanda (a Kafka-compatible broker)
+        run: |
+          docker run -d --name redpanda --network host docker.redpanda.com/redpandadata/redpanda:v24.2.7             redpanda start --mode dev-container --smp 1 --memory 512M --overprovisioned             --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19093             --advertise-kafka-addr internal://127.0.0.1:9092,external://127.0.0.1:19093
+          for i in $(seq 1 40); do
+            if docker exec redpanda rpk cluster health 2>/dev/null | grep -q "Healthy:.*true"; then echo "redpanda is healthy"; exit 0; fi
+            sleep 3
+          done
+          docker logs redpanda | tail -40
+          echo "::error::Redpanda did not become healthy"
+          exit 1
+      - name: Run the adapter tests with every group enabled
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 --test-reporter=spec server/tests/mes-core-adapters.test.js | tee adapters.log
+          grep -q "^ℹ skipped 0" adapters.log || { echo "::error::an adapter group was skipped"; exit 1; }
+
   enterprise-node:
     name: enterprise Node (shard ${{ matrix.shard }}/12)
     runs-on: ubuntu-latest
