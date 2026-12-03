@@ -1,0 +1,3 @@
+# certificates and keys never go into git
+*
+!.gitignore

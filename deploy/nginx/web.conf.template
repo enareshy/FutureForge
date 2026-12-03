@@ -1,5 +1,8 @@
 # Enterprise console nginx configuration (template). Rendered at container start; only API_UPSTREAM and
 # AI_API_UPSTREAM are substituted (NGINX_ENVSUBST_FILTER), so nginx variables such as $host are left alone.
+# Keep the scheme the browser used when a TLS front (the compose "tls" profile, or an ingress) already terminated HTTPS.
+map $http_x_forwarded_proto $ff_proto { default $scheme; https https; }
+
 server {
     listen 8080;
     server_name _;
@@ -26,7 +29,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $ff_proto;
         # Server-Sent Events (chat streaming).
         proxy_buffering off;
         proxy_cache off;
@@ -41,7 +44,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $ff_proto;
         proxy_read_timeout 120s;
     }
 
