@@ -3,6 +3,7 @@ import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { LoadingState, UnavailableState, unavailableReason } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { orderActions } from "./model.js";
 import { AS_BUILT_LABEL, AS_BUILT_TONE, CHECK_LABEL, CHECK_TONE, DOCUMENT_KINDS, PHASE_LABEL, STATUS_TONE, discrepancyLabel, documentBody, dueLabel, headerChange, minutesLabel, statusLabel, whenLabel } from "./model.js";
 
 // One work order in full: its routing, what was done and by whom, what it made, what it used against the MBOM, and its non-conformances.
@@ -237,6 +238,66 @@ function Documents({ number }) {
   );
 }
 
+// Release a draft to the floor, or cancel an order that has not started, with a reason.
+function Actions({ wo, onDone }) {
+  const feedback = useFeedback();
+  const can = orderActions(wo.status);
+  const [reason, setReason] = useState("");
+  const [problems, setProblems] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (!can.release && !can.cancel) return null;
+  const act = async (step, body, message) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await mes.workOrderStep(wo.number, step, body);
+      feedback.success(message);
+      onDone();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="pb-section" aria-label="Actions">
+      <h4>Actions</h4>
+      <ErrorNotice error={error} ctx={{ method: "POST" }} onDismiss={() => setError(null)} compact />
+      {problems.length ? (
+        <ul className="sf-errors" role="alert">
+          {problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="row">
+        {can.release ? (
+          <button type="button" className="btn" disabled={busy} onClick={() => act("release", {}, "Released to the floor.")}>
+            Release to the floor
+          </button>
+        ) : null}
+        <label className="field grow">
+          <span>Reason for cancelling</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy}
+          onClick={() => {
+            if (!reason.trim()) return setProblems(["Say why it is cancelled."]);
+            setProblems([]);
+            act("cancel", { reason: reason.trim() }, "Work order cancelled.");
+          }}
+        >
+          Cancel work order
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export default function WorkOrderDetail({ number, onClose }) {
   const [saved, setSaved] = useState(0);
   const order = useSection(() => mes.workOrder(number), `${number}:${saved}`);
@@ -263,6 +324,7 @@ export default function WorkOrderDetail({ number, onClose }) {
           {wo.plan ? ` · plan ${wo.plan.code} rev ${wo.plan.revision}` : ""}
         </p>
       ) : null}
+      {wo && mes.workOrderStep ? <Actions wo={wo} onDone={() => setSaved((n) => n + 1)} /> : null}
       {wo && mes.updateWorkOrder ? <Header key={`${wo.customer}|${wo.start_date}|${wo.end_date}`} wo={wo} onSaved={() => setSaved((n) => n + 1)} /> : null}
       <Documents number={number} />
       <Section title="Operations" state={order} noun="operations">

@@ -69,3 +69,19 @@ describe("work order header and documents", () => {
     expect(PHASES.QUALITY).toBe("Quality");
   });
 });
+
+import { buildWorkOrderBody, orderActions } from "./model.js";
+
+describe("making work orders", () => {
+  it("checks a new work order", () => {
+    expect(buildWorkOrderBody({}).errors).toEqual(["Choose the process plan to make it from.", "Quantity must be above 0."]);
+    expect(buildWorkOrderBody({ plan: "P", quantity: "2", priority: "9" }).errors).toEqual(["Priority is from 1 (most urgent) to 5."]);
+    expect(buildWorkOrderBody({ plan: "P", quantity: "2", start_date: "2027-05-10", end_date: "2027-05-01" }).errors).toEqual(["The end date must not precede the start date."]);
+    expect(buildWorkOrderBody({ plan: " P@1 ", quantity: "2", name: " Pump ", due_date: "2027-06-01", priority: "2" }).body).toEqual({ plan: "P@1", quantity: 2, name: "Pump", due_date: "2027-06-01", priority: 2 });
+  });
+  it("says what a status allows", () => {
+    expect(orderActions("DRAFT")).toEqual({ release: true, cancel: true });
+    expect(orderActions("RELEASED")).toEqual({ release: false, cancel: true });
+    expect(orderActions("IN_PROGRESS")).toEqual({ release: false, cancel: false });
+  });
+});
