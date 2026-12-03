@@ -407,6 +407,19 @@ export const mes = {
   serviceStep: (ref, step, body = {}) => api(`${MES}/service/requests/${seg(ref)}/${step}`, { method: "POST", body }),
   serviceReport: (qs) => api(`${MES}/service/report${qs || ""}`),
   asMaintained: (ref, item) => api(`${MES}/serials/${seg(ref)}/as-maintained${item ? `?item=${seg(item)}` : ""}`),
+  // Procurement: vendors, sourcing events (scope, bidders, bids, reviews, recommendation, approval) and purchase agreements.
+  vendors: (qs) => api(`${MES}/vendors${qs || ""}`),
+  createVendor: (body) => api(`${MES}/vendors`, { method: "POST", body }),
+  setVendorStatus: (ref, body) => api(`${MES}/vendors/${seg(ref)}/status`, { method: "POST", body }),
+  sourcing: (qs) => api(`${MES}/sourcing${qs || ""}`),
+  sourcingEvent: (ref) => api(`${MES}/sourcing/${seg(ref)}`),
+  createSourcing: (body) => api(`${MES}/sourcing`, { method: "POST", body }),
+  updateSourcing: (ref, body) => api(`${MES}/sourcing/${seg(ref)}`, { method: "PATCH", body }),
+  removeBidder: (ref, vendor) => api(`${MES}/sourcing/${seg(ref)}/bidders/${seg(vendor)}`, { method: "DELETE" }),
+  sourcingStep: (ref, step, body = {}) => api(`${MES}/sourcing/${seg(ref)}/${step}`, { method: "POST", body }),
+  agreements: (qs) => api(`${MES}/purchase-agreements${qs || ""}`),
+  agreement: (ref) => api(`${MES}/purchase-agreements/${seg(ref)}`),
+  agreementStep: (ref, step, body = {}) => api(`${MES}/purchase-agreements/${seg(ref)}/${step}`, { method: "POST", body }),
   // Analytics: yield, downtime and OEE of ended executions.
   analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
   // Stock: where material is, the ledger, requests and returns.

@@ -44,6 +44,9 @@ export const MES_CORE_ERROR_CODES = Object.freeze({
   SERVICE_NOT_FOUND: "MES_SERVICE_NOT_FOUND",
   SERVICE_CONFLICT: "MES_SERVICE_CONFLICT",
   INVALID_SERVICE: "MES_INVALID_SERVICE",
+  PROCUREMENT_NOT_FOUND: "MES_PROCUREMENT_NOT_FOUND",
+  PROCUREMENT_CONFLICT: "MES_PROCUREMENT_CONFLICT",
+  INVALID_PROCUREMENT: "MES_INVALID_PROCUREMENT",
   QUALITY_NOT_FOUND: "MES_QUALITY_NOT_FOUND",
   QUALITY_CONFLICT: "MES_QUALITY_CONFLICT",
   INVALID_QUALITY: "MES_INVALID_QUALITY",
@@ -101,6 +104,9 @@ export const inventoryNotFound = (what, ref) => failure(404, `${what} not found`
 export const inventoryConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.INVENTORY_CONFLICT, details);
 export const serviceNotFound = (what, ref) => failure(404, `${what} not found`, MES_CORE_ERROR_CODES.SERVICE_NOT_FOUND, { ref: String(ref) });
 export const serviceConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.SERVICE_CONFLICT, details);
+export const procurementNotFound = (what, ref) => failure(404, `${what} not found`, MES_CORE_ERROR_CODES.PROCUREMENT_NOT_FOUND, { ref: String(ref) });
+export const procurementConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.PROCUREMENT_CONFLICT, details);
+export const invalidProcurement = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_PROCUREMENT, details);
 export const invalidService = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_SERVICE, details);
 export const invalidInventory = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_INVENTORY, details);
 export const qualityNotFound = (what, ref) => failure(404, `${what} not found`, MES_CORE_ERROR_CODES.QUALITY_NOT_FOUND, { ref: String(ref) });

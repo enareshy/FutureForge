@@ -20,6 +20,8 @@ export const MES_CORE_RESOURCES = Object.freeze({
   tracking: "iam.mes-core.tracking",
   identities: "iam.mes-core.identities",
   service: "iam.mes-core.service",
+  procurement: "iam.mes-core.procurement",
+  procurementApproval: "iam.mes-core.procurement-approval",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -86,6 +88,9 @@ export const OBJECT_TYPES = Object.freeze({
   materialRequest: "mes_material_request",
   qualityBook: "mes_quality_book",
   serviceRequest: "mes_service_request",
+  vendor: "mes_vendor",
+  sourcingEvent: "mes_sourcing_event",
+  purchaseAgreement: "mes_purchase_agreement",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -142,6 +147,10 @@ export const EVENT_CODES = Object.freeze({
   SERVICE_REQUEST_CREATED: "MesServiceRequestCreated",
   SERVICE_REQUEST_CHANGED: "MesServiceRequestChanged",
   SERVICE_ACTION_RECORDED: "MesServiceActionRecorded",
+  VENDOR_CHANGED: "MesVendorChanged",
+  SOURCING_CHANGED: "MesSourcingEventChanged",
+  SOURCING_BID_RECEIVED: "MesSourcingBidReceived",
+  AGREEMENT_CHANGED: "MesPurchaseAgreementChanged",
 });
 
 // { code, description } each.
@@ -198,6 +207,10 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.SERVICE_REQUEST_CREATED, description: "A service request was logged for a unit in the field." },
   { code: EVENT_CODES.SERVICE_REQUEST_CHANGED, description: "A service request was planned, started, completed or cancelled." },
   { code: EVENT_CODES.SERVICE_ACTION_RECORDED, description: "A part was replaced, added or removed, or a repair or inspection was recorded on a unit in service." },
+  { code: EVENT_CODES.VENDOR_CHANGED, description: "A vendor was added, qualified, suspended or disqualified." },
+  { code: EVENT_CODES.SOURCING_CHANGED, description: "A sourcing event was created or moved on: RFP issued, bidding closed, recommended, approved, returned, awarded or cancelled." },
+  { code: EVENT_CODES.SOURCING_BID_RECEIVED, description: "A bid was recorded for a sourcing event." },
+  { code: EVENT_CODES.AGREEMENT_CHANGED, description: "A purchase agreement was created, handed to the ERP, executed or cancelled." },
   { code: EVENT_CODES.EXECUTION_RESUMED, description: "An operator resumed a paused execution." },
 ];
 
@@ -211,5 +224,8 @@ export const SEARCH_OBJECT_TYPES = [
   { code: "mes_lot", name: "Lots", description: "Lots of material received or produced, with item, quantity, status and expiry." },
   { code: "mes_serial", name: "Serial numbers", description: "Serial numbers of produced units, with item, status and work order." },
   { code: "mes_service_request", name: "Service requests", description: "Requests for work on units in the field: number, unit, title, customer reference and status." },
+  { code: "mes_vendor", name: "Vendors", description: "Vendors with qualification status." },
+  { code: "mes_sourcing_event", name: "Sourcing events", description: "Scope of work, bidders, bids and recommendation for something to buy." },
+  { code: "mes_purchase_agreement", name: "Purchase agreements", description: "Purchase agreements awarded from a sourcing event, with the ERP reference." },
   { code: "mes_operation_execution", name: "Operation executions", description: "What an operator did on an operation: work order, operation, operator, quantities." },
 ];

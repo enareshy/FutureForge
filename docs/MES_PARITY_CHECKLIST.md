@@ -67,15 +67,14 @@ Source: `MES_Requirements_Specification.docx` (FR-001 to FR-037; FR-036 and FR-0
 |---|---|---|---|---|---|---|
 | 019 | Factory-level KPI snapshot | Covered | `GET /analytics/production`: yield, run, pause and downtime time, OEE (availability x performance x quality), per day, machine, operation or work order | Exact figures from a timed shift checked in `mes-core-analytics.test.js`. Figures come from operator-recorded executions; targets are not built | KPI snapshot matches source | [x] |
 | 035 | Operational dashboard and analytics | Covered | the Analytics page (`AnalyticsPage.jsx`): totals, biggest loss, table per group, downtime and scrap by reason, OEE by day; the Copilot answers the same questions (`mes.analytics`) | Page tested (`AnalyticsPage.test.jsx`); the Copilot's MES tools in `test_copilot_mes_tools.py`. Targets and alerts are not built | Dashboard shows MES KPIs | [x] |
-| 036 | Vendor approval and purchase agreements | Missing | - | Spec marks "not confirmed in scope"; decide with the user | - | [ ] |
+| 036 | Vendor approval and purchase agreements | Covered | `mes_core` procurement: vendor qualification, sourcing events (scope, bidders list, RFP, bids, technical and commercial review, letter of recommendation, approval), purchase agreements handed to the ERP over the event bus and confirmed with its reference, the Procurement page | Tested in `mes-core-procurement.test.js` (every step, refusals, separation of duties, ERP hand-off and confirmation, search, department scope), `procurement/model.test.js`, `ProcurementPage.test.jsx`. The specification's flow names a client and Oracle: built generically, scope confirmed by the owner 2026-12-03. Not built: vendor self-service bidding, attachments | Run a sourcing event to an executed purchase agreement | [x] |
 | 037 | Service request, as-maintained BOM | Covered | `mes_core` service: requests on finished serials (plan, start, record actions with parts drawn from stock, complete, cancel), the as-maintained record of a unit, a service report, a Service page | Tested in `mes-core-service.test.js` (flow, stock draw-down, refusals, as-maintained, report, department scope, search), `service/model.test.js` and `ServicePage.test.jsx`. Spec status was Assumption: scope confirmed by the owner 2026-12-03. Not built: service plan templates, customer intake, procurement of spares | Log a request on a unit, replace a part, see the as-maintained record | [x] |
 
 ## Totals
 
-- Covered: 32 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 035, 037)
+- Covered: 33 (FR-001 to 006, 008 to 011, 013, 014, 016 to 028, 030 to 037)
 - Partial: 4 (FR-007, 012, 015, 029)
-- Missing: 1 (FR-036)
-- Done (parity test passing in CI): 22 (FR-013, 014, 016 to 028, 030 to 035, 037)
+- Done (parity test passing in CI): 23 (FR-013, 014, 016 to 028, 030 to 037)
 
 ## Additional requirements (not in the MOM specification)
 
@@ -105,4 +104,4 @@ removal of the old MES unless the owner says so.
 2. The row's gap is closed or recorded as an accepted difference.
 3. The row is ticked here in the same PR.
 
-FR-036 and FR-037 are in scope (owner, 2026-12-03) and are built next, as is the 3D layout in FR-018 (done). Open: FR-026 (is Orders the dispatch list?).
+FR-036, FR-037 and the 3D layout in FR-018 were confirmed in scope by the owner on 2026-12-03 and are built. Open: FR-026 (is Orders the dispatch list?).

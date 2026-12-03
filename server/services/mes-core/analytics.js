@@ -23,7 +23,7 @@ const round = (n, d = 2) => (n == null || !Number.isFinite(n) ? null : Math.roun
 const minutes = (a, b) => Math.max(0, (fromStore(b) - fromStore(a)) / 60000);
 
 function period({ from, to }) {
-  const end = to ? parseInstantOr(to, "to") : new Date();
+  const end = to ? parseInstantOr(to, "to") : new Date(Date.now() + 2000); // timestamps are in whole seconds: "now" must include what happened in this second
   const start = from ? parseInstantOr(from, "from") : new Date(end.getTime() - 30 * 86_400_000);
   if (start >= end) throw invalidExecution("from must be before to");
   if (end - start > MAX_SPAN_MS) throw invalidExecution("The period is at most 366 days");
