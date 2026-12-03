@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { queryOne, run } from "../db.js";
 import { startAccessHarness } from "./access-harness.js";
 import * as search from "../services/search.js";
+import { mesSnapshotFor } from "../services/ai-sync/snapshots-mes.js";
+import { backfillTenant } from "../services/ai-sync/backfill.js";
+import { DRIFT_KINDS, enterpriseCounts } from "../services/ai-sync/drift.js";
 
 const ALL = ["read", "create", "update", "delete"];
 const GRANTS = {
@@ -18,6 +21,9 @@ const GRANTS = {
   "iam.mes-core.identities": ALL,
   "iam.mes-core.dispatch": ALL,
   "iam.pdm.items": ["read"],
+  "iam.thread.explorer": ["read", "execute"],
+  "iam.thread.impact": ["read", "execute"],
+  "iam.thread.paths": ["read", "execute"],
   "iam.bom.boms": ["read"],
   "iam.bom.revisions": ["read"],
   "iam.search.global": ["read"],
@@ -201,5 +207,47 @@ describe("MES core: dispatch lists (finished goods; one order, many lists)", () 
     assert.ok(hits(await find("designer", "PO-1")).includes("mes_dispatch_list:DSP-000001") || hits(await find("designer", "DSP-000001")).includes("mes_dispatch_list:DSP-000001"));
     assert.ok(!hits(await find("mfg", "DSP-000001")).some((x) => x.startsWith("mes_dispatch_list")));
     assert.equal((await h.api("nobody", "GET", `${base}/dispatch-lists`)).status, 403);
+  });
+
+  test("in the digital thread a unit, a lot and an order lead to the dispatch lists that carried them", async () => {
+    const traverse = (who, root, depth = 1) => h.api(who, "POST", "/api/v1/digital-thread/traverse", { root, direction: "BOTH", include_inactive: true, max_depth: depth });
+    const list = (await dsp("designer", "GET", "?q=DSP-000001")).body.items[0];
+    const bySerial = await traverse("designer", `mes_serial:${unitsA.serials[0].id}`);
+    assert.equal(bySerial.status, 200, JSON.stringify(bySerial.body));
+    assert.ok(bySerial.body.nodes.some((n) => n.node_ref === `mes_dispatch_list:${list.id}`), "the unit leads to its list");
+    const node = bySerial.body.nodes.find((n) => n.node_ref === `mes_dispatch_list:${list.id}`);
+    assert.equal(node.number, "DSP-000001");
+    assert.equal(node.domain, "MANUFACTURING");
+    const byOrder = await traverse("designer", `mes_work_order:${unitsA.wo.id}`);
+    const types = new Set(byOrder.body.edges.map((e) => e.relationship_type));
+    assert.ok(types.has("mes.dispatch.fulfils"), [...types].join(", "));
+    const fromList = await traverse("designer", `mes_dispatch_list:${list.id}`);
+    assert.ok(new Set(fromList.body.edges.map((e) => e.relationship_type)).has("mes.dispatch.carries"));
+    assert.equal((await traverse("mfg", `mes_dispatch_list:${list.id}`)).status, 404);
+    // A cancelled list is not on the thread of its goods.
+    const cancelled = (await dsp("designer", "GET", "?status=CANCELLED")).body.items[0];
+    assert.ok(cancelled);
+    const lotThread = await traverse("designer", `mes_lot:${(await api("designer", "GET", "/lots?q=GR-1")).body.items[0].id}`);
+    assert.ok(!lotThread.body.nodes.some((n) => n.node_ref === `mes_dispatch_list:${cancelled.id}`));
+  });
+
+  test("for the AI sync a dispatch list is an allowlist: customer, status and the goods, not the address, notes or tracking", async () => {
+    const list = (await dsp("designer", "GET", "?q=DSP-000001")).body.items[0];
+    await dsp("designer", "PATCH", `/${list.number}`, { notes: "Fragile, call before delivery" });
+    const event = { event_type_code: "MesDispatchListChanged", tenant_id: h.tenant, source_object_id: String(list.id), source_module: "mes_core" };
+    const snap = mesSnapshotFor(h.db, event);
+    assert.deepEqual(Object.keys(snap).sort(), ["carrier", "customer", "customer_ref", "delivered_at", "dispatched_at", "id", "lines", "lines_truncated", "number", "organization_id", "planned_date", "status", "updated_at"]);
+    assert.deepEqual([snap.number, snap.customer, snap.status], ["DSP-000001", "Acme Rail", "DELIVERED"]);
+    assert.equal(snap.lines.length, 3);
+    assert.deepEqual(Object.keys(snap.lines[0]).sort(), ["item_number", "lot_number", "quantity", "serial_id", "uom", "work_order"]);
+    assert.ok(!JSON.stringify(snap).match(/Pune|Fragile|BD-123|TRK-1/), "no address, notes or tracking reference");
+    assert.equal(mesSnapshotFor(h.db, { ...event, tenant_id: h.tenant + 999 }), null);
+    const sent = [];
+    const summary = await backfillTenant(h.db, h.tenant, { send: async (ev) => (sent.push(ev.event_type_code), { status: "sent" }) });
+    assert.ok(summary.mes_dispatch_lists >= 3, JSON.stringify(summary));
+    assert.ok(sent.includes("MesDispatchListChanged"));
+    assert.ok(DRIFT_KINDS.includes("mes_dispatch_lists"));
+    const live = Number(queryOne(h.db, "SELECT COUNT(*) AS c FROM mes_dispatch_lists WHERE tenant_id = ? AND status <> 'CANCELLED'", [h.tenant]).c);
+    assert.equal(enterpriseCounts(h.db, h.tenant).mes_dispatch_lists, live);
   });
 });

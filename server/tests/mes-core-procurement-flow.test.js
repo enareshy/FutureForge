@@ -4,6 +4,9 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { queryOne, run } from "../db.js";
 import { startAccessHarness } from "./access-harness.js";
+import { mesSnapshotFor } from "../services/ai-sync/snapshots-mes.js";
+import { backfillTenant } from "../services/ai-sync/backfill.js";
+import { DRIFT_KINDS, enterpriseCounts } from "../services/ai-sync/drift.js";
 
 // The procurement flow end to end, the way it would run in a plant: a work order is short of material, a sourcing event is drafted from the
 // shortage, vendors bid, the bids are compared and reviewed, the recommendation is approved, the agreement goes to the ERP and the goods arrive
@@ -21,6 +24,9 @@ const GRANTS = {
   "iam.mes-core.inventory": ALL,
   "iam.mes-core.procurement": ALL,
   "iam.pdm.items": ["read"],
+  "iam.thread.explorer": ["read", "execute"],
+  "iam.thread.impact": ["read", "execute"],
+  "iam.thread.paths": ["read", "execute"],
   "iam.bom.boms": ["read"],
   "iam.bom.revisions": ["read"],
 };
@@ -186,5 +192,56 @@ describe("MES core: procurement flow (shortage to goods received)", () => {
     const stock = (await api("designer", "GET", "/stock?item=PF-NUT")).body.items;
     assert.equal(stock.reduce((sum, s) => sum + Number(s.quantity), 0), 110);
     assert.equal((await api("designer", "GET", `/purchase-agreements/${pa.number}/receipts`)).body.receipt_status, "COMPLETE");
+  });
+
+  test("the digital thread follows an order to its sourcing event, vendors, agreement, received lots and linked documents", async () => {
+    const traverse = (who, root, depth = 3) => h.api(who, "POST", "/api/v1/digital-thread/traverse", { root, direction: "BOTH", include_inactive: true, max_depth: depth });
+    const doc = Number(run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, 'PF-DWG-1', 'Drawing', 'DOCUMENT', 'RELEASED')", [h.tenant, h.DESIGN]).lastInsertId);
+    const linked = await api("designer", "POST", `/work-orders/${wo.number}/documents`, { document: "PF-DWG-1", kind: "DRAWING" });
+    assert.equal(linked.status, 201, JSON.stringify(linked.body));
+    const res = await traverse("designer", `mes_work_order:${wo.id}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const refs = new Set(res.body.nodes.map((n) => n.node_ref));
+    assert.ok(refs.has(`mes_sourcing_event:${ev.id}`), "the order leads to its sourcing event");
+    const agreement = queryOne(h.db, "SELECT id FROM mes_purchase_agreements WHERE event_id = ?", [ev.id]);
+    assert.ok(refs.has(`mes_purchase_agreement:${agreement.id}`), "and on to the agreement");
+    const vendorRow = queryOne(h.db, "SELECT id FROM mes_vendors WHERE code = ?", [vendors[2]]);
+    assert.ok(refs.has(`mes_vendor:${vendorRow.id}`), "and the vendor");
+    assert.ok(refs.has(`pdm_item:${doc}`), "and the linked drawing");
+    const types = new Set(res.body.edges.map((e) => e.relationship_type));
+    for (const t of ["mes.sourcing.for", "mes.sourcing.buys", "mes.sourcing.invites", "mes.agreement.awards", "mes.agreement.with", "mes.agreement.received", "mes.work-order.documents"]) assert.ok(types.has(t), `${t} missing: ${[...types].join(", ")}`);
+    // Back from a received lot to the agreement it arrived on.
+    const lot = queryOne(h.db, "SELECT id FROM mes_lots WHERE lot_number = 'N-1'");
+    assert.ok((await traverse("designer", `mes_lot:${lot.id}`, 1)).body.nodes.some((n) => n.node_ref === `mes_purchase_agreement:${agreement.id}`));
+    assert.equal((await traverse("mfg", `mes_sourcing_event:${ev.id}`)).status, 404);
+  });
+
+  test("for the AI sync vendors, sourcing events and agreements are allowlists: no contacts, notes, scores or letters; the order lists its documents", async () => {
+    const at = (type, id) => mesSnapshotFor(h.db, { event_type_code: type, tenant_id: h.tenant, source_object_id: String(id), source_module: "mes_core" });
+    const vendorRow = queryOne(h.db, "SELECT id FROM mes_vendors WHERE code = ?", [vendors[2]]);
+    const vendorSnap = at("MesVendorChanged", vendorRow.id);
+    assert.deepEqual(Object.keys(vendorSnap).sort(), ["code", "id", "name", "organization_id", "qualified_at", "status", "updated_at"]);
+    const eventSnap = at("MesSourcingEventChanged", ev.id);
+    assert.deepEqual(Object.keys(eventSnap).sort(), ["bidders", "bids", "bids_due", "id", "lines", "number", "organization_id", "status", "title", "updated_at", "work_order"]);
+    assert.deepEqual([eventSnap.status, eventSnap.work_order, eventSnap.bids.length], ["AWARDED", wo.number, 3]);
+    assert.deepEqual(eventSnap.bids.filter((b) => b.recommended).map((b) => [b.vendor, b.total]), [[vendors[2], 440]]);
+    assert.ok(!JSON.stringify(eventSnap).match(/Lowest total|second thoughts|Net 30|scope|Material short/i), "no scope, recommendation or notes");
+    const agreement = queryOne(h.db, "SELECT * FROM mes_purchase_agreements WHERE event_id = ?", [ev.id]);
+    const paSnap = at("MesPurchaseAgreementChanged", agreement.id);
+    assert.deepEqual(Object.keys(paSnap).sort(), ["currency", "erp_reference", "event", "executed_at", "id", "lines", "number", "organization_id", "received_lots", "sent_at", "status", "total", "updated_at", "vendor"]);
+    assert.deepEqual([paSnap.status, paSnap.vendor, paSnap.event, paSnap.total], ["EXECUTED", vendors[2], ev.number, 440]);
+    assert.deepEqual(paSnap.lines.map((l) => [l.item_number, l.quantity, l.received]), [["PF-NUT", 190, 190], ["PF-WASHER", 200, 200]]);
+    assert.ok(paSnap.received_lots.some((l) => l.lot_number === "N-1"));
+    assert.ok(!JSON.stringify(paSnap).includes("Net 30"), "no terms");
+    const orderSnap = at("MesWorkOrderUpdated", wo.id);
+    assert.deepEqual(orderSnap.documents, [{ item_number: "PF-DWG-1", kind: "DRAWING" }]);
+    const sent = [];
+    const summary = await backfillTenant(h.db, h.tenant, { send: async (e) => (sent.push(e.event_type_code), { status: "sent" }) });
+    assert.ok(summary.mes_vendors >= 4 && summary.mes_sourcing_events >= 2 && summary.mes_purchase_agreements >= 1, JSON.stringify(summary));
+    for (const t of ["MesVendorChanged", "MesSourcingEventChanged", "MesPurchaseAgreementChanged"]) assert.ok(sent.includes(t), `${t} not sent`);
+    for (const k of ["mes_vendors", "mes_sourcing_events", "mes_purchase_agreements"]) assert.ok(DRIFT_KINDS.includes(k));
+    const counts = enterpriseCounts(h.db, h.tenant);
+    assert.equal(counts.mes_purchase_agreements, 1);
+    assert.equal(counts.mes_vendors, Number(queryOne(h.db, "SELECT COUNT(*) AS c FROM mes_vendors WHERE tenant_id = ? AND status <> 'DISQUALIFIED'", [h.tenant]).c));
   });
 });

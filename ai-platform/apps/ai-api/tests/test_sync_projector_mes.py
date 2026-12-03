@@ -17,7 +17,9 @@ from ai_api.domain.sync_projection import (
     PROJECTED_EVENTS,
     Unprojectable,
     access_owner,
+    mes_agreement_fields,
     mes_deleted_ref,
+    mes_dispatch_fields,
     mes_execution_fields,
     mes_lot_fields,
     mes_node_fields,
@@ -26,6 +28,8 @@ from ai_api.domain.sync_projection import (
     mes_resource_fields,
     mes_serial_fields,
     mes_service_fields,
+    mes_sourcing_fields,
+    mes_vendor_fields,
 )
 from ai_api.infrastructure.repositories import InMemoryAiRepository
 from ai_api.infrastructure.sync import InMemorySyncInbox
@@ -837,3 +841,179 @@ async def test_a_service_request_links_the_unit_and_its_parts_and_waits_for_them
     assert await _targets(repository, int(request["id"]), "mes_installs") == {int(fitted["id"])}
     assert await _targets(repository, int(request["id"]), "mes_removes") == {int(taken["id"])}
     assert repository.record_access[(TENANT, "mes_service_request", "61")] == 11
+
+
+# --- dispatch lists and procurement -----------------------------------------------------
+
+
+def _dispatch(**kw: Any) -> dict:
+    serial_line = {
+        "item_number": "SUB", "serial_id": 41, "lot_number": None,
+        "quantity": 1, "uom": "EA", "work_order": "WO-000021",
+    }  # fmt: skip
+    lot_line = {
+        "item_number": "NUT", "serial_id": None, "lot_number": "RCV-1",
+        "quantity": 20, "uom": "EA", "work_order": "WO-000021",
+    }  # fmt: skip
+    snapshot = {
+        "id": 81, "organization_id": 11, "number": "DSP-000001", "customer": "Acme Rail",
+        "customer_ref": "PO-1", "status": "DISPATCHED", "planned_date": "2027-04-01",
+        "carrier": "Blue Dart", "dispatched_at": "2027-04-01T06:00:00Z", "delivered_at": None,
+        "lines": [serial_line, lot_line], "lines_truncated": False,
+    }  # fmt: skip
+    snapshot.update(kw)
+    return snapshot
+
+
+def _vendor(**kw: Any) -> dict:
+    snapshot = {
+        "id": 91, "organization_id": 11, "code": "PV-A", "name": "Alpha Supplies",
+        "status": "QUALIFIED", "qualified_at": "2027-01-05T00:00:00Z",
+    }  # fmt: skip
+    snapshot.update(kw)
+    return snapshot
+
+
+def _sourcing(**kw: Any) -> dict:
+    bid = {
+        "vendor": "PV-A", "currency": "INR", "total": 440, "lead_time_days": 21,
+        "technically_acceptable": True, "commercial_reviewed": True, "recommended": True,
+    }  # fmt: skip
+    snapshot = {
+        "id": 92, "organization_id": 11, "number": "SRC-000001", "title": "Fasteners",
+        "status": "AWARDED", "work_order": "WO-000021", "bids_due": "2027-05-01T12:00:00Z",
+        "lines": [{"item_number": "NUT", "quantity": 190, "uom": "EA"}],
+        "bidders": [
+            {"vendor": "PV-A", "status": "BID_RECEIVED"},
+            {"vendor": "PV-B", "status": "DECLINED"},
+        ],
+        "bids": [bid],
+    }  # fmt: skip
+    snapshot.update(kw)
+    return snapshot
+
+
+def _agreement(**kw: Any) -> dict:
+    line = {"item_number": "NUT", "quantity": 190, "uom": "EA", "unit_price": 2.0, "received": 190}
+    snapshot = {
+        "id": 93, "organization_id": 11, "number": "PA-000001", "status": "EXECUTED",
+        "event": "SRC-000001", "vendor": "PV-A", "total": 440, "currency": "INR",
+        "erp_reference": "ERP-77", "sent_at": "2027-05-02T00:00:00Z",
+        "executed_at": "2027-05-03T00:00:00Z", "lines": [line],
+        "received_lots": [{"item_number": "NUT", "lot_number": "RCV-1"}],
+    }  # fmt: skip
+    snapshot.update(kw)
+    return snapshot
+
+
+def test_dispatch_and_procurement_mappings_name_what_they_point_at() -> None:
+    dispatch = mes_dispatch_fields(_dispatch())
+    assert dispatch["entity"]["stable_key"] == "DSP-000001"
+    assert dispatch["goods"] == [("mes_lot", "NUT:RCV-1"), ("mes_serial", "SUB#41")]
+    assert dispatch["orders"] == ["WO-000021"]
+    assert {
+        s: mes_dispatch_fields(_dispatch(status=s))["entity"]["lifecycle_status"]
+        for s in ("DRAFT", "READY", "DISPATCHED", "DELIVERED", "CANCELLED")
+    } == {
+        "DRAFT": "draft",
+        "READY": "released",
+        "DISPATCHED": "active",
+        "DELIVERED": "inactive",
+        "CANCELLED": "archived",
+    }
+    assert mes_vendor_fields(_vendor())["entity"]["name"] == "Alpha Supplies"
+    assert (
+        mes_vendor_fields(_vendor(status="DISQUALIFIED"))["entity"]["lifecycle_status"]
+        == "archived"
+    )
+    sourcing = mes_sourcing_fields(_sourcing())
+    assert (sourcing["order"], sourcing["vendors"]) == ("WO-000021", ["PV-A", "PV-B"])
+    agreement = mes_agreement_fields(_agreement())
+    assert (agreement["event"], agreement["vendor"], agreement["lots"]) == (
+        "SRC-000001",
+        "PV-A",
+        ["NUT:RCV-1"],
+    )
+    assert agreement["entity"]["lifecycle_status"] == "released"
+    for event, expected in (
+        ("MesDispatchListChanged", ("mes_dispatch_list", "81", 11)),
+        ("MesVendorChanged", ("mes_vendor", "91", 11)),
+        ("MesSourcingBidReceived", ("mes_sourcing_event", "92", 11)),
+        ("MesPurchaseAgreementChanged", ("mes_purchase_agreement", "93", 11)),
+    ):
+        assert event in PROJECTED_EVENTS
+        snap = {
+            "MesDispatchListChanged": _dispatch,
+            "MesVendorChanged": _vendor,
+            "MesSourcingBidReceived": _sourcing,
+            "MesPurchaseAgreementChanged": _agreement,
+        }[event]()
+        assert access_owner(event, snap) == expected
+    with pytest.raises(Unprojectable):
+        mes_vendor_fields(_vendor(status="BOGUS"))
+    assert mes_order_fields(_order(documents=[{"item_number": "DWG-1", "kind": "DRAWING"}]))[
+        "entity"
+    ]["properties"]["documents"] == [{"item_number": "DWG-1", "kind": "DRAWING"}]
+
+
+async def test_dispatch_and_procurement_become_graph_edges_and_wait_for_what_they_point_at(
+    stack,
+) -> None:
+    projector, inbox, repository = stack
+    await _put(inbox, "DSP1", "MesDispatchListChanged", _dispatch(), "mes_dispatch_list")
+    first = await projector.run_once()
+    assert first.retried == 1  # nothing it points at has arrived
+    await _seed_factory(inbox)
+    await _seed_boms(inbox)
+    await _put(inbox, "P1", "MesProcessPlanReleased", _plan(), "mes_process_plan")
+    await _put(inbox, "W1", "MesWorkOrderReleased", _order(), "mes_work_order")
+    await _put(inbox, "S1", "MesSerialCreated", _serial(), "mes_serial")
+    await _put(inbox, "L1", "MesLotCreated", _lot(), "mes_lot")
+    for i, code in enumerate(("PV-A", "PV-B")):
+        await _put(
+            inbox,
+            f"VND{i}",
+            "MesVendorChanged",
+            _vendor(id=91 + 10 * i, code=code, name=f"Vendor {code}"),
+            "mes_vendor",
+        )
+    await _put(inbox, "SRC1", "MesSourcingEventChanged", _sourcing(), "mes_sourcing_event")
+    await _put(inbox, "PA1", "MesPurchaseAgreementChanged", _agreement(), "mes_purchase_agreement")
+    for _ in range(4):
+        await projector.run_once()
+    dispatch = await _entity(repository, "mes_dispatch_list", "DSP-000001")
+    unit = await _entity(repository, "mes_serial", "SUB#41")
+    lot = await _entity(repository, "mes_lot", "NUT:RCV-1")
+    order = await _entity(repository, "mes_work_order", "WO-000021")
+    assert await _targets(repository, int(dispatch["id"]), "mes_carries") == {
+        int(unit["id"]),
+        int(lot["id"]),
+    }
+    assert await _targets(repository, int(dispatch["id"]), "mes_fulfils") == {int(order["id"])}
+    event = await _entity(repository, "mes_sourcing_event", "SRC-000001")
+    vendor_a = await _entity(repository, "mes_vendor", "PV-A")
+    vendor_b = await _entity(repository, "mes_vendor", "PV-B")
+    assert await _targets(repository, int(event["id"]), "mes_sources_for") == {int(order["id"])}
+    assert await _targets(repository, int(event["id"]), "mes_invites") == {
+        int(vendor_a["id"]),
+        int(vendor_b["id"]),
+    }
+    agreement = await _entity(repository, "mes_purchase_agreement", "PA-000001")
+    assert await _targets(repository, int(agreement["id"]), "mes_awards") == {int(event["id"])}
+    assert await _targets(repository, int(agreement["id"]), "mes_with_vendor") == {
+        int(vendor_a["id"])
+    }
+    assert await _targets(repository, int(agreement["id"]), "mes_received") == {int(lot["id"])}
+    assert repository.record_access[(TENANT, "mes_purchase_agreement", "93")] == 11
+    # A cancelled list is archived and a changed list makes its edges equal the snapshot.
+    await _put(
+        inbox,
+        "DSP2",
+        "MesDispatchListChanged",
+        _dispatch(status="CANCELLED", lines=[]),
+        "mes_dispatch_list",
+    )
+    await projector.run_once()
+    again = await _entity(repository, "mes_dispatch_list", "DSP-000001")
+    assert again["lifecycle_status"] == "archived"
+    assert await _targets(repository, int(again["id"]), "mes_carries") == set()

@@ -693,6 +693,10 @@ MES_EXECUTION_EVENTS = frozenset(
 MES_SERVICE_EVENTS = frozenset(
     {"MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded"}
 )
+MES_DISPATCH_EVENTS = frozenset({"MesDispatchListChanged"})
+MES_VENDOR_EVENTS = frozenset({"MesVendorChanged"})
+MES_SOURCING_EVENTS = frozenset({"MesSourcingEventChanged", "MesSourcingBidReceived"})
+MES_AGREEMENT_EVENTS = frozenset({"MesPurchaseAgreementChanged"})
 MES_DELETED_EVENTS: dict[str, str] = {
     "MesFactoryNodeDeleted": "mes_factory_node",
     "MesResourceDeleted": "mes_resource",
@@ -709,6 +713,10 @@ PROJECTED_EVENTS = (
     | MES_SERIAL_EVENTS
     | MES_EXECUTION_EVENTS
     | MES_SERVICE_EVENTS
+    | MES_DISPATCH_EVENTS
+    | MES_VENDOR_EVENTS
+    | MES_SOURCING_EVENTS
+    | MES_AGREEMENT_EVENTS
     | frozenset(MES_DELETED_EVENTS)
 )
 
@@ -720,6 +728,10 @@ MES_LOT = "mes_lot"
 MES_SERIAL = "mes_serial"
 MES_EXECUTION = "mes_operation_execution"
 MES_SERVICE = "mes_service_request"
+MES_DISPATCH = "mes_dispatch_list"
+MES_VENDOR = "mes_vendor"
+MES_SOURCING = "mes_sourcing_event"
+MES_AGREEMENT = "mes_purchase_agreement"
 
 # Enterprise status -> AI lifecycle state. The enterprise status is always kept in ``properties``.
 _MES_LIFECYCLE: dict[str, dict[str, str]] = {
@@ -761,6 +773,34 @@ _MES_LIFECYCLE: dict[str, dict[str, str]] = {
         "PLANNED": "active",
         "IN_SERVICE": "active",
         "COMPLETED": "inactive",
+        "CANCELLED": "archived",
+    },
+    MES_DISPATCH: {
+        "DRAFT": "draft",
+        "READY": "released",
+        "DISPATCHED": "active",
+        "DELIVERED": "inactive",
+        "CANCELLED": "archived",
+    },
+    MES_VENDOR: {
+        "CANDIDATE": "draft",
+        "QUALIFIED": "active",
+        "SUSPENDED": "inactive",
+        "DISQUALIFIED": "archived",
+    },
+    MES_SOURCING: {
+        "DRAFT": "draft",
+        "RFP_ISSUED": "active",
+        "UNDER_REVIEW": "active",
+        "RECOMMENDED": "active",
+        "APPROVED": "active",
+        "AWARDED": "inactive",
+        "CANCELLED": "archived",
+    },
+    MES_AGREEMENT: {
+        "DRAFT": "draft",
+        "SENT": "active",
+        "EXECUTED": "released",
         "CANCELLED": "archived",
     },
 }
@@ -926,6 +966,9 @@ def mes_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "operations": operations,
                 "operations_truncated": bool(snapshot.get("operations_truncated")),
                 "released_at": snapshot.get("released_at"),
+                "documents": snapshot.get("documents")
+                if isinstance(snapshot.get("documents"), list)
+                else [],
             },
         ),
         "plan": plan_key,
@@ -1095,6 +1138,135 @@ def mes_service_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _goods_keys(lines: list[Any]) -> tuple[set[tuple[str, str]], set[str]]:
+    """The lots and serials the lines name, as ``(entity type, key)``, and their orders."""
+
+    goods: set[tuple[str, str]] = set()
+    orders: set[str] = set()
+    for line in lines:
+        if not isinstance(line, dict) or not _text(line, "item_number"):
+            continue
+        if _text(line, "lot_number"):
+            goods.add((MES_LOT, mes_lot_key(_text(line, "item_number"), _text(line, "lot_number"))))
+        elif line.get("serial_id") is not None:
+            goods.add((MES_SERIAL, mes_serial_key(_text(line, "item_number"), line["serial_id"])))
+        if _text(line, "work_order"):
+            orders.add(_text(line, "work_order"))
+    return goods, orders
+
+
+def mes_dispatch_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a dispatch list, the goods on it and the orders they came from."""
+
+    number = _text(snapshot, "number")
+    lines = snapshot.get("lines") if isinstance(snapshot.get("lines"), list) else []
+    goods, orders = _goods_keys(lines)
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_DISPATCH,
+            key=number,
+            name=f"{number} {_text(snapshot, 'customer')}".strip(),
+            properties={
+                "number": number,
+                "customer": _text(snapshot, "customer") or None,
+                "customer_ref": _text(snapshot, "customer_ref") or None,
+                "planned_date": snapshot.get("planned_date"),
+                "carrier": _text(snapshot, "carrier") or None,
+                "dispatched_at": snapshot.get("dispatched_at"),
+                "delivered_at": snapshot.get("delivered_at"),
+                "lines": lines,
+                "lines_truncated": bool(snapshot.get("lines_truncated")),
+            },
+        ),
+        "goods": sorted(goods),
+        "orders": sorted(orders),
+    }
+
+
+def mes_vendor_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a vendor (code, name, qualification status)."""
+
+    code = _text(snapshot, "code")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_VENDOR,
+            key=code,
+            name=_text(snapshot, "name") or code,
+            properties={"code": code, "qualified_at": snapshot.get("qualified_at")},
+        )
+    }
+
+
+def mes_sourcing_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a sourcing event, the order it buys for and the vendors invited."""
+
+    number = _text(snapshot, "number")
+    bidders = snapshot.get("bidders") if isinstance(snapshot.get("bidders"), list) else []
+    vendors = sorted(
+        {_text(b, "vendor") for b in bidders if isinstance(b, dict) and _text(b, "vendor")}
+    )
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_SOURCING,
+            key=number,
+            name=f"{number} {_text(snapshot, 'title')}".strip(),
+            properties={
+                "number": number,
+                "title": _text(snapshot, "title") or None,
+                "work_order": _text(snapshot, "work_order") or None,
+                "bids_due": snapshot.get("bids_due"),
+                "lines": snapshot.get("lines") if isinstance(snapshot.get("lines"), list) else [],
+                "bidders": bidders,
+                "bids": snapshot.get("bids") if isinstance(snapshot.get("bids"), list) else [],
+            },
+        ),
+        "order": _text(snapshot, "work_order") or None,
+        "vendors": vendors,
+    }
+
+
+def mes_agreement_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a purchase agreement, its event and vendor, and the lots received."""
+
+    number = _text(snapshot, "number")
+    received = (
+        snapshot.get("received_lots") if isinstance(snapshot.get("received_lots"), list) else []
+    )
+    lots = sorted(
+        {
+            mes_lot_key(_text(lot, "item_number"), _text(lot, "lot_number"))
+            for lot in received
+            if isinstance(lot, dict) and _text(lot, "item_number") and _text(lot, "lot_number")
+        }
+    )
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=MES_AGREEMENT,
+            key=number,
+            name=number,
+            properties={
+                "number": number,
+                "event": _text(snapshot, "event") or None,
+                "vendor": _text(snapshot, "vendor") or None,
+                "total": snapshot.get("total"),
+                "currency": _text(snapshot, "currency") or None,
+                "erp_reference": _text(snapshot, "erp_reference") or None,
+                "sent_at": snapshot.get("sent_at"),
+                "executed_at": snapshot.get("executed_at"),
+                "lines": snapshot.get("lines") if isinstance(snapshot.get("lines"), list) else [],
+                "received_lots": received,
+            },
+        ),
+        "event": _text(snapshot, "event") or None,
+        "vendor": _text(snapshot, "vendor") or None,
+        "lots": lots,
+    }
+
+
 def mes_deleted_ref(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str]:
     """``(entity type, stable key)`` of the record a delete event names."""
 
@@ -1128,6 +1300,10 @@ ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (MES_SERIAL_EVENTS, "mes_serial"),
     (MES_EXECUTION_EVENTS, "mes_operation_execution"),
     (MES_SERVICE_EVENTS, "mes_service_request"),
+    (MES_DISPATCH_EVENTS, "mes_dispatch_list"),
+    (MES_VENDOR_EVENTS, "mes_vendor"),
+    (MES_SOURCING_EVENTS, "mes_sourcing_event"),
+    (MES_AGREEMENT_EVENTS, "mes_purchase_agreement"),
 )
 
 

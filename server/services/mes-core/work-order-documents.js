@@ -5,7 +5,8 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
 import { guardRecord } from "../access-control/engine.js";
-import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
+import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
+import { publishMesEvent } from "./events.js";
 import { workOrderConflict, workOrderNotFound, invalidWorkOrder } from "./errors.js";
 import { getWorkOrderRow } from "./work-orders.js";
 import * as v from "./validation.js";
@@ -57,6 +58,8 @@ export async function addDocument(db, tenantId, woRef, body = {}, actor = null, 
   if (await queryOneAsync(db, "SELECT id FROM mes_work_order_documents WHERE work_order_id = ? AND document_item_id = ?", [wo.id, item.id])) throw workOrderConflict(`${item.item_number} is already attached to ${wo.number}`);
   const created = await runAsync(db, "INSERT INTO mes_work_order_documents (tenant_id, work_order_id, document_item_id, kind, note, linked_by, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [tenant, wo.id, item.id, kind, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
   await writeAuditAsync(db, { actor, action: "mes.work_order.document_add", resourceType: OBJECT_TYPES.workOrder, resourceId: wo.id, ip, details: { number: wo.number, document: item.item_number, kind } });
+  // The AI copy of the order lists its documents: publish the order again so it follows.
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_UPDATED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number, documents: true } }, actor);
   return publicDocument(await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [Number(created.lastInsertId)]));
 }
 
@@ -67,5 +70,6 @@ export async function removeDocument(db, tenantId, woRef, id, actor = null, ip =
   if (!row) throw bad(`Document link ${id} was not found on ${wo.number}`);
   await runAsync(db, "DELETE FROM mes_work_order_documents WHERE id = ?", [row.id]);
   await writeAuditAsync(db, { actor, action: "mes.work_order.document_remove", resourceType: OBJECT_TYPES.workOrder, resourceId: wo.id, ip, details: { number: wo.number, document: row.item_number } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_UPDATED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number, documents: true } }, actor);
   return { removed: true, id: Number(row.id) };
 }
