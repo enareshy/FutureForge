@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from ai_api.api.deps import (
     ChatServiceDep,
     PrincipalDep,
+    enforce_ai_budget,
     enforce_rate_limit,
     require_capability,
 )
@@ -19,7 +20,11 @@ from ai_api.security.permissions import CAP_CHAT_EXECUTE
 
 router = APIRouter(
     tags=["chat"],
-    dependencies=[Depends(enforce_rate_limit), Depends(require_capability(CAP_CHAT_EXECUTE))],
+    dependencies=[
+        Depends(enforce_rate_limit),
+        Depends(enforce_ai_budget),
+        Depends(require_capability(CAP_CHAT_EXECUTE)),
+    ],
 )
 
 

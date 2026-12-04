@@ -54,12 +54,26 @@ GET       /v1/admin/tenants/:slug/usage?from&to      POST .../usage/pull
 GET       /v1/admin/tenants/:slug/events        POST /v1/admin/reconcile
 ```
 
+## Moving a customer to another cell
+
+The data itself moves with the backup tool (restore the customer's backup into the target cell); the catalogue records the cut-over:
+
+1. `POST /v1/admin/tenants/:slug/move {"cell": "<code>", "note": "..."}`: the target must be active and have room (the placement rules). The customer is
+   suspended in its current cell, so there are no writes while the data moves, and marked `moving`; routing answers 503. One move at a time.
+2. The operator restores the backup into the target cell.
+3. `POST .../move/complete {"cell_tenant_id": <id in the target cell>}` (the id is optional, and refused if it differs from what the target says): the
+   target cell must know the customer; the catalogue switches to it, resumes the customer there and pushes the entitlements again. The old copy stays
+   **suspended** in the source cell until an operator removes it.
+4. Or `POST .../move/cancel`: the customer is resumed in its own cell and the move is closed.
+
+`GET .../moves` lists the moves; every step is in the customer's events. A cell that will not accept the suspension leaves the customer as it was.
+
 ## Not done yet
 
-- **Moving a customer between cells** (shared to dedicated is a restore of their backup into the new cell: the data move is the backup tool's job, the catalogue switch and cut-over are not built).
+- Removing the old copy after a move is manual. The data move itself is the backup tool's job and is not driven from here.
 - **Sign-up, billing and invoicing**: usage is recorded, not priced. No self-service portal and no console screen for operators (API only).
 - **Customer hostnames and DNS**: routing answers by slug; mapping `customer.example.com` to a slug, and the web app calling `/v1/route/:slug` before login, are not wired.
 - **Deploying the service**: it runs from the same image, but there is no Kubernetes manifest or Terraform for it yet (it is not part of a cell; it needs its own small database and high availability of its own).
 - **Admin authentication** is one shared bearer token. Per-operator identity and audit of who did what is a follow-up.
 - Cell service-account creation is manual; bootstrapping it from the cell Terraform is not done.
-- Tested against a real cell API in-process (`control-plane-cell.test.js`: tenant creation, licences, suspend/resume, usage) but not against a deployed cell with its network, TLS and a service account created as an operator would.
+- Tested against a real cell API in-process (`control-plane-cell.test.js`) and against a scripted cell, not against a deployed cell with its network, TLS and a service account created as an operator would.

@@ -7,6 +7,7 @@ from ai_api.api.deps import (
     AgentExecutionServiceDep,
     PaginationDep,
     PrincipalDep,
+    enforce_ai_budget,
     enforce_rate_limit,
     require_capability,
 )
@@ -26,7 +27,10 @@ from ai_api.security.permissions import (
     CAP_AGENTS_READ,
 )
 
-router = APIRouter(tags=["agent-executions"], dependencies=[Depends(enforce_rate_limit)])
+router = APIRouter(
+    tags=["agent-executions"],
+    dependencies=[Depends(enforce_rate_limit), Depends(enforce_ai_budget)],
+)
 
 
 @router.post(

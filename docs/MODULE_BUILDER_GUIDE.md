@@ -48,7 +48,9 @@ run twice for the same module or when a marker is missing.
 4. **Search, numbering, workflow.** List the codes in the manifest fields `searchTypes`, `numberingTypes`, `workflowHooks`.
 5. **Digital thread.** Add a provider (see `server/services/thread/provider-pdm.js`) so records appear as nodes. Nodes of types
    registered in the access registry are then shown only to people who could open the record.
-6. **Web.** Add the page and a menu entry; the manifest `navigation` entries describe it (the menu does not read them yet).
+6. **Web.** Add the page and a menu entry in `web/src/App.jsx` with `feature: "<module code>"`: the menu then hides it from a customer whose licence excludes the module (`/api/auth/me` returns the customer's features). The manifest `navigation` entries describe the same entries.
+   Usage metering counts the module's protected record types (`accessObjectTypes`) and any tables listed in the manifest field `recordTables` (each with a `tenant_id`); list the module's own tables there so its records show in the usage figures.
+   To give the Copilot tools for the module, name the module for each tool in `_TOOL_MODULE` (`ai-platform/.../enterprise_tools.py`): the tool is then offered only to customers who have it.
 7. **Tests.** Keep the contract test; add cases for your own rules. Server tests need the throwaway Postgres
    (see the repository notes) or run in CI.
 

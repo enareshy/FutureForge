@@ -63,9 +63,30 @@ working values to be tuned with the load-test results.
   waiting jobs with KEDA; it is an example, not part of the profiles, because KEDA is a cluster add-on.
 - Nodes: the cluster autoscaler or Karpenter belongs to the cluster add-ons item of the infrastructure plan.
 
+## Worker metrics, dashboards and logs
+
+**Worker metrics.** Each job-worker process serves its own `/metrics` on `JOB_WORKER_METRICS_PORT` (9464 in the cluster profiles; off
+when 0 or when no `HELIX_METRICS_TOKEN` is set), with the same bearer token as the API. It reports what that one process is doing:
+`helix_worker_up`, `helix_worker_active_jobs`, `helix_worker_concurrency`, `helix_worker_jobs_total{outcome}` (claimed, completed,
+failed, retried, cancelled), `helix_worker_uptime_seconds` and `helix_worker_build_info`. The scrape job `helix-worker`
+(`deploy/monitoring/enterprise-scrape.yml`) and the network policy `allow-monitoring-to-worker` let the monitoring namespace reach it.
+Three more alerts (unit-tested with `promtool` in CI): **HelixWorkerDown** (a worker cannot be scraped for 5 minutes),
+**HelixWorkerSaturated** (every slot busy for 30 minutes: add workers), **HelixWorkerJobsFailing** (over a quarter of claimed jobs fail).
+
+**Dashboards.** `deploy/monitoring/dashboards/` holds three Grafana dashboards: `helix-api` (rate, errors, latency by module, pool, event
+loop, memory), `helix-tenants` (admitted and refused per customer, per module limits) and `helix-jobs` (queues, oldest job, workers,
+slots, outcomes). Import them with a Prometheus data source named in the `DS_PROMETHEUS` variable. A test
+(`server/tests/monitoring-config.test.js`) fails when a dashboard or an alert reads a metric the services do not emit.
+
+**Logs.** `deploy/monitoring/logging/vector.yaml` is a Vector agent configuration (one per node): it reads the container logs of the Helix
+namespaces, turns the JSON lines of the API and the workers into fields (`level`, `component`, `worker`, `message`, `detail`), removes
+credentials, drops health and metrics probes, and ships to Loki with three bounded labels (`app`, `namespace`, `level`). A full disk
+buffer drops new lines rather than block the application. Point the sink at the cell's Loki, or swap it for the cloud's log service.
+
 ## Not done yet
 
-- No dashboards (Grafana) and no log pipeline for the enterprise side; the AI platform's OpenTelemetry collector is its own.
-- No metrics from the worker process itself: its liveness and queue state are read from the database; per-handler timings are not exposed.
-- Per-tenant database or storage use (`helix_tenant_*` has requests only).
-- The alerts have not been run against a live cluster (only `promtool` checks and tests), and the thresholds are untuned.
+- The dashboards, the Vector configuration and the new alerts have not been run against a live cluster or `vector validate`d here (CI runs
+  `promtool` on the rules; the other files are checked for consistency with the code only).
+- Per-handler timings of jobs (the worker reports outcomes, not durations); per-tenant database or storage use (`helix_tenant_*` has
+  requests only).
+- The thresholds are untuned; they wait for the load test in a deployed cell.

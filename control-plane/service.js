@@ -22,6 +22,8 @@ export const PLACEMENTS = ["shared-account", "dedicated-account"];
 export const CELL_STATUSES = ["active", "draining", "offline"];
 export const SOURCES = ["contract", "trial", "operator"];
 const PLACEMENT_LOCK = 7001;
+// Metrics that are totals per day (summed over a period); the others (records, storage) are the latest day's figure.
+const COUNTER_METRICS = ["ai_tokens", "ai_cost_micros"];
 const today = () => new Date().toISOString().slice(0, 10);
 const dayBefore = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 
@@ -243,6 +245,109 @@ export function createControlPlane({ pool, cellClientFor }) {
     return describeTenant(tenant.id);
   }
 
+  // ── Moving a customer to another cell ────────────────────────────────────
+  // 1. startMove: the customer is suspended in its current cell (no writes while the data moves) and marked "moving"; the catalogue
+  //    names the target cell. 2. The operator restores the customer's backup into the target cell (ops/backup, docs/BACKUP_AND_RECOVERY.md).
+  // 3. completeMove: the target cell must know the customer; the catalogue switches to it, resumes the customer there and pushes the
+  //    entitlements. The old copy stays suspended in the source cell until an operator removes it. cancelMove puts the customer back.
+  // Until completeMove, routing answers "moving" (503) and the customer is not served from either cell.
+  async function startMove(slug, body = {}) {
+    need(body.cell, "cell", "the code of the target cell");
+    const tenant = await tenantRow(slug);
+    if (tenant.status !== "active") throw new ControlPlaneError(409, `Only an active customer can be moved (it is ${tenant.status})`);
+    const from = await cellRow(tenant.cell_id);
+    const to = await cellRow(String(body.cell));
+    if (from.id === to.id) throw new ControlPlaneError(409, "The customer is already in that cell");
+    let target;
+    try {
+      const { rows: cells } = await pool.query(`SELECT c.*, COUNT(t.id)::int AS tenants FROM cp_cells c LEFT JOIN cp_tenants t ON t.cell_id = c.id GROUP BY c.id`);
+      target = chooseCell(cells, { kind: to.kind, cell: to.code });
+    } catch (err) {
+      if (err instanceof PlacementError) throw new ControlPlaneError(409, err.message, { code: err.code });
+      throw err;
+    }
+    try {
+      await cellClientFor(from).setTenantActive(tenant.cell_tenant_id, false);
+    } catch (err) {
+      throw new ControlPlaneError(502, `The current cell did not accept the suspension: ${err.message}`);
+    }
+    let move;
+    try {
+      move = await tx(pool, async (client) => {
+        const { rows } = await client.query(
+          "INSERT INTO cp_moves (tenant_id, from_cell_id, to_cell_id, from_cell_tenant_id, note) VALUES ($1,$2,$3,$4,$5) RETURNING *",
+          [tenant.id, from.id, target.id, tenant.cell_tenant_id, String(body.note || "").slice(0, 500)]
+        );
+        await client.query("UPDATE cp_tenants SET status = 'moving', updated_at = now() WHERE id = $1", [tenant.id]);
+        await event(client, "tenant.move_started", { tenantId: tenant.id, cellId: from.id, detail: { from: from.code, to: target.code } });
+        return rows[0];
+      });
+    } catch (err) {
+      await cellClientFor(from).setTenantActive(tenant.cell_tenant_id, true).catch(() => {}); // do not leave the customer suspended for nothing
+      if (err.code === "23505") throw new ControlPlaneError(409, "This customer already has a move in progress");
+      throw err;
+    }
+    return { move: { id: move.id, state: move.state, from: from.code, to: target.code, from_cell_tenant_id: move.from_cell_tenant_id }, tenant: await describeTenant(tenant.id) };
+  }
+
+  async function openMove(tenant) {
+    const { rows } = await pool.query("SELECT * FROM cp_moves WHERE tenant_id = $1 AND state = 'started'", [tenant.id]);
+    if (!rows[0]) throw new ControlPlaneError(409, "This customer has no move in progress");
+    return rows[0];
+  }
+
+  async function completeMove(slug, body = {}) {
+    const tenant = await tenantRow(slug);
+    const move = await openMove(tenant);
+    const to = await cellRow(move.to_cell_id);
+    let remote;
+    try {
+      const client = cellClientFor(to);
+      remote = await client.ensureTenant({ code: tenant.slug, name: tenant.name });
+      if (body.cell_tenant_id !== undefined && Number(body.cell_tenant_id) !== Number(remote.id)) {
+        throw new Error(`the target cell knows the customer as ${remote.id}, not ${body.cell_tenant_id}`);
+      }
+      await client.setTenantActive(remote.id, true);
+    } catch (err) {
+      throw new ControlPlaneError(502, `The target cell is not ready: ${err.message}`);
+    }
+    await tx(pool, async (client) => {
+      await client.query("UPDATE cp_tenants SET cell_id = $2, cell_tenant_id = $3, status = 'active', last_error = NULL, updated_at = now() WHERE id = $1", [tenant.id, to.id, remote.id]);
+      await client.query("UPDATE cp_entitlements SET sync_state = 'pending' WHERE tenant_id = $1", [tenant.id]);
+      await client.query("UPDATE cp_moves SET state = 'completed', finished_at = now() WHERE id = $1", [move.id]);
+      await event(client, "tenant.move_completed", { tenantId: tenant.id, cellId: to.id, detail: { from_cell_id: move.from_cell_id, cell_tenant_id: remote.id, old_copy: "suspended in the source cell until an operator removes it" } });
+    });
+    await syncEntitlements(tenant.id);
+    return describeTenant(tenant.id);
+  }
+
+  async function cancelMove(slug) {
+    const tenant = await tenantRow(slug);
+    const move = await openMove(tenant);
+    const from = await cellRow(move.from_cell_id);
+    try {
+      await cellClientFor(from).setTenantActive(move.from_cell_tenant_id, true);
+    } catch (err) {
+      throw new ControlPlaneError(502, `The current cell did not accept the change: ${err.message}`);
+    }
+    await tx(pool, async (client) => {
+      await client.query("UPDATE cp_tenants SET status = 'active', updated_at = now() WHERE id = $1", [tenant.id]);
+      await client.query("UPDATE cp_moves SET state = 'cancelled', finished_at = now() WHERE id = $1", [move.id]);
+      await event(client, "tenant.move_cancelled", { tenantId: tenant.id, cellId: from.id });
+    });
+    return describeTenant(tenant.id);
+  }
+
+  async function moves(slug) {
+    const tenant = await tenantRow(slug);
+    const { rows } = await pool.query(
+      `SELECT m.id, m.state, f.code AS "from", t.code AS "to", m.note, m.started_at, m.finished_at
+         FROM cp_moves m JOIN cp_cells f ON f.id = m.from_cell_id JOIN cp_cells t ON t.id = m.to_cell_id WHERE m.tenant_id = $1 ORDER BY m.id DESC`,
+      [tenant.id]
+    );
+    return rows;
+  }
+
   // ── Reading ──────────────────────────────────────────────────────────────
   async function describeTenant(id) {
     const tenant = await tenantRow(Number(id));
@@ -330,7 +435,7 @@ export function createControlPlane({ pool, cellClientFor }) {
     const modules = {};
     for (const r of rows) {
       const m = (modules[r.module_code] ||= {});
-      m[r.metric] = r.metric.startsWith("requests_") ? (m[r.metric] || 0) + r.value : r.value;
+      m[r.metric] = COUNTER_METRICS.some((c) => r.metric === c || r.metric.startsWith("requests_")) ? (m[r.metric] || 0) + r.value : r.value;
     }
     return { slug: tenant.slug, from: start, to: end, modules };
   }
@@ -368,6 +473,7 @@ export function createControlPlane({ pool, cellClientFor }) {
   return {
     addCell, setCellStatus, listCells,
     createTenant, provision, getTenant, listTenants, setSuspended,
+    startMove, completeMove, cancelMove, moves,
     setEntitlement, removeEntitlement, syncEntitlements,
     route, pullUsage, usageReport, reconcile, events,
   };

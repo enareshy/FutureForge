@@ -45,10 +45,17 @@ spec:
           envFrom:
             - configMapRef:
                 name: helix-config
+          ports:
+            # The worker's own metrics (scripts/job-worker.js); it answers only to HELIX_METRICS_TOKEN.
+            - name: metrics
+              containerPort: 9464
+              protocol: TCP
           env:
             # Secrets are mounted as files and loaded at start (server/secrets.js), not passed as environment variables.
             - name: HELIX_SECRETS_DIR
               value: /run/secrets/helix
+            - name: JOB_WORKER_METRICS_PORT
+              value: "9464"
           resources:
             requests:
               cpu: 250m

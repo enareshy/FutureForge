@@ -19,12 +19,12 @@ Why first: every later module needs it, and it removes the one partial that bloc
 
 - [x] **Parity checklist** (`docs/MES_PARITY_CHECKLIST.md`). Turn the MES functional requirements (FR-001 to FR-034, in `Projects\MOM`) into a checklist: each one
       mapped to the enterprise feature that replaces it, with a test. Gate for removing the old MES stack.
-- [ ] **Module manifest** (framework and first three manifests done: `server/modules`; remaining modules, web navigation and scaffold use still to do). One registration point per module: permissions resources, navigation, search types, events, numbering,
+- [x] **Module manifest** (done 2026-12-04: every product module has a manifest in `server/modules/manifests`: PDM, BOM, change management, MES core, requirements, requirement/PDM, requirement/manufacturing, verification & validation, manufacturing quality, predictive intelligence, digital thread, standards & exchange; a manifest also names its `recordTables` for usage metering; the menu follows each customer's licences; the scaffold was already in use by MES core). One registration point per module: permissions resources, navigation, search types, events, numbering,
       workflow hooks, access object types, AI sync types. Existing modules are described by manifests too.
-- [ ] **Per-customer module licensing** (server done: `tenant_module_licenses`, gate in front of PDM/BOM/change, admin API under `/api/v1/deployment/tenants/:id/modules`; AI tool catalogue, web navigation and an admin screen still to do). Tenant-level entitlements (which modules a customer has), enforced in the API, the web
+- [x] **Per-customer module licensing** (done 2026-12-04: `tenant_module_licenses` and the gate now in front of every product module's API (6 new feature codes, the digital thread and standards & exchange); `/api/auth/me` returns the features narrowed by the customer's licences, so the menu offers only what the customer has; the Copilot offers, selects and runs only tools of licensed modules (`Principal.modules`); platform administrators manage licences and see usage on the Tenants screen). Tenant-level entitlements (which modules a customer has), enforced in the API, the web
       navigation and the AI tool catalogue. Replaces "editions per install" as the unit for modules (editions stay for installs).
-- [ ] **Usage metering per module** (done: request counters and records/storage snapshots in `tenant_module_usage`, usage API; still to do: scheduled snapshots, AI usage, other modules, billing later) (hooks and storage; billing itself comes later).
-- [ ] **Digital thread access rules** (traversal, impact, dependency and paths now follow department and record access for items, BOMs, requirements and their parts; still to do: trace links between generic business objects, saved snapshots and baselines, background jobs, matrices): a link is shown only when the caller can see both ends; traversal, paths,
+- [x] **Usage metering per module** (done 2026-12-04: request counters and snapshots in `tenant_module_usage`; the job worker takes every customer's snapshot at start and every 6 hours; snapshots cover every module (protected record types and a manifest's `recordTables`), stored bytes and the day's AI tokens and cost, read from the AI platform with the signed `/sync/usage` call; billing comes later) (hooks and storage; billing itself comes later).
+- [x] **Digital thread access rules** (done 2026-12-04: traversal, impact, dependency, paths and matrices judge every node; trace links between business objects are shown only when both ends are visible and cannot be changed otherwise; saved snapshots, baselines and comparisons are read back against the reader's current access; background jobs run as the submitter with the record rules. The generic business-objects API itself is not yet department-protected, see `docs/PENDING_ITEMS.md`): a link is shown only when the caller can see both ends; traversal, paths,
       impact and matrices respect department access.
 - [x] **Scaffold and test harness for new modules** (`scripts/new-module.js`, `server/modules/scaffold.js`, `server/tests/module-contract.js`, `docs/MODULE_BUILDER_GUIDE.md`) (generator from the manifest, standard access test) and a short module-builder guide.
 
@@ -47,17 +47,18 @@ Why first: every later module needs it, and it removes the one partial that bloc
 - [ ] Per-tenant fairness: request limits, queue weights, connection budgets, AI quotas; per-tenant metrics.
       Done (`docs/TENANT_FAIRNESS.md`): API request rate and in-flight cap per tenant (which is also the connection budget), per-tenant overrides,
       fair share between tenants when claiming jobs (optional hard cap), per-tenant AI request rate, per-tenant counters (JSON and Prometheus).
-      Still to do: AI token/cost quotas per tenant, per-route limits, cell-wide totals and the alert on a tenant refused for long (monitoring item);
-      the figures are working defaults until the load test.
+      Added 2026-12-04: a daily AI token quota per tenant, limits per API module per tenant, and cell-wide totals on the `helix-tenants` dashboard.
+      Still to do: an AI cost quota and a warning before a quota is reached; the figures are working defaults until the load test.
 - [ ] Monitoring and alerting stack for the enterprise side (partial today: in-app only); autoscaling.
       Done (`docs/MONITORING.md`): token-protected `/metrics` on the API (requests, latency, pool, queue depth and age, workers, per-tenant counters),
       scrape job, 14 alert rules with `promtool` unit tests in CI (API, tenants, jobs, backups and restore drills, capacity), network policy, optional queue-based
-      worker scaling (KEDA example). Still to do: dashboards and log pipeline, worker-process metrics, a live-cluster run and tuning with the load test,
-      cluster autoscaler / add-ons.
+      worker scaling (KEDA example). Added 2026-12-04: three Grafana dashboards, a Vector log pipeline configuration, worker-process metrics with scrape job, network policy and three alerts.
+      Still to do: a live-cluster run (the new files are checked against the code, not run) and tuning with the load test, cluster autoscaler / add-ons.
 - [ ] Tenant control plane (SaaS only): tenant to cell routing, provisioning, module entitlements, usage.
       Done (`docs/CONTROL_PLANE.md`, `control-plane/`): cell catalogue, placement (lowest-load shared cell or an empty dedicated one), provisioning in the cell through its API,
       module entitlements pushed and retried, suspend/resume, routing by customer, per-day usage pulled from cells, retry pass; tested against a real cell API.
-      Still to do: moving a customer between cells, sign-up and billing, customer hostnames and the web app using the route, deploying the service (manifest/Terraform),
+      Added 2026-12-04: moving a customer between cells (suspend, switch, resume, cancel; the data move is the backup tool's).
+      Still to do: sign-up and billing, customer hostnames and the web app using the route, deploying the service (manifest/Terraform),
       per-operator admin identity, bootstrapping the cell service account.
 - [ ] Load test to replace the sizing estimates; failover test against the 99.9% target.
       Done (`docs/LOAD_AND_FAILOVER_TEST.md`, `ops/loadtest`): load tool and availability probe, the cell test plan (L1-L4, F1-F7) with pass criteria, a run on the dev machine

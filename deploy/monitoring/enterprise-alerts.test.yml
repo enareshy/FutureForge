@@ -98,3 +98,42 @@ tests:
             exp_annotations:
               summary: "Tenant 12 has been refused requests for 30 minutes"
               description: "The tenant keeps hitting its request limit (docs/TENANT_FAIRNESS.md): a runaway integration, or a limit that is too low for this customer."
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_worker_active_jobs{pod="helix-worker-1"}'
+        values: "4x40"
+      - series: 'helix_worker_concurrency{pod="helix-worker-1"}'
+        values: "4x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: HelixWorkerSaturated
+        exp_alerts:
+          - exp_labels: { severity: warning, pod: helix-worker-1 }
+            exp_annotations:
+              summary: "A job worker has had every slot busy for 30 minutes"
+              description: "helix-worker-1 runs as many jobs as it may. Add workers (or raise JOB_WORKER_CONCURRENCY) if the queue is also growing."
+
+  - interval: 1m
+    input_series:
+      - series: 'helix_worker_active_jobs{pod="helix-worker-1"}'
+        values: "1x40"
+      - series: 'helix_worker_concurrency{pod="helix-worker-1"}'
+        values: "4x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: HelixWorkerSaturated
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="helix-worker",pod="helix-worker-2"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HelixWorkerDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: helix-worker, pod: helix-worker-2 }
+            exp_annotations:
+              summary: "A job worker's metrics cannot be scraped"
+              description: "helix-worker-2 has not answered for 5 minutes: the pod is down, or the scrape token or network policy is wrong."

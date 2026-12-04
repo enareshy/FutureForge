@@ -80,3 +80,27 @@ spec:
       ports:
         - port: 3001
           protocol: TCP
+---
+# The monitoring stack may scrape each worker's own metrics (port 9464).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-to-worker
+  labels:
+    app.kubernetes.io/part-of: futureforge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: helix-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [monitoring, observability]
+      ports:
+        - port: 9464
+          protocol: TCP

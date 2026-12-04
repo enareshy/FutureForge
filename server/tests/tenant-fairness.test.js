@@ -217,3 +217,76 @@ describe("tenant fairness in the job queue", () => {
   });
 });
 
+
+describe("limits per API module", () => {
+  const env = { HELIX_TENANT_RATE_PER_MINUTE: "6000", HELIX_TENANT_BURST: "100", HELIX_TENANT_MAX_INFLIGHT: "0", HELIX_ROUTE_LIMITS: '{"v1/standards-exchange":{"ratePerMinute":60,"burst":3,"maxInFlight":2}}' };
+  const clock = (start = 1_000_000) => {
+    let t = start;
+    return { now: () => t, advance: (ms) => (t += ms) };
+  };
+
+  test("a module with a limit is refused once the tenant has used its allowance for it, with its own code", () => {
+    const c = clock();
+    const f = createFairness({ env: { ...env, HELIX_ROUTE_LIMITS: '{"v1/standards-exchange":{"ratePerMinute":60,"burst":3}}' }, now: c.now });
+    for (let i = 0; i < 3; i += 1) f.admit(7, "v1/standards-exchange")();
+    assert.throws(() => f.admit(7, "v1/standards-exchange"), (e) => e.status === 429 && e.code === "tenant_route_limited" && e.retryAfterSeconds >= 1 && /standards-exchange/.test(e.message));
+    c.advance(2000); // 60 a minute is one a second
+    f.admit(7, "v1/standards-exchange")();
+  });
+
+  test("the refused module takes nothing from the tenant's allowance for the rest, and other modules are not limited", () => {
+    const c = clock();
+    const f = createFairness({ env: { ...env, HELIX_TENANT_RATE_PER_MINUTE: "600", HELIX_TENANT_BURST: "10", HELIX_ROUTE_LIMITS: '{"v1/standards-exchange":{"ratePerMinute":60,"burst":1}}' }, now: c.now });
+    f.admit(7, "v1/standards-exchange")();
+    for (let i = 0; i < 20; i += 1) assert.throws(() => f.admit(7, "v1/standards-exchange"));
+    // 9 of the tenant's 10 tokens remain: the 20 refusals cost it nothing
+    for (let i = 0; i < 9; i += 1) f.admit(7, "v1/bom")();
+    assert.throws(() => f.admit(7, "v1/bom"), (e) => e.code === "tenant_rate_limited");
+  });
+
+  test("the limit is per tenant: one tenant using up its share of a module leaves another's alone", () => {
+    const f = createFairness({ env: { ...env, HELIX_ROUTE_LIMITS: '{"v1/standards-exchange":{"ratePerMinute":60,"burst":1}}' }, now: clock().now });
+    f.admit(7, "v1/standards-exchange")();
+    assert.throws(() => f.admit(7, "v1/standards-exchange"));
+    f.admit(8, "v1/standards-exchange")();
+  });
+
+  test("requests running at once in a module are capped, and the slot comes back when the request ends", () => {
+    const f = createFairness({ env, now: clock().now });
+    const a = f.admit(7, "v1/standards-exchange");
+    f.admit(7, "v1/standards-exchange");
+    assert.throws(() => f.admit(7, "v1/standards-exchange"), (e) => e.code === "tenant_route_busy");
+    a();
+    f.admit(7, "v1/standards-exchange");
+  });
+
+  test("a tenant can have its own limit for a module, and a module with no entry is not limited", () => {
+    const f = createFairness({ env: { ...env, HELIX_TENANT_LIMITS: '{"7":{"routes":{"v1/standards-exchange":{"ratePerMinute":60,"burst":1}}}}' }, now: clock().now });
+    f.admit(7, "v1/standards-exchange")();
+    assert.throws(() => f.admit(7, "v1/standards-exchange"));
+    for (let i = 0; i < 3; i += 1) f.admit(8, "v1/standards-exchange")(); // tenant 8 has the cell's burst of 3
+    for (let i = 0; i < 50; i += 1) f.admit(7, "v1/reporting")();
+  });
+
+  test("the HTTP guard takes the module from the request path, and a bad setting is refused at start", () => {
+    const f = createFairness({ env: { ...env, HELIX_ROUTE_LIMITS: '{"v1/bom":{"ratePerMinute":60,"burst":1}}' }, now: clock().now });
+    const res = () => Object.assign(new EventEmitter(), {});
+    admitRequest(f, { tenantId: 7, originalUrl: "/api/v1/bom/boms/12/revisions" }, res());
+    assert.throws(() => admitRequest(f, { tenantId: 7, originalUrl: "/api/v1/bom/boms" }, res()), (e) => e.code === "tenant_route_limited");
+    admitRequest(f, { tenantId: 7, originalUrl: "/api/v1/pdm/items" }, res());
+    assert.throws(() => readLimits({ HELIX_ROUTE_LIMITS: "[1]" }), /HELIX_ROUTE_LIMITS must be a JSON object/);
+    assert.throws(() => readLimits({ HELIX_ROUTE_LIMITS: "{bad" }), /HELIX_ROUTE_LIMITS/);
+  });
+
+  test("it is visible: counters per tenant and module in the snapshot and in the Prometheus text", () => {
+    const f = createFairness({ env: { ...env, HELIX_ROUTE_LIMITS: '{"v1/standards-exchange":{"ratePerMinute":60,"burst":1}}' }, now: clock().now });
+    f.admit(7, "v1/standards-exchange")();
+    assert.throws(() => f.admit(7, "v1/standards-exchange"));
+    const row = f.snapshot().routes.find((r) => r.tenant_id === 7 && r.route === "v1/standards-exchange");
+    assert.equal(row.admitted, 1);
+    assert.equal(row.throttled_rate, 1);
+    const text = f.prometheus();
+    assert.match(text, /^helix_tenant_route_requests_throttled_total\{tenant_id="7",route="v1\/standards-exchange"\} 1$/m);
+    assert.match(text, /^helix_tenant_route_requests_admitted_total\{tenant_id="7",route="v1\/standards-exchange"\} 1$/m);
+  });
+});

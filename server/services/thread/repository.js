@@ -214,6 +214,7 @@ export function publicBaselineMember(row) {
     source_object_id: row.source_object_id || "",
     revision: row.revision || "",
     lifecycle_state: row.lifecycle_state || "",
+    organization_id: row.organization_id ?? null,
     metadata: parseJson(row.metadata_json, {}),
   };
 }

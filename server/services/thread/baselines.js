@@ -4,6 +4,7 @@
 // and frozen for change control. Members are copied from a snapshot so a
 // baseline is a self-contained, immutable record even if the source objects
 // later change.
+import { visibleNodesAsync } from "./visibility.js";
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { publicBaseline, publicBaselineMember, parseJson } from "./repository.js";
@@ -57,10 +58,20 @@ export function getBaseline(db, tenantId, ref, { includeMembers = false } = {}) 
   return baseline;
 }
 
-export async function getBaselineAsync(db, tenantId, ref, { includeMembers = false } = {}) {
+// A baseline's members are read back against the reader's CURRENT access: a member the reader cannot open is left out.
+export async function visibleBaselineMembersAsync(db, tenantId, baselineId, actor = null) {
+  const members = await baselineMembersAsync(db, baselineId);
+  return visibleNodesAsync(db, tenantId, actor, members, (m) => ({ object_type: m.source_object_type, object_id: m.source_object_id, organization_id: m.organization_id ?? null }));
+}
+
+export async function getBaselineAsync(db, tenantId, ref, { includeMembers = false } = {}, actor = null) {
   const row = await requireBaselineRowAsync(db, tenantId, ref);
   const baseline = publicBaseline(row);
-  if (includeMembers) baseline.members = await baselineMembersAsync(db, row.id);
+  if (includeMembers) {
+    baseline.members = await visibleBaselineMembersAsync(db, tenantId, row.id, actor);
+    const all = await baselineMembersAsync(db, row.id);
+    if (all.length !== baseline.members.length) Object.assign(baseline, { partial: true, member_count: baseline.members.length });
+  }
   return baseline;
 }
 
@@ -106,9 +117,9 @@ function copyMembersFromSnapshot(db, baselineId, snapshotId) {
     run(
       db,
       `INSERT INTO thread_baseline_members
-         (baseline_id, node_ref, domain, source_object_type, source_object_id, revision, lifecycle_state, metadata_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [Number(baselineId), node.node_ref, node.domain || "", node.source_object_type || "", node.source_object_id || "", node.revision || "", node.lifecycle_state || "", JSON.stringify(node.metadata || {})]
+         (baseline_id, node_ref, domain, source_object_type, source_object_id, revision, lifecycle_state, organization_id, metadata_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [Number(baselineId), node.node_ref, node.domain || "", node.source_object_type || "", node.source_object_id || "", node.revision || "", node.lifecycle_state || "", node.organization_id ?? null, JSON.stringify(node.metadata || {})]
     );
   }
   return nodes.length;
@@ -120,9 +131,9 @@ async function copyMembersFromSnapshotAsync(db, baselineId, snapshotId) {
     await runAsync(
       db,
       `INSERT INTO thread_baseline_members
-         (baseline_id, node_ref, domain, source_object_type, source_object_id, revision, lifecycle_state, metadata_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [Number(baselineId), node.node_ref, node.domain || "", node.source_object_type || "", node.source_object_id || "", node.revision || "", node.lifecycle_state || "", JSON.stringify(node.metadata || {})]
+         (baseline_id, node_ref, domain, source_object_type, source_object_id, revision, lifecycle_state, organization_id, metadata_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [Number(baselineId), node.node_ref, node.domain || "", node.source_object_type || "", node.source_object_id || "", node.revision || "", node.lifecycle_state || "", node.organization_id ?? null, JSON.stringify(node.metadata || {})]
     );
   }
   return nodes.length;

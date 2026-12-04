@@ -267,4 +267,79 @@ describe("control plane", () => {
     assert.equal(report.modules.bom.records, 55);
     assert.equal((await call("GET", "/v1/admin/tenants/acme/usage?from=junk")).status, 400);
   });
+
+  describe("moving a customer to another cell", () => {
+    const remote = (cell, slug) => cells[cell].state.tenants.get(slug)?.id;
+
+    test("a full or unknown target is refused and the customer is not touched", async () => {
+      const id = remote("s1", "acme");
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move", { cell: "s2" })).status, 409); // s2 is full
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move", { cell: "nowhere" })).status, 404);
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move", { cell: "s1" })).status, 409); // already there
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move", {})).status, 400);
+      assert.equal((await call("GET", "/v1/admin/tenants/acme")).body.status, "active");
+      assert.equal(cells.s1.state.active.get(id), true);
+    });
+
+    test("starting suspends the customer in its cell, says it is moving, and allows only one move at a time", async () => {
+      const id = remote("s1", "acme");
+      const started = await call("POST", "/v1/admin/tenants/acme/move", { cell: "s3", note: "to the Hyderabad pair" });
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      assert.deepEqual([started.body.move.from, started.body.move.to, started.body.move.state], ["s1", "s3", "started"]);
+      assert.equal(started.body.tenant.status, "moving");
+      assert.equal(cells.s1.state.active.get(id), false, "no writes in the old cell while the data moves");
+      assert.equal((await call("GET", "/v1/route/acme", undefined, null)).status, 503);
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move", { cell: "s3" })).status, 409);
+      assert.equal((await call("GET", "/v1/admin/tenants/acme/moves")).body.items[0].state, "started");
+    });
+
+    test("completing needs the target cell to be ready, and to know the customer as the operator says", async () => {
+      cells.s3.state.down = true;
+      const down = await call("POST", "/v1/admin/tenants/acme/move/complete", {});
+      assert.equal(down.status, 502);
+      cells.s3.state.down = false;
+      cells.s3.state.tenants.set("acme", { id: 555, code: "acme", name: "Acme Ltd" }); // restored from the backup
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move/complete", { cell_tenant_id: 999 })).status, 502);
+      assert.equal((await call("GET", "/v1/admin/tenants/acme")).body.status, "moving", "nothing changed by the refusals");
+    });
+
+    test("completing switches the customer to the target cell, resumes it there, pushes the entitlements and keeps the old copy suspended", async () => {
+      const oldId = remote("s1", "acme");
+      const done = await call("POST", "/v1/admin/tenants/acme/move/complete", { cell_tenant_id: 555 });
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+      assert.equal(done.body.status, "active");
+      assert.equal(done.body.cell.code, "s3");
+      assert.equal(cells.s3.state.active.get(555), true);
+      assert.ok(done.body.entitlements.length >= 1 && done.body.entitlements.every((e) => e.sync_state === "synced"));
+      assert.ok([...cells.s3.state.modules.keys()].some((k) => k.startsWith("555:")), "entitlements were pushed to the new cell");
+      assert.equal(cells.s1.state.active.get(oldId), false, "the old copy stays suspended until an operator removes it");
+      const route = await call("GET", "/v1/route/acme", undefined, null);
+      assert.equal(route.status, 200);
+      assert.equal(route.body.api_url, "https://s3.example");
+      const actions = (await call("GET", "/v1/admin/tenants/acme/events")).body.items.map((e) => e.action);
+      assert.ok(actions.includes("tenant.move_started") && actions.includes("tenant.move_completed"));
+      assert.equal((await call("GET", "/v1/admin/tenants/acme/moves")).body.items[0].state, "completed");
+      assert.equal((await call("POST", "/v1/admin/tenants/acme/move/complete", {})).status, 409, "a move is completed once");
+    });
+
+    test("cancelling puts the customer back in its own cell", async () => {
+      const id = remote("s2", "beta");
+      assert.equal((await call("POST", "/v1/admin/tenants/beta/move", { cell: "s3" })).status, 201);
+      assert.equal(cells.s2.state.active.get(id), false);
+      const back = await call("POST", "/v1/admin/tenants/beta/move/cancel");
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      assert.equal(back.body.status, "active");
+      assert.equal(back.body.cell.code, "s2");
+      assert.equal(cells.s2.state.active.get(id), true);
+      assert.equal((await call("GET", "/v1/route/beta", undefined, null)).status, 200);
+      assert.equal((await call("POST", "/v1/admin/tenants/beta/move/cancel")).status, 409, "nothing left to cancel");
+    });
+
+    test("a customer whose old cell will not suspend it is not marked as moving", async () => {
+      cells.s2.state.down = true;
+      assert.equal((await call("POST", "/v1/admin/tenants/delta/move", { cell: "s3" })).status, 502);
+      cells.s2.state.down = false;
+      assert.equal((await call("GET", "/v1/admin/tenants/delta")).body.status, "active");
+    });
+  });
 });

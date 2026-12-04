@@ -162,3 +162,20 @@ The AI platform keeps copies of PDM items, BOMs, change orders / requests and qu
 * A hidden consumer in where-used / structure is *counted* but not described; a part's existence in a hidden department is
   otherwise not revealed.
 * Roles are global rows; a customer-specific role needs a tenant-scoped role catalog (not built).
+
+## Digital thread and trace links
+
+A live traversal (explorer, impact, dependency, paths, matrices) judges every node as it goes. What is **stored** is judged again when it is read, against
+the reader's current access (`server/services/thread/visibility.js`):
+
+- A saved **snapshot**, a **baseline's members** and a **comparison** leave out every node the reader cannot open, and every edge that touches one. The
+  view says `partial` and its counts do not include what was left out. A baseline member remembers its owning organization from the snapshot it was copied from.
+- A **trace link** between business objects (the generic `objects` table) is listed, read, changed or deleted only when the reader can open **both ends**:
+  department scope, grants and shares of the objects' resource (`iam.objects.instances`). A link to an object they cannot open is as if it did not exist
+  (404), and creating a link to such an object is refused.
+- **Background jobs** run as the person who submitted them and use the asynchronous traversal, so their counts, snapshots and baselines hold only what that
+  person could open.
+- The thread and trace routes accept a department user who holds the permission in their own department (the scoped guard); they see what the rules above allow.
+
+Not covered: the generic business-objects API (`/api/objects`) does not itself apply department rules to its records yet, so an object with no owning organization is
+visible in the thread only to someone who holds the permission everywhere.
