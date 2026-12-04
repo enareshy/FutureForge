@@ -222,18 +222,41 @@ function templateInput(recordKind) {
   return { name: t.name, statuses: t.statuses, steps: t.steps };
 }
 
-/** The customer's published workflow for a kind. The first time, the shipped template is created for the customer as version 1. */
+/**
+ * The customer's published workflow for a kind. The first time, the shipped template is created for the customer as version 1.
+ * Several requests can arrive at once for a customer that has none yet: the workflow is built as a draft and only published when
+ * complete (the database allows one published workflow per customer and kind), and whoever loses the race waits for the winner's.
+ */
 export async function publishedWorkflowAsync(db, tenantId, recordKind) {
   const tenant = Number(tenantId);
-  const row = await queryOneAsync(db, "SELECT * FROM change_workflows WHERE tenant_id = ? AND record_kind = ? AND state = 'published' ORDER BY version DESC LIMIT 1", [tenant, recordKind]);
+  const find = () => queryOneAsync(db, "SELECT * FROM change_workflows WHERE tenant_id = ? AND record_kind = ? AND state = 'published' ORDER BY version DESC LIMIT 1", [tenant, recordKind]);
+  const row = await find();
   if (row) return hydrate(db, row);
+  const wait = async () => {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const found = await find();
+      if (found) return hydrate(db, found);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return null;
+  };
+  // A customer that has had a workflow before is only between two versions (one is retired a moment before the next is published):
+  // wait for the new one rather than creating a template.
+  const had = await queryOneAsync(db, "SELECT 1 AS x FROM change_workflows WHERE tenant_id = ? AND record_kind = ? AND state IN ('published', 'retired') LIMIT 1", [tenant, recordKind]);
+  if (had) {
+    const found = await wait();
+    if (found) return found;
+  }
+  let id = null;
   try {
-    const id = await insertDefinition(db, tenant, recordKind, normalizeDefinition(templateInput(recordKind)), { state: "published", actor: null });
+    id = await insertDefinition(db, tenant, recordKind, normalizeDefinition(templateInput(recordKind)), { state: "draft", actor: null });
+    await runAsync(db, "UPDATE change_workflows SET state = 'published', published_at = ? WHERE id = ?", [nowIso(), id]);
     return await loadWorkflowAsync(db, tenant, id);
   } catch (err) {
-    // Two first requests can race to create version 1; the loser just reads the winner's.
-    const winner = await queryOneAsync(db, "SELECT * FROM change_workflows WHERE tenant_id = ? AND record_kind = ? AND state = 'published' ORDER BY version DESC LIMIT 1", [tenant, recordKind]);
-    if (winner) return hydrate(db, winner);
+    if (id) await runAsync(db, "DELETE FROM change_workflows WHERE id = ? AND state = 'draft'", [id]).catch(() => {});
+    // Lost the race: the winner is still filling in its statuses and steps, so wait for it to publish.
+    const winner = await wait();
+    if (winner) return winner;
     throw err;
   }
 }
