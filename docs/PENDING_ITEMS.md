@@ -33,14 +33,14 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server.
 
 - Browser check done 2026-12-04 on the rebuilt stack: the Custom properties admin page added a customer property and a global one (the platform admin is offered "Applies to"); the part's panel saved values; the parts list showed the default column and the Columns chooser added the global one (choice kept in the browser); on change requests a required property refused an empty save with the server's message and then saved. Found and fixed: a saved value did not appear in the list column until the page was reloaded.
-- Test records left: properties cost_centre, hazard_class (parts) and customer_ref (change requests); DEMO-PUMP-ASSY and ECR-000002 carry values.
+- Test records of the properties check were cleared on 2026-12-04.
 
 ## Configurable change workflow (built 2026-12-04, docs/CHANGE_WORKFLOW_DESIGN.md)
 
 - Browser check done 2026-12-04 against the rebuilt stack: the Workflows tab shows the shipped workflow from the database; an order workflow with an "Emergency release" skip (approver role platform.admin) was published from the screen (version 2); the part picker found DEMO-SEAL-004; the requester was refused; a second user asked for the skip (order stayed Draft, "waiting for approval"), a third approved it in "Waiting for approval", the order moved to Approved, and Release created baseline 2. History reads CREATED, STEP_REQUESTED, STEP_SKIPPED (skipped steps, reason, requested_by, approved_by), RELEASED. An invalid workflow lists its problem and is not published.
 - Found and fixed: a status message from an earlier action stayed on screen when switching tabs.
 - Seen, not caused by this work: the AI platform panels on the change Overview show "Not found" (the AI health call returns 404 through the web proxy).
-- Test records left in the install: users wf.approver and wf.approver2 (platform administrators, throwaway passwords), ECO-000002 (released, baseline 2), order workflow version 2 with the emergency step, a saved draft of the notice workflow. Say the word to clear them.
+- Test records of the workflow check were cleared on 2026-12-04.
 - Preview of a workflow's paths before publishing; a diagram view.
 - The synchronous change service twins still follow the shipped template only.
 - Other modules that read change statuses (requirement-PLM, predictive, AI sync) still see the status names; they work for the shipped template and need the kind for a customer's own names.
