@@ -103,9 +103,12 @@ describe("custom properties on existing records", () => {
     assert.equal((await h.api("custadmin", "PUT", `/api/v1/properties/pdm_item/${partA}`, { values: { cost_centre: "CC-1" } })).status, 400);
     assert.equal((await h.api("custadmin", "PUT", `/api/v1/properties/pdm_item/${partA}`, { values: { owner_team: "Pumps" } })).status, 200);
     const cols = await h.api("custadmin", "POST", "/api/v1/properties/pdm_item/columns", { ids: [partA, partB] });
-    assert.deepEqual(cols.body.definitions.map((d) => d.code), ["owner_team"]);
+    assert.deepEqual(cols.body.defaults, ["owner_team"]);
+    assert.ok(cols.body.definitions.some((d) => d.code === "hazard_class"), "every active property is offered for the column chooser");
     assert.deepEqual(cols.body.values[partA], { owner_team: "Pumps" });
     assert.equal(cols.body.values[partB], undefined, "another customer's record is not returned");
+    const chosen = await h.api("custadmin", "POST", "/api/v1/properties/pdm_item/columns", { ids: [partA], codes: ["hazard_class"] });
+    assert.deepEqual(chosen.body.values[partA], { hazard_class: "flammable" }, "the user's chosen columns, not the defaults");
   });
 
   test("a property can be switched off, and an unknown kind is refused", async () => {

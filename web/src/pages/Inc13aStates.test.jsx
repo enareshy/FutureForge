@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const list = () => vi.fn(() => Promise.resolve({ items: [] }));
 vi.mock("../api.js", () => ({
+  properties: { columns: vi.fn(async () => ({ definitions: [], defaults: [], values: {} })), get: vi.fn(), set: vi.fn() },
   pdm: {
     meta: vi.fn(), health: vi.fn(), metrics: vi.fn(), configuration: vi.fn(), items: vi.fn(), revisions: vi.fn(),
     revisionRules: vi.fn(), configurationRules: vi.fn(), baselines: vi.fn(), validationRules: vi.fn(), validationResults: vi.fn(),

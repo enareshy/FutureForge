@@ -21,4 +21,8 @@ Screens: Administration > Configuration > Custom properties (define); a "Custom 
 
 Adding a kind of record is one line in `KINDS` in `server/services/properties/index.js`.
 
-Not done yet: showing the list-column properties in the list tables, a user-chosen column picker, properties on change notices' screen and on other modules, search and filter by property, import and export of values. This is separate from the metadata engine (`/api/metadata`), which describes typed generic objects; this layer extends the existing business records.
+List columns: the administrator marks default columns ("show in lists"); every user can add or remove property columns with the Columns button in the list tables of parts, change requests, orders and notices. The choice is remembered per user in the browser (`ff.columns.<kind>`).
+
+Item picker: the affected-items form on a change order searches the product data by part number or name and fills the object type, id and label. Typing an id by hand still works for other kinds of object.
+
+Not done yet: properties on other modules, search and filter by property, import and export of values, keeping a user's column choice on the server so it follows them to another browser. This is separate from the metadata engine (`/api/metadata`), which describes typed generic objects; this layer extends the existing business records.

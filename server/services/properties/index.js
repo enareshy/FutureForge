@@ -224,22 +224,27 @@ export async function setValuesAsync(db, tenantId, actor, kind, ref, input = {},
   return getValuesAsync(db, tenantId, kind, record.id);
 }
 
-/** Values of the list-column properties for many records at once (a list screen). Only the customer's own values are ever returned. */
-export async function listColumnValuesAsync(db, tenantId, kind, ids) {
+/**
+ * Property values for many records at once (a list screen). Returns every active property (so the user can choose columns) and the
+ * values of the chosen ones: `codes` if given, else the ones the administrator marked "show in list". Only the customer's own values.
+ */
+export async function listColumnValuesAsync(db, tenantId, kind, ids, codes = null) {
   kindOf(kind);
   const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger))].slice(0, 500);
-  const definitions = (await listDefinitionsAsync(db, tenantId, kind)).filter((d) => d.show_in_list);
-  if (!wanted.length || !definitions.length) return { definitions, values: {} };
+  const definitions = await listDefinitionsAsync(db, tenantId, kind);
+  const chosen = Array.isArray(codes) ? definitions.filter((d) => codes.includes(d.code)) : definitions.filter((d) => d.show_in_list);
+  const defaults = definitions.filter((d) => d.show_in_list).map((d) => d.code);
+  if (!wanted.length || !chosen.length) return { definitions, defaults, values: {} };
   const marks = wanted.map(() => "?").join(",");
-  const defIds = definitions.map((d) => d.id);
+  const defIds = chosen.map((d) => d.id);
   const rows = await queryAllAsync(
     db,
     `SELECT object_id, definition_id, value_json FROM property_values
       WHERE tenant_id = ? AND object_kind = ? AND object_id IN (${marks}) AND definition_id IN (${defIds.map(() => "?").join(",")})`,
     [Number(tenantId), kind, ...wanted, ...defIds]
   );
-  const byDef = new Map(definitions.map((d) => [d.id, d.code]));
+  const byDef = new Map(chosen.map((d) => [d.id, d.code]));
   const values = {};
   for (const r of rows) (values[r.object_id] ||= {})[byDef.get(Number(r.definition_id))] = parseJson(r.value_json, null);
-  return { definitions, values };
+  return { definitions, defaults, values };
 }

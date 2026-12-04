@@ -2557,7 +2557,7 @@ export const properties = {
   update: (id, body) => api(`/api/v1/properties/definitions/${id}`, { method: "PUT", body }),
   get: (kind, ref) => api(`/api/v1/properties/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`),
   set: (kind, ref, values) => api(`/api/v1/properties/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`, { method: "PUT", body: { values } }),
-  columns: (kind, ids) => api(`/api/v1/properties/${encodeURIComponent(kind)}/columns`, { method: "POST", body: { ids } }),
+  columns: (kind, ids, codes) => api(`/api/v1/properties/${encodeURIComponent(kind)}/columns`, { method: "POST", body: codes ? { ids, codes } : { ids } }),
 };
 
 export const change = {

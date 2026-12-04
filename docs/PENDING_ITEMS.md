@@ -29,6 +29,9 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 
 ## Custom properties (built 2026-12-04, docs/CUSTOM_PROPERTIES.md)
 
-- Show the list-column properties in the list tables and add the user-chosen column picker (the data and API exist).
-- Properties panel on change notices and other modules; search and filter by property; import and export of values.
-- Browser check of the screens against the running stack.
+- Done in the same PR: list columns with a per-user chooser, the item picker, change notices panel.
+- Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server; a browser check against the running stack.
+
+## Configurable change workflow (owner direction 2026-12-04)
+
+- Proposal in docs/CHANGE_WORKFLOW_DESIGN.md, awaiting the owner's decisions; not built.

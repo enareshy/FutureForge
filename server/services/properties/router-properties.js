@@ -23,7 +23,7 @@ export function createPropertiesRouter({ express, db, authAsync, wrap }) {
   router.put("/definitions/:id", authAsync, canMeta("update"), wrap(async (req, res) => res.json(await Properties.updateDefinitionAsync(db, tenantOf(req), req.actor, req.params.id, req.body || {}, req.ip))));
 
   // Values of the list-column properties for many records.
-  router.post("/:kind/columns", authAsync, wrap(async (req, res) => res.json(await Properties.listColumnValuesAsync(db, tenantOf(req), req.params.kind, req.body?.ids))));
+  router.post("/:kind/columns", authAsync, wrap(async (req, res) => res.json(await Properties.listColumnValuesAsync(db, tenantOf(req), req.params.kind, req.body?.ids, req.body?.codes))));
 
   router.get("/:kind/:ref", authAsync, wrap(async (req, res) => res.json(await Properties.getValuesAsync(db, tenantOf(req), req.params.kind, req.params.ref))));
   router.put("/:kind/:ref", authAsync, wrap(async (req, res) => res.json(await Properties.setValuesAsync(db, tenantOf(req), req.actor, req.params.kind, req.params.ref, req.body?.values || {}, req.ip))));
