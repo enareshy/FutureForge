@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
-    screenRequest: vi.fn(), decideOrder: vi.fn(),
+    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), decideOrder: vi.fn(),
   },
   access: { shares: vi.fn(async () => ({ items: [] })) },
   iam: {
@@ -54,6 +54,21 @@ describe("Change Board decisions in the console", () => {
     await user.type(within(dialog).getByLabelText(/Reason/), "Duplicates ECR-12");
     await user.click(submit);
     await waitFor(() => expect(change.screenRequest).toHaveBeenCalledWith("ECR-1", "REJECTED", "Duplicates ECR-12"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("fast tracking a request asks for a justification and sends it", async () => {
+    change.fastTrackRequest.mockResolvedValue({});
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "Fast track" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Fast track this change request?")).toBeInTheDocument();
+    const submit = within(dialog).getByRole("button", { name: "Fast track" });
+    expect(submit).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/Reason/), "Line down, customer shipment at risk");
+    await user.click(submit);
+    await waitFor(() => expect(change.fastTrackRequest).toHaveBeenCalledWith("ECR-1", "Line down, customer shipment at risk"));
+    expect(change.screenRequest).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
