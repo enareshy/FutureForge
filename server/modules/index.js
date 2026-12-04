@@ -11,6 +11,7 @@ import manufacturingQuality from "./manifests/manufacturing_quality.js";
 import predictiveIntelligence from "./manifests/predictive_intelligence.js";
 import digitalThread from "./manifests/digital_thread.js";
 import standardsExchange from "./manifests/standards_exchange.js";
+import procurement from "./manifests/procurement.js";
 // scaffold:import
 
 export { getModule, listModules, checkModuleSet } from "./registry.js";
@@ -19,7 +20,7 @@ export { defineModule } from "./define.js";
 let loaded = false;
 export function loadModules() {
   if (!loaded) {
-    [pdm, bom, changeManagement, mesCore, requirements, requirementPdm, requirementManufacturing, verificationValidation, manufacturingQuality, predictiveIntelligence, digitalThread, standardsExchange /* scaffold:list */].forEach(registerModule);
+    [pdm, bom, changeManagement, mesCore, requirements, requirementPdm, requirementManufacturing, verificationValidation, manufacturingQuality, predictiveIntelligence, digitalThread, standardsExchange, procurement /* scaffold:list */].forEach(registerModule);
     loaded = true;
   }
   return listModules();

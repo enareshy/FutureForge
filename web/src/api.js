@@ -368,6 +368,11 @@ export const objects = {
 // (approve, reject, complete, history), so decisions are checked where they always were.
 // MES core: the operator's shop-floor terminal. Every call is checked again by the server (assignment, readiness, quantities, permissions).
 const MES = "/api/v1/mes-core";
+// Vendors, sourcing and agreements are served by the procurement module; a customer with only MES core still reaches them on the old path.
+let procurementBase = MES;
+export function setProcurementBase(licensed) {
+  procurementBase = licensed ? "/api/v1/procurement" : MES;
+}
 const seg = encodeURIComponent;
 export const mes = {
   myWork: () => api(`${MES}/my-work`),
@@ -462,21 +467,21 @@ export const mes = {
   dispatchStep: (ref, step, body = {}) => api(`${MES}/dispatch-lists/${seg(ref)}/${step}`, { method: "POST", body }),
   finishedGoods: (wo) => api(`${MES}/work-orders/${seg(wo)}/finished-goods`),
   // Procurement: vendors, sourcing events (scope, bidders, bids, reviews, recommendation, approval) and purchase agreements.
-  vendors: (qs) => api(`${MES}/vendors${qs || ""}`),
-  createVendor: (body) => api(`${MES}/vendors`, { method: "POST", body }),
-  setVendorStatus: (ref, body) => api(`${MES}/vendors/${seg(ref)}/status`, { method: "POST", body }),
-  sourcing: (qs) => api(`${MES}/sourcing${qs || ""}`),
-  sourcingEvent: (ref) => api(`${MES}/sourcing/${seg(ref)}`),
-  createSourcing: (body) => api(`${MES}/sourcing`, { method: "POST", body }),
-  updateSourcing: (ref, body) => api(`${MES}/sourcing/${seg(ref)}`, { method: "PATCH", body }),
-  removeBidder: (ref, vendor) => api(`${MES}/sourcing/${seg(ref)}/bidders/${seg(vendor)}`, { method: "DELETE" }),
-  sourcingComparison: (ref) => api(`${MES}/sourcing/${seg(ref)}/comparison`),
-  sourcingFromShortages: (body) => api(`${MES}/sourcing/from-shortages`, { method: "POST", body }),
-  agreementReceipts: (ref) => api(`${MES}/purchase-agreements/${seg(ref)}/receipts`),
-  sourcingStep: (ref, step, body = {}) => api(`${MES}/sourcing/${seg(ref)}/${step}`, { method: "POST", body }),
-  agreements: (qs) => api(`${MES}/purchase-agreements${qs || ""}`),
-  agreement: (ref) => api(`${MES}/purchase-agreements/${seg(ref)}`),
-  agreementStep: (ref, step, body = {}) => api(`${MES}/purchase-agreements/${seg(ref)}/${step}`, { method: "POST", body }),
+  vendors: (qs) => api(`${procurementBase}/vendors${qs || ""}`),
+  createVendor: (body) => api(`${procurementBase}/vendors`, { method: "POST", body }),
+  setVendorStatus: (ref, body) => api(`${procurementBase}/vendors/${seg(ref)}/status`, { method: "POST", body }),
+  sourcing: (qs) => api(`${procurementBase}/sourcing${qs || ""}`),
+  sourcingEvent: (ref) => api(`${procurementBase}/sourcing/${seg(ref)}`),
+  createSourcing: (body) => api(`${procurementBase}/sourcing`, { method: "POST", body }),
+  updateSourcing: (ref, body) => api(`${procurementBase}/sourcing/${seg(ref)}`, { method: "PATCH", body }),
+  removeBidder: (ref, vendor) => api(`${procurementBase}/sourcing/${seg(ref)}/bidders/${seg(vendor)}`, { method: "DELETE" }),
+  sourcingComparison: (ref) => api(`${procurementBase}/sourcing/${seg(ref)}/comparison`),
+  sourcingFromShortages: (body) => api(`${procurementBase}/sourcing/from-shortages`, { method: "POST", body }),
+  agreementReceipts: (ref) => api(`${procurementBase}/purchase-agreements/${seg(ref)}/receipts`),
+  sourcingStep: (ref, step, body = {}) => api(`${procurementBase}/sourcing/${seg(ref)}/${step}`, { method: "POST", body }),
+  agreements: (qs) => api(`${procurementBase}/purchase-agreements${qs || ""}`),
+  agreement: (ref) => api(`${procurementBase}/purchase-agreements/${seg(ref)}`),
+  agreementStep: (ref, step, body = {}) => api(`${procurementBase}/purchase-agreements/${seg(ref)}/${step}`, { method: "POST", body }),
   operatorUtilization: (qs) => api(`${MES}/operators/utilization${qs || ""}`),
   // Analytics: yield, downtime and OEE of ended executions.
   analytics: (qs) => api(`${MES}/analytics/production${qs || ""}`),
@@ -3656,4 +3661,32 @@ export const access = {
     for (const [key, value] of Object.entries(params || {})) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
     return api(`/api/v1/access/explain?${query.toString()}`);
   },
+};
+
+// Procurement master data: vendor profile, documents, approved vendor list, categories, payment terms, tax and settings.
+const PROC = "/api/v1/procurement";
+export const procurement = {
+  vendors: (qs) => api(`${PROC}/vendors${qs || ""}`),
+  createVendor: (body) => api(`${PROC}/vendors`, { method: "POST", body }),
+  setVendorStatus: (ref, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/status`, { method: "POST", body }),
+  profile: (ref) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/profile`),
+  updateProfile: (ref, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/profile`, { method: "PATCH", body }),
+  documents: (ref) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/documents`),
+  addDocument: (ref, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/documents`, { method: "POST", body }),
+  updateDocument: (ref, id, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/documents/${id}`, { method: "PATCH", body }),
+  deleteDocument: (ref, id) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/documents/${id}`, { method: "DELETE" }),
+  approved: (ref) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/approved`),
+  setApproved: (ref, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/approved`, { method: "POST", body }),
+  removeApproved: (ref, id) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/approved/${id}`, { method: "DELETE" }),
+  categories: () => api(`${PROC}/categories`),
+  createCategory: (body) => api(`${PROC}/categories`, { method: "POST", body }),
+  updateCategory: (id, body) => api(`${PROC}/categories/${id}`, { method: "PATCH", body }),
+  paymentTerms: () => api(`${PROC}/payment-terms`),
+  createPaymentTerms: (body) => api(`${PROC}/payment-terms`, { method: "POST", body }),
+  updatePaymentTerms: (id, body) => api(`${PROC}/payment-terms/${id}`, { method: "PATCH", body }),
+  taxProfiles: () => api(`${PROC}/tax-profiles`),
+  createTaxProfile: (body) => api(`${PROC}/tax-profiles`, { method: "POST", body }),
+  createTaxCode: (profileId, body) => api(`${PROC}/tax-profiles/${profileId}/codes`, { method: "POST", body }),
+  settings: () => api(`${PROC}/settings`),
+  updateSettings: (body) => api(`${PROC}/settings`, { method: "PATCH", body }),
 };

@@ -10,7 +10,9 @@ const ALL = ["read", "create", "update", "delete"];
 const GRANTS = {
   "iam.mes-core.overview": ["read"],
   "iam.mes-core.factory": ALL,
-  "iam.mes-core.procurement": ALL,
+  "iam.procurement.vendors": ALL,
+  "iam.procurement.sourcing": ALL,
+  "iam.procurement.agreements": ALL,
   "iam.pdm.items": ["read"],
   "iam.search.global": ["read"],
 };
@@ -31,7 +33,7 @@ describe("MES core: procurement (vendor approval and purchase agreements)", () =
   const prices = (a, b) => [{ item: "PV-BEARING", unit_price: a }, { item: "PV-SHAFT", unit_price: b }];
 
   before(async () => {
-    h = await startAccessHarness({ prefix: "mesproc", grants: GRANTS, supervisorGrants: { "iam.mes-core.procurement-approval": ["execute"] } });
+    h = await startAccessHarness({ prefix: "mesproc", grants: GRANTS, supervisorGrants: { "iam.procurement.vendor-approval": ["execute"], "iam.procurement.sourcing-approval": ["execute"] } });
     assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/mes_core`, { enabled: true, source: "contract" })).status, 200);
     for (const n of ["PV-BEARING", "PV-SHAFT"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, n, n]);
     vendors = [await qualify("A"), await qualify("B"), await qualify("C")];

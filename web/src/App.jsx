@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, setToken } from "./api.js";
+import { getToken, iam, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -46,6 +46,8 @@ const FactoryPage = React.lazy(() => import("./pages/FactoryPage.jsx"));
 const ServicePage = React.lazy(() => import("./pages/ServicePage.jsx"));
 const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
+const ProcurementVendorsPage = React.lazy(() => import("./pages/ProcurementVendorsPage.jsx"));
+const ProcurementSettingsPage = React.lazy(() => import("./pages/ProcurementSettingsPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
 const SetupPage = React.lazy(() => import("./pages/SetupPage.jsx"));
@@ -200,8 +202,17 @@ const NAV_SECTIONS = [
       { to: "/mes-setup", label: "Setup", feature: "mes_core" },
       { to: "/dispatch", label: "Dispatch", feature: "mes_core" },
       { to: "/service", label: "Service", feature: "mes_core" },
-      { to: "/procurement", label: "Procurement", feature: "mes_core" },
       { to: "/operators", label: "Operators", feature: "mes_core" },
+    ],
+  },
+  {
+    key: "procurement",
+    label: "Procurement",
+    items: [
+      // Sourcing and agreements stay open to a customer that has only MES core (they were part of it before the module existed).
+      { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"] },
+      { to: "/procurement/vendors", label: "Vendors", feature: "procurement" },
+      { to: "/procurement/settings", label: "Settings", feature: "procurement" },
     ],
   },
   {
@@ -383,6 +394,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, ch
     if (item.platform && !canPlatform) return false;
     if (item.platformOrAdmin && !canMetadata) return false;
     if (item.feature && features && features[item.feature] === false) return false;
+    if (item.anyFeature && features && item.anyFeature.every((f) => features[f] === false)) return false;
     return true;
   };
 
@@ -520,6 +532,7 @@ export default function App() {
     setTenant(res.tenant || null);
     setTenants(res.tenants || []);
     setDeployment(res.deployment || null);
+    setProcurementBase(res.deployment?.features?.procurement === true);
   }
 
   useEffect(() => {
@@ -642,6 +655,8 @@ export default function App() {
         <Route path="/dispatch" element={<DispatchPage />} />
         <Route path="/service" element={<ServicePage />} />
         <Route path="/procurement" element={<ProcurementPage />} />
+        <Route path="/procurement/vendors" element={<ProcurementVendorsPage />} />
+        <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />

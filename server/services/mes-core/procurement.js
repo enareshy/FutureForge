@@ -16,6 +16,8 @@ import { writeAuditAsync } from "../audit.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter, resolveScope } from "../access-control/engine.js";
 import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
+import { PROCUREMENT_RESOURCES as PR } from "../procurement/constants.js";
+import { vendorHolds } from "../procurement/eligibility.js";
 import { invalidProcurement, procurementConflict, procurementNotFound } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { fromStore, parseInstant, toIso, toStore } from "./time.js";
@@ -33,12 +35,18 @@ const EVENT_STATUSES = ["DRAFT", "RFP_ISSUED", "UNDER_REVIEW", "RECOMMENDED", "A
 const round = (n, d = 4) => Math.round(n * 10 ** d) / 10 ** d;
 const label = (s) => String(s).toLowerCase().replace(/_/g, " ");
 
-export async function mayApprove(db, actor, tenantId, ownerOrg) {
-  const scope = await resolveScope(db, actor, tenantId, R.procurementApproval, "execute");
+export async function mayApprove(db, actor, tenantId, ownerOrg, resource = PR.sourcingApproval) {
+  const scope = await resolveScope(db, actor, tenantId, resource, "execute");
   return scopeDecision(scope, ownerOrg) === "allow";
 }
-async function requireApprover(db, actor, tenant, ownerOrg, what) {
-  if (!(await mayApprove(db, actor, tenant, ownerOrg))) throw conflict(`${what} needs the procurement approval permission`, { needs: `${R.procurementApproval}:execute` });
+async function requireApprover(db, actor, tenant, ownerOrg, what, resource = PR.sourcingApproval) {
+  if (!(await mayApprove(db, actor, tenant, ownerOrg, resource))) throw conflict(`${what} needs the procurement approval permission`, { needs: `${resource}:execute` });
+}
+
+/** An expired required document or an approved-list block stops a vendor being invited, issued to or awarded, even while its status is QUALIFIED. */
+async function requireNoHolds(db, tenant, vendor, eventId) {
+  const holds = await vendorHolds(db, tenant, vendor.id, { eventId });
+  if (holds.length) throw conflict(`Vendor ${vendor.code} cannot be used: ${holds.join("; ")}`, { vendor: vendor.code, holds });
 }
 
 async function allocate(db, table, prefix, tenant, insert) {
@@ -63,13 +71,13 @@ const publicVendor = (r) => ({
   qualified_at: r.qualified_at || null, organization_id: r.organization_id == null ? null : Number(r.organization_id), created_at: r.created_at, updated_at: r.updated_at, source_module: SOURCE_MODULE,
 });
 
-async function vendorRow(db, tenantId, ref, action = "read") {
+export async function vendorRow(db, tenantId, ref, action = "read") {
   const key = String(ref ?? "").trim();
   const row = isId(key)
     ? await queryOneAsync(db, "SELECT * FROM mes_vendors WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
     : await queryOneAsync(db, "SELECT * FROM mes_vendors WHERE code = ? AND tenant_id = ?", [key.toUpperCase(), Number(tenantId)]);
   if (!row) throw procurementNotFound("Vendor", ref);
-  await guardRecord(db, { tenantId, resource: R.procurement, action, objectType: OBJECT_TYPES.vendor, row });
+  await guardRecord(db, { tenantId, resource: PR.vendors, action, objectType: OBJECT_TYPES.vendor, row });
   return row;
 }
 
@@ -78,7 +86,7 @@ export async function createVendor(db, tenantId, body = {}, actor = null, ip = n
   const code = v.code(body.code, { fail: bad });
   const name = v.text(body.name, { max: 200, label: "name", required: true, fail: bad });
   const owner = body.organization_id != null && body.organization_id !== "" ? Number(body.organization_id) : defaultOwnerOrg(null);
-  await guardCreate(db, { tenantId: tenant, resource: R.procurement, ownerOrg: owner });
+  await guardCreate(db, { tenantId: tenant, resource: PR.vendors, ownerOrg: owner });
   if (await queryOneAsync(db, "SELECT id FROM mes_vendors WHERE tenant_id = ? AND code = ?", [tenant, code])) throw conflict(`Vendor ${code} already exists`);
   const ts = nowIso();
   const created = await runAsync(db, "INSERT INTO mes_vendors (tenant_id, organization_id, code, name, status, contact, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'CANDIDATE', ?, ?, ?, ?, ?)", [tenant, owner, code, name, v.text(body.contact, { max: 500, label: "contact", fail: bad }), v.text(body.notes, { max: 2000, label: "notes", fail: bad }), actor?.id ?? null, ts, ts]);
@@ -109,7 +117,7 @@ export async function setVendorStatus(db, tenantId, ref, body = {}, actor = null
   const status = v.oneOf(body.status, VENDOR_STATUSES, { label: "status", fail: bad });
   if (status === row.status) throw conflict(`The vendor is already ${label(status)}`);
   if (row.status === "DISQUALIFIED" && status !== "CANDIDATE") throw conflict("A disqualified vendor can only go back to candidate, and be qualified again from there");
-  await requireApprover(db, actor, tenant, row.organization_id, "Changing a vendor's qualification");
+  await requireApprover(db, actor, tenant, row.organization_id, "Changing a vendor's qualification", PR.vendorApproval);
   const reason = v.text(body.reason, { max: 500, label: "reason", fail: bad });
   if (["SUSPENDED", "DISQUALIFIED"].includes(status) && reason.length < 3) throw bad(`A ${label(status)} vendor needs a reason`);
   const ts = nowIso();
@@ -130,7 +138,7 @@ export async function listVendors(db, tenantId, { status, q, page, pageSize } = 
     clauses.push("(code ILIKE ? OR name ILIKE ?)");
     params.push(`%${String(q).trim()}%`, `%${String(q).trim()}%`);
   }
-  const access = await listFilter(db, { tenantId, resource: R.procurement, objectType: OBJECT_TYPES.vendor });
+  const access = await listFilter(db, { tenantId, resource: PR.vendors, objectType: OBJECT_TYPES.vendor });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);
@@ -149,7 +157,7 @@ async function eventRow(db, tenantId, ref, action = "read") {
     ? await queryOneAsync(db, "SELECT * FROM mes_sourcing_events WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
     : await queryOneAsync(db, "SELECT * FROM mes_sourcing_events WHERE number = ? AND tenant_id = ?", [key.toUpperCase(), Number(tenantId)]);
   if (!row) throw procurementNotFound("Sourcing event", ref);
-  await guardRecord(db, { tenantId, resource: R.procurement, action, objectType: OBJECT_TYPES.sourcingEvent, row });
+  await guardRecord(db, { tenantId, resource: PR.sourcing, action, objectType: OBJECT_TYPES.sourcingEvent, row });
   return row;
 }
 
@@ -212,7 +220,7 @@ export async function createEvent(db, tenantId, body = {}, actor = null, ip = nu
   const wo = body.work_order ? await getWorkOrderRow(db, tenant, body.work_order) : null;
   if (body.work_order && !wo) throw procurementNotFound("Work order", body.work_order);
   const owner = body.organization_id != null && body.organization_id !== "" ? Number(body.organization_id) : wo?.organization_id ?? defaultOwnerOrg(null);
-  await guardCreate(db, { tenantId: tenant, resource: R.procurement, ownerOrg: owner });
+  await guardCreate(db, { tenantId: tenant, resource: PR.sourcing, ownerOrg: owner });
   const scope = v.text(body.scope, { max: 4000, label: "scope", fail: bad });
   const id = await allocate(db, "mes_sourcing_events", "SRC", tenant, async (seq, number) => {
     const ts = nowIso();
@@ -256,7 +264,7 @@ export async function listEvents(db, tenantId, { status, q, page, pageSize } = {
     clauses.push("(number ILIKE ? OR title ILIKE ?)");
     params.push(`%${String(q).trim()}%`, `%${String(q).trim()}%`);
   }
-  const access = await listFilter(db, { tenantId, resource: R.procurement, objectType: OBJECT_TYPES.sourcingEvent });
+  const access = await listFilter(db, { tenantId, resource: PR.sourcing, objectType: OBJECT_TYPES.sourcingEvent });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);
@@ -309,6 +317,7 @@ export async function addBidder(db, tenantId, ref, body = {}, actor = null, ip =
   must(row, "DRAFT");
   const vendor = await vendorRow(db, tenant, body.vendor);
   if (vendor.status !== "QUALIFIED") throw conflict(`Vendor ${vendor.code} is ${label(vendor.status)}; only a qualified vendor can be invited`, { status: vendor.status });
+  await requireNoHolds(db, tenant, vendor, row.id);
   if (await queryOneAsync(db, "SELECT id FROM mes_sourcing_bidders WHERE event_id = ? AND vendor_id = ?", [row.id, vendor.id])) throw conflict(`Vendor ${vendor.code} is already on the bidders list`);
   await runAsync(db, "INSERT INTO mes_sourcing_bidders (tenant_id, event_id, vendor_id, status, invited_at) VALUES (?, ?, ?, 'INVITED', ?)", [tenant, row.id, vendor.id, nowIso()]);
   return step(db, tenant, row, {}, "add_bidder", actor, ip, { vendor: vendor.code });
@@ -328,13 +337,14 @@ export async function issueRfp(db, tenantId, ref, actor = null, ip = null) {
   const row = await eventRow(db, tenant, ref, "update");
   must(row, "DRAFT");
   const lines = await queryOneAsync(db, "SELECT COUNT(*) AS c FROM mes_sourcing_lines WHERE event_id = ?", [row.id]);
-  const bidders = await queryAllAsync(db, "SELECT v.code, v.status FROM mes_sourcing_bidders b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.event_id = ?", [row.id]);
+  const bidders = await queryAllAsync(db, "SELECT v.id, v.code, v.status FROM mes_sourcing_bidders b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.event_id = ?", [row.id]);
   if (!String(row.scope || "").trim()) throw bad("Write the scope of work before issuing the RFP");
   if (Number(lines.c) === 0) throw bad("List what is to be bought before issuing the RFP");
   if (!bidders.length) throw bad("Invite at least one qualified vendor before issuing the RFP");
   if (!row.bids_due) throw bad("Set the date bids are due before issuing the RFP");
   const gone = bidders.find((b) => b.status !== "QUALIFIED");
   if (gone) throw conflict(`Vendor ${gone.code} is no longer qualified; remove it from the bidders list`, { vendor: gone.code });
+  for (const b of bidders) await requireNoHolds(db, tenant, b, row.id);
   return step(db, tenant, row, { status: "RFP_ISSUED" }, "issue_rfp", actor, ip);
 }
 
@@ -567,7 +577,7 @@ async function agreementRow(db, tenantId, ref, action = "read") {
     ? await queryOneAsync(db, "SELECT * FROM mes_purchase_agreements WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
     : await queryOneAsync(db, "SELECT * FROM mes_purchase_agreements WHERE number = ? AND tenant_id = ?", [key.toUpperCase(), Number(tenantId)]);
   if (!row) throw procurementNotFound("Purchase agreement", ref);
-  await guardRecord(db, { tenantId, resource: R.procurement, action, objectType: OBJECT_TYPES.purchaseAgreement, row });
+  await guardRecord(db, { tenantId, resource: PR.agreements, action, objectType: OBJECT_TYPES.purchaseAgreement, row });
   return row;
 }
 
@@ -605,8 +615,9 @@ export async function award(db, tenantId, ref, body = {}, actor = null, ip = nul
   const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE id = ?", [row.recommended_bid_id]);
   if (!bid) throw conflict("The recommended bid is missing");
   const terms = v.text(body.terms, { max: 4000, label: "terms", fail: bad });
-  const winner = await queryOneAsync(db, "SELECT v.code, v.status, b.technically_acceptable FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.id = ?", [bid.id]);
+  const winner = await queryOneAsync(db, "SELECT v.id, v.code, v.status, b.technically_acceptable FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.id = ?", [bid.id]);
   if (winner.status !== "QUALIFIED") throw conflict(`Vendor ${winner.code} is ${label(winner.status)} now; send the recommendation back for review`, { vendor: winner.code, status: winner.status });
+  await requireNoHolds(db, tenant, winner, row.id);
   if (winner.technically_acceptable !== true) throw conflict("The recommended bid is no longer technically acceptable");
   const id = await allocate(db, "mes_purchase_agreements", "PA", tenant, async (seq, number) => {
     // Two people awarding at once: the second waits here, then finds the event already awarded.
@@ -640,7 +651,7 @@ export async function listAgreements(db, tenantId, { status, q, page, pageSize }
     const like = `%${String(q).trim()}%`;
     params.push(like, like, like);
   }
-  const access = await listFilter(db, { tenantId, resource: R.procurement, objectType: OBJECT_TYPES.purchaseAgreement, orgColumn: "a.organization_id", idColumn: "a.id" });
+  const access = await listFilter(db, { tenantId, resource: PR.agreements, objectType: OBJECT_TYPES.purchaseAgreement, orgColumn: "a.organization_id", idColumn: "a.id" });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);

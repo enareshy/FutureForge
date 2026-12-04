@@ -1,6 +1,6 @@
 # Pending items
 
-Status at 2026-12-04, after platform Phases 1 and 2 (PR #121). What is open, what proves it, and what the owner decided. Finished work is in
+Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement phase 1. What is open, what proves it, and what the owner decided. Finished work is in
 `docs/PLATFORM_COMPLETION_PLAN.md` and the feature documents (`CUSTOM_PROPERTIES.md`, `CHANGE_WORKFLOW_DESIGN.md`, `TENANT_FAIRNESS.md`, `MONITORING.md`,
 `CONTROL_PLANE.md`, `ACCESS_MANAGEMENT.md`).
 
@@ -25,6 +25,11 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121). What is open, wha
 ## Custom properties
 - Properties on other modules; search and filter by property; import and export of values; the user's column choice saved on the server (it is kept in the browser).
 
+## Procurement
+- **Phase 1 (master data) built** (`docs/PROCUREMENT.md`): module, vendor master with documents and the lapse rule, approved vendor list, terms, tax, settings, grant copy. Phases 2 to 10 follow the plan (`docs/PROCUREMENT_PLAN.md`).
+- **Old MES paths** (`/api/v1/mes-core/vendors`, `/sourcing`, `/purchase-agreements`) and the grants on `iam.mes-core.procurement*` are kept for one release, then removed.
+- **Not built yet:** cost centres and exchange rates (decided: a small imported table, entered or imported rates, no live service), banking details (decided: a finance reference only), requisitions, orders, receiving checks, invoices.
+
 ## Platform
 - **The generic business-objects API** (`/api/objects`) has no department rules of its own (owner organization on create, list filter, record guard). The digital thread and trace links already apply them to what they show.
 - **Billing and invoicing** on top of the usage figures.
@@ -42,6 +47,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121). What is open, wha
 - Fast Track is a skip step of the customer's workflow, recorded as skipped in the history; no follow-up review is required. Who approves a skip is part of the workflow. (The old "11 steps" question is closed.)
 - Customers define complete workflows with their own statuses; the product's rules attach to the status kind.
 - Releasing an order warns about affected parts missing from the product data and does not block.
+- Procurement defaults (2026-12-04): banking referenced by a finance reference; cost centres a small imported table; exchange rates entered or imported; legacy record type codes kept.
 - Custom properties: global ones by the platform team, customer ones by the customer's administrator and visible only to that customer; the user chooses list columns.
 
 ## Deferred by the owner
