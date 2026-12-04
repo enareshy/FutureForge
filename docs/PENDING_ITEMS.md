@@ -58,3 +58,4 @@ Done: see `docs/PLATFORM_COMPLETION_PLAN.md`. Left open on purpose:
 - Billing and invoicing on top of the usage figures; the control plane's sign-up and per-operator admin identity.
 - An AI cost quota and a warning before a token quota is reached; limits for the event-bus consumers.
 - Helm packaging of the Kubernetes profiles (only if wanted), enterprise-side egress policies per customer.
+- Browser check done 2026-12-04 on the rebuilt stack: the Tenants screen lists each module with what the customer may use and its usage; switching "Requirements manager" off for the customer removed it from the menu, and "Reset" brought it back. The API of every new module answered 200 for the customer. A snapshot reported the AI figure as "not_configured" because AI sync is off in this install (the AI usage call is covered by tests, not exercised live).
