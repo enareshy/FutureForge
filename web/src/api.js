@@ -2584,6 +2584,16 @@ export const change = {
     api(`/api/v1/change/requests/${encodeURIComponent(ref)}/promote`, { method: "POST", body: body || {} }),
   requestHistory: (ref) => api(`/api/v1/change/requests/${encodeURIComponent(ref)}/history`),
 
+  // Customer-defined workflows: the steps a record can take, taken by step code. kind: request | order | notice.
+  workflowsInUse: (kind) => api(`/api/v1/change/workflows/${encodeURIComponent(kind)}/in-use`),
+  workflow: (kind) => api(`/api/v1/change/workflows/${encodeURIComponent(kind)}`),
+  workflowVocabulary: () => api("/api/v1/change/workflows/vocabulary"),
+  saveWorkflow: (kind, body) => api(`/api/v1/change/workflows/${encodeURIComponent(kind)}`, { method: "PUT", body }),
+  publishWorkflow: (kind) => api(`/api/v1/change/workflows/${encodeURIComponent(kind)}/publish`, { method: "POST" }),
+  takeStep: (kind, ref, code, body) => api(`/api/v1/change/${kind === "request" ? "requests" : kind === "order" ? "orders" : "notices"}/${encodeURIComponent(ref)}/steps/${encodeURIComponent(code)}`, { method: "POST", body: body || {} }),
+  approvals: () => api("/api/v1/change/approvals"),
+  decideApproval: (id, body) => api(`/api/v1/change/approvals/${id}/decide`, { method: "POST", body }),
+
   orders: (qs) => api(`/api/v1/change/orders${qs || ""}`),
   order: (ref) => api(`/api/v1/change/orders/${encodeURIComponent(ref)}`),
   createOrder: (body) => api("/api/v1/change/orders", { method: "POST", body }),

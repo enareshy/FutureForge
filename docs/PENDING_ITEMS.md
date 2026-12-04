@@ -32,6 +32,9 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - Done in the same PR: list columns with a per-user chooser, the item picker, change notices panel.
 - Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server; a browser check against the running stack.
 
-## Configurable change workflow (owner direction 2026-12-04)
+## Configurable change workflow (built 2026-12-04, docs/CHANGE_WORKFLOW_DESIGN.md)
 
-- Proposal in docs/CHANGE_WORKFLOW_DESIGN.md, awaiting the owner's decisions; not built.
+- Browser check of the Workflows tab and the approvals panel against the running stack.
+- Preview of a workflow's paths before publishing; a diagram view.
+- The synchronous change service twins still follow the shipped template only.
+- Other modules that read change statuses (requirement-PLM, predictive, AI sync) still see the status names; they work for the shipped template and need the kind for a customer's own names.

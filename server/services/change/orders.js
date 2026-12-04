@@ -28,6 +28,7 @@ import { planOrderDecision, isBarredRequester } from "./decisions.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeOrderInput, normalizeText, assertOrderTransition, paginate } from "./validation.js";
 import { orderNotFound, orderConflict, invalidOrder, orderImmutable, noAffectedItems, changeConflict, orderStatusInvalid, selfDecision } from "./errors.js";
+import { runStepAsync, registerSpec, publishedWorkflowAsync, workflowForRowAsync, startStatus, isLocked, availableStepsAsync, stepByVerb, codesOfKind } from "./process.js";
 import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
 
 // Access control: a change order is a protected record owned by an organization; its affected items and notices follow it.
@@ -178,12 +179,13 @@ export async function createOrderAsync(db, tenantId, body = {}, actor = null, ip
   const existing = await queryOneAsync(db, "SELECT id FROM change_orders WHERE tenant_id = ? AND order_number = ?", [tenant, orderNumber]);
   if (existing) throw orderConflict(orderNumber);
   const ts = nowIso();
+  const wf = await publishedWorkflowAsync(db, tenant, "order");
   const result = await runAsync(
     db,
     `INSERT INTO change_orders
-       (order_ref, tenant_id, organization_id, order_number, title, description, change_request_id, status,
+       (order_ref, tenant_id, organization_id, order_number, title, description, change_request_id, status, workflow_id,
         effective_strategy, effective_context_json, requested_by, metadata_json, version, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     [
       orderRef(orderNumber),
       tenant,
@@ -192,6 +194,8 @@ export async function createOrderAsync(db, tenantId, body = {}, actor = null, ip
       normalized.title,
       normalized.description,
       normalized.change_request_id,
+      startStatus(wf),
+      wf.id,
       normalized.effective_strategy,
       JSON.stringify(normalized.effective_context || {}),
       actor?.id ?? null,
@@ -240,7 +244,7 @@ export function updateOrder(db, tenantId, ref, body = {}, actor = null, ip = nul
 export async function updateOrderAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
-  if (IMMUTABLE_STATUSES.includes(row.status)) throw orderImmutable(row.order_ref, row.status);
+  if (isLocked(await workflowForRowAsync(db, tenant, "order", row), row.status)) throw orderImmutable(row.order_ref, row.status);
   assertVersion(row, body.version ?? body.expected_version, (details) => changeConflict(`Change order ${row.order_number} was modified by another user`, details));
   const before = publicOrder(row);
   const normalized = normalizeOrderInput(body, row);
@@ -269,33 +273,6 @@ export async function updateOrderAsync(db, tenantId, ref, body = {}, actor = nul
   return publicOrder(updated);
 }
 
-export async function decideOrderAsync(db, tenantId, ref, decision, actor = null, ip = null, reason = null) {
-  const tenant = Number(tenantId);
-  const plan = planOrderDecision(decision, reason);
-  const row = await requireOrderRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
-  const origin = row.change_request_id ? await queryOneAsync(db, "SELECT requested_by, created_by FROM change_requests WHERE id = ? AND tenant_id = ?", [row.change_request_id, tenant]) : null;
-  if (isBarredRequester(actor, [row.requested_by, row.created_by, origin?.requested_by, origin?.created_by])) {
-    await recordDecisionDeniedAsync(db, { entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, decision: plan.decision, reason: "self_decision", actor, ip });
-    throw selfDecision();
-  }
-  if (plan.decision === "RETURNED" && row.status !== "IN_REVIEW") throw orderStatusInvalid("RETURNED", row.status, ["IN_REVIEW"]);
-  const approved = plan.decision === "APPROVED";
-  const updated = await transitionOrderAsync(db, tenant, row, plan.target, actor, ip, plan.eventType, { decision: plan.decision, reason: plan.reason || null });
-  if (approved) {
-    try {
-      await triggerEventAsync(
-        db,
-        "lifecycle.release.approved",
-        { object_type: "change_order", object_id: updated.id, object_code: updated.order_number, organization_id: updated.organization_id },
-        { actor, tenantId: tenant, ip }
-      );
-    } catch {
-      // Workflow binding is optional; the ECO approval stands regardless.
-    }
-  }
-  return publicOrder(updated);
-}
-
 function transitionOrder(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
   const target = assertOrderTransition(row.status, nextStatus);
   const before = publicOrder(row);
@@ -306,14 +283,94 @@ function transitionOrder(db, tenant, row, nextStatus, actor, ip, eventType, deci
   return updated;
 }
 
-async function transitionOrderAsync(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
-  const target = assertOrderTransition(row.status, nextStatus);
-  const before = publicOrder(row);
-  await updateRowAsync(db, "change_orders", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
-  const updated = await queryOneAsync(db, "SELECT * FROM change_orders WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, { tenantId: tenant, entityType: "ORDER", entityId: row.id, entityRef: row.order_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicOrder(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
-  await publishChangeEventAsync(db, { eventType, objectType: "change_order", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { order_ref: updated.order_ref, from: row.status, to: target } }, actor);
-  return updated;
+// The change order's own rules, handed to the customer-workflow engine (process.js).
+async function orderSubjects(db, tenant, row) {
+  const origin = row.change_request_id ? await queryOneAsync(db, "SELECT requested_by, created_by FROM change_requests WHERE id = ? AND tenant_id = ?", [row.change_request_id, tenant]) : null;
+  return [row.requested_by, row.created_by, origin?.requested_by, origin?.created_by];
+}
+
+const orderSpec = {
+  recordKind: "order",
+  entity: "ORDER",
+  table: "change_orders",
+  refField: "order_ref",
+  objectType: ORDER_OBJECT,
+  boardResource: CCB_RESOURCE,
+  updateColumns: UPDATE_COLUMNS,
+  requireRow: (db, tenant, ref, opts) => requireOrderRowAsync(db, tenant, ref, opts),
+  publicRow: publicOrder,
+  subjects: orderSubjects,
+  statusInvalid: (step, from, allowed) => orderStatusInvalid(step, from, allowed),
+  eventFor: (step) => ({ submit: "ChangeOrderSubmitted", approve: "ChangeOrderApproved", reject: "ChangeOrderRejected", return: "ChangeOrderReturned", cancel: "ChangeOrderCancelled" }[step.verb] || "ChangeOrderStepTaken"),
+  // Entering a status of kind "released" is the release: effectivity and the baseline are created, once, before the move.
+  async beforeMove(ctx) {
+    if (ctx.toKind !== "released") return {};
+    const { db, tenant, row, actor, ip } = ctx;
+    const affectedItems = await getAffectedItemRowsAsync(db, row.id);
+    if (!affectedItems.length) throw noAffectedItems(row.order_ref);
+    const warnings = await missingItemWarningsAsync(db, tenant, affectedItems);
+    const effectiveFrom = nowIso().slice(0, 10);
+    const effectivityResults = [];
+    for (const item of affectedItems) {
+      try {
+        const definition = await createEffectivityDefinitionAsync(db, { code: `${row.order_number}-${item.id}`, name: `${row.order_number} effectivity for ${item.object_type}:${item.object_id}`, typeCode: "DATE_EFFECTIVITY", dimension: "date", effectiveFrom }, actor, tenant, ip);
+        const assignment = await createEffectivityAssignmentAsync(db, definition.definition_ref || definition.code, { objectType: item.object_type, objectId: item.object_id, role: "primary" }, actor, tenant, ip);
+        await recordAffectedItemResultAsync(db, item.id, { effectivityDefinitionId: definition.id, effectivityAssignmentId: assignment.id });
+        effectivityResults.push({ item_id: item.id, definition_id: definition.id, assignment_id: assignment.id });
+      } catch (err) {
+        effectivityResults.push({ item_id: item.id, error: err?.message || String(err) });
+      }
+    }
+    let baselineId = null;
+    try {
+      const baseline = await createBaselineAsync(db, { code: row.order_number, name: `${row.order_number} release baseline`, description: row.title, context: { effective_from: effectiveFrom, change_order_id: row.id }, objects: affectedItems.map((item) => ({ objectType: item.object_type, objectId: item.object_id })) }, actor, tenant, ip);
+      await freezeBaselineAsync(db, baseline.baseline_ref || baseline.code, actor, ip);
+      baselineId = baseline.id;
+    } catch {
+      // Baseline snapshot is a best-effort record of the release, not a gate.
+    }
+    ctx.out.effectivity = effectivityResults;
+    ctx.out.baseline_id = baselineId;
+    ctx.out.warnings = warnings;
+    return {
+      columns: { released_at: nowIso(), released_by: actor?.id ?? null, baseline_id: baselineId },
+      action: "RELEASED",
+      details: { affected_items: effectivityResults, baseline_id: baselineId, warnings },
+      eventType: "ChangeOrderReleased",
+      payload: { baseline_id: baselineId, affected_item_count: affectedItems.length },
+    };
+  },
+  // Approving fires the generic release-approved event so any registered workflow binding can start; it is optional and never blocks.
+  async afterMove(ctx) {
+    if (ctx.toKind !== "approved") return;
+    try {
+      await triggerEventAsync(ctx.db, "lifecycle.release.approved", { object_type: "change_order", object_id: ctx.row.id, object_code: ctx.row.order_number, organization_id: ctx.row.organization_id }, { actor: ctx.actor, tenantId: ctx.tenant, ip: ctx.ip });
+    } catch {
+      // Workflow binding is optional; the ECO approval stands regardless.
+    }
+  },
+};
+registerSpec(orderSpec);
+
+const withPending = (pub, result) => (result.pending_approval ? { ...pub, pending_approval: result.pending_approval } : pub);
+
+/** Take any step of the customer's order workflow, by step code. */
+export async function takeOrderStepAsync(db, tenantId, ref, code, { reason = "" } = {}, actor = null, ip = null) {
+  const result = await runStepAsync(db, orderSpec, { tenantId, ref, code, reason, actor, ip });
+  return { ...withPending(publicOrder(result.row), result), ...(result.out.baseline_id !== undefined ? { effectivity: result.out.effectivity, baseline_id: result.out.baseline_id, warnings: result.out.warnings } : {}) };
+}
+
+/** The steps the signed-in person can take on this order now. */
+export async function orderStepsAsync(db, tenantId, ref, actor) {
+  const row = await requireOrderRowAsync(db, tenantId, ref);
+  return availableStepsAsync(db, orderSpec, tenantId, row, actor);
+}
+
+export async function decideOrderAsync(db, tenantId, ref, decision, actor = null, ip = null, reason = null) {
+  const plan = planOrderDecision(decision, reason);
+  const verb = { APPROVED: "approve", REJECTED: "reject", RETURNED: "return" }[plan.decision];
+  const result = await runStepAsync(db, orderSpec, { tenantId, ref, verb, reason: plan.reason, actor, ip });
+  return withPending(publicOrder(result.row), result);
 }
 
 export function submitOrder(db, tenantId, ref, actor = null, ip = null) {
@@ -323,9 +380,8 @@ export function submitOrder(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function submitOrderAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
-  return publicOrder(await transitionOrderAsync(db, tenant, row, "IN_REVIEW", actor, ip, "ChangeOrderSubmitted"));
+  const result = await runStepAsync(db, orderSpec, { tenantId, ref, verb: "submit", actor, ip });
+  return withPending(publicOrder(result.row), result);
 }
 
 export function cancelOrder(db, tenantId, ref, actor = null, ip = null) {
@@ -335,9 +391,8 @@ export function cancelOrder(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function cancelOrderAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireOrderRowAsync(db, tenant, ref, { action: "update" });
-  return publicOrder(await transitionOrderAsync(db, tenant, row, "CANCELLED", actor, ip, "ChangeOrderCancelled"));
+  const result = await runStepAsync(db, orderSpec, { tenantId, ref, verb: "cancel", actor, ip });
+  return withPending(publicOrder(result.row), result);
 }
 
 // CCB decision. On approval, best-effort fires the generic
@@ -487,89 +542,11 @@ async function missingItemWarningsAsync(db, tenant, affectedItems) {
 export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireOrderRowAsync(db, tenant, ref, { action: "execute" });
-  if (row.status !== "APPROVED") throw invalidOrder(`Change order ${row.order_number} must be APPROVED before it can be released`, { status: row.status });
-  const affectedItems = await getAffectedItemRowsAsync(db, row.id);
-  if (!affectedItems.length) throw noAffectedItems(row.order_ref);
-
-  const warnings = await missingItemWarningsAsync(db, tenant, affectedItems);
-  const effectiveFrom = nowIso().slice(0, 10);
-  const effectivityResults = [];
-  for (const item of affectedItems) {
-    try {
-      const definition = await createEffectivityDefinitionAsync(
-        db,
-        {
-          code: `${row.order_number}-${item.id}`,
-          name: `${row.order_number} effectivity for ${item.object_type}:${item.object_id}`,
-          typeCode: "DATE_EFFECTIVITY",
-          dimension: "date",
-          effectiveFrom,
-        },
-        actor,
-        tenant,
-        ip
-      );
-      const assignment = await createEffectivityAssignmentAsync(
-        db,
-        definition.definition_ref || definition.code,
-        { objectType: item.object_type, objectId: item.object_id, role: "primary" },
-        actor,
-        tenant,
-        ip
-      );
-      await recordAffectedItemResultAsync(db, item.id, { effectivityDefinitionId: definition.id, effectivityAssignmentId: assignment.id });
-      effectivityResults.push({ item_id: item.id, definition_id: definition.id, assignment_id: assignment.id });
-    } catch (err) {
-      effectivityResults.push({ item_id: item.id, error: err?.message || String(err) });
-    }
-  }
-
-  let baselineId = null;
-  try {
-    const baseline = await createBaselineAsync(
-      db,
-      {
-        code: row.order_number,
-        name: `${row.order_number} release baseline`,
-        description: row.title,
-        context: { effective_from: effectiveFrom, change_order_id: row.id },
-        objects: affectedItems.map((item) => ({ objectType: item.object_type, objectId: item.object_id })),
-      },
-      actor,
-      tenant,
-      ip
-    );
-    await freezeBaselineAsync(db, baseline.baseline_ref || baseline.code, actor, ip);
-    baselineId = baseline.id;
-  } catch {
-    // Baseline snapshot is a best-effort record of the release, not a gate.
-  }
-
-  const before = publicOrder(row);
-  await updateRowAsync(
-    db,
-    "change_orders",
-    row.id,
-    { status: "RELEASED", released_at: nowIso(), released_by: actor?.id ?? null, baseline_id: baselineId, version: bumpVersion(row), updated_by: actor?.id ?? null },
-    { columns: [...UPDATE_COLUMNS, "released_at", "released_by", "baseline_id"] }
-  );
-  const updated = await queryOneAsync(db, "SELECT * FROM change_orders WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, {
-    tenantId: tenant,
-    entityType: "ORDER",
-    entityId: row.id,
-    entityRef: row.order_ref,
-    action: "RELEASED",
-    version: updated.version,
-    status: "RELEASED",
-    before,
-    after: publicOrder(updated),
-    details: { affected_items: effectivityResults, baseline_id: baselineId, warnings },
-    actor,
-    ip,
-  });
-  await publishChangeEventAsync(db, { eventType: "ChangeOrderReleased", objectType: "change_order", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { order_ref: updated.order_ref, baseline_id: baselineId, affected_item_count: affectedItems.length } }, actor);
-  return { order: publicOrder(updated), effectivity: effectivityResults, baseline_id: baselineId, warnings };
+  const wf = await workflowForRowAsync(db, tenant, "order", row);
+  if (!stepByVerb(wf, "release", row.status)) throw invalidOrder(`Change order ${row.order_number} must be ${codesOfKind(wf, "approved").join(" or ")} before it can be released`, { status: row.status });
+  const result = await runStepAsync(db, orderSpec, { tenantId, ref, verb: "release", actor, ip });
+  if (result.pending_approval) return { order: publicOrder(result.row), pending_approval: result.pending_approval, effectivity: [], baseline_id: null, warnings: [] };
+  return { order: publicOrder(result.row), effectivity: result.out.effectivity, baseline_id: result.out.baseline_id, warnings: result.out.warnings };
 }
 
 export function listOrderHistory(db, tenantId, ref) {

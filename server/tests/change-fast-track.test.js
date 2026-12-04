@@ -115,7 +115,12 @@ describe("Change Management fast track (FR-004)", () => {
     const history = (await request(port, "GET", `/api/v1/change/requests/${req.request_ref}/history`, { token: adminToken })).body;
     const text = JSON.stringify(history);
     assert.ok(text.includes("fast_track"), "history marks the fast track");
-    for (const state of ["SUBMITTED", "SCREENING", "APPROVED"]) assert.ok(text.includes(state), `history has ${state}`);
+    // The skipped steps are not replayed as if they happened: the history records one skip, naming what was skipped, who and why.
+    const skip = history.items.find((h) => h.action === "STEP_SKIPPED");
+    assert.ok(skip, "history records a skip");
+    assert.deepEqual(skip.details.skipped, ["Submit", "Start screening"]);
+    assert.equal(skip.details.reason, "Safety defect, line stopped");
+    assert.equal(skip.status, "APPROVED");
 
     // It cannot be fast tracked twice.
     assert.equal((await post(`/requests/${req.request_ref}/fast-track`, { reason: "again please" })).status, 400);

@@ -11,6 +11,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { screenRequest, screenRequestAsync } from "../services/change/requests.js";
 import { decideOrder, decideOrderAsync } from "../services/change/orders.js";
+import { TEMPLATES } from "../services/change/process.js";
 import { planRequestDecision, planOrderDecision, isBarredRequester, isMeaningfulReason } from "../services/change/decisions.js";
 
 // ── pure rules ───────────────────────────────────────────────────────────────
@@ -108,10 +109,32 @@ function makeStore({ requestStatus = "SUBMITTED", orderStatus = "IN_REVIEW", req
   };
 }
 
+// The customer's workflow tables, answered with the shipped template (workflow 1 = requests, 2 = orders).
+const WORKFLOW_KINDS = { 1: "request", 2: "order", 3: "notice" };
+function workflowRows(sql, params) {
+  if (/FROM change_workflows WHERE tenant_id = \? AND record_kind = \? AND state = 'published'/.test(sql)) {
+    const id = { request: 1, order: 2, notice: 3 }[params[1]];
+    return [{ id, tenant_id: params[0], record_kind: params[1], version: 1, name: TEMPLATES[params[1]].name, state: "published", published_at: null }];
+  }
+  if (/FROM change_workflows WHERE id = \? AND tenant_id = \?/.test(sql)) {
+    const kind = WORKFLOW_KINDS[params[0]];
+    return [{ id: params[0], tenant_id: params[1], record_kind: kind, version: 1, name: TEMPLATES[kind].name, state: "published", published_at: null }];
+  }
+  if (/FROM change_workflow_statuses WHERE workflow_id = \?/.test(sql)) return TEMPLATES[WORKFLOW_KINDS[params[0]]].statuses.map((x, i) => ({ ...x, sort_order: i }));
+  if (/FROM change_workflow_steps WHERE workflow_id = \?/.test(sql)) {
+    return TEMPLATES[WORKFLOW_KINDS[params[0]]].steps.map((t) => ({ code: t.code, label: t.label, verb: t.verb, from_status: t.from, to_status: t.to, guard: t.guard, roles_json: JSON.stringify(t.roles), requires_reason: t.requires_reason ? 1 : 0, is_skip: t.is_skip ? 1 : 0, skips_json: JSON.stringify(t.skips), approval_roles_json: JSON.stringify(t.approval_roles) }));
+  }
+  return null;
+}
+
 // One handler for both drivers. `kind` is "get" | "all" | "run".
 function handle(store, rawSql, params, kind) {
   const sql = rawSql.replace(/\$\d+/g, "?").replace(/\s+/g, " ").trim();
   store.log.push({ sql, params });
+  if (kind !== "run") {
+    const rows = workflowRows(sql, params);
+    if (rows) return kind === "all" ? rows : rows[0];
+  }
   const table = /change_requests/.test(sql) ? "change_requests" : /change_orders/.test(sql) ? "change_orders" : null;
   if (kind !== "run" && table) {
     let row;
@@ -417,7 +440,7 @@ describe("sync and async paths behave identically", () => {
           final: result?.status ?? null,
           requestStatus: store.change_requests[5].status,
           orderStatus: store.change_orders[9].status,
-          updates: updates(store).length,
+          // (the number of UPDATE statements is not compared: the engine records a decision's reason in the same write as the move)
           histories: histories(store).length,
           denied: audits(store, "change.request.decision.denied").length + audits(store, "change.order.decision.denied").length,
         });

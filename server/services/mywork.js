@@ -1,3 +1,4 @@
+import { boardQueueStatusesAsync } from "./change/process.js";
 import { queryAllAsync } from "../db-async.js";
 import { HttpError } from "../validation.js";
 import * as workflow from "./workflow.js";
@@ -270,18 +271,21 @@ async function loadLifecycleApprovals(ctx) {
 
 async function loadChangeQueue(ctx) {
   const { db, tenantId, now } = ctx;
+  // The board's queue is whatever the customer's own workflow puts in front of the board, not fixed status names.
+  const [requestStatuses, orderStatuses] = await Promise.all([boardQueueStatusesAsync(db, tenantId, "request"), boardQueueStatusesAsync(db, tenantId, "order")]);
+  const marks = (list) => (list.length ? list.map(() => "?").join(",") : "NULL");
   const [requests, orders] = await Promise.all([
     queryAllAsync(
       db,
       `SELECT id, request_ref, request_number, title, priority, status, created_at FROM change_requests
-        WHERE tenant_id = ? AND status IN ('SUBMITTED','SCREENING') ORDER BY created_at DESC LIMIT ?`,
-      [Number(tenantId), SOURCE_LIMIT + 1]
+        WHERE tenant_id = ? AND status IN (${marks(requestStatuses)}) ORDER BY created_at DESC LIMIT ?`,
+      [Number(tenantId), ...requestStatuses, SOURCE_LIMIT + 1]
     ),
     queryAllAsync(
       db,
       `SELECT id, order_number, title, status, created_at FROM change_orders
-        WHERE tenant_id = ? AND status = 'IN_REVIEW' ORDER BY created_at DESC LIMIT ?`,
-      [Number(tenantId), SOURCE_LIMIT + 1]
+        WHERE tenant_id = ? AND status IN (${marks(orderStatuses)}) ORDER BY created_at DESC LIMIT ?`,
+      [Number(tenantId), ...orderStatuses, SOURCE_LIMIT + 1]
     ),
   ]);
   const truncated = requests.length > SOURCE_LIMIT || orders.length > SOURCE_LIMIT;

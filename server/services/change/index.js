@@ -18,9 +18,10 @@ import * as Notices from "./notices.js";
 import * as AffectedItems from "./affected-items.js";
 import * as Relationships from "./relationships.js";
 import * as Foundation from "./foundation.js";
+import * as Process from "./process.js";
 import * as Seed from "./seed.js";
 
-export { Constants, Validation, Errors, Refs, Repository, Configuration, Events, History, Requests, Orders, Notices, AffectedItems, Relationships, Foundation, Seed };
+export { Process, Constants, Validation, Errors, Refs, Repository, Configuration, Events, History, Requests, Orders, Notices, AffectedItems, Relationships, Foundation, Seed };
 
 // Flat, stable SDK surface.
 export const Change = {

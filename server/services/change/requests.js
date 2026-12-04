@@ -11,9 +11,10 @@ import { requestRef } from "./refs.js";
 import { recordChange, recordChangeAsync, listHistory, listHistoryAsync, recordDecisionDenied, recordDecisionDeniedAsync } from "./history.js";
 import { planRequestDecision, isBarredRequester, isMeaningfulReason } from "./decisions.js";
 import { selfDecision } from "./errors.js";
+import { runStepAsync, registerSpec, publishedWorkflowAsync, workflowForRowAsync, startStatus, stepByVerb, isLocked, codesOfKind, availableStepsAsync, annotateAsync, stepByCode } from "./process.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeRequestInput, normalizeText, assertRequestTransition, paginate } from "./validation.js";
-import { requestNotFound, requestConflict, invalidRequest, requestImmutable, changeConflict } from "./errors.js";
+import { requestNotFound, requestConflict, invalidRequest, requestImmutable, changeConflict, requestStatusInvalid } from "./errors.js";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES } from "./constants.js";
 import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
 
@@ -163,12 +164,13 @@ export async function createRequestAsync(db, tenantId, body = {}, actor = null, 
   const existing = await queryOneAsync(db, "SELECT id FROM change_requests WHERE tenant_id = ? AND request_number = ?", [tenant, requestNumber]);
   if (existing) throw requestConflict(requestNumber);
   const ts = nowIso();
+  const wf = await publishedWorkflowAsync(db, tenant, "request");
   const result = await runAsync(
     db,
     `INSERT INTO change_requests
-       (request_ref, tenant_id, organization_id, request_number, title, description, category, priority, status,
+       (request_ref, tenant_id, organization_id, request_number, title, description, category, priority, status, workflow_id,
         requested_by, reason, metadata_json, version, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, 1, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     [
       requestRef(requestNumber),
       tenant,
@@ -178,6 +180,8 @@ export async function createRequestAsync(db, tenantId, body = {}, actor = null, 
       normalized.description,
       normalized.category,
       normalized.priority,
+      startStatus(wf),
+      wf.id,
       actor?.id ?? null,
       normalized.reason,
       JSON.stringify(normalized.metadata || {}),
@@ -225,7 +229,7 @@ export function updateRequest(db, tenantId, ref, body = {}, actor = null, ip = n
 export async function updateRequestAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
-  if (IMMUTABLE_STATUSES.includes(row.status)) throw requestImmutable(row.request_ref, row.status);
+  if (isLocked(await workflowForRowAsync(db, tenant, "request", row), row.status)) throw requestImmutable(row.request_ref, row.status);
   assertVersion(row, body.version ?? body.expected_version, (details) => changeConflict(`Change request ${row.request_number} was modified by another user`, details));
   const before = publicRequest(row);
   const normalized = normalizeRequestInput(body, row);
@@ -264,14 +268,66 @@ function transitionRequest(db, tenant, row, nextStatus, actor, ip, eventType, de
   return updated;
 }
 
-async function transitionRequestAsync(db, tenant, row, nextStatus, actor, ip, eventType, decision = null) {
-  const target = assertRequestTransition(row.status, nextStatus);
-  const before = publicRequest(row);
-  await updateRowAsync(db, "change_requests", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
-  const updated = await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, { tenantId: tenant, entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicRequest(updated), actor, ip, ...(decision ? { details: { from: before.status, to: target, ...decision } } : {}) });
-  await publishChangeEventAsync(db, { eventType, objectType: "change_request", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { request_ref: updated.request_ref, from: row.status, to: target } }, actor);
-  return updated;
+// The change request's own rules, handed to the customer-workflow engine (process.js). The engine decides which step may be taken
+// from the record's workflow; this says what is specific to a request.
+const requestSpec = {
+  recordKind: "request",
+  entity: "REQUEST",
+  table: "change_requests",
+  refField: "request_ref",
+  objectType: REQUEST_OBJECT,
+  boardResource: CCB_RESOURCE,
+  updateColumns: UPDATE_COLUMNS,
+  requireRow: (db, tenant, ref, opts) => requireRequestRowAsync(db, tenant, ref, opts),
+  publicRow: publicRequest,
+  subjects: async (_db, _tenant, row) => [row.requested_by, row.created_by],
+  statusInvalid: (step, from, allowed) => requestStatusInvalid(step, from, allowed),
+  eventFor: (step) => {
+    if (step.verb === "submit") return "ChangeRequestSubmitted";
+    if (step.verb === "promote") return "ChangeRequestPromoted";
+    if (["screen", "approve", "reject", "withdraw", "fast_track"].includes(step.verb)) return "ChangeRequestScreened";
+    return "ChangeRequestStepTaken";
+  },
+  async beforeMove(ctx) {
+    const { row, step, fromKind, toKind, reason } = ctx;
+    const columns = {};
+    // Promotion: moving an approved request into a done status raises the change order from it.
+    if (fromKind === "approved" && toKind === "done") {
+      const body = ctx.extra.promote || {};
+      const order = await createOrderAsync(
+        ctx.db,
+        ctx.tenant,
+        { title: body.title || row.title, description: body.description || row.description, change_request_id: row.id, organization_id: body.organization_id ?? row.organization_id, effective_strategy: body.effective_strategy, metadata: body.metadata },
+        ctx.actor,
+        ctx.ip
+      );
+      await createRelationshipAsync(ctx.db, ctx.tenant, { relationship_type: "PRODUCES_ORDER", source_type: "change_request", source_id: String(row.id), target_type: "change_order", target_id: String(order.id) }, ctx.actor, ctx.ip);
+      ctx.out.order = order;
+    }
+    if (step.verb === "fast_track") {
+      columns.metadata_json = JSON.stringify({ ...safeJson(row.metadata_json), fast_track: { reason, by: ctx.actor?.id ?? null, at: nowIso() } });
+      columns.reason = `${row.reason ? `${row.reason}\n` : ""}FAST TRACK: ${reason}`;
+    } else if (reason && ["approve", "reject"].includes(step.verb)) {
+      columns.reason = `${row.reason ? `${row.reason}\n` : ""}CCB: ${reason}`;
+    }
+    return { columns };
+  },
+};
+registerSpec(requestSpec);
+
+const withPending = (pub, result) => (result.pending_approval ? { ...pub, pending_approval: result.pending_approval } : pub);
+
+/** Take any step of the customer's request workflow, by step code. */
+export async function takeRequestStepAsync(db, tenantId, ref, code, { reason = "", promote = {} } = {}, actor = null, ip = null) {
+  const result = await runStepAsync(db, requestSpec, { tenantId, ref, code, reason, actor, ip, extra: { promote } });
+  const [pub] = await annotateAsync(db, tenantId, "request", [publicRequest(result.row)]);
+  return { ...withPending(pub, result), ...(result.out.order ? { order: result.out.order } : {}) };
+}
+
+/** The steps the signed-in person can take on this request now. */
+export async function requestStepsAsync(db, tenantId, ref, actor) {
+  const row = await requireRequestRowAsync(db, tenantId, ref);
+  return availableStepsAsync(db, requestSpec, tenantId, row, actor);
 }
 
 export function submitRequest(db, tenantId, ref, actor = null, ip = null) {
@@ -282,10 +338,8 @@ export function submitRequest(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function submitRequestAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
-  const updated = await transitionRequestAsync(db, tenant, row, "SUBMITTED", actor, ip, "ChangeRequestSubmitted");
-  return publicRequest(updated);
+  const result = await runStepAsync(db, requestSpec, { tenantId, ref, verb: "submit", actor, ip });
+  return withPending(publicRequest(result.row), result);
 }
 
 export function withdrawRequest(db, tenantId, ref, actor = null, ip = null) {
@@ -296,10 +350,8 @@ export function withdrawRequest(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function withdrawRequestAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
-  const updated = await transitionRequestAsync(db, tenant, row, "WITHDRAWN", actor, ip, "ChangeRequestScreened");
-  return publicRequest(updated);
+  const result = await runStepAsync(db, requestSpec, { tenantId, ref, verb: "withdraw", actor, ip });
+  return withPending(publicRequest(result.row), result);
 }
 
 // CCB screening decision: "approved" or "rejected".
@@ -322,15 +374,16 @@ export function screenRequest(db, tenantId, ref, decision, notes, actor = null, 
 export async function screenRequestAsync(db, tenantId, ref, decision, notes, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const plan = planRequestDecision(decision, notes);
+  const verb = plan.decision === "APPROVED" ? "approve" : "reject";
   const row = await requireRequestRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
-  if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
-    await recordDecisionDeniedAsync(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: plan.decision, reason: "self_decision", actor, ip });
-    throw selfDecision();
+  const wf = await workflowForRowAsync(db, tenant, "request", row);
+  // A request that has only been submitted is first taken into screening, as before, when the workflow has that step.
+  if (!stepByVerb(wf, verb, row.status) && stepByVerb(wf, "screen", row.status)) {
+    const first = await runStepAsync(db, requestSpec, { tenantId: tenant, ref, verb: "screen", actor, ip, preRow: row });
+    if (first.pending_approval) return withPending(publicRequest(first.row), first);
   }
-  const inScreening = row.status === "SUBMITTED" ? await transitionRequestAsync(db, tenant, row, "SCREENING", actor, ip, "ChangeRequestScreened") : row;
-  const updated = await transitionRequestAsync(db, tenant, inScreening, plan.target, actor, ip, "ChangeRequestScreened", { decision: plan.decision, reason: plan.reason || null });
-  if (plan.reason) await updateRowAsync(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${plan.reason}` }, { columns: ["reason"] });
-  return publicRequest(await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
+  const result = await runStepAsync(db, requestSpec, { tenantId: tenant, ref, verb, reason: plan.reason, actor, ip });
+  return withPending(publicRequest(result.row), result);
 }
 
 // Fast Track (FR-004): a board member approves a DRAFT or SUBMITTED request in one step, without the separate
@@ -342,19 +395,10 @@ export async function fastTrackRequestAsync(db, tenantId, ref, reason, actor = n
   const row = await requireRequestRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
   const why = typeof reason === "string" ? reason.trim() : "";
   if (!isMeaningfulReason(why)) throw invalidRequest("A fast track needs a written justification", { field: "reason" });
-  if (!["DRAFT", "SUBMITTED"].includes(row.status)) throw invalidRequest(`Change request ${row.request_number} is ${row.status}; only a DRAFT or SUBMITTED request can be fast tracked`, { status: row.status });
-  if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
-    await recordDecisionDeniedAsync(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: "FAST_TRACK", reason: "self_decision", actor, ip });
-    throw selfDecision();
-  }
-  const detail = { decision: "APPROVED", fast_track: true, reason: why };
-  let current = row;
-  if (current.status === "DRAFT") current = await transitionRequestAsync(db, tenant, current, "SUBMITTED", actor, ip, "ChangeRequestSubmitted", { fast_track: true });
-  current = await transitionRequestAsync(db, tenant, current, "SCREENING", actor, ip, "ChangeRequestScreened", { fast_track: true });
-  const approved = await transitionRequestAsync(db, tenant, current, "APPROVED", actor, ip, "ChangeRequestScreened", detail);
-  const metadata = { ...(safeJson(approved.metadata_json)), fast_track: { reason: why, by: actor?.id ?? null, at: nowIso() } };
-  await updateRowAsync(db, "change_requests", row.id, { metadata_json: JSON.stringify(metadata), reason: `${approved.reason ? `${approved.reason}\n` : ""}FAST TRACK: ${why}` }, { columns: ["metadata_json", "reason"] });
-  return publicRequest(await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
+  const wf = await workflowForRowAsync(db, tenant, "request", row);
+  if (!stepByVerb(wf, "fast_track", row.status)) throw invalidRequest(`Change request ${row.request_number} is ${row.status}; this workflow has no fast track from that status`, { status: row.status });
+  const result = await runStepAsync(db, requestSpec, { tenantId: tenant, ref, verb: "fast_track", reason: why, actor, ip });
+  return withPending(publicRequest(result.row), result);
 }
 
 function safeJson(text) {
@@ -394,24 +438,10 @@ export function promoteRequest(db, tenantId, ref, body = {}, actor = null, ip = 
 export async function promoteRequestAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireRequestRowAsync(db, tenant, ref, { action: "update" });
-  if (row.status !== "APPROVED") throw invalidRequest(`Change request ${row.request_number} must be APPROVED before it can be promoted`, { status: row.status });
-  const order = await createOrderAsync(
-    db,
-    tenant,
-    {
-      title: body.title || row.title,
-      description: body.description || row.description,
-      change_request_id: row.id,
-      organization_id: body.organization_id ?? row.organization_id,
-      effective_strategy: body.effective_strategy,
-      metadata: body.metadata,
-    },
-    actor,
-    ip
-  );
-  await createRelationshipAsync(db, tenant, { relationship_type: "PRODUCES_ORDER", source_type: "change_request", source_id: String(row.id), target_type: "change_order", target_id: String(order.id) }, actor, ip);
-  const updated = await transitionRequestAsync(db, tenant, row, "PROMOTED", actor, ip, "ChangeRequestPromoted");
-  return { request: publicRequest(updated), order };
+  const wf = await workflowForRowAsync(db, tenant, "request", row);
+  if (!stepByVerb(wf, "promote", row.status)) throw invalidRequest(`Change request ${row.request_number} must be ${codesOfKind(wf, "approved").join(" or ")} before it can be promoted`, { status: row.status });
+  const result = await runStepAsync(db, requestSpec, { tenantId: tenant, ref, verb: "promote", actor, ip, extra: { promote: body } });
+  return { request: withPending(publicRequest(result.row), result), order: result.out.order ?? null };
 }
 
 export function listRequestHistory(db, tenantId, ref) {

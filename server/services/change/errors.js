@@ -30,6 +30,10 @@ export const CHANGE_ERROR_CODES = Object.freeze({
   INVALID_DECISION: "CHANGE_INVALID_DECISION",
   DECISION_REASON_REQUIRED: "CHANGE_DECISION_REASON_REQUIRED",
   SELF_DECISION: "CHANGE_SELF_DECISION",
+  STEP_NOT_ALLOWED: "CHANGE_STEP_NOT_ALLOWED",
+  WORKFLOW_INVALID: "CHANGE_WORKFLOW_INVALID",
+  APPROVAL_PENDING: "CHANGE_APPROVAL_PENDING",
+  APPROVAL_NOT_FOUND: "CHANGE_APPROVAL_NOT_FOUND",
 });
 
 export class ChangeError extends HttpError {
@@ -56,6 +60,16 @@ export const invalidDecision = (message, details = null) =>
   new ChangeError(400, message, CHANGE_ERROR_CODES.INVALID_DECISION, details);
 export const decisionReasonRequired = (decision) =>
   new ChangeError(400, `A reason is required to ${String(decision).toLowerCase() === "returned" ? "return a change for rework" : "reject a change"}. Say what needs to change`, CHANGE_ERROR_CODES.DECISION_REASON_REQUIRED, { field: "reason", decision });
+export const stepReasonRequired = (label) =>
+  new ChangeError(400, `A reason is required for "${label}". Say why`, CHANGE_ERROR_CODES.DECISION_REASON_REQUIRED, { field: "reason", step: label });
+export const stepNotAllowed = (label, roles) =>
+  new ChangeError(403, `"${label}" can only be done by someone holding one of these roles: ${roles.join(", ")}`, CHANGE_ERROR_CODES.STEP_NOT_ALLOWED, { step: label, roles });
+export const workflowInvalid = (problems) =>
+  new ChangeError(400, `This workflow cannot be published: ${problems[0]}`, CHANGE_ERROR_CODES.WORKFLOW_INVALID, { problems });
+export const approvalPending = (label) =>
+  new ChangeError(409, `"${label}" is already waiting for approval`, CHANGE_ERROR_CODES.APPROVAL_PENDING, { step: label });
+export const approvalNotFound = (id) =>
+  new ChangeError(404, `Approval not found: ${id}`, CHANGE_ERROR_CODES.APPROVAL_NOT_FOUND, { id });
 export const selfDecision = () =>
   new ChangeError(403, "You cannot decide a change that you requested. Another Change Board member must decide it", CHANGE_ERROR_CODES.SELF_DECISION);
 
