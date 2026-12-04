@@ -225,7 +225,11 @@ describe("FR-009 and FR-011: eBOM import, structure view and line controls", () 
     assert.equal(tree.status, 200);
     assert.equal(tree.body.line_count, 3, "the structure view shows the imported lines");
     // Where-used works for an imported child.
-    assert.equal((await h.api("platform", "GET", "/api/v1/bom/where-used/FR009-BOLT")).status, 200);
+    const whereUsed = await h.api("platform", "GET", "/api/v1/bom/where-used/FR009-BOLT");
+    assert.equal(whereUsed.status, 200);
+    // Lines refer to the child by part code, like the line form and the MES material checks do, not by an internal number.
+    assert.deepEqual(lines.items.map((l) => l.child_object_id).sort(), ["FR009-BOLT", "FR009-SEAL", "FR009-SHAFT"]);
+    assert.ok(JSON.stringify(whereUsed.body).includes("FR009-EBOM"), "where-used by part number finds the imported eBOM");
   });
 
   test("FR-011: lines are added and edited by the editor role; deleting is limited to the supervisor role", async () => {
