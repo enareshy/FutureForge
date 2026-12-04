@@ -359,6 +359,9 @@ export default function ChangeManagementPage() {
                       <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
                       <td className="stack-row">
                         {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitRequest(entry)}>Submit</button> : null}
+                        {["DRAFT", "SUBMITTED"].includes(entry.status) ? (
+                          <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "request", entry, decision: "FAST_TRACK" })}>Fast track</button>
+                        ) : null}
                         {["SUBMITTED", "SCREENING"].includes(entry.status) ? (
                           <>
                             <button className="btn ghost" disabled={busy} onClick={() => screenRequest(entry, "APPROVED")}>CCB approve</button>
@@ -570,17 +573,18 @@ export default function ChangeManagementPage() {
       ) : null}
       {pendingDecision ? (
         <DecisionReasonDialog
-          title={pendingDecision.decision === "RETURNED" ? "Return this change order for changes?" : pendingDecision.kind === "order" ? "Reject this change order?" : "Reject this change request?"}
+          title={pendingDecision.decision === "FAST_TRACK" ? "Fast track this change request?" : pendingDecision.decision === "RETURNED" ? "Return this change order for changes?" : pendingDecision.kind === "order" ? "Reject this change order?" : "Reject this change request?"}
           subject={pendingDecision.kind === "order" ? `${pendingDecision.entry.order_number} - ${pendingDecision.entry.title}` : `${pendingDecision.entry.request_number} - ${pendingDecision.entry.title}`}
-          help={pendingDecision.decision === "RETURNED" ? "It goes back to draft so the requester can rework and resubmit it. Say what needs to change." : "Say why it is being rejected. The reason is kept in the change history."}
-          confirmLabel={pendingDecision.decision === "RETURNED" ? "Return to draft" : "Reject"}
+          help={pendingDecision.decision === "FAST_TRACK" ? "Approves the request in one step without the separate submit and screening review. Say why it cannot wait. The justification is kept in the change history; you cannot fast track your own request." : pendingDecision.decision === "RETURNED" ? "It goes back to draft so the requester can rework and resubmit it. Say what needs to change." : "Say why it is being rejected. The reason is kept in the change history."}
+          confirmLabel={pendingDecision.decision === "FAST_TRACK" ? "Fast track" : pendingDecision.decision === "RETURNED" ? "Return to draft" : "Reject"}
           onSubmit={async (reason) => {
             const { kind, entry, decision } = pendingDecision;
             // A refusal throws to the dialog, which shows the server's explanation and keeps what was typed.
             if (kind === "order") await change.decideOrder(entry.order_ref, decision, reason);
+            else if (decision === "FAST_TRACK") await change.fastTrackRequest(entry.request_ref, reason);
             else await change.screenRequest(entry.request_ref, decision, reason);
             setError("");
-            setNotice(`${kind === "order" ? entry.order_number : entry.request_number} ${decision.toLowerCase()}.`);
+            setNotice(decision === "FAST_TRACK" ? `${entry.request_number} fast tracked and approved.` : `${kind === "order" ? entry.order_number : entry.request_number} ${decision.toLowerCase()}.`);
             setPendingDecision(null);
             await refresh();
           }}
