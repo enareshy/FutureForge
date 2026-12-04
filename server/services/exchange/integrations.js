@@ -97,6 +97,12 @@ async function findExistingObjectAsync(db, tenantId, typeCode, code) {
   }
 }
 
+// A BOM line refers to its child by part code (as the demo data, the line form and the MES material checks do), not by the
+// internal numeric id, so remember which code each resolved object id belongs to.
+function rememberCode(ctx, id, code) {
+  (ctx.codes ||= new Map()).set(id, code);
+}
+
 const objectIntegration = {
   code: "object",
   name: "Enterprise object",
@@ -144,16 +150,19 @@ const objectIntegration = {
         if (strategy === "REJECT") skipped.reject = true;
         ctx.resolved.set(code, existing.id);
         if (record.external_id) ctx.resolved.set(record.external_id, existing.id);
+        rememberCode(ctx, existing.id, code);
         return skipped;
       }
       const updated = objects.updateObject(ctx.db, existing.id, { name: body.name, description: body.description, data: body.data }, ctx.actor, ctx.tenantId, ctx.ip);
       ctx.resolved.set(code, updated.id);
       if (record.external_id) ctx.resolved.set(record.external_id, updated.id);
+      rememberCode(ctx, updated.id, code);
       return { action: "UPDATED", object_type: typeCode, object_id: updated.id, code, object: updated, message: `Updated ${typeCode} ${code}` };
     }
     const created = objects.createObject(ctx.db, body, ctx.actor, ctx.tenantId, ctx.ip);
     ctx.resolved.set(code, created.id);
     if (record.external_id) ctx.resolved.set(record.external_id, created.id);
+    rememberCode(ctx, created.id, code);
     return { action: "CREATED", object_type: typeCode, object_id: created.id, code, object: created, message: `Created ${typeCode} ${code}` };
   },
   async applyAsync(record, ctx) {
@@ -175,16 +184,19 @@ const objectIntegration = {
         if (strategy === "REJECT") skipped.reject = true;
         ctx.resolved.set(code, existing.id);
         if (record.external_id) ctx.resolved.set(record.external_id, existing.id);
+        rememberCode(ctx, existing.id, code);
         return skipped;
       }
       const updated = await objects.updateObjectAsync(ctx.db, existing.id, { name: body.name, description: body.description, data: body.data }, ctx.actor, ctx.tenantId, ctx.ip);
       ctx.resolved.set(code, updated.id);
       if (record.external_id) ctx.resolved.set(record.external_id, updated.id);
+      rememberCode(ctx, updated.id, code);
       return { action: "UPDATED", object_type: typeCode, object_id: updated.id, code, object: updated, message: `Updated ${typeCode} ${code}` };
     }
     const created = await objects.createObjectAsync(ctx.db, body, ctx.actor, ctx.tenantId, ctx.ip);
     ctx.resolved.set(code, created.id);
     if (record.external_id) ctx.resolved.set(record.external_id, created.id);
+    rememberCode(ctx, created.id, code);
     return { action: "CREATED", object_type: typeCode, object_id: created.id, code, object: created, message: `Created ${typeCode} ${code}` };
   },
   fetch(params = {}, ctx) {
@@ -291,7 +303,7 @@ const bomIntegration = {
           ctx.tenantId,
           revision.id || revision.revision_ref,
           {
-            child_object_id: childId,
+            child_object_id: ctx.codes?.get(childId) || childId,
             parent_object_id: header.owner_object_id || header.id,
             quantity: line.quantity ?? 1,
             uom: line.uom || "EA",
@@ -354,7 +366,7 @@ const bomIntegration = {
           ctx.tenantId,
           revision.id || revision.revision_ref,
           {
-            child_object_id: childId,
+            child_object_id: ctx.codes?.get(childId) || childId,
             parent_object_id: header.owner_object_id || header.id,
             quantity: line.quantity ?? 1,
             uom: line.uom || "EA",

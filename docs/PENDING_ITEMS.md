@@ -14,7 +14,7 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - **Fast Track scope.** It skips only the separate submit and screening review. The specification's 11 Fast Track steps were not available; the owner decides whether more should be skipped.
 
 ## Verification gaps
-- **Real browser check** of the importer fixes (BOM child parts, revision defaults, part attributes) and of the Fast Track button.
+- **Real browser check: done 2026-12-04** on the compose stack (Fast Track: own request refused with the dialog kept open, another person's request approved with history; BOM import: preview, run, structure view). It found one defect, fixed: imported BOM lines pointed at the internal part id instead of the part code. Test records from the check (two `FTCHECK` change requests, `BRCHK-EBOM` and `BRCHK2-EBOM` with their parts, the `ft.requester` user, now deactivated) are still in this machine's install.
 - **PR #107, #108 and #111** had no CI checks (scripts or docs only); they were verified locally.
 
 ## Deferred by the owner
