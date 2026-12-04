@@ -119,6 +119,10 @@ class LiteLLMProvider:
             "input": list(request.texts),
             **self._auth_params(),
         }
+        # LiteLLM's embedding call names the server address api_base (completion accepts base_url): without this, a
+        # self-hosted embedding server (Ollama, vLLM) set through LLM_BASE_URL would never be called.
+        if "base_url" in params:
+            params["api_base"] = params.pop("base_url")
         if request.timeout_seconds is not None:
             params["timeout"] = request.timeout_seconds
 
