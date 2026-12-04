@@ -471,6 +471,19 @@ export function releaseOrder(db, tenantId, ref, actor = null, ip = null) {
   return { order: publicOrder(updated), effectivity: effectivityResults, baseline_id: baselineId };
 }
 
+// Release warns (never blocks) about affected items that name a part or item the
+// product data does not contain. Other object types are not checked.
+const CHECKED_ITEM_TYPES = new Set(["pdm_item", "part"]);
+async function missingItemWarningsAsync(db, tenant, affectedItems) {
+  const warnings = [];
+  for (const item of affectedItems) {
+    if (!CHECKED_ITEM_TYPES.has(String(item.object_type).toLowerCase())) continue;
+    const found = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND (item_number = ? OR item_ref = ?)", [tenant, String(item.object_id), String(item.object_id)]);
+    if (!found) warnings.push({ item_id: item.id, object_type: item.object_type, object_id: item.object_id, message: `${item.object_type} "${item.object_id}" was not found in the product data; the effectivity and baseline refer to an unknown item.` });
+  }
+  return warnings;
+}
+
 export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requireOrderRowAsync(db, tenant, ref, { action: "execute" });
@@ -478,6 +491,7 @@ export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = nu
   const affectedItems = await getAffectedItemRowsAsync(db, row.id);
   if (!affectedItems.length) throw noAffectedItems(row.order_ref);
 
+  const warnings = await missingItemWarningsAsync(db, tenant, affectedItems);
   const effectiveFrom = nowIso().slice(0, 10);
   const effectivityResults = [];
   for (const item of affectedItems) {
@@ -550,12 +564,12 @@ export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = nu
     status: "RELEASED",
     before,
     after: publicOrder(updated),
-    details: { affected_items: effectivityResults, baseline_id: baselineId },
+    details: { affected_items: effectivityResults, baseline_id: baselineId, warnings },
     actor,
     ip,
   });
   await publishChangeEventAsync(db, { eventType: "ChangeOrderReleased", objectType: "change_order", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { order_ref: updated.order_ref, baseline_id: baselineId, affected_item_count: affectedItems.length } }, actor);
-  return { order: publicOrder(updated), effectivity: effectivityResults, baseline_id: baselineId };
+  return { order: publicOrder(updated), effectivity: effectivityResults, baseline_id: baselineId, warnings };
 }
 
 export function listOrderHistory(db, tenantId, ref) {

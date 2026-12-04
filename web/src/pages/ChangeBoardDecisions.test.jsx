@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
-    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), requestHistory: vi.fn(), submitRequest: vi.fn(), decideOrder: vi.fn(),
+    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), requestHistory: vi.fn(), submitRequest: vi.fn(), decideOrder: vi.fn(), releaseOrder: vi.fn(),
   },
   access: { shares: vi.fn(async () => ({ items: [] })) },
   iam: {
@@ -149,6 +149,14 @@ describe("Change Board decisions in the console", () => {
     expect(await screen.findByText("You cannot submit this request right now.")).toBeInTheDocument();
     await waitFor(() => expect(change.requests).toHaveBeenCalledTimes(2)); // the reload happened
     expect(screen.getByText("You cannot submit this request right now.")).toBeInTheDocument();
+  });
+
+  it("releasing an order shows the warning about an item that is not in the product data", async () => {
+    change.orders.mockResolvedValue({ items: [{ ...ORDER, status: "APPROVED" }] });
+    change.releaseOrder.mockResolvedValue({ warnings: [{ message: 'pdm_item "NOPE-1" was not found in the product data.' }] });
+    const user = await open("Change orders (ECO)");
+    await user.click(await screen.findByRole("button", { name: "Release" }));
+    expect(await screen.findByText(/Warning: pdm_item "NOPE-1" was not found/)).toBeInTheDocument();
   });
 
   it("a change request has a history, as an order does", async () => {

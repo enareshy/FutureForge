@@ -219,6 +219,19 @@ describe("async change write twins mirror the synchronous service", () => {
     assert.equal(asyncIssued.status, "ISSUED");
   });
 
+  test("release warns about affected items that are not in the product data", async () => {
+    asyncDb.prepare("INSERT INTO pdm_items (item_ref, tenant_id, organization_id, item_number, name) VALUES ('WARN-REF', ?, ?, 'WARN-KNOWN', 'known')").run(TENANT, TENANT);
+    const order = await Orders.createOrderAsync(asyncDb, TENANT, { title: "Warn order" }, null, null);
+    await AffectedItems.addAffectedItemAsync(asyncDb, TENANT, order.id, { object_type: "pdm_item", object_id: "WARN-KNOWN" }, null, null);
+    await AffectedItems.addAffectedItemAsync(asyncDb, TENANT, order.id, { object_type: "pdm_item", object_id: "WARN-MISSING" }, null, null);
+    await AffectedItems.addAffectedItemAsync(asyncDb, TENANT, order.id, { object_type: "document", object_id: "NOT-CHECKED" }, null, null);
+    await Orders.submitOrderAsync(asyncDb, TENANT, order.id, null, null);
+    await Orders.decideOrderAsync(asyncDb, TENANT, order.id, "APPROVED", null, null);
+    const released = await Orders.releaseOrderAsync(asyncDb, TENANT, order.id, null, null);
+    assert.equal(released.order.status, "RELEASED");
+    assert.deepEqual(released.warnings.map((w) => w.object_id), ["WARN-MISSING"]);
+  });
+
   test("relationship create/delete matches", async () => {
     const body = { relationship_type: "AFFECTS", source_type: "change_order", source_id: "1", target_type: "pdm_item", target_id: "2" };
     const asyncRel = await Relationships.createRelationshipAsync(asyncDb, TENANT, body, null, null);
