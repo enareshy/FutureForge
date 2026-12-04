@@ -289,7 +289,7 @@ export default function ChangeManagementPage() {
 
       <div className="tabs">
         {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>{entry.label}</button>
+          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => { setTab(entry.key); setNotice(""); setError(""); }}>{entry.label}</button>
         ))}
       </div>
 
