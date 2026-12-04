@@ -14,7 +14,7 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - **Fast Track scope.** It skips only the separate submit and screening review. The specification's 11 Fast Track steps were not available; the owner decides whether more should be skipped.
 
 ## Decisions for the owner (found in the change screens review, 2026-12-04)
-- **Affected items are not checked for existence.** An ECO accepts any object id (a made-up part number was accepted, and releasing the order created effectivity and a baseline for it). The design is deliberately generic and the demo seed and many tests use ids that are not parts, so requiring existence changes that design. Options: check only known types (`pdm_item`, `part`) and refuse unknown ids; or warn at release; or leave as is.
+- **Affected items are not checked for existence when added** (decided 2026-12-04: warn at release, do not block). Releasing now returns `warnings` for `pdm_item`/`part` items missing from the product data, shown in the change screen and recorded in the order history. Other object types are not checked.
 - **Object id is free text** in the affected item form (no picker, no search), as in the BOM line form.
 - **Change request list** has no requester, created date or reason column; the notice list shows no distribution list or issue/acknowledge dates.
 

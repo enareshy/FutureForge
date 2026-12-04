@@ -190,7 +190,13 @@ export default function ChangeManagementPage() {
   }
 
   async function releaseOrder(entry) {
-    const result = await run(() => change.releaseOrder(entry.order_ref), `${entry.order_number} released.`);
+    const warned = [];
+    const result = await run(async () => {
+      const released = await change.releaseOrder(entry.order_ref);
+      for (const w of released?.warnings || []) warned.push(w.message);
+      return released;
+    }, `${entry.order_number} released.`);
+    if (result && warned.length) setNotice(`${entry.order_number} released. Warning: ${warned.join(" ")}`);
     if (result) await refresh();
   }
 
