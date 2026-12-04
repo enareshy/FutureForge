@@ -59,9 +59,11 @@ export default function ChangeManagementPage() {
   const [impactQuery, setImpactQuery] = useState({ object_type: "pdm_item", object_id: "" });
   const [impactResult, setImpactResult] = useState(null);
   const [history, setHistory] = useState(null);
+  const [requestHistory, setRequestHistory] = useState(null);
 
+  // refresh() runs after every action, so it must leave `error` alone: run() already clears it when an action starts, and
+  // clearing it here hid every refusal (a board member deciding their own change, a bad transition) the moment it appeared.
   async function refresh() {
-    setError("");
     setLoadError(null);
     setLoading(true);
     try {
@@ -218,6 +220,11 @@ export default function ChangeManagementPage() {
     setImpactResult(result);
   }
 
+  async function loadRequestHistory(entry) {
+    const result = await run(() => change.requestHistory(entry.request_ref));
+    if (result) setRequestHistory({ number: entry.request_number, items: result.items || [] });
+  }
+
   async function loadOrderHistory(entry) {
     const result = await run(() => change.orderHistory(entry.order_ref));
     setHistory(result?.items || []);
@@ -370,12 +377,30 @@ export default function ChangeManagementPage() {
                         ) : null}
                         {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
                         {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
+                        <button className="btn ghost" disabled={busy} onClick={() => loadRequestHistory(entry)}>History</button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </DataState>
+            {requestHistory ? (
+              <>
+                <h4>History of {requestHistory.number}</h4>
+                <table className="table">
+                  <thead><tr><th>Action</th><th>Status</th><th>When</th></tr></thead>
+                  <tbody>
+                    {requestHistory.items.map((entry) => (
+                      <tr key={entry.id}>
+                        <td className="mono">{entry.action}</td>
+                        <td className="mono">{entry.status}</td>
+                        <td className="subtle">{entry.created_at}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            ) : null}
           </div>
         </>
       ) : null}

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
-    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), decideOrder: vi.fn(),
+    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), requestHistory: vi.fn(), submitRequest: vi.fn(), decideOrder: vi.fn(),
   },
   access: { shares: vi.fn(async () => ({ items: [] })) },
   iam: {
@@ -139,5 +139,25 @@ describe("Change Board decisions in the console", () => {
     expect(change.screenRequest).toHaveBeenCalledTimes(1);
     release({});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a refused action shows the server's explanation and the reload that follows does not hide it", async () => {
+    change.requests.mockResolvedValue({ items: [{ ...REQUEST, status: "DRAFT" }] });
+    change.submitRequest.mockRejectedValue(new Error("You cannot submit this request right now."));
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "Submit" }));
+    expect(await screen.findByText("You cannot submit this request right now.")).toBeInTheDocument();
+    await waitFor(() => expect(change.requests).toHaveBeenCalledTimes(2)); // the reload happened
+    expect(screen.getByText("You cannot submit this request right now.")).toBeInTheDocument();
+  });
+
+  it("a change request has a history, as an order does", async () => {
+    change.requestHistory.mockResolvedValue({ items: [{ id: 9, action: "STATUS_CHANGED", status: "SUBMITTED", created_at: "2026-12-04 10:00:00" }] });
+    const user = await open("Change requests (ECR)");
+    const row = (await screen.findByText("ECR-1")).closest("tr");
+    await user.click(within(row).getByRole("button", { name: "History" }));
+    expect(await screen.findByText("History of ECR-1")).toBeInTheDocument();
+    expect(change.requestHistory).toHaveBeenCalledWith("ECR-1");
+    expect(screen.getByText("STATUS_CHANGED")).toBeInTheDocument();
   });
 });
