@@ -5,7 +5,7 @@
 .DESCRIPTION
   -Backup  (default)  writes, into a new folder under -Out:
                         helix.dump        the database (pg_dump custom format, taken inside the db container)
-                        ai.dump           the AI platform database, only when the ai profile is running (its documents in the object store are NOT included)
+                        ai.dump           the AI platform database, only when the ai profile is running and objects\ (the uploaded documents, copied out of the object store; a copy taken during an upload can miss it)
                         files\            the stored files (copied out of the api container)
                         manifest.json     what was backed up, the SHA-256 of every file, and the row count of every table at backup time
   -Drill              takes a backup, restores the database dump into a scratch database (helix_drill) in the same server, compares the row count
@@ -119,6 +119,11 @@ if ($hasAi) {
   Compose cp ai-db:/tmp/ai.dump (Join-Path $dest "ai.dump")
   Compose exec -T ai-db rm -f /tmp/ai.dump
   $aiCounts = Counts "helix" "ai-db" "helix" $aiCountSql
+  if ($running -contains "ai-objectstore") {
+    $objDir = Join-Path $dest "objects"
+    New-Item -ItemType Directory -Force $objDir | Out-Null
+    Compose cp "ai-objectstore:/data/." $objDir
+  }
 }
 
 $filesDir = Join-Path $dest "files"
