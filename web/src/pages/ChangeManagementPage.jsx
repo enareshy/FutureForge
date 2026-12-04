@@ -388,7 +388,7 @@ export default function ChangeManagementPage() {
                 </tbody>
               </table>
             </DataState>
-            {propertiesFor ? <CustomPropertiesPanel kind="change_request" recordId={propertiesFor.id} label={propertiesFor.request_number} /> : null}
+            {propertiesFor ? <CustomPropertiesPanel onSaved={requestColumns.reload} kind="change_request" recordId={propertiesFor.id} label={propertiesFor.request_number} /> : null}
             {requestHistory ? (
               <>
                 <h4>History of {requestHistory.number}</h4>
@@ -481,7 +481,7 @@ export default function ChangeManagementPage() {
                 </tbody>
               </table>
 
-              <CustomPropertiesPanel kind="change_order" recordId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
+              <CustomPropertiesPanel onSaved={orderColumns.reload} kind="change_order" recordId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
               <RecordSharingPanel objectType="change_order" objectId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
@@ -575,7 +575,7 @@ export default function ChangeManagementPage() {
                 ))}
               </tbody>
             </table>
-            {noticePropertiesFor ? <CustomPropertiesPanel kind="change_notice" recordId={noticePropertiesFor.id} label={noticePropertiesFor.notice_number} /> : null}
+            {noticePropertiesFor ? <CustomPropertiesPanel onSaved={noticeColumns.reload} kind="change_notice" recordId={noticePropertiesFor.id} label={noticePropertiesFor.notice_number} /> : null}
           </div>
         </>
       ) : null}

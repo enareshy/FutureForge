@@ -3,7 +3,7 @@ import { properties } from "../api.js";
 
 // The custom properties of ONE record: the platform team's global ones and the ones this customer's administrator added.
 // Nothing shows here for a kind of record with no properties defined.
-export default function CustomPropertiesPanel({ kind, recordId, label }) {
+export default function CustomPropertiesPanel({ kind, recordId, label, onSaved }) {
   const [state, setState] = useState(null);
   const [draft, setDraft] = useState({});
   const [error, setError] = useState("");
@@ -35,6 +35,7 @@ export default function CustomPropertiesPanel({ kind, recordId, label }) {
       setState(result);
       setDraft(Object.fromEntries(result.definitions.map((d) => [d.code, result.values[d.code] ?? ""])));
       setSaved(true);
+      onSaved?.();
     } catch (err) {
       setError(err.message);
     } finally {

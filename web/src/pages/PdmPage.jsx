@@ -400,7 +400,7 @@ export default function PdmPage() {
             </div>
           ) : null}
 
-          {selectedItemRow ? <CustomPropertiesPanel kind="pdm_item" recordId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
+          {selectedItemRow ? <CustomPropertiesPanel onSaved={itemColumns.reload} kind="pdm_item" recordId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
           {selectedItemRow ? <RecordSharingPanel objectType="pdm_item" objectId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
 
           <div className="panel">
