@@ -53,9 +53,9 @@ registerObjectType("mes_stock_location", { table: "mes_stock_locations", resourc
 registerObjectType("mes_material_request", { table: "mes_material_requests", resource: "iam.mes-core.material-requests", label: "Material request" });
 registerObjectType("mes_quality_book", { table: "mes_quality_books", resource: "iam.mes-core.quality-book", label: "Inspection report" });
 registerObjectType("mes_service_request", { table: "mes_service_requests", resource: "iam.mes-core.service", label: "Service request" });
-registerObjectType("mes_vendor", { table: "mes_vendors", resource: "iam.mes-core.procurement", label: "Vendor" });
-registerObjectType("mes_sourcing_event", { table: "mes_sourcing_events", resource: "iam.mes-core.procurement", label: "Sourcing event" });
-registerObjectType("mes_purchase_agreement", { table: "mes_purchase_agreements", resource: "iam.mes-core.procurement", label: "Purchase agreement" });
+registerObjectType("mes_vendor", { table: "mes_vendors", resource: "iam.procurement.vendors", label: "Vendor" });
+registerObjectType("mes_sourcing_event", { table: "mes_sourcing_events", resource: "iam.procurement.sourcing", label: "Sourcing event" });
+registerObjectType("mes_purchase_agreement", { table: "mes_purchase_agreements", resource: "iam.procurement.agreements", label: "Purchase agreement" });
 registerObjectType("mes_dispatch_list", { table: "mes_dispatch_lists", resource: "iam.mes-core.dispatch", label: "Dispatch list" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });

@@ -98,8 +98,10 @@ import * as predictiveIntelligence from "./services/predictive-intelligence/inde
 import { createPredictiveRouter } from "./services/predictive-intelligence/router-predictive-intelligence.js";
 import * as deployment from "./services/deployment/index.js";
 import { ensureModuleResources } from "./modules/bootstrap.js";
+import { migrateProcurementGrants } from "./services/procurement/migrate-grants.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
+import { createProcurementRouter } from "./services/procurement/router-procurement.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -494,6 +496,11 @@ export function createApp(db) {
     ensureModuleResources(db);
   } catch {
     /* Module resources are idempotent and must never block application boot */
+  }
+  try {
+    migrateProcurementGrants(db);
+  } catch {
+    /* One-time copy of the old MES procurement grants; marked when done, so a failure is retried at the next start */
   }
   // Audit & History Framework: propagate a request/correlation id on every
   // request and capture failed access attempts automatically.
@@ -10776,6 +10783,9 @@ export function createApp(db) {
   const mesCoreRouter = createMesCoreRouter({ express, db, authAsync, wrap });
   app.use("/api/mes-core", ...entitled("mes_core"), mesCoreRouter);
   app.use("/api/v1/mes-core", ...entitled("mes_core"), mesCoreRouter);
+  const procurementRouter = createProcurementRouter({ express, db, authAsync, wrap });
+  app.use("/api/procurement", ...entitled("procurement"), procurementRouter);
+  app.use("/api/v1/procurement", ...entitled("procurement"), procurementRouter);
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────

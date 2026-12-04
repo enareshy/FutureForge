@@ -22,7 +22,9 @@ const GRANTS = {
   "iam.mes-core.tracking": ["read", "update"],
   "iam.mes-core.identities": ALL,
   "iam.mes-core.inventory": ALL,
-  "iam.mes-core.procurement": ALL,
+  "iam.procurement.vendors": ALL,
+  "iam.procurement.sourcing": ALL,
+  "iam.procurement.agreements": ALL,
   "iam.pdm.items": ["read"],
   "iam.thread.explorer": ["read", "execute"],
   "iam.thread.impact": ["read", "execute"],
@@ -43,7 +45,7 @@ describe("MES core: procurement flow (shortage to goods received)", () => {
   };
 
   before(async () => {
-    h = await startAccessHarness({ prefix: "mesprf", grants: GRANTS, supervisorGrants: { "iam.mes-core.procurement-approval": ["execute"] } });
+    h = await startAccessHarness({ prefix: "mesprf", grants: GRANTS, supervisorGrants: { "iam.procurement.vendor-approval": ["execute"], "iam.procurement.sourcing-approval": ["execute"] } });
     assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/mes_core`, { enabled: true, source: "contract" })).status, 200);
     const site = (await api("englead", "POST", "/factory/nodes", { node_type: "SITE", code: "PF-SITE", name: "Site" })).body;
     const area = (await api("englead", "POST", "/factory/nodes", { node_type: "AREA", code: "PF-HALL", name: "Hall", parent_id: site.id, organization_id: h.DESIGN })).body;

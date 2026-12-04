@@ -225,17 +225,17 @@ time; an operator with no activity shows 0%.
 ### Procurement (FR-036)
 
 The steps from "we need to buy this" to a purchase agreement in the customer's ERP, in generic terms (the specification's example names a client and an ERP; the code names neither).
-**Vendors** are candidates until someone with `iam.mes-core.procurement-approval:execute` qualifies them; suspending or disqualifying needs a reason. A **sourcing event** (`SRC-000001`...) goes
+**Vendors** are candidates until someone with `iam.procurement.vendor-approval:execute` qualifies them; suspending or disqualifying needs a reason. A **sourcing event** (`SRC-000001`...) goes
 `DRAFT` (scope of work, what to buy, invite **qualified** vendors, a bids-due date) -> `RFP_ISSUED` (bids recorded: a unit price for every item, a currency and lead time; the total is worked out;
 a bid can be replaced; a bidder can decline) -> `UNDER_REVIEW` (bidding closed; every bid gets a **technical review**, acceptable or not with a score and a note, and a **commercial review**;
 among the acceptable bids the cheapest is ranked 1) -> `RECOMMENDED` (the letter of recommendation names one technically acceptable bid, and only once every bid is reviewed) -> `APPROVED`
 -> `AWARDED`. An approver can send a recommendation back to review with a reason; a cancel needs a reason and is possible until it is awarded.
 
-**Separation of duties:** approving, returning a recommendation and qualifying a vendor need the approval permission, and **the person who recommended cannot approve**. **Awarding** makes the
+**Separation of duties:** approving, returning a recommendation and qualifying a vendor need the approval permission (`iam.procurement.vendor-approval:execute` for vendors, `iam.procurement.sourcing-approval:execute` for sourcing; see `docs/PROCUREMENT.md`), and **the person who recommended cannot approve**. **Awarding** makes the
 **purchase agreement** (`PA-000001`...) from the recommended bid at that bid's prices. **The ERP:** nothing here calls a particular ERP. Sending the agreement publishes
 `MesPurchaseAgreementChanged` (status `SENT`, with vendor, lines, prices, total, currency and terms) on the event bus, where the integration framework routes it; when the ERP has executed it,
-`confirm` records the ERP's own reference (`EXECUTED`). Vendors, sourcing events and agreements are found in search and follow department rules; permission `iam.mes-core.procurement`.
-The **Procurement** page (Production menu) walks through all of it: sourcing, vendors, purchase agreements.
+`confirm` records the ERP's own reference (`EXECUTED`). Vendors, sourcing events and agreements are found in search and follow department rules. **Since the procurement module (2026-12-04) these records and their permissions belong to it: `docs/PROCUREMENT.md`.** The old `/api/v1/mes-core/vendors`, `/sourcing` and `/purchase-agreements` paths answer for one more release; existing grants on `iam.mes-core.procurement*` were copied once.
+The **Procurement** page (Procurement menu) walks through all of it: sourcing, vendors, purchase agreements.
 
 **Tested and hardened (2026-12-03, `server/tests/mes-core-procurement-flow.test.js`).** The flow was run end to end the way a plant would run it, and these were added:
 - **From a shortage.** `POST /sourcing/from-shortages { work_order }` drafts a sourcing event from what an order is short of (the inventory view: required against stock and what was issued). Items already

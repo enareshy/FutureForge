@@ -68,7 +68,7 @@ import * as Scheduling from "./scheduling.js";
 import * as Wip from "./wip.js";
 import * as Analytics from "./analytics.js";
 import * as Service from "./service.js";
-import * as Procurement from "./procurement.js";
+import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
@@ -325,44 +325,8 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/executions/:id/steps", ...exec("read"), wrap(async (req, res) => res.json(await Steps.executionSteps(...A(req), req.params.id))));
   router.post("/executions/:id/steps/:step/complete", ...exec("update"), wrap(async (req, res) => res.json(await Steps.completeStep(...A(req), req.params.id, req.params.step, req.body || {}, req.actor, req.ip))));
 
-  // ── Procurement (FR-036): vendors, sourcing events, purchase agreements ──────
-  const proc = (type, action) => [authAsync, scoped(R.procurement, type, action)];
-  const vendorsR = (action) => proc(OBJECT_TYPES.vendor, action);
-  const sourcing = (action) => proc(OBJECT_TYPES.sourcingEvent, action);
-  const agreements = (action) => proc(OBJECT_TYPES.purchaseAgreement, action);
+  mountCoreProcurementRoutes(router, { db, authAsync, scoped, wrap });
   const post = (path, guard, fn, status = 200) => router.post(path, ...guard, wrap(async (req, res) => res.status(status).json(await fn(req))));
-  router.get("/vendors", ...vendorsR("read"), wrap(async (req, res) => res.json(await Procurement.listVendors(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
-  post("/vendors", vendorsR("create"), (req) => Procurement.createVendor(...A(req), req.body || {}, req.actor, req.ip), 201);
-  router.get("/vendors/:ref", ...vendorsR("read"), wrap(async (req, res) => res.json(await Procurement.getVendor(...A(req), req.params.ref))));
-  router.patch("/vendors/:ref", ...vendorsR("update"), wrap(async (req, res) => res.json(await Procurement.updateVendor(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
-  post("/vendors/:ref/status", vendorsR("update"), (req) => Procurement.setVendorStatus(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  router.get("/sourcing", ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.listEvents(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
-  post("/sourcing", sourcing("create"), (req) => Procurement.createEvent(...A(req), req.body || {}, req.actor, req.ip), 201);
-  router.get("/sourcing/:ref", ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.getEvent(...A(req), req.params.ref))));
-  router.patch("/sourcing/:ref", ...sourcing("update"), wrap(async (req, res) => res.json(await Procurement.updateEvent(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
-  post("/sourcing/:ref/bidders", sourcing("update"), (req) => Procurement.addBidder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
-  router.delete("/sourcing/:ref/bidders/:vendor", ...sourcing("update"), wrap(async (req, res) => res.json(await Procurement.removeBidder(...A(req), req.params.ref, req.params.vendor, req.actor, req.ip))));
-  post("/sourcing/:ref/issue", sourcing("update"), (req) => Procurement.issueRfp(...A(req), req.params.ref, req.actor, req.ip));
-  post("/sourcing/:ref/bids", sourcing("update"), (req) => Procurement.recordBid(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
-  post("/sourcing/:ref/decline", sourcing("update"), (req) => Procurement.declineBidder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  router.get("/sourcing/:ref/comparison", ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.comparison(...A(req), req.params.ref))));
-  post("/sourcing/from-shortages", sourcing("create"), (req) => Procurement.createFromShortages(...A(req), req.body || {}, req.actor, req.ip), 201);
-  post("/sourcing/:ref/extend", sourcing("update"), (req) => Procurement.extendBidding(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/close-bidding", sourcing("update"), (req) => Procurement.closeBidding(...A(req), req.params.ref, req.actor, req.ip));
-  post("/sourcing/:ref/technical-review", sourcing("update"), (req) => Procurement.technicalReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/commercial-review", sourcing("update"), (req) => Procurement.commercialReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/recommend", sourcing("update"), (req) => Procurement.recommend(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/approve", sourcing("update"), (req) => Procurement.approve(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/return", sourcing("update"), (req) => Procurement.returnForReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/sourcing/:ref/award", sourcing("update"), (req) => Procurement.award(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
-  post("/sourcing/:ref/cancel", sourcing("update"), (req) => Procurement.cancelEvent(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  router.get("/purchase-agreements", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.listAgreements(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
-  router.get("/purchase-agreements/:ref", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.getAgreement(...A(req), req.params.ref))));
-  router.get("/purchase-agreements/:ref/receipts", ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.receiptsOf(...A(req), req.params.ref))));
-  post("/purchase-agreements/:ref/receipts", agreements("update"), (req) => Procurement.receiveAgainstAgreement(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
-  post("/purchase-agreements/:ref/send", agreements("update"), (req) => Procurement.sendToErp(...A(req), req.params.ref, req.actor, req.ip));
-  post("/purchase-agreements/:ref/confirm", agreements("update"), (req) => Procurement.confirmExecuted(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post("/purchase-agreements/:ref/cancel", agreements("update"), (req) => Procurement.cancelAgreement(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
 
   // ── Dispatch lists (FR-026): finished goods leaving for a customer ───────────
   const dsp = (action) => [authAsync, scoped(R.dispatch, OBJECT_TYPES.dispatchList, action)];
