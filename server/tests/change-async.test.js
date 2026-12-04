@@ -23,7 +23,7 @@ function stripTimestamps(value) {
   if (value && typeof value === "object") {
     const out = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (/_at$/.test(key)) continue;
+      if (/_at$/.test(key) || key === "workflow_id") continue;
       out[key] = stripTimestamps(entry);
     }
     return out;

@@ -9,7 +9,8 @@ import { noticeRef } from "./refs.js";
 import { recordChange, recordChangeAsync, listHistory, listHistoryAsync } from "./history.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeNoticeInput, normalizeText, assertNoticeTransition, paginate } from "./validation.js";
-import { noticeNotFound, noticeConflict, invalidNotice, changeConflict } from "./errors.js";
+import { noticeNotFound, noticeConflict, invalidNotice, changeConflict, noticeStatusInvalid } from "./errors.js";
+import { runStepAsync, registerSpec, publishedWorkflowAsync, workflowForRowAsync, startStatus, statusKind, availableStepsAsync } from "./process.js";
 import { guardRecord, guardCreate, listFilter, defaultOwnerOrg, requireRecordById } from "../access-control/engine.js";
 
 // Access control: a notice is a protected record; it is created in its order's organization.
@@ -145,18 +146,20 @@ export async function createNoticeAsync(db, tenantId, body = {}, actor = null, i
   const normalized = normalizeNoticeInput(body, {});
   const order = await requireOrderRowAsync(db, tenant, normalized.change_order_id, { action: "create", resource: NOTICE_RESOURCE });
   await guardCreate(db, { tenantId: tenant, resource: NOTICE_RESOURCE, ownerOrg: normalized.organization_id ?? order.organization_id });
-  if (order.status !== "RELEASED") throw invalidNotice(`Change order ${order.order_number} must be RELEASED before a notice can be issued`, { status: order.status });
+  const orderWf = await workflowForRowAsync(db, tenant, "order", order);
+  if (statusKind(orderWf, order.status) !== "released") throw invalidNotice(`Change order ${order.order_number} must be RELEASED before a notice can be issued`, { status: order.status });
   const noticeNumber = normalizeText(body.notice_number ?? body.noticeNumber, { max: 60 }) || (await nextNumberAsync(db, { objectType: NUMBERING_OBJECT_TYPES.NOTICE }, actor, { tenantId: tenant }));
   if (!noticeNumber) throw invalidNotice("Unable to generate a notice number; register an active ECN numbering scheme");
   const existing = await queryOneAsync(db, "SELECT id FROM change_notices WHERE tenant_id = ? AND notice_number = ?", [tenant, noticeNumber]);
   if (existing) throw noticeConflict(noticeNumber);
   const ts = nowIso();
+  const wf = await publishedWorkflowAsync(db, tenant, "notice");
   const result = await runAsync(
     db,
     `INSERT INTO change_notices
-       (notice_ref, tenant_id, organization_id, notice_number, title, description, change_order_id, status,
+       (notice_ref, tenant_id, organization_id, notice_number, title, description, change_order_id, status, workflow_id,
         distribution_json, metadata_json, version, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     [
       noticeRef(noticeNumber),
       tenant,
@@ -165,6 +168,8 @@ export async function createNoticeAsync(db, tenantId, body = {}, actor = null, i
       normalized.title || `Notice for ${order.order_number}`,
       normalized.description || order.title,
       order.id,
+      startStatus(wf),
+      wf.id,
       JSON.stringify(normalized.distribution || []),
       JSON.stringify(normalized.metadata || {}),
       actor?.id ?? null,
@@ -190,14 +195,40 @@ function transitionNotice(db, tenant, row, nextStatus, actor, ip, eventType, ext
   return updated;
 }
 
-async function transitionNoticeAsync(db, tenant, row, nextStatus, actor, ip, eventType, extra = {}) {
-  const target = assertNoticeTransition(row.status, nextStatus);
-  const before = publicNotice(row);
-  await updateRowAsync(db, "change_notices", row.id, { status: target, version: bumpVersion(row), updated_by: actor?.id ?? null, ...extra }, { columns: [...UPDATE_COLUMNS, "issued_at", "issued_by", "acknowledged_at"] });
-  const updated = await queryOneAsync(db, "SELECT * FROM change_notices WHERE id = ?", [row.id]);
-  await recordChangeAsync(db, { tenantId: tenant, entityType: "NOTICE", entityId: row.id, entityRef: row.notice_ref, action: "STATUS_CHANGED", version: updated.version, status: target, before, after: publicNotice(updated), actor, ip });
-  await publishChangeEventAsync(db, { eventType, objectType: "change_notice", objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { notice_ref: updated.notice_ref, from: row.status, to: target } }, actor);
-  return updated;
+const noticeSpec = {
+  recordKind: "notice",
+  entity: "NOTICE",
+  table: "change_notices",
+  refField: "notice_ref",
+  objectType: NOTICE_OBJECT,
+  boardResource: "iam.change.ccb",
+  updateColumns: [...UPDATE_COLUMNS, "issued_at", "issued_by", "acknowledged_at"],
+  requireRow: (db, tenant, ref, opts) => requireNoticeRowAsync(db, tenant, ref, { resource: NOTICE_RESOURCE, ...opts }),
+  publicRow: publicNotice,
+  subjects: async (_db, _tenant, row) => [row.created_by],
+  statusInvalid: (step, from, allowed) => noticeStatusInvalid(step, from, allowed),
+  eventFor: (step) => ({ issue: "ChangeNoticeIssued", acknowledge: "ChangeNoticeAcknowledged" }[step.verb] || "ChangeNoticeStepTaken"),
+  async beforeMove(ctx) {
+    const columns = {};
+    if (ctx.step.verb === "issue") Object.assign(columns, { issued_at: nowIso(), issued_by: ctx.actor?.id ?? null });
+    if (ctx.step.verb === "acknowledge" || ctx.toKind === "done") columns.acknowledged_at = nowIso();
+    return { columns };
+  },
+};
+registerSpec(noticeSpec);
+
+const withPending = (pub, result) => (result.pending_approval ? { ...pub, pending_approval: result.pending_approval } : pub);
+
+/** Take any step of the customer's notice workflow, by step code. */
+export async function takeNoticeStepAsync(db, tenantId, ref, code, { reason = "" } = {}, actor = null, ip = null) {
+  const result = await runStepAsync(db, noticeSpec, { tenantId, ref, code, reason, actor, ip });
+  return withPending(publicNotice(result.row), result);
+}
+
+/** The steps the signed-in person can take on this notice now. */
+export async function noticeStepsAsync(db, tenantId, ref, actor) {
+  const row = await requireNoticeRowAsync(db, tenantId, ref);
+  return availableStepsAsync(db, noticeSpec, tenantId, row, actor);
 }
 
 export function issueNotice(db, tenantId, ref, actor = null, ip = null) {
@@ -207,9 +238,8 @@ export function issueNotice(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function issueNoticeAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireNoticeRowAsync(db, tenant, ref, { action: "update" });
-  return publicNotice(await transitionNoticeAsync(db, tenant, row, "ISSUED", actor, ip, "ChangeNoticeIssued", { issued_at: nowIso(), issued_by: actor?.id ?? null }));
+  const result = await runStepAsync(db, noticeSpec, { tenantId, ref, verb: "issue", actor, ip });
+  return withPending(publicNotice(result.row), result);
 }
 
 export function acknowledgeNotice(db, tenantId, ref, actor = null, ip = null) {
@@ -219,9 +249,8 @@ export function acknowledgeNotice(db, tenantId, ref, actor = null, ip = null) {
 }
 
 export async function acknowledgeNoticeAsync(db, tenantId, ref, actor = null, ip = null) {
-  const tenant = Number(tenantId);
-  const row = await requireNoticeRowAsync(db, tenant, ref, { action: "update" });
-  return publicNotice(await transitionNoticeAsync(db, tenant, row, "ACKNOWLEDGED", actor, ip, "ChangeNoticeAcknowledged", { acknowledged_at: nowIso() }));
+  const result = await runStepAsync(db, noticeSpec, { tenantId, ref, verb: "acknowledge", actor, ip });
+  return withPending(publicNotice(result.row), result);
 }
 
 export function listNoticeHistory(db, tenantId, ref) {

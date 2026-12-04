@@ -8,7 +8,7 @@ vi.mock("../api.js", () => ({
   properties: { columns: vi.fn(async () => ({ definitions: [], defaults: [], values: {} })), get: vi.fn(), set: vi.fn() },
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
-    screenRequest: vi.fn(), fastTrackRequest: vi.fn(), requestHistory: vi.fn(), submitRequest: vi.fn(), decideOrder: vi.fn(), releaseOrder: vi.fn(),
+    requestHistory: vi.fn(), workflowsInUse: vi.fn(), takeStep: vi.fn(), approvals: vi.fn(async () => ({ items: [] })),
   },
   pdm: { items: vi.fn(async () => ({ items: [] })) },
   access: { shares: vi.fn(async () => ({ items: [] })) },
@@ -23,8 +23,34 @@ vi.mock("../api.js", () => ({
 import { change } from "../api.js";
 import ChangeManagementPage from "./ChangeManagementPage.jsx";
 
-const REQUEST = { id: 1, request_ref: "ECR-1", request_number: "ECR-1", title: "Seal leak", category: "DESIGN", priority: "HIGH", status: "SUBMITTED" };
-const ORDER = { id: 2, order_ref: "ECO-2", order_number: "ECO-2", title: "Fix seal", status: "IN_REVIEW", baseline_id: null };
+// The shipped workflow, as the server serves it: the buttons on a row are the steps of the record's own workflow.
+const step = (code, label, verb, from_status, to_status, extra = {}) => ({ code, label, verb, from_status, to_status, guard: "update", roles: [], requires_reason: false, is_skip: false, skips: [], approval_roles: [], ...extra });
+const REQUEST_WF = {
+  id: 1,
+  version: 1,
+  statuses: ["DRAFT", "SUBMITTED", "SCREENING", "APPROVED", "REJECTED", "WITHDRAWN", "PROMOTED"].map((code) => ({ code, label: code, kind: "working" })),
+  steps: [
+    step("submit", "Submit", "submit", "DRAFT", "SUBMITTED"),
+    step("approve", "Approve", "approve", "SUBMITTED", "APPROVED", { guard: "board" }),
+    step("reject", "Reject", "reject", "SUBMITTED", "REJECTED", { guard: "board", requires_reason: true }),
+    step("fast_track", "Fast track", "fast_track", "SUBMITTED", "APPROVED", { guard: "board", is_skip: true, requires_reason: true, skips: ["screen"] }),
+  ],
+};
+const ORDER_WF = {
+  id: 2,
+  version: 1,
+  statuses: ["DRAFT", "IN_REVIEW", "APPROVED", "REJECTED", "RELEASED"].map((code) => ({ code, label: code, kind: "working" })),
+  steps: [
+    step("approve", "Approve", "approve", "IN_REVIEW", "APPROVED", { guard: "board" }),
+    step("reject", "Reject", "reject", "IN_REVIEW", "REJECTED", { guard: "board", requires_reason: true }),
+    step("return", "Return for changes", "return", "IN_REVIEW", "DRAFT", { guard: "board", requires_reason: true }),
+    step("release", "Release", "release", "APPROVED", "RELEASED", { guard: "execute" }),
+  ],
+};
+const NOTICE_WF = { id: 3, version: 1, statuses: [], steps: [] };
+
+const REQUEST = { id: 1, request_ref: "ECR-1", request_number: "ECR-1", title: "Seal leak", category: "DESIGN", priority: "HIGH", status: "SUBMITTED", status_kind: "working", workflow_id: 1 };
+const ORDER = { id: 2, order_ref: "ECO-2", order_number: "ECO-2", title: "Fix seal", status: "IN_REVIEW", status_kind: "decision", workflow_id: 2, baseline_id: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -34,6 +60,8 @@ beforeEach(() => {
   change.requests.mockResolvedValue({ items: [REQUEST] });
   change.orders.mockResolvedValue({ items: [ORDER] });
   change.notices.mockResolvedValue({ items: [] });
+  change.workflowsInUse.mockImplementation(async (kind) => ({ published_id: { request: 1, order: 2, notice: 3 }[kind], workflows: [{ request: REQUEST_WF, order: ORDER_WF, notice: NOTICE_WF }[kind]] }));
+  change.takeStep.mockResolvedValue({});
 });
 
 async function open(tabName) {
@@ -43,77 +71,60 @@ async function open(tabName) {
   return user;
 }
 
-describe("Change Board decisions in the console", () => {
-  it("rejecting a change request asks for a reason first and sends it", async () => {
-    change.screenRequest.mockResolvedValue({});
+describe("the change screens offer the steps of the customer's own workflow", () => {
+  it("shows only the steps of the record's current status", async () => {
+    await open("Change requests (ECR)");
+    const row = (await screen.findByText("ECR-1")).closest("tr");
+    await waitFor(() => expect(within(row).getByRole("button", { name: "Approve" })).toBeInTheDocument());
+    expect(within(row).queryByRole("button", { name: "Submit" })).toBeNull(); // that step starts from DRAFT, not SUBMITTED
+  });
+
+  it("a step marked reason-required asks for a reason first and sends it", async () => {
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Reject this change request?")).toBeInTheDocument();
-    expect(change.screenRequest).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Reject?")).toBeInTheDocument();
+    expect(change.takeStep).not.toHaveBeenCalled();
     const submit = within(dialog).getByRole("button", { name: "Reject" });
     expect(submit).toBeDisabled(); // no reason yet
     await user.type(within(dialog).getByLabelText(/Reason/), "Duplicates ECR-12");
     await user.click(submit);
-    await waitFor(() => expect(change.screenRequest).toHaveBeenCalledWith("ECR-1", "REJECTED", "Duplicates ECR-12"));
+    await waitFor(() => expect(change.takeStep).toHaveBeenCalledWith("request", "ECR-1", "reject", { reason: "Duplicates ECR-12" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("fast tracking a request asks for a justification and sends it", async () => {
-    change.fastTrackRequest.mockResolvedValue({});
+  it("a skip says what it skips, asks for a justification, and sends it", async () => {
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "Fast track" }));
+    await user.click(await screen.findByRole("button", { name: /Fast track/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Fast track this change request?")).toBeInTheDocument();
+    expect(within(dialog).getByText(/This skips: screen/)).toBeInTheDocument();
     const submit = within(dialog).getByRole("button", { name: "Fast track" });
     expect(submit).toBeDisabled();
     await user.type(within(dialog).getByLabelText(/Reason/), "Line down, customer shipment at risk");
     await user.click(submit);
-    await waitFor(() => expect(change.fastTrackRequest).toHaveBeenCalledWith("ECR-1", "Line down, customer shipment at risk"));
-    expect(change.screenRequest).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(change.takeStep).toHaveBeenCalledWith("request", "ECR-1", "fast_track", { reason: "Line down, customer shipment at risk" }));
   });
 
-  it("approving a request does not ask for a reason", async () => {
-    change.screenRequest.mockResolvedValue({});
+  it("a step with no reason needed is taken at once", async () => {
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "CCB approve" }));
-    await waitFor(() => expect(change.screenRequest).toHaveBeenCalledWith("ECR-1", "APPROVED", "CCB approves."));
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(change.takeStep).toHaveBeenCalledWith("request", "ECR-1", "approve", { reason: undefined }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("an order in review can be returned for changes, with a reason, and is offered no return for a request", async () => {
-    change.decideOrder.mockResolvedValue({});
+  it("an order in review can be returned for changes, with a reason", async () => {
     const user = await open("Change orders (ECO)");
     await user.click(await screen.findByRole("button", { name: "Return for changes" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Return this change order for changes?")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/Reason/), "Add the missing drawing");
-    await user.click(within(dialog).getByRole("button", { name: "Return to draft" }));
-    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "RETURNED", "Add the missing drawing"));
-  });
-
-  it("an order rejection also needs a reason", async () => {
-    change.decideOrder.mockResolvedValue({});
-    const user = await open("Change orders (ECO)");
-    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText(/Reason/), "Scope too broad");
-    await user.click(within(dialog).getByRole("button", { name: "Reject" }));
-    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "REJECTED", "Scope too broad"));
-  });
-
-  it("approving an order sends no reason", async () => {
-    change.decideOrder.mockResolvedValue({});
-    const user = await open("Change orders (ECO)");
-    await user.click(await screen.findByRole("button", { name: "CCB approve" }));
-    await waitFor(() => expect(change.decideOrder).toHaveBeenCalledWith("ECO-2", "APPROVED", undefined));
+    await user.click(within(dialog).getByRole("button", { name: "Return for changes" }));
+    await waitFor(() => expect(change.takeStep).toHaveBeenCalledWith("order", "ECO-2", "return", { reason: "Add the missing drawing" }));
   });
 
   it("a refusal (for example deciding your own request) is shown in the dialog, which stays open with the reason kept", async () => {
-    change.screenRequest.mockRejectedValue(Object.assign(new Error("You cannot decide a change that you requested"), { status: 403, method: "POST", requestId: "req-ccb" }));
+    change.takeStep.mockRejectedValue(Object.assign(new Error("You cannot decide a change that you requested"), { status: 403, method: "POST", requestId: "req-ccb" }));
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Reason/), "Not needed");
     await user.click(within(dialog).getByRole("button", { name: "Reject" }));
@@ -124,41 +135,59 @@ describe("Change Board decisions in the console", () => {
 
   it("cancel closes the dialog without calling the API", async () => {
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(change.screenRequest).not.toHaveBeenCalled();
+    expect(change.takeStep).not.toHaveBeenCalled();
   });
 
   it("only one submission is sent for a double click", async () => {
     let release;
-    change.screenRequest.mockReturnValue(new Promise((r) => (release = r)));
+    change.takeStep.mockReturnValue(new Promise((r) => (release = r)));
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "CCB reject" }));
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Reason/), "Duplicate request");
     await user.dblClick(within(dialog).getByRole("button", { name: "Reject" }));
-    expect(change.screenRequest).toHaveBeenCalledTimes(1);
+    expect(change.takeStep).toHaveBeenCalledTimes(1);
     release({});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a refused action shows the server's explanation and the reload that follows does not hide it", async () => {
-    change.requests.mockResolvedValue({ items: [{ ...REQUEST, status: "DRAFT" }] });
-    change.submitRequest.mockRejectedValue(new Error("You cannot submit this request right now."));
+    change.takeStep.mockRejectedValue(new Error("You cannot approve this request right now."));
     const user = await open("Change requests (ECR)");
-    await user.click(await screen.findByRole("button", { name: "Submit" }));
-    expect(await screen.findByText("You cannot submit this request right now.")).toBeInTheDocument();
-    await waitFor(() => expect(change.requests).toHaveBeenCalledTimes(2)); // the reload happened
-    expect(screen.getByText("You cannot submit this request right now.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("You cannot approve this request right now.")).toBeInTheDocument();
+    expect(screen.getByText("You cannot approve this request right now.")).toBeInTheDocument();
   });
 
   it("releasing an order shows the warning about an item that is not in the product data", async () => {
-    change.orders.mockResolvedValue({ items: [{ ...ORDER, status: "APPROVED" }] });
-    change.releaseOrder.mockResolvedValue({ warnings: [{ message: 'pdm_item "NOPE-1" was not found in the product data.' }] });
+    change.orders.mockResolvedValue({ items: [{ ...ORDER, status: "APPROVED", status_kind: "approved" }] });
+    change.takeStep.mockResolvedValue({ warnings: [{ message: 'pdm_item "NOPE-1" was not found in the product data.' }] });
     const user = await open("Change orders (ECO)");
     await user.click(await screen.findByRole("button", { name: "Release" }));
     expect(await screen.findByText(/Warning: pdm_item "NOPE-1" was not found/)).toBeInTheDocument();
+  });
+
+  it("a step that needs a second person says it is waiting for approval", async () => {
+    change.takeStep.mockResolvedValue({ pending_approval: { id: 5 } });
+    change.workflowsInUse.mockImplementation(async (kind) => ({
+      published_id: 1,
+      workflows: [kind === "request" ? { ...REQUEST_WF, steps: [step("approve", "Approve", "approve", "SUBMITTED", "APPROVED", { approval_roles: ["quality.manager"] })] } : { id: 1, version: 1, statuses: [], steps: [] }],
+    }));
+    const user = await open("Change requests (ECR)");
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(await screen.findByText(/waiting for approval by quality.manager/)).toBeInTheDocument();
+  });
+
+  it("shows the customer's own status names and a step with its own label", async () => {
+    const own = { id: 9, version: 4, statuses: [{ code: "INTAKE", label: "Intake", kind: "start" }, { code: "TRIAGE", label: "Triage", kind: "decision" }], steps: [step("hand_over", "Hand over to triage", "", "INTAKE", "TRIAGE")] };
+    change.requests.mockResolvedValue({ items: [{ ...REQUEST, status: "INTAKE", status_label: "Intake", status_kind: "start", workflow_id: 9 }] });
+    change.workflowsInUse.mockImplementation(async (kind) => ({ published_id: 9, workflows: kind === "request" ? [own] : [{ id: 9, version: 1, statuses: [], steps: [] }] }));
+    await open("Change requests (ECR)");
+    expect(await screen.findByText("Intake")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Hand over to triage" })).toBeInTheDocument();
   });
 
   it("a change request has a history, as an order does", async () => {

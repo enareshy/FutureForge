@@ -107,6 +107,9 @@ export const CHANGE_EVENT_TYPES = [
   { code: "ChangeNoticeCreated", description: "A change notice (ECN) was created." },
   { code: "ChangeNoticeIssued", description: "A change notice was issued." },
   { code: "ChangeNoticeAcknowledged", description: "A change notice was acknowledged." },
+  { code: "ChangeRequestStepTaken", description: "A step of the customer's own change request workflow was taken." },
+  { code: "ChangeOrderStepTaken", description: "A step of the customer's own change order workflow was taken." },
+  { code: "ChangeNoticeStepTaken", description: "A step of the customer's own change notice workflow was taken." },
 ];
 
 // ── Tenant configuration ─────────────────────────────────────────────────────

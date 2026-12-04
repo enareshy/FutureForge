@@ -10,6 +10,9 @@ import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
 import ItemPicker from "../components/ItemPicker.jsx";
 import usePropertyColumns from "../components/usePropertyColumns.jsx";
+import useWorkflowSteps, { toneForKind } from "../components/useWorkflowSteps.js";
+import ChangeWorkflowDesigner from "../components/ChangeWorkflowDesigner.jsx";
+import StepApprovals from "../components/StepApprovals.jsx";
 import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
 
 const TABS = [
@@ -17,6 +20,7 @@ const TABS = [
   { key: "requests", label: "Change requests (ECR)" },
   { key: "orders", label: "Change orders (ECO)" },
   { key: "notices", label: "Change notices (ECN)" },
+  { key: "workflows", label: "Workflows" },
   { key: "configuration", label: "Configuration" },
 ];
 
@@ -29,12 +33,8 @@ function Badge({ children, tone }) {
   return <span className={`badge${tone ? ` ${tone}` : ""}`}>{children}</span>;
 }
 
-function toneFor(status) {
-  if (["RELEASED", "APPROVED", "ISSUED", "ACKNOWLEDGED", "PROMOTED"].includes(status)) return "ok";
-  if (["DRAFT", "SUBMITTED", "SCREENING", "IN_REVIEW"].includes(status)) return "warn";
-  if (["REJECTED", "WITHDRAWN", "CANCELLED"].includes(status)) return "danger";
-  return undefined;
-}
+// Colour comes from the kind of the status (start, approved, ...), not from the names a customer chose.
+const toneFor = (entry) => toneForKind(entry.status_kind);
 
 export default function ChangeManagementPage() {
   const [tab, setTab] = useState("overview");
@@ -65,6 +65,9 @@ export default function ChangeManagementPage() {
   const [requestHistory, setRequestHistory] = useState(null);
   const [propertiesFor, setPropertiesFor] = useState(null);
   const [noticePropertiesFor, setNoticePropertiesFor] = useState(null);
+  const requestSteps = useWorkflowSteps("request");
+  const orderSteps = useWorkflowSteps("order");
+  const noticeSteps = useWorkflowSteps("notice");
   const requestColumns = usePropertyColumns("change_request", requests);
   const orderColumns = usePropertyColumns("change_order", orders);
   const noticeColumns = usePropertyColumns("change_notice", notices);
@@ -148,34 +151,54 @@ export default function ChangeManagementPage() {
     }
   }
 
-  async function submitRequest(entry) {
-    await run(() => change.submitRequest(entry.request_ref), `${entry.request_number} submitted.`);
+  // A step is whatever the customer's own workflow offers from the record's current status. Steps that need a reason (a rejection,
+  // a skip) ask for it first; the server enforces roles, the board's separation of duties and any second-person approval.
+  const [pendingStep, setPendingStep] = useState(null);
+  const [approvalsVersion, setApprovalsVersion] = useState(0);
+  const recordInfo = (kind, entry) => (kind === "request" ? { ref: entry.request_ref, number: entry.request_number } : kind === "order" ? { ref: entry.order_ref, number: entry.order_number } : { ref: entry.notice_ref, number: entry.notice_number });
+
+  async function performStep(kind, entry, step, reason) {
+    const info = recordInfo(kind, entry);
+    const body = { reason: reason || undefined };
+    if (kind === "request" && step.to_kind === "done") body.promote = { title: `ECO: ${entry.title}`, description: entry.description };
+    const result = await change.takeStep(kind, info.ref, step.code, body);
+    setError("");
+    if (result?.pending_approval) {
+      setNotice(`${info.number}: "${step.label}" is waiting for approval by ${step.approval_roles.join(" or ")}.`);
+    } else {
+      const warned = (result?.warnings || []).map((w) => w.message);
+      setNotice(`${info.number}: ${step.label} done.${warned.length ? ` Warning: ${warned.join(" ")}` : ""}`);
+    }
     await refresh();
-  }
-
-  async function withdrawRequest(entry) {
-    await run(() => change.withdrawRequest(entry.request_ref), `${entry.request_number} withdrawn.`);
-    await refresh();
-  }
-
-  // Rejecting a request, or rejecting/returning an order, needs a reason the person types; the server checks it.
-  const [pendingDecision, setPendingDecision] = useState(null);
-
-  async function screenRequest(entry, decision, reason) {
-    await run(() => change.screenRequest(entry.request_ref, decision, decision === "APPROVED" ? "CCB approves." : reason), `${entry.request_number} ${decision.toLowerCase()}.`);
-    await refresh();
-  }
-
-  async function promoteRequest(entry) {
-    const result = await run(
-      () => change.promoteRequest(entry.request_ref, { title: `ECO: ${entry.title}`, description: entry.description }),
-      `${entry.request_number} promoted to a change order.`
-    );
-    if (result) {
-      await refresh();
+    requestSteps.reload();
+    orderSteps.reload();
+    noticeSteps.reload();
+    setApprovalsVersion((v) => v + 1);
+    if (kind === "request" && result?.order) {
       setSelectedOrder(String(result.order.id));
       setTab("orders");
     }
+  }
+
+  function takeStep(kind, entry, step) {
+    const needsReason = step.requires_reason || step.is_skip;
+    if (needsReason) {
+      setPendingStep({ kind, entry, step });
+      return;
+    }
+    run(() => performStep(kind, entry, { ...step }, ""));
+  }
+
+  function renderSteps(kind, entry, stepper) {
+    return stepper.stepsFor(entry).map((step) => {
+      const toKind = stepper.kindOfStatus(entry, step.to_status);
+      return (
+        <button key={step.code} className={toKind === "released" || toKind === "done" ? "btn" : "btn ghost"} disabled={busy} title={step.is_skip ? `Skips: ${step.skips.join(", ")}` : undefined} onClick={() => takeStep(kind, entry, { ...step, to_kind: toKind })}>
+          {step.label}
+          {step.is_skip ? " (skip)" : ""}
+        </button>
+      );
+    });
   }
 
   async function createOrder() {
@@ -185,32 +208,6 @@ export default function ChangeManagementPage() {
       await refresh();
       setSelectedOrder(String(result.id));
     }
-  }
-
-  async function submitOrder(entry) {
-    await run(() => change.submitOrder(entry.order_ref), `${entry.order_number} submitted for CCB approval.`);
-    await refresh();
-  }
-
-  async function decideOrder(entry, decision, reason) {
-    await run(() => change.decideOrder(entry.order_ref, decision, reason), `${entry.order_number} ${decision.toLowerCase()}.`);
-    await refresh();
-  }
-
-  async function releaseOrder(entry) {
-    const warned = [];
-    const result = await run(async () => {
-      const released = await change.releaseOrder(entry.order_ref);
-      for (const w of released?.warnings || []) warned.push(w.message);
-      return released;
-    }, `${entry.order_number} released.`);
-    if (result && warned.length) setNotice(`${entry.order_number} released. Warning: ${warned.join(" ")}`);
-    if (result) await refresh();
-  }
-
-  async function cancelOrder(entry) {
-    await run(() => change.cancelOrder(entry.order_ref), `${entry.order_number} cancelled.`);
-    await refresh();
   }
 
   async function addAffectedItem() {
@@ -244,7 +241,7 @@ export default function ChangeManagementPage() {
     setHistory(result?.items || []);
   }
 
-  const releasedOrders = orders.filter((entry) => entry.status === "RELEASED");
+  const releasedOrders = orders.filter((entry) => entry.status_kind === "released");
 
   async function createNotice() {
     if (!noticeForm.change_order_id) return;
@@ -299,6 +296,7 @@ export default function ChangeManagementPage() {
       {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
+      <StepApprovals version={approvalsVersion} onDecided={() => { refresh(); requestSteps.reload(); orderSteps.reload(); noticeSteps.reload(); }} />
 
       {tab === "overview" ? (
         <>
@@ -329,7 +327,7 @@ export default function ChangeManagementPage() {
                     <tr key={entry.id}>
                       <td className="mono">{entry.order_number}</td>
                       <td>{entry.title}</td>
-                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
                       <td className="mono">{entry.baseline_id ?? "-"}</td>
                       {orderColumns.cells(entry)}
                       <td><button className="btn ghost" onClick={() => { setSelectedOrder(String(entry.id)); setTab("orders"); }}>Open</button></td>
@@ -378,21 +376,10 @@ export default function ChangeManagementPage() {
                       <td>{entry.title}</td>
                       <td className="mono">{entry.category}</td>
                       <td className="mono">{entry.priority}</td>
-                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
                       {requestColumns.cells(entry)}
                       <td className="stack-row">
-                        {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitRequest(entry)}>Submit</button> : null}
-                        {["DRAFT", "SUBMITTED"].includes(entry.status) ? (
-                          <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "request", entry, decision: "FAST_TRACK" })}>Fast track</button>
-                        ) : null}
-                        {["SUBMITTED", "SCREENING"].includes(entry.status) ? (
-                          <>
-                            <button className="btn ghost" disabled={busy} onClick={() => screenRequest(entry, "APPROVED")}>CCB approve</button>
-                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "request", entry, decision: "REJECTED" })}>CCB reject</button>
-                          </>
-                        ) : null}
-                        {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
-                        {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
+                        {renderSteps("request", entry, requestSteps)}
                         <button className="btn ghost" disabled={busy} onClick={() => loadRequestHistory(entry)}>History</button>
                         <button className="btn ghost" disabled={busy} onClick={() => setPropertiesFor(propertiesFor?.id === entry.id ? null : entry)}>Properties</button>
                       </td>
@@ -449,20 +436,11 @@ export default function ChangeManagementPage() {
                     <tr key={entry.id} className={String(entry.id) === String(selectedOrder) ? "selected" : ""}>
                       <td className="mono">{entry.order_number}</td>
                       <td>{entry.title}</td>
-                      <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
                       <td className="mono">{entry.baseline_id ?? "-"}</td>
                       <td className="stack-row">
                         <button className="btn ghost" onClick={() => setSelectedOrder(String(entry.id))}>Select</button>
-                        {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitOrder(entry)}>Submit</button> : null}
-                        {entry.status === "IN_REVIEW" ? (
-                          <>
-                            <button className="btn ghost" disabled={busy} onClick={() => decideOrder(entry, "APPROVED")}>CCB approve</button>
-                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "order", entry, decision: "RETURNED" })}>Return for changes</button>
-                            <button className="btn ghost" disabled={busy} onClick={() => setPendingDecision({ kind: "order", entry, decision: "REJECTED" })}>CCB reject</button>
-                          </>
-                        ) : null}
-                        {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => releaseOrder(entry)}>Release</button> : null}
-                        {!["RELEASED", "CANCELLED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => cancelOrder(entry)}>Cancel</button> : null}
+                        {renderSteps("order", entry, orderSteps)}
                         <button className="btn ghost" onClick={() => loadOrderHistory(entry)}>History</button>
                       </td>
                     </tr>
@@ -475,7 +453,7 @@ export default function ChangeManagementPage() {
           {selectedOrderRow ? (
             <div className="panel">
               <h3>{selectedOrderRow.order_number} — affected items ({affectedItems.length})</h3>
-              <ItemPicker disabled={busy || !["DRAFT", "IN_REVIEW"].includes(selectedOrderRow.status)} onPick={(p) => setAffectedForm((f) => ({ ...f, object_type: "pdm_item", object_id: p.item_number, object_label: p.name }))} />
+              <ItemPicker disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind)} onPick={(p) => setAffectedForm((f) => ({ ...f, object_type: "pdm_item", object_id: p.item_number, object_label: p.name }))} />
               <div className="grid">
                 <label className="field"><span>Object type</span><input name="object_type" value={affectedForm.object_type} onChange={bind(setAffectedForm, affectedForm)} /></label>
                 <label className="field"><span>Object id</span><input name="object_id" value={affectedForm.object_id} onChange={bind(setAffectedForm, affectedForm)} placeholder="DEMO-SEAL-004" /></label>
@@ -486,7 +464,7 @@ export default function ChangeManagementPage() {
                 </label>
                 <label className="field grow"><span>Notes</span><input name="notes" value={affectedForm.notes} onChange={bind(setAffectedForm, affectedForm)} /></label>
               </div>
-              <button className="btn" disabled={busy || selectedOrderRow.status !== "DRAFT" && selectedOrderRow.status !== "IN_REVIEW" || !affectedForm.object_id} onClick={addAffectedItem}>Add affected item</button>
+              <button className="btn" disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind) || !affectedForm.object_id} onClick={addAffectedItem}>Add affected item</button>
 
               <table className="table">
                 <thead><tr><th>Object type</th><th>Object id</th><th>Disposition</th><th>Effectivity</th><th></th></tr></thead>
@@ -497,7 +475,7 @@ export default function ChangeManagementPage() {
                       <td className="mono">{item.object_id}</td>
                       <td className="mono">{item.disposition}</td>
                       <td className="mono">{item.effectivity_assignment_id ? `assignment #${item.effectivity_assignment_id}` : "-"}</td>
-                      <td><button className="btn ghost" disabled={busy || !["DRAFT", "IN_REVIEW"].includes(selectedOrderRow.status)} onClick={() => removeAffectedItem(item)}>Remove</button></td>
+                      <td><button className="btn ghost" disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind)} onClick={() => removeAffectedItem(item)}>Remove</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -587,11 +565,10 @@ export default function ChangeManagementPage() {
                     <td className="mono">{entry.notice_number}</td>
                     <td>{entry.title}</td>
                     <td className="mono">{orders.find((o) => o.id === entry.change_order_id)?.order_number || entry.change_order_id}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                    <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
                     {noticeColumns.cells(entry)}
                     <td className="stack-row">
-                      {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => issueNotice(entry)}>Issue</button> : null}
-                      {entry.status === "ISSUED" ? <button className="btn ghost" disabled={busy} onClick={() => acknowledgeNotice(entry)}>Acknowledge</button> : null}
+                      {renderSteps("notice", entry, noticeSteps)}
                       <button className="btn ghost" disabled={busy} onClick={() => setNoticePropertiesFor(noticePropertiesFor?.id === entry.id ? null : entry)}>Properties</button>
                     </td>
                   </tr>
@@ -602,6 +579,8 @@ export default function ChangeManagementPage() {
           </div>
         </>
       ) : null}
+
+      {tab === "workflows" ? <ChangeWorkflowDesigner onPublished={() => { requestSteps.reload(); orderSteps.reload(); noticeSteps.reload(); }} /> : null}
 
       {tab === "configuration" ? (
         <div className="panel">
@@ -620,24 +599,22 @@ export default function ChangeManagementPage() {
           </table>
         </div>
       ) : null}
-      {pendingDecision ? (
+      {pendingStep ? (
         <DecisionReasonDialog
-          title={pendingDecision.decision === "FAST_TRACK" ? "Fast track this change request?" : pendingDecision.decision === "RETURNED" ? "Return this change order for changes?" : pendingDecision.kind === "order" ? "Reject this change order?" : "Reject this change request?"}
-          subject={pendingDecision.kind === "order" ? `${pendingDecision.entry.order_number} - ${pendingDecision.entry.title}` : `${pendingDecision.entry.request_number} - ${pendingDecision.entry.title}`}
-          help={pendingDecision.decision === "FAST_TRACK" ? "Approves the request in one step without the separate submit and screening review. Say why it cannot wait. The justification is kept in the change history; you cannot fast track your own request." : pendingDecision.decision === "RETURNED" ? "It goes back to draft so the requester can rework and resubmit it. Say what needs to change." : "Say why it is being rejected. The reason is kept in the change history."}
-          confirmLabel={pendingDecision.decision === "FAST_TRACK" ? "Fast track" : pendingDecision.decision === "RETURNED" ? "Return to draft" : "Reject"}
+          title={`${pendingStep.step.label}?`}
+          subject={`${recordInfo(pendingStep.kind, pendingStep.entry).number} - ${pendingStep.entry.title}`}
+          help={
+            pendingStep.step.is_skip
+              ? `This skips: ${pendingStep.step.skips.join(", ")}. The skip, who did it and why is kept in the change history.${pendingStep.step.approval_roles.length ? ` It also needs a second person (${pendingStep.step.approval_roles.join(" or ")}) to approve it before anything changes.` : ""}`
+              : "Say why. The reason is kept in the change history."
+          }
+          confirmLabel={pendingStep.step.label}
           onSubmit={async (reason) => {
-            const { kind, entry, decision } = pendingDecision;
             // A refusal throws to the dialog, which shows the server's explanation and keeps what was typed.
-            if (kind === "order") await change.decideOrder(entry.order_ref, decision, reason);
-            else if (decision === "FAST_TRACK") await change.fastTrackRequest(entry.request_ref, reason);
-            else await change.screenRequest(entry.request_ref, decision, reason);
-            setError("");
-            setNotice(decision === "FAST_TRACK" ? `${entry.request_number} fast tracked and approved.` : `${kind === "order" ? entry.order_number : entry.request_number} ${decision.toLowerCase()}.`);
-            setPendingDecision(null);
-            await refresh();
+            await performStep(pendingStep.kind, pendingStep.entry, pendingStep.step, reason);
+            setPendingStep(null);
           }}
-          onCancel={() => setPendingDecision(null)}
+          onCancel={() => setPendingStep(null)}
         />
       ) : null}
     </div>
