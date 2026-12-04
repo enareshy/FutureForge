@@ -70,6 +70,12 @@ export function createChangeRouter({ express, db, auth, can, authAsync, canAsync
     wrap(async (req, res) => res.json(await Requests.screenRequestAsync(db, tenantOf(req), req.params.ref, req.body?.decision, req.body?.reason ?? req.body?.comment ?? req.body?.notes, req.actor, req.ip)))
   );
   router.post(
+    "/requests/:ref/fast-track",
+    authAsync,
+    canCcbAsync("execute"),
+    wrap(async (req, res) => res.json(await Requests.fastTrackRequestAsync(db, tenantOf(req), req.params.ref, req.body?.reason ?? req.body?.comment ?? req.body?.notes, req.actor, req.ip)))
+  );
+  router.post(
     "/requests/:ref/promote",
     authAsync,
     canCcbAsync("execute"),
