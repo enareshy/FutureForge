@@ -5,6 +5,7 @@
 .DESCRIPTION
   -Backup  (default)  writes, into a new folder under -Out:
                         helix.dump        the database (pg_dump custom format, taken inside the db container)
+                        ai.dump           the AI platform database, only when the ai profile is running (its documents in the object store are NOT included)
                         files\            the stored files (copied out of the api container)
                         manifest.json     what was backed up, the SHA-256 of every file, and the row count of every table at backup time
   -Drill              takes a backup, restores the database dump into a scratch database (helix_drill) in the same server, compares the row count
@@ -46,8 +47,9 @@ $countSql = @"
 SELECT table_name || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text
 FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name
 "@
-function Counts([string] $database) {
-  $lines = Compose exec -T db psql -U helix_app -d $database -At -c $countSql
+$aiCountSql = $countSql -replace "table_schema = 'public'", "table_schema = 'ai'"
+function Counts([string] $database, [string] $service = "db", [string] $user = "helix_app", [string] $sql = $countSql) {
+  $lines = Compose exec -T $service psql -U $user -d $database -At -c $sql
   $map = [ordered]@{}
   foreach ($l in $lines) { if ($l -match "^(.+?)=(\d+)$") { $map[$Matches[1]] = [int64]$Matches[2] } }
   return $map
@@ -109,6 +111,16 @@ Compose cp db:/tmp/helix.dump (Join-Path $dest "helix.dump")
 Compose exec -T db rm -f /tmp/helix.dump
 $liveCounts = Counts "helix"
 
+# The AI platform keeps its own database (profile "ai"); back it up too when it is running.
+$hasAi = $running -contains "ai-db"
+$aiCounts = [ordered]@{}
+if ($hasAi) {
+  Compose exec -T ai-db pg_dump -U helix -Fc -f /tmp/ai.dump helix
+  Compose cp ai-db:/tmp/ai.dump (Join-Path $dest "ai.dump")
+  Compose exec -T ai-db rm -f /tmp/ai.dump
+  $aiCounts = Counts "helix" "ai-db" "helix" $aiCountSql
+}
+
 $filesDir = Join-Path $dest "files"
 New-Item -ItemType Directory -Force $filesDir | Out-Null
 Compose cp "api:/data/files/." $filesDir
@@ -121,11 +133,12 @@ $manifest = [ordered]@{
   product = "futureforge"; kind = "compose-backup"; taken_at = $started.ToUniversalTime().ToString("o"); host = $env:COMPUTERNAME
   database = [ordered]@{ name = "helix"; format = "pg_dump custom"; tables = $liveCounts.Count; rows = ($liveCounts.Values | Measure-Object -Sum).Sum }
   row_counts = $liveCounts
+  ai_database = if ($hasAi) { [ordered]@{ name = "helix (ai-db)"; format = "pg_dump custom"; tables = $aiCounts.Count; rows = ($aiCounts.Values | Measure-Object -Sum).Sum; row_counts = $aiCounts } } else { $null }
   files = @($entries)
 }
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 (Join-Path $dest "manifest.json")
 $dump = Get-Item (Join-Path $dest "helix.dump")
-Write-Host ("Backup done: database {0:N1} MB, {1} tables, {2} files." -f ($dump.Length / 1MB), $liveCounts.Count, @($entries | Where-Object { $_.path -like "files/*" }).Count)
+Write-Host ("Backup done: database {0:N1} MB, {1} tables, {2} files{3}." -f ($dump.Length / 1MB), $liveCounts.Count, @($entries | Where-Object { $_.path -like "files/*" }).Count, $(if ($hasAi) { ", AI database $($aiCounts.Count) tables" } else { "" }))
 
 if (-not $Drill) { Prune-Backups; Write-Host "Check it any time with: backup.ps1 -Verify `"$dest`""; exit 0 }
 
@@ -153,12 +166,36 @@ try {
   try { Compose exec -T db psql -U helix_app -d postgres -c "DROP DATABASE IF EXISTS helix_drill" | Out-Null } catch { $failures += "could not drop the scratch database: $($_.Exception.Message)" }
 }
 
+# The AI database, same way, into its own scratch database.
+$aiRestored = [ordered]@{}
+if ($hasAi) {
+  try {
+    Compose exec -T ai-db psql -U helix -d postgres -c "DROP DATABASE IF EXISTS helix_drill" | Out-Null
+    Compose exec -T ai-db psql -U helix -d postgres -c "CREATE DATABASE helix_drill" | Out-Null
+    Compose cp (Join-Path $dest "ai.dump") ai-db:/tmp/drill.dump
+    Compose exec -T ai-db pg_restore -U helix -d helix_drill --no-owner --exit-on-error /tmp/drill.dump
+    $aiRestored = Counts "helix_drill" "ai-db" "helix" $aiCountSql
+  } catch {
+    $failures += "AI database restore failed: $($_.Exception.Message)"
+  } finally {
+    try { Compose exec -T ai-db rm -f /tmp/drill.dump | Out-Null } catch {}
+    try { Compose exec -T ai-db psql -U helix -d postgres -c "DROP DATABASE IF EXISTS helix_drill" | Out-Null } catch { $failures += "could not drop the AI scratch database: $($_.Exception.Message)" }
+  }
+}
+
 $differences = @()
 foreach ($name in $liveCounts.Keys) {
   if (-not $restored.Contains($name)) { $differences += [ordered]@{ table = $name; backup = $liveCounts[$name]; restored = $null }; continue }
   if ($restored[$name] -ne $liveCounts[$name]) { $differences += [ordered]@{ table = $name; backup = $liveCounts[$name]; restored = $restored[$name] } }
 }
 if ($restored.Count -eq 0) { $failures += "the restored database has no tables" }
+if ($hasAi) {
+  foreach ($name in $aiCounts.Keys) {
+    if (-not $aiRestored.Contains($name)) { $differences += [ordered]@{ table = "ai.$name"; backup = $aiCounts[$name]; restored = $null } }
+    elseif ($aiRestored[$name] -ne $aiCounts[$name]) { $differences += [ordered]@{ table = "ai.$name"; backup = $aiCounts[$name]; restored = $aiRestored[$name] } }
+  }
+  if ($aiRestored.Count -eq 0) { $failures += "the restored AI database has no tables" }
+}
 if ($differences.Count) { $failures += "$($differences.Count) table(s) differ between the backup and the restore" }
 
 # The files copied are the files in the manifest: verify the folder as a backup would be verified.
@@ -171,7 +208,7 @@ $evidence = [ordered]@{
   duration_seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1); restore_seconds = $restoreSeconds
   performed_by = "$env:USERDOMAIN\$env:USERNAME"; host = $env:COMPUTERNAME; backup = (Split-Path $dest -Leaf)
   tables_backed_up = $liveCounts.Count; tables_restored = $restored.Count; rows_backed_up = ($liveCounts.Values | Measure-Object -Sum).Sum
-  dump_sha256 = (Sha256 (Join-Path $dest "helix.dump")); differences = $differences; failures = $failures
+  dump_sha256 = (Sha256 (Join-Path $dest "helix.dump")); ai_tables_backed_up = $aiCounts.Count; ai_tables_restored = $aiRestored.Count; differences = $differences; failures = $failures
 }
 $evidence | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 (Join-Path $dest "drill-evidence.json")
 if ($passed) { Prune-Backups; Write-Host ("Drill PASSED: {0} tables and {1} rows restored in {2}s. Evidence: {3}" -f $restored.Count, $evidence.rows_backed_up, $restoreSeconds, (Join-Path $dest "drill-evidence.json")); exit 0 }
