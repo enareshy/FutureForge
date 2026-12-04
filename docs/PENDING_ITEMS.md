@@ -13,8 +13,13 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 ## Change management
 - **Fast Track scope.** It skips only the separate submit and screening review. The specification's 11 Fast Track steps were not available; the owner decides whether more should be skipped.
 
+## Decisions for the owner (found in the change screens review, 2026-12-04)
+- **Affected items are not checked for existence.** An ECO accepts any object id (a made-up part number was accepted, and releasing the order created effectivity and a baseline for it). The design is deliberately generic and the demo seed and many tests use ids that are not parts, so requiring existence changes that design. Options: check only known types (`pdm_item`, `part`) and refuse unknown ids; or warn at release; or leave as is.
+- **Object id is free text** in the affected item form (no picker, no search), as in the BOM line form.
+- **Change request list** has no requester, created date or reason column; the notice list shows no distribution list or issue/acknowledge dates.
+
 ## Verification gaps
-- **Real browser check: done 2026-12-04** on the compose stack (Fast Track: own request refused with the dialog kept open, another person's request approved with history; BOM import: preview, run, structure view). It found one defect, fixed: imported BOM lines pointed at the internal part id instead of the part code. Test records from the check (two `FTCHECK` change requests, `BRCHK-EBOM` and `BRCHK2-EBOM` with their parts, the `ft.requester` user, now deactivated) are still in this machine's install.
+- **Real browser check: done 2026-12-04** on the compose stack (Fast Track: own request refused with the dialog kept open, another person's request approved with history; BOM import: preview, run, structure view). It found one defect, fixed: imported BOM lines pointed at the internal part id instead of the part code. Test records from the checks (two `FTCHECK` change requests, `ECO-000001` released and `ECN-000001` acknowledged from one of them, `BRCHK-EBOM` and `BRCHK2-EBOM` with their parts, and the deactivated users `ft.requester` and `ft.board`) are still in this machine's install.
 - **PR #107, #108 and #111** had no CI checks (scripts or docs only); they were verified locally.
 
 ## Deferred by the owner
