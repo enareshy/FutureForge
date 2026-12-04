@@ -752,7 +752,7 @@ class CopilotService:
             "prompt_version": prompts.PROMPT_VERSION,
             "is_mock": self.settings.llm_provider.strip().lower() in ("", "mock"),
             "tools": (
-                self.tools.describe()
+                self.tools.describe(principal)
                 if self.tools is not None and self.settings.ai_copilot_tools_enabled
                 else []
             ),
@@ -1373,7 +1373,7 @@ class CopilotService:
         limit = self.settings.ai_copilot_max_tool_calls
         if limit <= 0:
             return []
-        selected = self.tools.select(instruction, limit=limit)
+        selected = self.tools.select(instruction, limit=limit, principal=principal)
         if not selected:
             return []
         tenant_id = require_tenant(principal)

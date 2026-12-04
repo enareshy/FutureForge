@@ -133,6 +133,12 @@ export const FEATURE_CATALOG = Object.freeze([
 
   // Product modules (licensed per customer; added by scripts/new-module.js)
 { feature_code: "mes_core", name: "MES core", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Factory structure, resources, process plans, work orders and scheduling" },
+  { feature_code: "requirements", name: "Requirements manager", category: "modules", min_edition: "standard", sort_order: 510, description: "Requirements, hierarchy, reviews and baselines." },
+  { feature_code: "requirement_pdm", name: "Requirement / PDM", category: "modules", min_edition: "standard", sort_order: 520, description: "Allocation of requirements to products, impact and change initiation." },
+  { feature_code: "requirement_manufacturing", name: "Requirement / Manufacturing", category: "modules", min_edition: "enterprise", sort_order: 530, description: "Allocation of requirements to operations, characteristics and work centres." },
+  { feature_code: "verification_validation", name: "Verification & validation", category: "modules", min_edition: "standard", sort_order: 540, description: "Test cases, procedures, executions, evidence and waivers." },
+  { feature_code: "manufacturing_quality", name: "Manufacturing quality", category: "modules", min_edition: "enterprise", sort_order: 550, description: "Quality issues, inspections, corrective actions and readiness." },
+  { feature_code: "predictive_intelligence", name: "Predictive intelligence", category: "modules", min_edition: "enterprise", sort_order: 560, description: "Predictions, recommendations, explanations and monitoring." },
   // scaffold:feature
 
   // Topology-specific entitlements
@@ -146,7 +152,7 @@ export const FEATURE_CODES = Object.freeze(FEATURE_CATALOG.map((f) => f.feature_
 // Modules whose API routes enforce the edition entitlement on the server, strictly:
 // a missing or unreadable entitlement denies. The workspace endpoint reads this same
 // list, so what the home page offers always matches what the API will allow.
-export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core" /* scaffold:enforced */]);
+export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core", "requirements", "requirement_pdm", "requirement_manufacturing", "verification_validation", "manufacturing_quality", "predictive_intelligence", "digital_thread", "standards_exchange" /* scaffold:enforced */]);
 
 // ── Validation bounds ────────────────────────────────────────────────────────
 

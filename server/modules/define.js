@@ -18,6 +18,7 @@ const LIST_FIELDS = [
   "workflowHooks", // workflow template / binding codes the module uses
   "accessObjectTypes", // record types protected by the access layer
   "aiSyncTypes", // event codes forwarded to the AI platform
+  "recordTables", // tables of customer data the module owns (each has a tenant_id), counted for usage metering
 ];
 
 const CODE = /^[a-z][a-z0-9_]*$/;
@@ -45,6 +46,11 @@ export function defineModule(manifest) {
       continue;
     }
     out[field] = value;
+    if (field === "recordTables") {
+      value.forEach((t) => {
+        if (typeof t !== "string" || !/^[a-z][a-z0-9_]*$/.test(t)) errors.push(`recordTables entry ${JSON.stringify(t)} must be a table name`);
+      });
+    }
     if (field === "navigation") {
       value.forEach((entry, i) => {
         if (!entry || !entry.to || !entry.label) errors.push(`navigation[${i}] needs to and label`);

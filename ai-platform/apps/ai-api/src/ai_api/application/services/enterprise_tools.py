@@ -92,6 +92,57 @@ TOOL_MES_TRACE = "mes.trace"
 _MES_TOOLS: frozenset[str] = frozenset({TOOL_MES_ANALYTICS, TOOL_MES_PRODUCTION, TOOL_MES_TRACE})
 _MES_GROUPS = ("day", "machine", "operation", "work_order")
 
+# The product module each tool needs. A tool is offered, selected and run only for a caller
+# whose customer may use that module (Principal.modules); tools not listed here (search, the
+# knowledge graph) need no module.
+_TOOL_MODULE: dict[str, str] = {
+    TOOL_PRODUCT_LOOKUP: "pdm",
+    TOOL_PRODUCT_ITEM_LOOKUP: "pdm",
+    TOOL_BOM_LOOKUP: "bom",
+    TOOL_BOM_EXPAND: "bom",
+    TOOL_BOM_COMPARE: "bom",
+    TOOL_BOM_RECONCILE: "bom",
+    TOOL_BOM_WHERE_USED: "bom",
+    TOOL_BOM_REUSE: "bom",
+    TOOL_BOM_QUALITY: "bom",
+    TOOL_BOM_DUPLICATES: "bom",
+    TOOL_BOM_CHANGE_IMPACT: "bom",
+    TOOL_CHANGE_LOOKUP: "change_management",
+    TOOL_QUALITY_LOOKUP: "manufacturing_quality",
+    TOOL_QUALITY_ISSUE_LOOKUP: "manufacturing_quality",
+    TOOL_QUALITY_TRACEABILITY: "manufacturing_quality",
+    TOOL_QUALITY_REPEAT: "manufacturing_quality",
+    TOOL_QUALITY_SUPPLIER: "manufacturing_quality",
+    TOOL_QUALITY_IMPACT: "manufacturing_quality",
+    TOOL_MFG_PROCESS_LOOKUP: "requirement_manufacturing",
+    TOOL_MFG_PROCESS_STRUCTURE: "requirement_manufacturing",
+    TOOL_MFG_PROCESS_VALIDATE: "requirement_manufacturing",
+    TOOL_MFG_WORK_CENTRE_LOOKUP: "requirement_manufacturing",
+    TOOL_PREDICTIVE_LOOKUP: "predictive_intelligence",
+    TOOL_PRED_RISK_LOOKUP: "predictive_intelligence",
+    TOOL_PRED_EXPLAIN: "predictive_intelligence",
+    TOOL_PRED_RECOMMENDATIONS: "predictive_intelligence",
+    TOOL_PRED_RECOMMENDATION_FEEDBACK: "predictive_intelligence",
+    TOOL_MES_ANALYTICS: "mes_core",
+    TOOL_MES_PRODUCTION: "mes_core",
+    TOOL_MES_TRACE: "mes_core",
+    TOOL_GRAPH_DIGITAL_THREAD: "digital_thread",
+}
+
+
+def tool_module(name: str) -> str | None:
+    return _TOOL_MODULE.get(name)
+
+
+def module_allows(principal: Principal | None, name: str) -> bool:
+    """True when the caller's customer may use the tool's module (unrestricted: always)."""
+
+    module = _TOOL_MODULE.get(name)
+    if module is None or principal is None or principal.modules is None:
+        return True
+    return module in principal.modules
+
+
 _LOCAL_PREDICTIVE_TOOLS: frozenset[str] = frozenset(
     {
         TOOL_PRED_RISK_LOOKUP,
@@ -250,7 +301,7 @@ class EnterpriseToolClient:
         self._specs = _build_specs()
         self._by_name = {spec.name: spec for spec in self._specs}
 
-    def describe(self) -> list[dict[str, Any]]:
+    def describe(self, principal: Principal | None = None) -> list[dict[str, Any]]:
         return [
             {
                 "name": spec.name,
@@ -261,12 +312,15 @@ class EnterpriseToolClient:
                 "input_schema": spec.input_schema,
             }
             for spec in self._specs
+            if module_allows(principal, spec.name)
         ]
 
     def names(self) -> list[str]:
         return [spec.name for spec in self._specs]
 
-    def select(self, instruction: str, *, limit: int) -> list[str]:
+    def select(
+        self, instruction: str, *, limit: int, principal: Principal | None = None
+    ) -> list[str]:
         """Deterministic intent-to-tool selection.
 
         Keyword routing keeps tool choice explainable and prevents a prompt from
@@ -276,6 +330,8 @@ class EnterpriseToolClient:
         text = (instruction or "").lower()
         scored: list[tuple[int, str]] = []
         for spec in self._specs:
+            if not module_allows(principal, spec.name):
+                continue
             hits = sum(1 for keyword in spec.intent_keywords if keyword in text)
             if hits:
                 scored.append((hits, spec.name))
@@ -312,6 +368,16 @@ class EnterpriseToolClient:
                 read_only=spec.read_only,
                 summary={},
                 error_class="authorization_denied",
+            )
+
+        if not module_allows(principal, spec.name):
+            logger.info("copilot.tool.module_not_licensed", tool=name, module=tool_module(name))
+            return ToolOutcome(
+                name=name,
+                status="denied",
+                read_only=spec.read_only,
+                summary={},
+                error_class="module_not_licensed",
             )
 
         if spec.name.startswith("graph."):

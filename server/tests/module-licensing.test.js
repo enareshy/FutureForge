@@ -88,3 +88,47 @@ describe("per-customer module licence on the API", () => {
     assert.equal((await list()).status, 200);
   });
 });
+
+describe("every product module is gated by the customer's licence and hidden from its menu", () => {
+  let h;
+  // [feature code, a GET path of the module's API]
+  const MODULES = [
+    ["requirements", "/api/v1/requirements/health"],
+    ["requirement_pdm", "/api/v1/requirement-pdm/health"],
+    ["requirement_manufacturing", "/api/v1/requirement-manufacturing/health"],
+    ["verification_validation", "/api/v1/verification-validation/health"],
+    ["manufacturing_quality", "/api/v1/manufacturing-quality/health"],
+    ["predictive_intelligence", "/api/v1/predictive-intelligence/health"],
+    ["digital_thread", "/api/v1/digital-thread/health"],
+    ["standards_exchange", "/api/v1/standards-exchange/health"],
+  ];
+  const modules = (suffix = "") => `/api/v1/deployment/tenants/${h.tenant}/modules${suffix}`;
+
+  before(async () => {
+    h = await startAccessHarness({ prefix: "modall", grants: {} });
+  });
+  after(() => h?.close());
+
+  test("each module's API is closed for a customer whose licence excludes it, and open again when restored", async () => {
+    for (const [code, path] of MODULES) {
+      const before = await h.api("custadmin", "GET", path);
+      assert.notEqual(before.body?.details?.reason, "license_disabled", `${code} is open before the licence is switched off`);
+      assert.equal((await h.api("platform", "PUT", modules(`/${code}`), { enabled: false })).status, 200, code);
+      const denied = await h.api("custadmin", "GET", path);
+      assert.equal(denied.status, 403, `${code} must be closed`);
+      assert.equal(denied.body.details?.reason, "license_disabled", `${code}: ${JSON.stringify(denied.body)}`);
+      assert.equal((await h.api("platform", "DELETE", modules(`/${code}`))).status, 200);
+      assert.notEqual((await h.api("custadmin", "GET", path)).body?.details?.reason, "license_disabled", `${code} opens again`);
+    }
+  });
+
+  test("the menu data says which modules this customer has", async () => {
+    await h.api("platform", "PUT", modules("/requirements"), { enabled: false });
+    const me = await h.api("custadmin", "GET", "/api/auth/me");
+    assert.equal(me.status, 200);
+    assert.equal(me.body.deployment.features.requirements, false, "a module the customer's licence excludes is off");
+    assert.notEqual(me.body.deployment.features.pdm, false, "the others stay");
+    await h.api("platform", "DELETE", modules("/requirements"));
+    assert.notEqual((await h.api("custadmin", "GET", "/api/auth/me")).body.deployment.features.requirements, false);
+  });
+});

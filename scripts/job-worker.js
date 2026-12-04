@@ -42,6 +42,7 @@ import { registerMigrationHandlers, runMigrationMaintenance, ensureMigrationJobT
 import { registerClassificationHandlers, runClassificationMaintenance, ensureClassificationJobTypes } from "../server/services/classification/index.js";
 import { registerBomHandlers, runBomMaintenance, ensureBomJobTypes } from "../server/services/bom/index.js";
 import { registerPdmHandlers, runPdmMaintenance, ensurePdmJobTypes } from "../server/services/pdm/index.js";
+import { snapshotAllTenantsAsync } from "../server/services/deployment/usage.js";
 
 function parseArgs(argv) {
   const args = { queues: "", concurrency: 0, poll: 0, heartbeat: 0, maintenance: 0, drain: 0, name: "", id: "", demo: false };
@@ -476,6 +477,25 @@ async function reconcileAiSync() {
 const aiSyncReconcile = setInterval(reconcileAiSync, positive(process.env.AI_SYNC_RECONCILE_MS, 300000));
 aiSyncReconcile.unref?.();
 setTimeout(reconcileAiSync, 5000).unref?.();
+
+// Usage snapshots: once at startup and then on a timer, take every customer's records, stored bytes and AI use for today, so
+// usage is recorded without anyone calling the snapshot API. A customer that fails never blocks the others.
+let usageSnapshotRunning = false;
+async function snapshotUsage() {
+  if (usageSnapshotRunning) return;
+  usageSnapshotRunning = true;
+  try {
+    const result = await snapshotAllTenantsAsync(db, { log });
+    log("info", "Usage snapshots taken", { taken: result.taken.length, failed: result.failed.length });
+  } catch (error) {
+    log("warn", "Usage snapshot run failed", { error: error.message });
+  } finally {
+    usageSnapshotRunning = false;
+  }
+}
+const usageSnapshot = setInterval(snapshotUsage, positive(process.env.USAGE_SNAPSHOT_MS, 6 * 3600 * 1000));
+usageSnapshot.unref?.();
+setTimeout(snapshotUsage, 30000).unref?.();
 
 // Periodic numbering housekeeping: expire reservations that outlived their
 // timeout and prune stale idempotency records so replays stay bounded.

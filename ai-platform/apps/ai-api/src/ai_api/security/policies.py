@@ -25,6 +25,10 @@ class Principal:
     # The caller's department read scope as JSON (enterprise GET /access/scope). None = not
     # scoped (system identities, workers). The database applies it to synced records (0029).
     access_scope: str | None = None
+    # The product modules this caller's customer may use (enterprise feature codes, already
+    # narrowed by the customer's own licences). None = not restricted (system identities,
+    # workers, or an enterprise that does not say).
+    modules: frozenset[str] | None = None
 
 
 class Policy:

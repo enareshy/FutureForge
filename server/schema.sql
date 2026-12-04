@@ -12576,7 +12576,7 @@ CREATE TABLE IF NOT EXISTS tenant_module_usage (
   tenant_id bigint NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   module_code TEXT NOT NULL,
   day TEXT NOT NULL,
-  metric TEXT NOT NULL CHECK (metric IN ('requests_read', 'requests_write', 'records', 'storage_bytes')),
+  metric TEXT NOT NULL,
   value bigint NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')),
   UNIQUE (tenant_id, module_code, day, metric)
@@ -12614,6 +12614,10 @@ CREATE TABLE IF NOT EXISTS property_values (
   updated_at TEXT NOT NULL DEFAULT (to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')),
   UNIQUE (tenant_id, object_kind, object_id, definition_id)
 );
+
+ALTER TABLE tenant_module_usage DROP CONSTRAINT IF EXISTS tenant_module_usage_metric_check;
+ALTER TABLE tenant_module_usage ADD CONSTRAINT tenant_module_usage_metric_check
+  CHECK (metric IN ('requests_read', 'requests_write', 'records', 'storage_bytes', 'ai_tokens', 'ai_cost_micros'));
 
 -- MES core (docs/MES_CORE.md): factory structure and resource master data. Every row belongs to a customer (tenant_id) and
 -- is owned by an organization of the platform (organization_id: the department model), like every protected record.

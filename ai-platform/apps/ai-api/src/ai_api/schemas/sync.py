@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -52,3 +53,12 @@ class SyncDriftQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tenant_id: int = Field(gt=0)
+
+
+class SyncUsageQuery(BaseModel):
+    """Body of the signed usage request: which tenant, and from when (default: everything)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: int = Field(gt=0)
+    since: datetime | None = None
