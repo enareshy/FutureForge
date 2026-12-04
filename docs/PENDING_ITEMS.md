@@ -26,3 +26,12 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - AWS sandbox, Windows Server and Hyper-V proofs (this machine has Docker only).
 - PLM extras.
 - Phase 4 of docs/PLATFORM_COMPLETION_PLAN.md: agree the approach first.
+
+## Custom properties (built 2026-12-04, docs/CUSTOM_PROPERTIES.md)
+
+- Done in the same PR: list columns with a per-user chooser, the item picker, change notices panel.
+- Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server; a browser check against the running stack.
+
+## Configurable change workflow (owner direction 2026-12-04)
+
+- Proposal in docs/CHANGE_WORKFLOW_DESIGN.md, awaiting the owner's decisions; not built.

@@ -5,10 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
+  properties: { columns: vi.fn(async () => ({ definitions: [], defaults: [], values: {} })), get: vi.fn(), set: vi.fn() },
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
     screenRequest: vi.fn(), fastTrackRequest: vi.fn(), requestHistory: vi.fn(), submitRequest: vi.fn(), decideOrder: vi.fn(), releaseOrder: vi.fn(),
   },
+  pdm: { items: vi.fn(async () => ({ items: [] })) },
   access: { shares: vi.fn(async () => ({ items: [] })) },
   iam: {
     users: vi.fn(async () => ({ items: [] })),

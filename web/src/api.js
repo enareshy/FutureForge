@@ -2550,6 +2550,16 @@ export const pdm = {
 };
 
 // Change Management: Engineering Change Request/Order/Notice (ECR/ECO/ECN).
+export const properties = {
+  kinds: () => api("/api/v1/properties/kinds"),
+  definitions: (kind, all) => api(`/api/v1/properties/definitions?kind=${encodeURIComponent(kind)}${all ? "&all=1" : ""}`),
+  create: (body) => api("/api/v1/properties/definitions", { method: "POST", body }),
+  update: (id, body) => api(`/api/v1/properties/definitions/${id}`, { method: "PUT", body }),
+  get: (kind, ref) => api(`/api/v1/properties/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`),
+  set: (kind, ref, values) => api(`/api/v1/properties/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`, { method: "PUT", body: { values } }),
+  columns: (kind, ids, codes) => api(`/api/v1/properties/${encodeURIComponent(kind)}/columns`, { method: "POST", body: codes ? { ids, codes } : { ids } }),
+};
+
 export const change = {
   meta: () => api("/api/v1/change/meta"),
   health: () => api("/api/v1/change/health"),

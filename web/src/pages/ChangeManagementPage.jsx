@@ -7,6 +7,9 @@ import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 import AiHealthPanel from "../components/AiHealthPanel.jsx";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
+import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
+import ItemPicker from "../components/ItemPicker.jsx";
+import usePropertyColumns from "../components/usePropertyColumns.jsx";
 import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
 
 const TABS = [
@@ -19,7 +22,7 @@ const TABS = [
 
 const emptyRequest = { title: "", category: "OTHER", priority: "NORMAL", description: "", reason: "" };
 const emptyOrder = { title: "", description: "", effective_strategy: "DATE" };
-const emptyAffectedItem = { object_type: "pdm_item", object_id: "", disposition: "NEW_REVISION", notes: "" };
+const emptyAffectedItem = { object_type: "pdm_item", object_id: "", object_label: "", disposition: "NEW_REVISION", notes: "" };
 const emptyNotice = { change_order_id: "", title: "", distribution: "" };
 
 function Badge({ children, tone }) {
@@ -60,6 +63,11 @@ export default function ChangeManagementPage() {
   const [impactResult, setImpactResult] = useState(null);
   const [history, setHistory] = useState(null);
   const [requestHistory, setRequestHistory] = useState(null);
+  const [propertiesFor, setPropertiesFor] = useState(null);
+  const [noticePropertiesFor, setNoticePropertiesFor] = useState(null);
+  const requestColumns = usePropertyColumns("change_request", requests);
+  const orderColumns = usePropertyColumns("change_order", orders);
+  const noticeColumns = usePropertyColumns("change_notice", notices);
 
   // refresh() runs after every action, so it must leave `error` alone: run() already clears it when an action starts, and
   // clearing it here hid every refusal (a board member deciding their own change, a bad transition) the moment it appeared.
@@ -315,7 +323,7 @@ export default function ChangeManagementPage() {
             <h3>Recent orders</h3>
             <DataState loading={loading} error={loadError} suppressError hasData={orders.length > 0} noun="change orders" emptyTitle="No change orders yet" emptyMessage="Recent change orders will appear here.">
               <table className="table">
-                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
+                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th>{orderColumns.headers}<th>{orderColumns.chooser}</th></tr></thead>
                 <tbody>
                   {orders.slice(0, 8).map((entry) => (
                     <tr key={entry.id}>
@@ -323,6 +331,7 @@ export default function ChangeManagementPage() {
                       <td>{entry.title}</td>
                       <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
                       <td className="mono">{entry.baseline_id ?? "-"}</td>
+                      {orderColumns.cells(entry)}
                       <td><button className="btn ghost" onClick={() => { setSelectedOrder(String(entry.id)); setTab("orders"); }}>Open</button></td>
                     </tr>
                   ))}
@@ -361,7 +370,7 @@ export default function ChangeManagementPage() {
             <h3>Change requests ({requests.length})</h3>
             <DataState loading={loading} error={loadError} suppressError hasData={requests.length > 0} noun="change requests" emptyTitle="No change requests yet" emptyMessage="Raise a change request with the form above. Requests will be listed here.">
               <table className="table">
-                <thead><tr><th>Number</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Number</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th>{requestColumns.headers}<th>{requestColumns.chooser}</th></tr></thead>
                 <tbody>
                   {requests.map((entry) => (
                     <tr key={entry.id}>
@@ -370,6 +379,7 @@ export default function ChangeManagementPage() {
                       <td className="mono">{entry.category}</td>
                       <td className="mono">{entry.priority}</td>
                       <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      {requestColumns.cells(entry)}
                       <td className="stack-row">
                         {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => submitRequest(entry)}>Submit</button> : null}
                         {["DRAFT", "SUBMITTED"].includes(entry.status) ? (
@@ -384,12 +394,14 @@ export default function ChangeManagementPage() {
                         {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
                         {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
                         <button className="btn ghost" disabled={busy} onClick={() => loadRequestHistory(entry)}>History</button>
+                        <button className="btn ghost" disabled={busy} onClick={() => setPropertiesFor(propertiesFor?.id === entry.id ? null : entry)}>Properties</button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </DataState>
+            {propertiesFor ? <CustomPropertiesPanel kind="change_request" recordId={propertiesFor.id} label={propertiesFor.request_number} /> : null}
             {requestHistory ? (
               <>
                 <h4>History of {requestHistory.number}</h4>
@@ -463,6 +475,7 @@ export default function ChangeManagementPage() {
           {selectedOrderRow ? (
             <div className="panel">
               <h3>{selectedOrderRow.order_number} — affected items ({affectedItems.length})</h3>
+              <ItemPicker disabled={busy || !["DRAFT", "IN_REVIEW"].includes(selectedOrderRow.status)} onPick={(p) => setAffectedForm((f) => ({ ...f, object_type: "pdm_item", object_id: p.item_number, object_label: p.name }))} />
               <div className="grid">
                 <label className="field"><span>Object type</span><input name="object_type" value={affectedForm.object_type} onChange={bind(setAffectedForm, affectedForm)} /></label>
                 <label className="field"><span>Object id</span><input name="object_id" value={affectedForm.object_id} onChange={bind(setAffectedForm, affectedForm)} placeholder="DEMO-SEAL-004" /></label>
@@ -489,6 +502,8 @@ export default function ChangeManagementPage() {
                   ))}
                 </tbody>
               </table>
+
+              <CustomPropertiesPanel kind="change_order" recordId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
               <RecordSharingPanel objectType="change_order" objectId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
@@ -565,7 +580,7 @@ export default function ChangeManagementPage() {
           <div className="panel">
             <h3>Change notices ({notices.length})</h3>
             <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Order</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Number</th><th>Title</th><th>Order</th><th>Status</th>{noticeColumns.headers}<th>{noticeColumns.chooser}</th></tr></thead>
               <tbody>
                 {notices.map((entry) => (
                   <tr key={entry.id}>
@@ -573,14 +588,17 @@ export default function ChangeManagementPage() {
                     <td>{entry.title}</td>
                     <td className="mono">{orders.find((o) => o.id === entry.change_order_id)?.order_number || entry.change_order_id}</td>
                     <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                    {noticeColumns.cells(entry)}
                     <td className="stack-row">
                       {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => issueNotice(entry)}>Issue</button> : null}
                       {entry.status === "ISSUED" ? <button className="btn ghost" disabled={busy} onClick={() => acknowledgeNotice(entry)}>Acknowledge</button> : null}
+                      <button className="btn ghost" disabled={busy} onClick={() => setNoticePropertiesFor(noticePropertiesFor?.id === entry.id ? null : entry)}>Properties</button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {noticePropertiesFor ? <CustomPropertiesPanel kind="change_notice" recordId={noticePropertiesFor.id} label={noticePropertiesFor.notice_number} /> : null}
           </div>
         </>
       ) : null}

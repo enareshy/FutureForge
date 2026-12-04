@@ -3,6 +3,8 @@ import { pdm } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
+import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
+import usePropertyColumns from "../components/usePropertyColumns.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -46,6 +48,7 @@ export default function PdmPage() {
   const [metrics, setMetrics] = useState(null);
   const [configuration, setConfiguration] = useState({});
   const [items, setItems] = useState([]);
+  const itemColumns = usePropertyColumns("pdm_item", items);
   const [revisions, setRevisions] = useState([]);
   const [revisionRules, setRevisionRules] = useState([]);
   const [configurationRules, setConfigurationRules] = useState([]);
@@ -320,7 +323,7 @@ export default function PdmPage() {
             <h3>Items ({items.length})</h3>
             <DataState loading={loading} error={loadError} suppressError hasData={items.length > 0} noun="items" emptyTitle="No items yet" emptyMessage="Create the first item with the form above. Items you create will be listed here.">
               <table className="table">
-                <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Number</th><th>Name</th><th>Type</th><th>Status</th>{itemColumns.headers}<th>{itemColumns.chooser}</th></tr></thead>
                 <tbody>
                   {items.map((entry) => (
                     <tr key={entry.id}>
@@ -328,6 +331,7 @@ export default function PdmPage() {
                       <td>{entry.name}</td>
                       <td className="mono">{entry.item_type}</td>
                       <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
+                      {itemColumns.cells(entry)}
                       <td><button className="btn ghost" onClick={() => { setSelectedItem(String(entry.id)); setTab("revisions"); }}>Open</button></td>
                     </tr>
                   ))}
@@ -396,6 +400,7 @@ export default function PdmPage() {
             </div>
           ) : null}
 
+          {selectedItemRow ? <CustomPropertiesPanel kind="pdm_item" recordId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
           {selectedItemRow ? <RecordSharingPanel objectType="pdm_item" objectId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
 
           <div className="panel">
