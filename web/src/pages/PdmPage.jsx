@@ -3,6 +3,7 @@ import { pdm } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
+import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -396,6 +397,7 @@ export default function PdmPage() {
             </div>
           ) : null}
 
+          {selectedItemRow ? <CustomPropertiesPanel kind="pdm_item" recordId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
           {selectedItemRow ? <RecordSharingPanel objectType="pdm_item" objectId={selectedItemRow.id} label={`item ${selectedItemRow.item_number}`} /> : null}
 
           <div className="panel">

@@ -7,6 +7,7 @@ import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 import AiHealthPanel from "../components/AiHealthPanel.jsx";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
+import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
 import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
 
 const TABS = [
@@ -60,6 +61,7 @@ export default function ChangeManagementPage() {
   const [impactResult, setImpactResult] = useState(null);
   const [history, setHistory] = useState(null);
   const [requestHistory, setRequestHistory] = useState(null);
+  const [propertiesFor, setPropertiesFor] = useState(null);
 
   // refresh() runs after every action, so it must leave `error` alone: run() already clears it when an action starts, and
   // clearing it here hid every refusal (a board member deciding their own change, a bad transition) the moment it appeared.
@@ -384,12 +386,14 @@ export default function ChangeManagementPage() {
                         {entry.status === "APPROVED" ? <button className="btn" disabled={busy} onClick={() => promoteRequest(entry)}>Promote to ECO</button> : null}
                         {!["REJECTED", "WITHDRAWN", "PROMOTED"].includes(entry.status) ? <button className="btn ghost" disabled={busy} onClick={() => withdrawRequest(entry)}>Withdraw</button> : null}
                         <button className="btn ghost" disabled={busy} onClick={() => loadRequestHistory(entry)}>History</button>
+                        <button className="btn ghost" disabled={busy} onClick={() => setPropertiesFor(propertiesFor?.id === entry.id ? null : entry)}>Properties</button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </DataState>
+            {propertiesFor ? <CustomPropertiesPanel kind="change_request" recordId={propertiesFor.id} label={propertiesFor.request_number} /> : null}
             {requestHistory ? (
               <>
                 <h4>History of {requestHistory.number}</h4>
@@ -489,6 +493,8 @@ export default function ChangeManagementPage() {
                   ))}
                 </tbody>
               </table>
+
+              <CustomPropertiesPanel kind="change_order" recordId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 
               <RecordSharingPanel objectType="change_order" objectId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
 

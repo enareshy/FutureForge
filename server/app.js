@@ -83,6 +83,7 @@ import { createPdmRouter } from "./services/pdm/router-pdm.js";
 import { createAccessRouter } from "./services/access-control/router-access.js";
 import * as change from "./services/change/index.js";
 import { createChangeRouter } from "./services/change/router-change.js";
+import { createPropertiesRouter } from "./services/properties/router-properties.js";
 import * as requirements from "./services/requirements/index.js";
 import { createRequirementsRouter } from "./services/requirements/router-requirements.js";
 import * as requirementPdm from "./services/requirement-pdm/index.js";
@@ -10789,6 +10790,10 @@ export function createApp(db) {
   const changeRouter = createChangeRouter({ express, db, auth, can, authAsync, canAsync, wrap });
   app.use("/api/change", ...entitled("change_management"), changeRouter);
   app.use("/api/v1/change", ...entitled("change_management"), changeRouter);
+
+  // ── Custom properties on existing records (global from the platform team, per customer from its administrator) ──
+  const propertiesRouter = createPropertiesRouter({ express, db, authAsync, wrap });
+  app.use("/api/v1/properties", propertiesRouter);
 
   // ── Requirements Manager ────────────────────────────────────────────────────
   const requirementsRouter = createRequirementsRouter({ express, db, auth, can, authAsync, canAsync, wrap });

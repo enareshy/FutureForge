@@ -26,3 +26,9 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - AWS sandbox, Windows Server and Hyper-V proofs (this machine has Docker only).
 - PLM extras.
 - Phase 4 of docs/PLATFORM_COMPLETION_PLAN.md: agree the approach first.
+
+## Custom properties (built 2026-12-04, docs/CUSTOM_PROPERTIES.md)
+
+- Show the list-column properties in the list tables and add the user-chosen column picker (the data and API exist).
+- Properties panel on change notices and other modules; search and filter by property; import and export of values.
+- Browser check of the screens against the running stack.
