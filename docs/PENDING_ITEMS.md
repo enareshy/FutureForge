@@ -48,3 +48,14 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 ## Cleared 2026-12-04
 
 All change requests, orders, notices, their release baselines and effectivity, the customer workflows and review workflow instances they created, the three test properties and their values, and the BRCHK BOMs and parts were removed from this install (the demo data stays). The test users ft.requester, ft.board, wf.approver and wf.approver2 are deactivated, not deleted: the platform only deactivates users.
+
+## Platform Phases 1 and 2 (2026-12-04)
+
+Done: see `docs/PLATFORM_COMPLETION_PLAN.md`. Left open on purpose:
+
+- The generic business-objects API (`/api/objects`) has no department rules of its own (owner organization on create, list filter, record guard); the digital thread and trace links already apply them to what they show.
+- Phase 2 items that need a real cluster or cloud account (real `terraform apply` in a sandbox account, a Kubernetes apply, the load and failover plan in a deployed cell, running the dashboards, Vector and the new alerts live, the control plane's own deployment manifest, customer hostnames) were not touched: no cluster or cloud account exists here, and the AWS proofs are deferred by the owner.
+- Billing and invoicing on top of the usage figures; the control plane's sign-up and per-operator admin identity.
+- An AI cost quota and a warning before a token quota is reached; limits for the event-bus consumers.
+- Helm packaging of the Kubernetes profiles (only if wanted), enterprise-side egress policies per customer.
+- Browser check done 2026-12-04 on the rebuilt stack: the Tenants screen lists each module with what the customer may use and its usage; switching "Requirements manager" off for the customer removed it from the menu, and "Reset" brought it back. The API of every new module answered 200 for the customer. A snapshot reported the AI figure as "not_configured" because AI sync is off in this install (the AI usage call is covered by tests, not exercised live).

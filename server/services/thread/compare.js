@@ -6,7 +6,8 @@
 import { recordChange, recordChangeAsync } from "./history.js";
 import { publishThreadEvent, threadEventCode, publishThreadEventAsync } from "./events.js";
 import { requireSnapshotRow, requireSnapshotRowAsync, snapshotNodes, snapshotNodesAsync, snapshotEdges, snapshotEdgesAsync } from "./snapshots.js";
-import { requireBaselineRow, requireBaselineRowAsync, baselineMembers, baselineMembersAsync } from "./baselines.js";
+import { requireBaselineRow, requireBaselineRowAsync, baselineMembers, baselineMembersAsync, visibleBaselineMembersAsync } from "./baselines.js";
+import { visibleGraphAsync } from "./visibility.js";
 import { compareMismatch } from "./errors.js";
 import { COMPARE_RESULT_TYPES, COMPARE_RESULT_TYPE } from "./constants.js";
 
@@ -171,10 +172,10 @@ export function compareBaselines(db, tenantId, options = {}, actor = null) {
   return compareProjections(db, tenantId, { left: options.left ?? options.left_baseline, right: options.right ?? options.right_baseline, leftKind: "BASELINE", rightKind: "BASELINE" }, actor);
 }
 
-async function loadSideAsync(db, tenantId, ref, kind) {
+async function loadSideAsync(db, tenantId, ref, kind, actor = null) {
   if (kind === "BASELINE") {
     const row = await requireBaselineRowAsync(db, tenantId, ref);
-    const members = await baselineMembersAsync(db, row.id);
+    const members = await visibleBaselineMembersAsync(db, tenantId, row.id, actor);
     return {
       kind,
       ref: row.baseline_ref,
@@ -196,6 +197,8 @@ async function loadSideAsync(db, tenantId, ref, kind) {
     };
   }
   const row = await requireSnapshotRowAsync(db, tenantId, ref);
+  // Both sides are compared as the reader sees them now, so a comparison never shows a node or edge they cannot open.
+  const graph = await visibleGraphAsync(db, tenantId, actor, { nodes: await snapshotNodesAsync(db, row.id), edges: await snapshotEdgesAsync(db, row.id) });
   return {
     kind: "SNAPSHOT",
     ref: row.snapshot_ref,
@@ -203,15 +206,15 @@ async function loadSideAsync(db, tenantId, ref, kind) {
     name: row.name,
     definition_code: row.definition_code || "",
     status: row.status,
-    nodes: await snapshotNodesAsync(db, row.id),
-    edges: await snapshotEdgesAsync(db, row.id),
+    nodes: graph.nodes,
+    edges: graph.edges,
   };
 }
 
 export async function compareProjectionsAsync(db, tenantId, { left, right, leftKind = "SNAPSHOT", rightKind = "SNAPSHOT" } = {}, actor = null) {
   if (!left || !right) throw compareMismatch("Both left and right projections are required");
-  const leftSide = await loadSideAsync(db, tenantId, left, leftKind);
-  const rightSide = await loadSideAsync(db, tenantId, right, rightKind);
+  const leftSide = await loadSideAsync(db, tenantId, left, leftKind, actor);
+  const rightSide = await loadSideAsync(db, tenantId, right, rightKind, actor);
 
   const leftNodes = new Map(leftSide.nodes.map((node) => [node.node_ref, node]));
   const rightNodes = new Map(rightSide.nodes.map((node) => [node.node_ref, node]));

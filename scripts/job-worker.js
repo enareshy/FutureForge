@@ -16,6 +16,7 @@
 //   JOB_WORKER_HEARTBEAT_MS    heartbeat interval (default 10000)
 //   JOB_WORKER_MAINTENANCE_MS  maintenance sweep interval (default 15000)
 //   JOB_WORKER_DRAIN_MS        graceful shutdown budget (default 30000)
+//   JOB_WORKER_METRICS_PORT    serve this worker's Prometheus metrics on this port (0 = off); needs HELIX_METRICS_TOKEN
 //   JOB_DEMO_HANDLERS=1        register the bundled demo handlers (local demos only)
 
 import "../server/secrets-init.js";
@@ -42,6 +43,8 @@ import { registerMigrationHandlers, runMigrationMaintenance, ensureMigrationJobT
 import { registerClassificationHandlers, runClassificationMaintenance, ensureClassificationJobTypes } from "../server/services/classification/index.js";
 import { registerBomHandlers, runBomMaintenance, ensureBomJobTypes } from "../server/services/bom/index.js";
 import { registerPdmHandlers, runPdmMaintenance, ensurePdmJobTypes } from "../server/services/pdm/index.js";
+import { snapshotAllTenantsAsync } from "../server/services/deployment/usage.js";
+import { startWorkerMetricsServer } from "../server/services/job-execution/worker-metrics.js";
 
 function parseArgs(argv) {
   const args = { queues: "", concurrency: 0, poll: 0, heartbeat: 0, maintenance: 0, drain: 0, name: "", id: "", demo: false };
@@ -477,6 +480,25 @@ const aiSyncReconcile = setInterval(reconcileAiSync, positive(process.env.AI_SYN
 aiSyncReconcile.unref?.();
 setTimeout(reconcileAiSync, 5000).unref?.();
 
+// Usage snapshots: once at startup and then on a timer, take every customer's records, stored bytes and AI use for today, so
+// usage is recorded without anyone calling the snapshot API. A customer that fails never blocks the others.
+let usageSnapshotRunning = false;
+async function snapshotUsage() {
+  if (usageSnapshotRunning) return;
+  usageSnapshotRunning = true;
+  try {
+    const result = await snapshotAllTenantsAsync(db, { log });
+    log("info", "Usage snapshots taken", { taken: result.taken.length, failed: result.failed.length });
+  } catch (error) {
+    log("warn", "Usage snapshot run failed", { error: error.message });
+  } finally {
+    usageSnapshotRunning = false;
+  }
+}
+const usageSnapshot = setInterval(snapshotUsage, positive(process.env.USAGE_SNAPSHOT_MS, 6 * 3600 * 1000));
+usageSnapshot.unref?.();
+setTimeout(snapshotUsage, 30000).unref?.();
+
 // Periodic numbering housekeeping: expire reservations that outlived their
 // timeout and prune stale idempotency records so replays stay bounded.
 const numberingMaintenanceMs = positive(process.env.NUMBERING_MAINTENANCE_MS, 30000);
@@ -540,6 +562,7 @@ async function shutdown(signal) {
   clearInterval(lifecycleMaintenance);
   clearInterval(classificationMaintenance);
   mesIntake.stop();
+  metricsServer?.close();
   log("info", "Worker draining", { signal, drain_ms: drainMs, active_jobs: worker.active.size });
   try {
     await worker.stop({ timeoutMs: drainMs });
@@ -556,6 +579,8 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 await worker.start();
+const metricsServer = startWorkerMetricsServer(worker, { port: positive(process.env.JOB_WORKER_METRICS_PORT, 0) });
+if (metricsServer) log("info", "Worker metrics served", { port: positive(process.env.JOB_WORKER_METRICS_PORT, 0) });
 log("info", "Worker started", {
   id: worker.id,
   db: dbLabel,

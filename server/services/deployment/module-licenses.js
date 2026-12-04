@@ -88,6 +88,15 @@ export async function tenantModuleAccess(db, tenantId, capabilities) {
   return out;
 }
 
+/** The install's feature map with the customer's module licences applied (a module the customer's licence excludes becomes false). */
+export async function tenantFeatures(db, tenantId, capabilities) {
+  const features = { ...(capabilities?.features || {}) };
+  if (tenantId == null || !Number.isFinite(Number(tenantId))) return features;
+  const access = await tenantModuleAccess(db, tenantId, capabilities);
+  for (const [code, a] of Object.entries(access)) if (features[code] !== undefined && a.installation && !a.available) features[code] = false;
+  return features;
+}
+
 function publicLicense(row) {
   return {
     tenant_id: Number(row.tenant_id),

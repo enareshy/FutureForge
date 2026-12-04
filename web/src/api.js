@@ -250,6 +250,12 @@ export const deployment = {
   updateFeature: (code, body) => api(`/api/deployment/features/${code}`, { method: "PUT", body }),
   history: (qs) => api(`/api/deployment/history${qs || ""}`),
   ensureFoundation: () => api("/api/deployment/foundation/ensure", { method: "POST" }),
+  // Per-customer module licences and usage (platform administrators).
+  tenantModules: (tenantId) => api(`/api/v1/deployment/tenants/${tenantId}/modules`),
+  setTenantModule: (tenantId, code, body) => api(`/api/v1/deployment/tenants/${tenantId}/modules/${code}`, { method: "PUT", body }),
+  removeTenantModule: (tenantId, code) => api(`/api/v1/deployment/tenants/${tenantId}/modules/${code}`, { method: "DELETE" }),
+  tenantUsage: (tenantId, qs) => api(`/api/v1/deployment/tenants/${tenantId}/usage${qs || ""}`),
+  snapshotTenantUsage: (tenantId) => api(`/api/v1/deployment/tenants/${tenantId}/usage/snapshot`, { method: "POST" }),
 };
 
 export const metadata = {

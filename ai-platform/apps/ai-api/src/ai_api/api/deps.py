@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Annotated
 
@@ -62,6 +65,7 @@ from ai_api.application.services.retrieval_service import RetrievalService
 from ai_api.application.services.search_service import SearchService
 from ai_api.application.services.usage_service import UsageService
 from ai_api.config.settings import Settings, get_settings
+from ai_api.domain.errors import RateLimitError
 from ai_api.infrastructure.db import PostgresDatabase
 from ai_api.infrastructure.db.tenant_context import tenant_scope
 from ai_api.infrastructure.events import KafkaEventSink, build_event_store
@@ -76,7 +80,7 @@ from ai_api.security.permissions import build_permission_map, parse_permission_l
 from ai_api.security.policies import PermissionMap, Policy, Principal
 from ai_api.security.request_token import session_token_scope
 from ai_api.telemetry.langfuse import LangfusePublisher
-from ai_api.telemetry.logging import bind_log_context
+from ai_api.telemetry.logging import bind_log_context, get_logger
 
 
 @dataclass(slots=True)
@@ -767,6 +771,70 @@ async def enforce_rate_limit(
                 )
                 _rate_limiters[key] = tenant_limiter
         await tenant_limiter.acquire()
+
+
+logger = get_logger("quota")
+
+# ---- Daily token quota per tenant ----------------------------------------------------------
+_QUOTA_CACHE_SECONDS = 30.0
+_quota_cache: dict[int, tuple[float, int]] = {}
+
+
+def tenant_token_quota(settings: Settings, tenant_id: int) -> int:
+    """Tokens a tenant may use per UTC day (0 = none): its own override, else the default."""
+
+    raw = (settings.ai_tenant_token_quotas or "").strip()
+    if raw:
+        try:
+            overrides = json.loads(raw)
+            if isinstance(overrides, dict) and str(tenant_id) in overrides:
+                return max(0, int(overrides[str(tenant_id)]))
+        except (ValueError, TypeError):
+            logger.warning("quota.invalid_overrides")
+    return settings.ai_tenant_daily_token_quota
+
+
+async def tokens_used_today(
+    usage: UsageService, tenant_id: int, *, now: float | None = None
+) -> int:
+    """Tokens the tenant has used since 00:00 UTC (cached for a few seconds)."""
+
+    moment = time.monotonic() if now is None else now
+    cached = _quota_cache.get(tenant_id)
+    if cached is not None and cached[0] > moment:
+        return cached[1]
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    summary = await usage.summary(tenant_id, since=start)
+    used = int(summary.get("quantity") or 0)
+    _quota_cache[tenant_id] = (moment + _QUOTA_CACHE_SECONDS, used)
+    return used
+
+
+async def enforce_ai_budget(
+    request: Request,
+    principal: Annotated[Principal, Depends(get_principal)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    usage: Annotated[UsageService, Depends(get_usage_service)],
+) -> None:
+    """Refuse a request that would use the model once the tenant's daily token quota is spent.
+
+    Applied to the routes that call a model. Reads (GET) are never refused, so a tenant over its
+    quota can still see its usage. The figure is the usage records of today, so it is shared by
+    all of the tenant's users and all of the cell's replicas. A refused request gets 429 with
+    `details.scope` "tenant_quota".
+    """
+
+    if request.method == "GET" or not principal.tenant_id:
+        return
+    quota = tenant_token_quota(settings, int(principal.tenant_id))
+    if quota <= 0:
+        return
+    used = await tokens_used_today(usage, int(principal.tenant_id))
+    if used >= quota:
+        raise RateLimitError(
+            "The daily AI token quota for this organization is used up. It resets at 00:00 UTC.",
+            details={"scope": "tenant_quota", "quota": quota},
+        )
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]

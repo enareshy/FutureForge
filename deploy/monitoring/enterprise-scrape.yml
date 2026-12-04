@@ -21,3 +21,25 @@
       target_label: namespace
     - source_labels: [__meta_kubernetes_pod_name]
       target_label: pod
+
+# Each job-worker process serves its own metrics (JOB_WORKER_METRICS_PORT, the same HELIX_METRICS_TOKEN). Scrape each pod on its own.
+- job_name: helix-worker
+  metrics_path: /metrics
+  authorization:
+    type: Bearer
+    credentials_file: /etc/prometheus/helix-metrics/token
+  kubernetes_sd_configs:
+    - role: pod
+      namespaces:
+        names: [helix-shared, helix-dedicated, helix-onprem]
+  relabel_configs:
+    - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+      regex: helix-worker
+      action: keep
+    - source_labels: [__meta_kubernetes_pod_container_port_number]
+      regex: "9464"
+      action: keep
+    - source_labels: [__meta_kubernetes_namespace]
+      target_label: namespace
+    - source_labels: [__meta_kubernetes_pod_name]
+      target_label: pod

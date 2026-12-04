@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from pydantic import ValidationError as PydanticValidationError
 
-from ai_api.api.deps import PrincipalDep, SettingsDep, require_capability
+from ai_api.api.deps import PrincipalDep, SettingsDep, UsageServiceDep, require_capability
 from ai_api.application.services.context import require_tenant
 from ai_api.application.services.sync_service import SyncService
 from ai_api.config.settings import Settings, get_settings
@@ -17,9 +17,10 @@ from ai_api.domain.errors import (
     ServiceUnavailableError,
     ValidationError,
 )
+from ai_api.infrastructure.db.tenant_context import tenant_scope
 from ai_api.infrastructure.sync import build_sync_inbox
 from ai_api.infrastructure.sync.drift import build_sync_drift
-from ai_api.schemas.sync import SyncAck, SyncDriftQuery, SyncEventIn
+from ai_api.schemas.sync import SyncAck, SyncDriftQuery, SyncEventIn, SyncUsageQuery
 from ai_api.security.permissions import CAP_AUDIT_READ
 from ai_api.security.sync_signature import SIGNATURE_HEADER, SignatureError, verify
 from ai_api.telemetry.logging import get_logger
@@ -108,3 +109,24 @@ async def drift_report(
     except PydanticValidationError as exc:
         raise ValidationError("Invalid drift request.") from exc
     return await service.drift(query.tenant_id)
+
+
+@router.post("/sync/usage")
+async def usage_report(
+    request: Request,
+    settings: SettingsDep,
+    usage: UsageServiceDep,
+) -> dict[str, object]:
+    """What one tenant used of the AI platform since a time (signed, read-only).
+
+    Authenticated like the other sync endpoints, so the enterprise can meter AI use per customer
+    without a user session. The tenant is taken from the signed body.
+    """
+
+    body = await _authenticated_body(request, settings)
+    try:
+        query = SyncUsageQuery.model_validate_json(body)
+    except PydanticValidationError as exc:
+        raise ValidationError("Invalid usage request.") from exc
+    with tenant_scope(query.tenant_id):
+        return await usage.summary(query.tenant_id, since=query.since)

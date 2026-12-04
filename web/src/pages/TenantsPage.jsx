@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { iam } from "../api.js";
+import TenantModules from "../components/TenantModules.jsx";
 
 const empty = { name: "", code: "", description: "" };
 
@@ -184,6 +185,7 @@ export default function TenantsPage() {
               <button className="btn" style={{ marginTop: 12 }}>Save overrides</button>
             </form>
           ) : null}
+          <TenantModules tenant={selected} />
         </div>
       ) : null}
     </>

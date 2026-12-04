@@ -554,7 +554,9 @@ export function createApp(db) {
         deployment: {
           mode: capabilities.mode,
           edition: capabilities.edition,
-          features: capabilities.features,
+          // What this customer may use: the install's entitlement narrowed by the customer's own module licences, so the
+          // menu offers only modules the customer has.
+          features: await deployment.ModuleLicenses.tenantFeatures(db, req.tenantId ?? null, capabilities),
           summary: capabilities.summary,
         },
       });
@@ -10797,46 +10799,46 @@ export function createApp(db) {
 
   // ── Requirements Manager ────────────────────────────────────────────────────
   const requirementsRouter = createRequirementsRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/requirements", requirementsRouter);
-  app.use("/api/v1/requirements", requirementsRouter);
+  app.use("/api/requirements", ...entitled("requirements"), requirementsRouter);
+  app.use("/api/v1/requirements", ...entitled("requirements"), requirementsRouter);
 
   // ── Requirement -> PDM integration ──────────────────────────────────────────
   const requirementPdmRouter = createRequirementPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/requirement-pdm", requirementPdmRouter);
-  app.use("/api/v1/requirement-pdm", requirementPdmRouter);
+  app.use("/api/requirement-pdm", ...entitled("requirement_pdm"), requirementPdmRouter);
+  app.use("/api/v1/requirement-pdm", ...entitled("requirement_pdm"), requirementPdmRouter);
 
   // ── Requirement -> Manufacturing traceability ──────────────────────────────
   const requirementManufacturingRouter = createRequirementManufacturingRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/requirement-manufacturing", requirementManufacturingRouter);
-  app.use("/api/v1/requirement-manufacturing", requirementManufacturingRouter);
+  app.use("/api/requirement-manufacturing", ...entitled("requirement_manufacturing"), requirementManufacturingRouter);
+  app.use("/api/v1/requirement-manufacturing", ...entitled("requirement_manufacturing"), requirementManufacturingRouter);
   const verificationValidationRouter = createVerificationValidationRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/verification-validation", verificationValidationRouter);
-  app.use("/api/v1/verification-validation", verificationValidationRouter);
+  app.use("/api/verification-validation", ...entitled("verification_validation"), verificationValidationRouter);
+  app.use("/api/v1/verification-validation", ...entitled("verification_validation"), verificationValidationRouter);
 
   // ── P3 Manufacturing & Quality Intelligence ────────────────────────────────
   const manufacturingQualityRouter = createManufacturingQualityRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/manufacturing-quality", manufacturingQualityRouter);
-  app.use("/api/v1/manufacturing-quality", manufacturingQualityRouter);
+  app.use("/api/manufacturing-quality", ...entitled("manufacturing_quality"), manufacturingQualityRouter);
+  app.use("/api/v1/manufacturing-quality", ...entitled("manufacturing_quality"), manufacturingQualityRouter);
 
   const predictiveRouter = createPredictiveRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/predictive-intelligence", predictiveRouter);
-  app.use("/api/v1/predictive-intelligence", predictiveRouter);
+  app.use("/api/predictive-intelligence", ...entitled("predictive_intelligence"), predictiveRouter);
+  app.use("/api/v1/predictive-intelligence", ...entitled("predictive_intelligence"), predictiveRouter);
 
   // ── P1 Digital Thread ─────────────────────────────────────────────────────
   const threadRouter = createThreadRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/digital-thread", threadRouter);
-  app.use("/api/v1/digital-thread", threadRouter);
+  app.use("/api/digital-thread", ...entitled("digital_thread"), threadRouter);
+  app.use("/api/v1/digital-thread", ...entitled("digital_thread"), threadRouter);
 
   // ── Generic Traceability Engine (reuses the Object & Relationship framework
   //    and the Digital Thread engine; no new tables, IAM or event bus) ───────
   const traceabilityRouter = createTraceabilityRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  app.use("/api/traceability", traceabilityRouter);
-  app.use("/api/v1/traceability", traceabilityRouter);
+  app.use("/api/traceability", ...entitled("digital_thread"), traceabilityRouter);
+  app.use("/api/v1/traceability", ...entitled("digital_thread"), traceabilityRouter);
 
   // ── P2 Standards & Exchange ───────────────────────────────────────────────
   const exchangeRouter = createExchangeRouter({ express, db, auth, authAsync, can, canAsync, wrap });
-  app.use("/api/standards-exchange", exchangeRouter);
-  app.use("/api/v1/standards-exchange", exchangeRouter);
+  app.use("/api/standards-exchange", ...entitled("standards_exchange"), exchangeRouter);
+  app.use("/api/v1/standards-exchange", ...entitled("standards_exchange"), exchangeRouter);
 
   // ── P2 Reporting & Analytics ──────────────────────────────────────────────
   const reportingRouter = createReportingRouter({ express, db, auth, authAsync, can, canAsync, wrap });

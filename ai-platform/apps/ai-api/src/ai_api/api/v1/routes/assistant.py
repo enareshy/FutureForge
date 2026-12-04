@@ -8,6 +8,7 @@ from ai_api.api.deps import (
     CopilotServiceDep,
     PaginationDep,
     PrincipalDep,
+    enforce_ai_budget,
     enforce_rate_limit,
     require_capability,
 )
@@ -40,7 +41,10 @@ from ai_api.security.permissions import (
     CAP_RETRIEVAL_RAG,
 )
 
-router = APIRouter(tags=["assistant"], dependencies=[Depends(enforce_rate_limit)])
+router = APIRouter(
+    tags=["assistant"],
+    dependencies=[Depends(enforce_rate_limit), Depends(enforce_ai_budget)],
+)
 
 _TASK_CAPABILITY = Depends(require_capability(CAP_RETRIEVAL_RAG))
 

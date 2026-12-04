@@ -1,0 +1,64 @@
+# Log pipeline for the enterprise side of a cell: a Vector agent (one per node, a DaemonSet) reads the container logs of the Helix
+# namespaces, turns the JSON lines the API and the workers write into fields, and ships them to Loki. See docs/MONITORING.md.
+#
+# The API and the workers log one JSON object per line: ts, level, message, and (workers) component, worker. Anything that is not
+# JSON (a crash trace, a library message) is kept as plain text with level "info". Authorization headers, tokens and passwords are
+# never logged by the services; they are removed here as well, so a mistake in one place does not reach the log store.
+#
+# Replace LOKI_URL with the cell's Loki (or swap the sink for the cloud's log service: `aws_cloudwatch_logs`, `elasticsearch`).
+data_dir: /var/lib/vector
+
+sources:
+  helix_containers:
+    type: kubernetes_logs
+    extra_namespace_label_selector: "kubernetes.io/metadata.name in (helix-shared,helix-dedicated,helix-onprem)"
+
+transforms:
+  structure:
+    type: remap
+    inputs: [helix_containers]
+    source: |
+      .app = .kubernetes.pod_labels."app.kubernetes.io/name"
+      if is_null(.app) { .app = "unknown" }
+      .namespace = .kubernetes.pod_namespace
+      .pod = .kubernetes.pod_name
+      .level = "info"
+      parsed, err = parse_json(.message)
+      if err == null && is_object(parsed) {
+        lvl, lvl_err = string(parsed.level)
+        if lvl_err == null { .level = downcase(lvl) }
+        msg, msg_err = string(parsed.message)
+        if msg_err == null { .message = msg }
+        .component = parsed.component
+        .worker = parsed.worker
+        del(parsed.message)
+        .detail = parsed
+      }
+      del(.authorization)
+      del(.token)
+      del(.password)
+      del(.kubernetes)
+      del(.file)
+      del(.source_type)
+
+  drop_noise:
+    type: filter
+    inputs: [structure]
+    # Health probes and metric scrapes are not worth keeping.
+    condition: '.detail.path != "/health" && .detail.path != "/metrics"'
+
+sinks:
+  loki:
+    type: loki
+    inputs: [drop_noise]
+    endpoint: "${LOKI_URL:-http://loki.monitoring.svc:3100}"
+    encoding:
+      codec: json
+    labels:
+      app: "{{ app }}"
+      namespace: "{{ namespace }}"
+      level: "{{ level }}"
+    buffer:
+      type: disk
+      max_size: 1073741824
+      when_full: drop_newest

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS cp_tenants (
   cell_id        BIGINT NOT NULL REFERENCES cp_cells (id),
   cell_tenant_id BIGINT,
   plan           TEXT NOT NULL DEFAULT 'standard',
-  status         TEXT NOT NULL DEFAULT 'provisioning' CHECK (status IN ('provisioning', 'active', 'suspended', 'failed')),
+  status         TEXT NOT NULL DEFAULT 'provisioning',
   last_error     TEXT,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -60,3 +60,22 @@ CREATE TABLE IF NOT EXISTS cp_events (
   detail    JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE INDEX IF NOT EXISTS cp_events_tenant_idx ON cp_events (tenant_id, id DESC);
+
+-- A customer's status may also be 'moving' (between cells). Applied as ALTERs so a catalogue created earlier is brought up to date.
+ALTER TABLE cp_tenants DROP CONSTRAINT IF EXISTS cp_tenants_status_check;
+ALTER TABLE cp_tenants ADD CONSTRAINT cp_tenants_status_check CHECK (status IN ('provisioning', 'active', 'suspended', 'failed', 'moving'));
+
+-- Moving a customer from one cell to another. The data itself is moved by the backup tool (restore into the target cell); this records
+-- the cut-over: the customer is suspended in the source cell while the data moves, then switched to the target cell, or put back.
+CREATE TABLE IF NOT EXISTS cp_moves (
+  id           BIGSERIAL PRIMARY KEY,
+  tenant_id    BIGINT NOT NULL REFERENCES cp_tenants (id) ON DELETE CASCADE,
+  from_cell_id BIGINT NOT NULL REFERENCES cp_cells (id),
+  to_cell_id   BIGINT NOT NULL REFERENCES cp_cells (id),
+  from_cell_tenant_id BIGINT,
+  state        TEXT NOT NULL DEFAULT 'started' CHECK (state IN ('started', 'completed', 'cancelled')),
+  note         TEXT NOT NULL DEFAULT '',
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cp_moves_one_open ON cp_moves (tenant_id) WHERE state = 'started';

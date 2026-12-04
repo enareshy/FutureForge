@@ -366,6 +366,11 @@ class Settings(BaseSettings):
     # Requests per minute for all users of one tenant together (per process); 0 = no tenant
     # limit. The per-user limit above still applies.
     ai_tenant_rate_limit_per_minute: int = Field(default=600, ge=0)
+    # Tokens one tenant may use per UTC day, all its users together (the sum of the usage records
+    # of today). 0 = no quota. `ai_tenant_token_quotas` overrides it per tenant as JSON by tenant
+    # id, e.g. {"12": 2000000, "13": 0} (0 there means "no quota for this tenant").
+    ai_tenant_daily_token_quota: int = Field(default=0, ge=0)
+    ai_tenant_token_quotas: str = ""
     # Hard transport cap enforced by ASGI middleware before routing, parsing,
     # or authentication. It must be large enough to carry a maximum-size
     # upload plus multipart framing; the per-domain 25 MiB check in the upload

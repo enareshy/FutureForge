@@ -42,7 +42,7 @@ test("signature matches the AI platform's Python implementation (golden vector)"
 test("config is opt-in and reads the environment", () => {
   assert.equal(readAiSyncConfig({}).enabled, false);
   const config = readAiSyncConfig({ AI_SYNC_ENABLED: "true", AI_SYNC_URL: " http://x/y ", AI_SYNC_SECRET: "s", AI_SYNC_TIMEOUT_MS: "9000" });
-  assert.deepEqual(config, { enabled: true, url: "http://x/y", secret: "s", driftUrl: "", timeoutMs: 9000 });
+  assert.deepEqual(config, { enabled: true, url: "http://x/y", secret: "s", driftUrl: "", usageUrl: "", timeoutMs: 9000 });
   assert.equal(readAiSyncConfig({ AI_SYNC_TIMEOUT_MS: "5" }).timeoutMs, 500);
 });
 

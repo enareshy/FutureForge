@@ -3,7 +3,7 @@ process.env.FILE_STORAGE_PROVIDER = "memory";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { migrate, openTestDatabase, queryOne, run } from "../db.js";
+import { migrate, openTestDatabase, queryOne, queryAll, run } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 import * as users from "../services/users.js";
@@ -275,5 +275,27 @@ describe("customer-defined change workflows", () => {
     const wf = await Process.publishedWorkflowAsync(db, tenant, "order");
     const queue = await Process.boardQueueStatusesAsync(db, tenant, "order");
     assert.deepEqual(queue, ["REVIEW"], `board steps start from REVIEW only (skips are not queue work), got ${queue} in ${wf.name}`);
+  });
+});
+
+describe("a customer's first workflow is created once, however many requests arrive together", () => {
+  test("concurrent first requests all get the same complete workflow", async () => {
+    const dbx = openTestDatabase();
+    migrate(dbx);
+    seedDatabase(dbx);
+    try {
+      const fresh = Number(run(dbx, "INSERT INTO organizations (code, name, kind, status) VALUES ('wf-race', 'Race customer', 'tenant', 'active')", []).lastInsertId);
+      run(dbx, "UPDATE organizations SET tenant_id = id WHERE id = ?", [fresh]);
+      const results = await Promise.all(Array.from({ length: 8 }, () => Process.publishedWorkflowAsync(dbx, fresh, "request")));
+      assert.equal(new Set(results.map((w) => w.id)).size, 1, "one workflow, not one per request");
+      for (const w of results) {
+        assert.ok(w.statuses.length === 7 && w.steps.length === 10, "complete: every request sees all its statuses and steps");
+        assert.equal(Process.startStatus(w), "DRAFT");
+      }
+      const rows = queryAll(dbx, "SELECT state FROM change_workflows WHERE tenant_id = ? AND record_kind = 'request'", [fresh]);
+      assert.deepEqual(rows.map((r) => r.state), ["published"], "no leftovers");
+    } finally {
+      dbx.close();
+    }
   });
 });

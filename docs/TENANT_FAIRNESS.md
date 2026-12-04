@@ -17,9 +17,11 @@ by the replicas. The figures are working defaults to be replaced by the load-tes
 | Background jobs | the next job comes from the tenant with the fewest jobs running in that queue, within the same priority (always on); an optional hard cap per tenant per queue | `HELIX_JOB_TENANT_MAX_RUNNING` | share only, no cap (`0`) |
 | Queue weights | per queue: priority, `max_concurrency`, `worker_allocation`, `rate_limit_per_minute`; a queue can belong to one tenant (`tenant_id`) | the existing job-queue administration | unchanged |
 | AI requests | per user, and per tenant for all its users together | `AI_RATE_LIMIT_PER_MINUTE` (60), `AI_TENANT_RATE_LIMIT_PER_MINUTE` (600; `0` off) | as shown |
+| AI tokens per day | the tokens one tenant may use per UTC day, all its users and replicas together (the usage records of today); a tenant's own figure overrides | `AI_TENANT_DAILY_TOKEN_QUOTA`, `AI_TENANT_TOKEN_QUOTAS='{"12":2000000,"13":0}'` | `0` = no quota |
+| One API module (a heavy area) | per tenant and module: a rate and a number running at once, in addition to the tenant limits; a refusal there takes nothing from the tenant's allowance for other modules | `HELIX_ROUTE_LIMITS='{"v1/standards-exchange":{"ratePerMinute":120,"maxInFlight":4}}'`, per tenant under `"routes"` in `HELIX_TENANT_LIMITS` | no module limits |
 
 A refused API request gets **429** with `code` `tenant_rate_limited` (over the rate) or `tenant_busy` (too many running at once)
-and a `Retry-After` header. A refused AI request gets 429 with `error.details.scope` `tenant`. Requests that are not a tenant's
+and a `Retry-After` header. A refused module request gets 429 with `code` `tenant_route_limited` or `tenant_route_busy`. A refused AI request gets 429 with `error.details.scope` `tenant` (rate) or `tenant_quota` (the day's tokens are used up; it resets at 00:00 UTC). The quota is checked on the routes that call a model (chat, the assistant, agent runs) and never on reads, so a tenant over its quota can still see its usage. Requests that are not a tenant's
 (platform administrators with no tenant selected, health checks, login) are not counted here; the per-address limiter in front of
 them stays.
 
@@ -40,6 +42,8 @@ helix_tenant_requests_throttled_rate_total{tenant_id="12"}
 helix_tenant_requests_throttled_busy_total{tenant_id="12"}
 helix_tenant_requests_in_flight{tenant_id="12"}
 helix_tenant_requests_in_flight_peak{tenant_id="12"}
+helix_tenant_route_requests_admitted_total{tenant_id="12",route="v1/standards-exchange"}
+helix_tenant_route_requests_throttled_total{tenant_id="12",route="v1/standards-exchange"}
 ```
 
 Labels carry the tenant id only, never a name. At most 5000 tenants are tracked per process; the longest idle one is dropped first.
@@ -47,7 +51,7 @@ The scrape job and the alert on a tenant that is refused for a long time belong 
 
 ## Not done yet
 
-- AI token or cost quotas per tenant (the request rate is limited, not the tokens): needs the usage records to be summed per tenant per day.
-- Counters are per process; a cell-wide figure needs the monitoring stack to add them up.
-- Limits per module or per route (a tenant's export cannot yet be limited separately from its reads).
+- A cost quota (tokens are limited, not money), and a warning to the customer before the quota is reached.
+- Counters are per process; a cell-wide figure is the sum in the monitoring stack (the `helix-tenants` dashboard does this).
 - Fairness for the event bus consumers and the AI platform's own background agents.
+- The module figures per tenant are working values until the load test.

@@ -122,3 +122,30 @@ groups:
         annotations:
           summary: "{{ $labels.pod }} restarted more than 3 times in 30 minutes"
           description: "Crash loop or out-of-memory kills; check the pod's previous logs and memory limit."
+
+  # Each worker process reports itself (needs the helix-worker scrape job and JOB_WORKER_METRICS_PORT on the worker pods).
+  - name: helix-workers
+    rules:
+      - alert: HelixWorkerDown
+        expr: up{job="helix-worker"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "A job worker's metrics cannot be scraped"
+          description: "{{ $labels.pod }} has not answered for 5 minutes: the pod is down, or the scrape token or network policy is wrong."
+      - alert: HelixWorkerSaturated
+        expr: max by (pod) (helix_worker_active_jobs / helix_worker_concurrency) >= 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "A job worker has had every slot busy for 30 minutes"
+          description: "{{ $labels.pod }} runs as many jobs as it may. Add workers (or raise JOB_WORKER_CONCURRENCY) if the queue is also growing."
+      - alert: HelixWorkerJobsFailing
+        expr: |
+          sum(rate(helix_worker_jobs_total{outcome="failed"}[15m])) / sum(rate(helix_worker_jobs_total{outcome="claimed"}[15m])) > 0.25
+          and sum(rate(helix_worker_jobs_total{outcome="claimed"}[15m])) > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than a quarter of the jobs workers take are failing"
+          description: "{{ $value | humanizePercentage }} of the jobs claimed over the last 15 minutes ended in failure. Look at the dead-letter queue and the worker logs."

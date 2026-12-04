@@ -8,6 +8,7 @@ export function readAiSyncConfig(env = process.env) {
     url: String(env.AI_SYNC_URL || "").trim(),
     secret: String(env.AI_SYNC_SECRET || ""),
     driftUrl: String(env.AI_SYNC_DRIFT_URL || "").trim(), // optional; defaults to the events URL with /sync/drift
+    usageUrl: String(env.AI_SYNC_USAGE_URL || "").trim(), // optional; defaults to the events URL with /sync/usage
     timeoutMs: Math.max(500, Number(env.AI_SYNC_TIMEOUT_MS) || 5000),
   };
 }

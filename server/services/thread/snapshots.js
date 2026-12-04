@@ -4,6 +4,7 @@
 // revision/effectivity/configuration context and edges. Once frozen it is
 // immutable and becomes the unit of comparison and baselining. Snapshots never
 // duplicate source business objects; they store the projection only.
+import { visibleGraphAsync } from "./visibility.js";
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { publicSnapshot, publicSnapshotNode, publicSnapshotEdge, parseJson } from "./repository.js";
@@ -65,11 +66,16 @@ export function getSnapshot(db, tenantId, ref, { includeNodes = false, includeEd
   return snapshot;
 }
 
-export async function getSnapshotAsync(db, tenantId, ref, { includeNodes = false, includeEdges = false } = {}) {
+export async function getSnapshotAsync(db, tenantId, ref, { includeNodes = false, includeEdges = false } = {}, actor = null) {
   const row = await requireSnapshotRowAsync(db, tenantId, ref);
   const snapshot = publicSnapshot(row);
-  if (includeNodes) snapshot.nodes = await snapshotNodesAsync(db, row.id);
-  if (includeEdges) snapshot.edges = await snapshotEdgesAsync(db, row.id);
+  if (includeNodes || includeEdges) {
+    // A saved snapshot is read back against the reader's current access, not the access of whoever saved it.
+    const graph = await visibleGraphAsync(db, tenantId, actor, { nodes: await snapshotNodesAsync(db, row.id), edges: await snapshotEdgesAsync(db, row.id) });
+    if (includeNodes) snapshot.nodes = graph.nodes;
+    if (includeEdges) snapshot.edges = graph.edges;
+    if (graph.hidden_nodes || graph.hidden_edges) Object.assign(snapshot, { partial: true, node_count: graph.nodes.length, edge_count: graph.edges.length });
+  }
   return snapshot;
 }
 
@@ -407,12 +413,14 @@ export function snapshotGraph(db, tenantId, ref) {
   };
 }
 
-export async function snapshotGraphAsync(db, tenantId, ref) {
+export async function snapshotGraphAsync(db, tenantId, ref, actor = null) {
   const row = await requireSnapshotRowAsync(db, tenantId, ref);
+  const graph = await visibleGraphAsync(db, tenantId, actor, { nodes: await snapshotNodesAsync(db, row.id), edges: await snapshotEdgesAsync(db, row.id) });
+  const partial = graph.hidden_nodes > 0 || graph.hidden_edges > 0;
   return {
-    snapshot: publicSnapshot(row),
-    nodes: await snapshotNodesAsync(db, row.id),
-    edges: await snapshotEdgesAsync(db, row.id),
+    snapshot: partial ? { ...publicSnapshot(row), partial: true, node_count: graph.nodes.length, edge_count: graph.edges.length } : publicSnapshot(row),
+    nodes: graph.nodes,
+    edges: graph.edges,
     source_module: "thread",
   };
 }

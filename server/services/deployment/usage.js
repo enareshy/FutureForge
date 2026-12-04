@@ -13,8 +13,11 @@ import { HttpError } from "../../validation.js";
 import { loadModules } from "../../modules/index.js";
 import { objectTypeInfo } from "../access-control/registry.js";
 import { getTenantAsync } from "../tenants.js";
+import { readAiSyncConfig } from "../ai-sync/config.js";
+import { fetchAiUsage } from "../ai-sync/usage.js";
 
-export const COUNTER_METRICS = Object.freeze(["requests_read", "requests_write"]);
+// ai_tokens / ai_cost_micros are daily totals written by the snapshot (one row per day), summed over a period like the request counters.
+export const COUNTER_METRICS = Object.freeze(["requests_read", "requests_write", "ai_tokens", "ai_cost_micros"]);
 export const GAUGE_METRICS = Object.freeze(["records", "storage_bytes"]);
 const FLUSH_AFTER_MS = 10_000;
 
@@ -96,8 +99,8 @@ async function setGauge(db, tenantId, moduleCode, metric, value, day) {
 
 const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
-/** Takes today's gauge snapshot for one customer: records per module and stored file bytes. */
-export async function snapshotUsageAsync(db, tenantId) {
+/** Takes today's gauge snapshot for one customer: records per module, stored file bytes and today's AI use. */
+export async function snapshotUsageAsync(db, tenantId, { fetchAi = fetchAiUsage, aiConfig = readAiSyncConfig() } = {}) {
   await getTenantAsync(db, Number(tenantId));
   const day = today();
   const out = [];
@@ -109,7 +112,11 @@ export async function snapshotUsageAsync(db, tenantId) {
       const row = await queryOneAsync(db, `SELECT COUNT(*) AS n FROM ${ident(info.table)} WHERE ${ident(info.tenantColumn)} = ?`, [Number(tenantId)]);
       records += Number(row?.n || 0);
     }
-    if (module.accessObjectTypes.length) {
+    for (const table of module.recordTables || []) {
+      const row = await queryOneAsync(db, `SELECT COUNT(*) AS n FROM ${ident(table)} WHERE tenant_id = ?`, [Number(tenantId)]);
+      records += Number(row?.n || 0);
+    }
+    if (module.accessObjectTypes.length || (module.recordTables || []).length) {
       await setGauge(db, tenantId, module.code, "records", records, day);
       out.push({ module_code: module.code, metric: "records", value: records });
     }
@@ -121,7 +128,38 @@ export async function snapshotUsageAsync(db, tenantId) {
   );
   await setGauge(db, tenantId, "files", "storage_bytes", Number(files?.bytes || 0), day);
   out.push({ module_code: "files", metric: "storage_bytes", value: Number(files?.bytes || 0) });
-  return { day, gauges: out };
+  // AI use today. Read from the AI platform; when sync is off or the AI platform cannot be reached the figure is left as it was
+  // (a missing reading is never stored as zero) and the snapshot says so.
+  let ai = { status: "not_configured" };
+  if (aiConfig?.enabled) {
+    try {
+      const startOfDay = `${day}T00:00:00Z`;
+      const used = await fetchAi(aiConfig, tenantId, startOfDay);
+      await setGauge(db, tenantId, "ai", "ai_tokens", used.tokens, day);
+      await setGauge(db, tenantId, "ai", "ai_cost_micros", used.cost_micros, day);
+      out.push({ module_code: "ai", metric: "ai_tokens", value: used.tokens }, { module_code: "ai", metric: "ai_cost_micros", value: used.cost_micros });
+      ai = { status: "read" };
+    } catch (err) {
+      ai = { status: "unavailable", reason: err.message };
+    }
+  }
+  return { day, gauges: out, ai };
+}
+
+/** One snapshot per customer (used by the worker's timer). A customer that fails never blocks the others. */
+export async function snapshotAllTenantsAsync(db, { tenants, log = () => {}, ...deps } = {}) {
+  const ids = tenants ?? (await queryAllAsync(db, "SELECT DISTINCT tenant_id FROM organizations WHERE tenant_id IS NOT NULL ORDER BY tenant_id")).map((r) => Number(r.tenant_id));
+  const result = { taken: [], failed: [] };
+  for (const id of ids) {
+    try {
+      await snapshotUsageAsync(db, id, deps);
+      result.taken.push(id);
+    } catch (err) {
+      result.failed.push({ tenant_id: id, error: err.message });
+      log("warn", "Usage snapshot failed", { tenant_id: id, error: err.message });
+    }
+  }
+  return result;
 }
 
 function checkDay(value, field, fallback) {

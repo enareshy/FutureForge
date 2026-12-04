@@ -39,6 +39,7 @@ class EnterpriseIdentity:
     roles: tuple[str, ...]
     permissions: tuple[str, ...]
     access_scope: str | None = None
+    modules: tuple[str, ...] | None = None
 
 
 class EnterpriseIdentityClient:
@@ -102,6 +103,7 @@ class EnterpriseIdentityClient:
             roles=roles,
             permissions=permissions,
             access_scope=access_scope,
+            modules=self._modules(me),
         )
 
     async def _get(
@@ -146,6 +148,15 @@ class EnterpriseIdentityClient:
         return tuple(sorted(set(codes)))
 
     @staticmethod
+    def _modules(payload: dict) -> tuple[str, ...] | None:
+        """Modules the customer may use (`deployment.features`); None when not stated."""
+
+        features = (payload.get("deployment") or {}).get("features")
+        if not isinstance(features, dict):
+            return None
+        return tuple(sorted(code for code, on in features.items() if on is True))
+
+    @staticmethod
     def _roles(payload: dict) -> tuple[str, ...]:
         access = payload.get("access") or {}
         raw = access.get("roles") or []
@@ -184,6 +195,7 @@ class EnterpriseIdentityProvider:
             roles=frozenset(identity.roles),
             auth_source="enterprise",
             access_scope=identity.access_scope,
+            modules=frozenset(identity.modules) if identity.modules is not None else None,
         )
         if self._ttl:
             self._cache[key] = (now + self._ttl, principal)

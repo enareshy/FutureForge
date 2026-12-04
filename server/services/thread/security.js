@@ -27,7 +27,7 @@ export const isProtectedRecordNode = (node) => Boolean(node && searchTypeInfo(se
 // The record rules read the acting user from the request context. A traversal may be run for a user that is not the
 // ambient one (a service called directly, a background job on someone's behalf), so run the check as the actor the
 // authorizer was built for. With no actor the check keeps its system-context behaviour (unfiltered).
-function asActor(actor, fn) {
+export function asActor(actor, fn) {
   if (!actor?.id) return fn();
   const ambient = getRequestValue("actor");
   if (ambient && Number(ambient.id) === Number(actor.id)) return fn();

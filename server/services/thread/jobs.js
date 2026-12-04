@@ -1,5 +1,9 @@
 // Background jobs for the Digital Thread domain.
 //
+// A job runs as the person who submitted it, and its handlers use the asynchronous traversal, which judges every node by the record
+// rules (department scope, grants, shares) for that person. A job therefore counts, snapshots and baselines only what its submitter
+// could open, and the figures in its result never include a record they cannot see.
+//
 // Traversal, impact, path, snapshot, baseline, completeness, projection rebuild,
 // reindex and maintenance all run on the shared Job Scheduling & Execution
 // Engine so they are durable, resumable, observable and retryable. Handlers only
@@ -11,12 +15,12 @@ import { submitJob, submitJobAsync } from "../jobs/jobs.js";
 import { getJobTypeRow, getJobTypeRowAsync, createJobType, createJobTypeAsync } from "../jobs/types.js";
 import { reindexType } from "../search/indexing.js";
 import { THREAD_HANDLER_CODES, THREAD_JOB_TYPES, SEARCH_OBJECT_TYPES } from "./constants.js";
-import { executeTraversal } from "./engine.js";
-import { impactAnalysis } from "./impact.js";
-import { findPaths } from "./paths.js";
-import { createSnapshot } from "./snapshots.js";
-import { createBaseline } from "./baselines.js";
-import { evaluateCompleteness } from "./completeness.js";
+import { executeTraversalAsync } from "./engine.js";
+import { impactAnalysisAsync } from "./impact.js";
+import { findPathsAsync } from "./paths.js";
+import { createSnapshotAsync } from "./snapshots.js";
+import { createBaselineAsync } from "./baselines.js";
+import { evaluateCompletenessAsync } from "./completeness.js";
 import { rebuildProjection, handleSourceEvent } from "./projection.js";
 import { invalidate, bumpEpoch, cacheStats } from "./cache.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
@@ -194,7 +198,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("traversing", { progress: 10 });
-      const { result } = executeTraversal(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
+      const { result } = await executeTraversalAsync(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
       context.reportProgress({ progress: 100, message: "Traversal complete" }, { force: true });
       return { message: "Digital thread traversal complete", result: { node_count: result.node_count, edge_count: result.edge_count, truncated: result.truncated } };
     },
@@ -206,7 +210,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("analysing impact", { progress: 10 });
-      const result = impactAnalysis(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
+      const result = await impactAnalysisAsync(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
       context.reportProgress({ progress: 100, message: "Impact analysis complete" }, { force: true });
       return { message: "Digital thread impact complete", result: { impacted_count: result.impact_summary.impacted_count } };
     },
@@ -218,7 +222,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("finding paths", { progress: 10 });
-      const result = findPaths(context.db, tenantId, { ...(context.input.options || {}), source: context.input.source, target: context.input.target }, context.actor);
+      const result = await findPathsAsync(context.db, tenantId, { ...(context.input.options || {}), source: context.input.source, target: context.input.target }, context.actor);
       context.reportProgress({ progress: 100, message: "Path analysis complete" }, { force: true });
       return { message: "Digital thread path complete", result: { found: result.found, path_count: result.path_count } };
     },
@@ -230,7 +234,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("creating snapshot", { progress: 10 });
-      const result = createSnapshot(context.db, tenantId, context.input.body || {}, context.actor, context.ip);
+      const result = await createSnapshotAsync(context.db, tenantId, context.input.body || {}, context.actor, context.ip);
       context.reportProgress({ progress: 100, message: "Snapshot frozen" }, { force: true });
       return { message: "Digital thread snapshot created", result: { snapshot_ref: result.snapshot_ref, node_count: result.node_count, edge_count: result.edge_count } };
     },
@@ -242,7 +246,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("creating baseline", { progress: 10 });
-      const result = createBaseline(context.db, tenantId, context.input.body || {}, context.actor, context.ip);
+      const result = await createBaselineAsync(context.db, tenantId, context.input.body || {}, context.actor, context.ip);
       context.reportProgress({ progress: 100, message: "Baseline created" }, { force: true });
       return { message: "Digital thread baseline created", result: { baseline_ref: result.baseline_ref, member_count: result.member_count } };
     },
@@ -254,7 +258,7 @@ export function registerThreadHandlers() {
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
       context.step("evaluating completeness", { progress: 10 });
-      const result = evaluateCompleteness(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
+      const result = await evaluateCompletenessAsync(context.db, tenantId, { ...(context.input.options || {}), root: context.input.root }, context.actor);
       context.reportProgress({ progress: 100, message: "Completeness evaluated" }, { force: true });
       return { message: "Digital thread completeness complete", result: { completeness_score: result.completeness_score, violated_rules: result.violated_rules } };
     },

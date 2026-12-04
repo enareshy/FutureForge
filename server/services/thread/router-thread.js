@@ -65,6 +65,11 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
   const canExplorerScoped = (a) => scoped(R.explorer, undefined, a);
   const canImpactScoped = (a) => scoped(R.impact, undefined, a);
   const canPathsScoped = (a) => scoped(R.paths, undefined, a);
+  // Saved snapshots, baselines and comparisons are read back against the reader's current access (visibility.js), so a department
+  // user holding the permission in their own department may save and read them and sees only what they could open.
+  const canSnapshotsScoped = (a) => scoped(R.snapshots, undefined, a);
+  const canBaselinesScoped = (a) => scoped(R.baselines, undefined, a);
+  const canCompareScoped = (a) => scoped(R.compare, undefined, a);
 
   // ── Meta, health, metrics ─────────────────────────────────────────────────
   router.get(
@@ -201,20 +206,20 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
   router.get("/completeness", authAsync, canCompleteness("read"), completeness);
 
   // ── Snapshots ─────────────────────────────────────────────────────────────
-  router.get("/snapshots", authAsync, canSnapshots("read"), wrap(async (req, res) => res.json(await Snapshots.listSnapshotsAsync(db, tenantOf(req), query(req)))));
-  router.post("/snapshots", authAsync, canSnapshots("create"), wrap(async (req, res) => res.status(201).json(await Snapshots.createSnapshotAsync(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
-  router.get("/snapshots/summary", authAsync, canSnapshots("read"), wrap(async (req, res) => res.json(await Snapshots.snapshotSummaryAsync(db, tenantOf(req)))));
-  router.get("/snapshots/:ref", authAsync, canSnapshots("read"), wrap(async (req, res) => res.json(await Snapshots.getSnapshotAsync(db, tenantOf(req), req.params.ref, { includeNodes: req.query.include_nodes !== "false", includeEdges: req.query.include_edges !== "false" }))));
-  router.get("/snapshots/:ref/graph", authAsync, canSnapshots("read"), wrap(async (req, res) => res.json(await Snapshots.snapshotGraphAsync(db, tenantOf(req), req.params.ref))));
+  router.get("/snapshots", authAsync, canSnapshotsScoped("read"), wrap(async (req, res) => res.json(await Snapshots.listSnapshotsAsync(db, tenantOf(req), query(req)))));
+  router.post("/snapshots", authAsync, canSnapshotsScoped("create"), wrap(async (req, res) => res.status(201).json(await Snapshots.createSnapshotAsync(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
+  router.get("/snapshots/summary", authAsync, canSnapshotsScoped("read"), wrap(async (req, res) => res.json(await Snapshots.snapshotSummaryAsync(db, tenantOf(req)))));
+  router.get("/snapshots/:ref", authAsync, canSnapshotsScoped("read"), wrap(async (req, res) => res.json(await Snapshots.getSnapshotAsync(db, tenantOf(req), req.params.ref, { includeNodes: req.query.include_nodes !== "false", includeEdges: req.query.include_edges !== "false" }, req.actor))));
+  router.get("/snapshots/:ref/graph", authAsync, canSnapshotsScoped("read"), wrap(async (req, res) => res.json(await Snapshots.snapshotGraphAsync(db, tenantOf(req), req.params.ref, req.actor))));
   router.post("/snapshots/:ref/status", authAsync, canSnapshots("update"), wrap(async (req, res) => res.json(await Snapshots.setSnapshotStatusAsync(db, tenantOf(req), req.params.ref, req.body?.status, req.actor, req.ip))));
   router.delete("/snapshots/:ref", authAsync, canSnapshots("delete"), wrap(async (req, res) => res.json(await Snapshots.deleteSnapshotAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
 
   // ── Baselines ─────────────────────────────────────────────────────────────
-  router.get("/baselines", authAsync, canBaselines("read"), wrap(async (req, res) => res.json(await Baselines.listBaselinesAsync(db, tenantOf(req), query(req)))));
-  router.post("/baselines", authAsync, canBaselines("create"), wrap(async (req, res) => res.status(201).json(await Baselines.createBaselineAsync(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
-  router.get("/baselines/summary", authAsync, canBaselines("read"), wrap(async (req, res) => res.json(await Baselines.baselineSummaryAsync(db, tenantOf(req)))));
-  router.get("/baselines/:ref", authAsync, canBaselines("read"), wrap(async (req, res) => res.json(await Baselines.getBaselineAsync(db, tenantOf(req), req.params.ref, { includeMembers: req.query.include_members !== "false" }))));
-  router.get("/baselines/:ref/members", authAsync, canBaselines("read"), wrap(async (req, res) => res.json({ items: await Baselines.baselineMembersAsync(db, (await Baselines.requireBaselineRowAsync(db, tenantOf(req), req.params.ref)).id) })));
+  router.get("/baselines", authAsync, canBaselinesScoped("read"), wrap(async (req, res) => res.json(await Baselines.listBaselinesAsync(db, tenantOf(req), query(req)))));
+  router.post("/baselines", authAsync, canBaselinesScoped("create"), wrap(async (req, res) => res.status(201).json(await Baselines.createBaselineAsync(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
+  router.get("/baselines/summary", authAsync, canBaselinesScoped("read"), wrap(async (req, res) => res.json(await Baselines.baselineSummaryAsync(db, tenantOf(req)))));
+  router.get("/baselines/:ref", authAsync, canBaselinesScoped("read"), wrap(async (req, res) => res.json(await Baselines.getBaselineAsync(db, tenantOf(req), req.params.ref, { includeMembers: req.query.include_members !== "false" }, req.actor))));
+  router.get("/baselines/:ref/members", authAsync, canBaselinesScoped("read"), wrap(async (req, res) => res.json({ items: await Baselines.visibleBaselineMembersAsync(db, tenantOf(req), (await Baselines.requireBaselineRowAsync(db, tenantOf(req), req.params.ref)).id, req.actor) })));
   router.post("/baselines/:ref/release", authAsync, canBaselines("update"), wrap(async (req, res) => res.json(await Baselines.releaseBaselineAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
   router.post("/baselines/:ref/freeze", authAsync, canBaselines("update"), wrap(async (req, res) => res.json(await Baselines.freezeBaselineAsync(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
   const updateBaseline = wrap(async (req, res) => res.json(await Baselines.updateBaselineAsync(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip)));
@@ -226,7 +231,7 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
   router.post(
     "/compare",
     authAsync,
-    canCompare("read"),
+    canCompareScoped("read"),
     wrap(async (req, res) => {
       const body = req.body || {};
       res.json(
@@ -244,8 +249,8 @@ export function createThreadRouter({ express, db, auth, authAsync, can, canAsync
       );
     })
   );
-  router.post("/compare/snapshots", authAsync, canCompare("read"), wrap(async (req, res) => res.json(await Compare.compareSnapshotsAsync(db, tenantOf(req), req.body || {}, req.actor))));
-  router.post("/compare/baselines", authAsync, canCompare("read"), wrap(async (req, res) => res.json(await Compare.compareBaselinesAsync(db, tenantOf(req), req.body || {}, req.actor))));
+  router.post("/compare/snapshots", authAsync, canCompareScoped("read"), wrap(async (req, res) => res.json(await Compare.compareSnapshotsAsync(db, tenantOf(req), req.body || {}, req.actor))));
+  router.post("/compare/baselines", authAsync, canCompareScoped("read"), wrap(async (req, res) => res.json(await Compare.compareBaselinesAsync(db, tenantOf(req), req.body || {}, req.actor))));
 
   // ── Projection ────────────────────────────────────────────────────────────
   router.get("/projections", authAsync, canOverview("read"), wrap(async (req, res) => res.json(await Projection.listProjectionsAsync(db, tenantOf(req), query(req)))));
