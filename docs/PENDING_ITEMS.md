@@ -19,7 +19,7 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - **Change request list** has no requester, created date or reason column; the notice list shows no distribution list or issue/acknowledge dates.
 
 ## Verification gaps
-- **Real browser check: done 2026-12-04** on the compose stack (Fast Track: own request refused with the dialog kept open, another person's request approved with history; BOM import: preview, run, structure view). It found one defect, fixed: imported BOM lines pointed at the internal part id instead of the part code. Test records from the checks (two `FTCHECK` change requests, `ECO-000001` released and `ECN-000001` acknowledged from one of them, `BRCHK-EBOM` and `BRCHK2-EBOM` with their parts, and the deactivated users `ft.requester` and `ft.board`) are still in this machine's install.
+- **Real browser check: done 2026-12-04** on the compose stack (Fast Track: own request refused with the dialog kept open, another person's request approved with history; BOM import: preview, run, structure view). It found one defect, fixed: imported BOM lines pointed at the internal part id instead of the part code. The test records from those checks were cleared on 2026-12-04.
 - **PR #107, #108 and #111** had no CI checks (scripts or docs only); they were verified locally.
 
 ## Deferred by the owner
@@ -44,3 +44,7 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 - Preview of a workflow's paths before publishing; a diagram view.
 - The synchronous change service twins still follow the shipped template only.
 - Other modules that read change statuses (requirement-PLM, predictive, AI sync) still see the status names; they work for the shipped template and need the kind for a customer's own names.
+
+## Cleared 2026-12-04
+
+All change requests, orders, notices, their release baselines and effectivity, the customer workflows and review workflow instances they created, the three test properties and their values, and the BRCHK BOMs and parts were removed from this install (the demo data stays). The test users ft.requester, ft.board, wf.approver and wf.approver2 are deactivated, not deleted: the platform only deactivates users.
