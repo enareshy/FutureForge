@@ -9,7 +9,7 @@ import { updateRow, updateRowAsync, assertVersion, bumpVersion } from "./sql.js"
 import { publicRequest } from "./repository.js";
 import { requestRef } from "./refs.js";
 import { recordChange, recordChangeAsync, listHistory, listHistoryAsync, recordDecisionDenied, recordDecisionDeniedAsync } from "./history.js";
-import { planRequestDecision, isBarredRequester } from "./decisions.js";
+import { planRequestDecision, isBarredRequester, isMeaningfulReason } from "./decisions.js";
 import { selfDecision } from "./errors.js";
 import { publishChangeEvent, publishChangeEventAsync } from "./events.js";
 import { normalizeRequestInput, normalizeText, assertRequestTransition, paginate } from "./validation.js";
@@ -331,6 +331,39 @@ export async function screenRequestAsync(db, tenantId, ref, decision, notes, act
   const updated = await transitionRequestAsync(db, tenant, inScreening, plan.target, actor, ip, "ChangeRequestScreened", { decision: plan.decision, reason: plan.reason || null });
   if (plan.reason) await updateRowAsync(db, "change_requests", row.id, { reason: `${updated.reason ? `${updated.reason}\n` : ""}CCB: ${plan.reason}` }, { columns: ["reason"] });
   return publicRequest(await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
+}
+
+// Fast Track (FR-004): a board member approves a DRAFT or SUBMITTED request in one step, without the separate
+// submit-and-screen review. The ECR still passes through every lifecycle state (each is recorded), the board's
+// separation of duties still applies, and a written justification is mandatory and kept on the request. The
+// change order raised from it is NOT fast-tracked: it still needs its own board decision before release.
+export async function fastTrackRequestAsync(db, tenantId, ref, reason, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireRequestRowAsync(db, tenant, ref, { action: "execute", resource: CCB_RESOURCE });
+  const why = typeof reason === "string" ? reason.trim() : "";
+  if (!isMeaningfulReason(why)) throw invalidRequest("A fast track needs a written justification", { field: "reason" });
+  if (!["DRAFT", "SUBMITTED"].includes(row.status)) throw invalidRequest(`Change request ${row.request_number} is ${row.status}; only a DRAFT or SUBMITTED request can be fast tracked`, { status: row.status });
+  if (isBarredRequester(actor, [row.requested_by, row.created_by])) {
+    await recordDecisionDeniedAsync(db, { entityType: "REQUEST", entityId: row.id, entityRef: row.request_ref, decision: "FAST_TRACK", reason: "self_decision", actor, ip });
+    throw selfDecision();
+  }
+  const detail = { decision: "APPROVED", fast_track: true, reason: why };
+  let current = row;
+  if (current.status === "DRAFT") current = await transitionRequestAsync(db, tenant, current, "SUBMITTED", actor, ip, "ChangeRequestSubmitted", { fast_track: true });
+  current = await transitionRequestAsync(db, tenant, current, "SCREENING", actor, ip, "ChangeRequestScreened", { fast_track: true });
+  const approved = await transitionRequestAsync(db, tenant, current, "APPROVED", actor, ip, "ChangeRequestScreened", detail);
+  const metadata = { ...(safeJson(approved.metadata_json)), fast_track: { reason: why, by: actor?.id ?? null, at: nowIso() } };
+  await updateRowAsync(db, "change_requests", row.id, { metadata_json: JSON.stringify(metadata), reason: `${approved.reason ? `${approved.reason}\n` : ""}FAST TRACK: ${why}` }, { columns: ["metadata_json", "reason"] });
+  return publicRequest(await queryOneAsync(db, "SELECT * FROM change_requests WHERE id = ?", [row.id]));
+}
+
+function safeJson(text) {
+  try {
+    const v = typeof text === "string" ? JSON.parse(text) : text;
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
 }
 
 // Promotes an approved ECR into a new ECO, linking the two via a

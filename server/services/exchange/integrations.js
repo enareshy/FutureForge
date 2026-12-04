@@ -236,6 +236,7 @@ const bomIntegration = {
   name: "BOM engine",
   description: "Create BOM headers, revisions and lines through the BOM Engine; child parts resolve to enterprise objects.",
   preview(record, ctx) {
+    if (!record.bom) return objectIntegration.preview(record, ctx); // a child part of the structure
     const bom = record.bom || {};
     const lines = Array.isArray(bom.lines) ? bom.lines : [];
     return {
@@ -246,7 +247,8 @@ const bomIntegration = {
       lines: lines.length,
     };
   },
-  async previewAsync(record) {
+  async previewAsync(record, ctx) {
+    if (!record.bom) return objectIntegration.previewAsync(record, ctx);
     const bom = record.bom || {};
     const lines = Array.isArray(bom.lines) ? bom.lines : [];
     return {
@@ -258,6 +260,7 @@ const bomIntegration = {
     };
   },
   apply(record, ctx) {
+    if (!record.bom) return objectIntegration.apply(record, ctx);
     const bom = record.bom || {};
     const bomNumber = bom.bom_number || recordCode(record) || record.external_id;
     const lines = Array.isArray(bom.lines) ? bom.lines : [];
@@ -267,7 +270,7 @@ const bomIntegration = {
     } catch {
       header = Bom.createBom(ctx.db, ctx.tenantId, { bom_number: bomNumber, name: bom.name || record.name || bomNumber, bom_type: bom.bom_type || "EBOM" }, ctx.actor, ctx.ip);
     }
-    const revisionNumber = bom.revision_number || "A";
+    const revisionNumber = bom.revision_number || "A1";
     let revision;
     try {
       revision = Bom.getRevision(ctx.db, ctx.tenantId, `${bomNumber}:${revisionNumber}`);
@@ -320,6 +323,7 @@ const bomIntegration = {
     };
   },
   async applyAsync(record, ctx) {
+    if (!record.bom) return objectIntegration.applyAsync(record, ctx);
     const bom = record.bom || {};
     const bomNumber = bom.bom_number || recordCode(record) || record.external_id;
     const lines = Array.isArray(bom.lines) ? bom.lines : [];
@@ -329,7 +333,7 @@ const bomIntegration = {
     } catch {
       header = await BomDefinitions.createBomAsync(ctx.db, ctx.tenantId, { bom_number: bomNumber, name: bom.name || record.name || bomNumber, bom_type: bom.bom_type || "EBOM" }, ctx.actor, ctx.ip);
     }
-    const revisionNumber = bom.revision_number || "A";
+    const revisionNumber = bom.revision_number || "A1";
     let revision;
     try {
       revision = await BomRevisions.getRevisionAsync(ctx.db, ctx.tenantId, `${bomNumber}:${revisionNumber}`);
@@ -399,7 +403,7 @@ const bomIntegration = {
         bom_number: bomNumber,
         name: header.name,
         bom_type: header.bom_type,
-        revision_number: revision?.revision_number || "A",
+        revision_number: revision?.revision_number || "A1",
         lines: lines.map((line) => ({
           child_ref: line.child_object_id,
           child_object_id: line.child_object_id,
@@ -436,7 +440,7 @@ const bomIntegration = {
         bom_number: bomNumber,
         name: header.name,
         bom_type: header.bom_type,
-        revision_number: revision?.revision_number || "A",
+        revision_number: revision?.revision_number || "A1",
         lines: lines.map((line) => ({
           child_ref: line.child_object_id,
           child_object_id: line.child_object_id,

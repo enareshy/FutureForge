@@ -22,7 +22,9 @@ async function order(db, tenantId, ref, action) {
   return wo;
 }
 
-const SELECT = `SELECT d.id, d.kind, d.note, d.linked_at, i.id AS item_id, i.item_number, i.name, i.status, i.item_type, u.display_name AS linked_by_name
+const SELECT = `SELECT d.id, d.kind, d.note, d.linked_at, i.id AS item_id, i.item_number, i.name, i.status, i.item_type, u.display_name AS linked_by_name,
+    (SELECT r.revision_number FROM pdm_item_revisions r WHERE r.item_id = i.id AND r.status = 'RELEASED' ORDER BY r.revision_sequence DESC LIMIT 1) AS released_revision,
+    (SELECT r.revision_number FROM pdm_item_revisions r WHERE r.item_id = i.id AND r.status <> 'OBSOLETE' ORDER BY r.revision_sequence DESC LIMIT 1) AS latest_revision
   FROM mes_work_order_documents d JOIN pdm_items i ON i.id = d.document_item_id LEFT JOIN users u ON u.id = d.linked_by`;
 
 const publicDocument = (r) => ({
@@ -34,6 +36,9 @@ const publicDocument = (r) => ({
   note: r.note || null,
   linked_by: r.linked_by_name ?? null,
   linked_at: r.linked_at,
+  // The document is linked, never copied: these follow the PDM item as it is revised (the released revision is what the floor should use).
+  released_revision: r.released_revision ?? null,
+  latest_revision: r.latest_revision ?? null,
   missing: String(r.item_type).toUpperCase() !== "DOCUMENT",
 });
 

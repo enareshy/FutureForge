@@ -134,6 +134,12 @@ function resolveFormatAdapter(db, tenantId, opts, definition, payload) {
   return { format, formatRow, adapter };
 }
 
+// A structure (a BOM record) refers to its child parts, so the parts are written first. The order of everything else is kept.
+function partsBeforeStructures(records) {
+  if (!Array.isArray(records)) return records;
+  return [...records.filter((r) => !r?.bom), ...records.filter((r) => r?.bom)];
+}
+
 function selectIntegration(definition, opts) {
   const code = opts.integration || definition?.metadata?.integration || (definition?.format_code === "BOM_EXCHANGE" ? "bom" : "object");
   return getIntegration(code);
@@ -397,6 +403,7 @@ function runImport(db, tenant, txn, opts, actor, ip) {
   }
 
   const mappingResult = applyMappingToDocument(db, tenant, definition?.mapping_code || null, document, { options: { ...config, ...opts.options }, definition });
+  mappingResult.records = partsBeforeStructures(mappingResult.records);
   const previewRecords = [];
   const integration = selectIntegration(definition, opts);
   const ctx = {
@@ -1083,6 +1090,7 @@ async function runImportAsync(db, tenant, txn, opts, actor, ip) {
   }
 
   const mappingResult = await applyMappingToDocumentAsync(db, tenant, definition?.mapping_code || null, document, { options: { ...config, ...opts.options }, definition });
+  mappingResult.records = partsBeforeStructures(mappingResult.records);
   const previewRecords = [];
   const integration = selectIntegration(definition, opts);
   const ctx = {

@@ -56,7 +56,7 @@ export function bomToCanonical(input, { objectType = "bom", meta = {} } = {}) {
       bom_number: bomNumber,
       name: source.name || bomNumber,
       bom_type: source.bom_type || source.bomType || "EBOM",
-      revision_number: source.revision_number || source.revisionNumber || source.revision || "A",
+      revision_number: source.revision_number || source.revisionNumber || source.revision || "A1",
       valid_from: source.valid_from || null,
       valid_to: source.valid_to || null,
       effectivity: source.effectivity || {},
@@ -68,7 +68,7 @@ export function bomToCanonical(input, { objectType = "bom", meta = {} } = {}) {
   for (const raw of Array.isArray(source.lines) ? source.lines : []) {
     const line = normalizeLine(raw);
     if (line.child_ref && !document.objects.some((entry) => entry.external_id === line.child_ref)) {
-      addObject(document, { external_id: line.child_ref, object_type: raw.child_object_type || "part", name: raw.child_name || line.child_ref });
+      addObject(document, { external_id: line.child_ref, object_type: raw.child_object_type || "part", name: raw.child_name || line.child_ref, attributes: raw.child_attributes && typeof raw.child_attributes === "object" ? raw.child_attributes : {} });
     }
     parent.bom.lines.push(line);
     for (const substitute of line.substitutes) {
@@ -99,7 +99,7 @@ export function canonicalToBom(document) {
     bom_number: bom.bom_number || parent.external_id,
     name: bom.name || parent.name,
     bom_type: bom.bom_type || "EBOM",
-    revision_number: bom.revision_number || parent.revision || "A",
+    revision_number: bom.revision_number || parent.revision || "A1",
     valid_from: bom.valid_from || undefined,
     valid_to: bom.valid_to || undefined,
     effectivity: bom.effectivity || undefined,

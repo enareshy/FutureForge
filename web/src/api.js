@@ -2568,6 +2568,8 @@ export const change = {
   withdrawRequest: (ref) => api(`/api/v1/change/requests/${encodeURIComponent(ref)}/withdraw`, { method: "POST" }),
   screenRequest: (ref, decision, notes) =>
     api(`/api/v1/change/requests/${encodeURIComponent(ref)}/screen`, { method: "POST", body: { decision, notes } }),
+  fastTrackRequest: (ref, reason) =>
+    api(`/api/v1/change/requests/${encodeURIComponent(ref)}/fast-track`, { method: "POST", body: { reason } }),
   promoteRequest: (ref, body) =>
     api(`/api/v1/change/requests/${encodeURIComponent(ref)}/promote`, { method: "POST", body: body || {} }),
   requestHistory: (ref) => api(`/api/v1/change/requests/${encodeURIComponent(ref)}/history`),
