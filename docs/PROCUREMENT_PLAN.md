@@ -1,7 +1,7 @@
 # Procurement: requirements and implementation plan
 
-Proposal of 2026-12-04, for the owner to review. Nothing here is built except what is marked **Exists**. Decisions the plan depends on are in section 5;
-the plan assumes the recommended answers and says what changes if they are different.
+Proposal of 2026-12-04. **The owner answered the open questions the same day (section 5): all recommendations accepted, with the invoice also going to the manufacturing site.**
+Nothing here is built except what is marked **Exists**. The data model, state machines and migration of the existing records are in `docs/PROCUREMENT_DESIGN.md`.
 
 ## 1. What exists today
 
@@ -83,11 +83,12 @@ Priority: **M** must (first release), **S** should (second release), **C** could
 ### F. Invoice and payment
 | ID | Requirement | Pri | Status |
 |---|---|---|---|
-| PR-050 | **Vendor invoice capture** (entered or uploaded) with tax lines | S | New |
+| PR-050 | **Vendor invoice capture** (entered or uploaded) with tax lines | M | New |
 | PR-051 | **Three-way match** of PO, receipt and invoice with price and quantity tolerances; mismatches go to a queue with a reason | S | New |
-| PR-052 | **Payment hold** and release; payment proposal exported to finance (the platform does not pay) | S | New |
+| PR-052 | **Hand-off to finance**: the invoice and its PO and receipts sent to the finance system; **payment hold** and release; payment proposal exported (the platform does not pay) | M | New |
 | PR-053 | **Accrual of goods received not invoiced** at period end | C | New |
 | PR-054 | Statutory handling for India: GST breakdown, TDS flag, e-invoice reference captured | S | New |
+| PR-055 | **The invoice goes to the manufacturing site too** (owner, 2026-12-04): each invoice is routed to finance **and** to the plant that received the goods; the plant sees the invoices of its own receipts (department rules), is notified, and can record a site comment or dispute against the invoice | M | New |
 
 ### G. Governance and audit
 | ID | Requirement | Pri | Status |
@@ -95,7 +96,7 @@ Priority: **M** must (first release), **S** should (second release), **C** could
 | PR-060 | Every record follows the platform's **department rules**, shares and the customer's custom properties; the module is **licensed per customer** and metered | M | Platform |
 | PR-061 | **Separation of duties** enforced by the product: nobody approves their own requisition or order, qualifies and then orders from their own recommendation, or receives and approves the invoice for the same order | M | Partial |
 | PR-062 | **Audit trail** of every step with who, when and why; reasons mandatory for exceptions (off-list vendor, split, override, amendment, tolerance) | M | Platform |
-| PR-063 | **Customer-defined approval steps**: a customer can change the approval path and who may skip a step, as the change workflow allows | S | Partial (engine exists for change) |
+| PR-063 | **Customer-defined approval steps**: a customer can change the approval path and who may skip a step, as the change workflow allows | M | Partial (engine exists for change) |
 | PR-064 | Retention of procurement records for the customer's required period, and legal hold | S | Platform |
 
 ### H. Analytics and assistance
@@ -137,14 +138,16 @@ the supplier-side system.
   invoice; the India rules (GST, TDS) are the first tax profile, others are added as profiles.
 - **D7. Supplier portal** is a separate, later release: it needs an external identity type (a vendor user who sees only their own records), which the platform does not have yet.
 
-## 5. Decisions needed from the owner
+## 5. Decisions (owner, 2026-12-04)
 
-1. **Mode (D2).** Should the platform be able to issue purchase orders itself (recommended, with the ERP mode as the alternative), or only ever follow the customer's ERP?
-2. **Scope (section 2).** Direct materials and outside processing first (recommended), or indirect spend and services from the start?
-3. **Invoices.** Do you want the three-way match inside the platform in the first year, or only the receipt and the hand-off to finance (recommended: hand-off first, match as the second release)?
-4. **Supplier portal.** Wanted in this plan (it needs the external identity work first) or later?
-5. **Tax and country.** India (GST) first as assumed, or another country in the first customer?
-6. **Real process.** The generic flow follows the six steps of the FR-036 diagram. Is there a real customer process document (requisition forms, approval limits, inspection rules) to build the first template from?
+1. **Who issues orders: both.** A setting per customer: the platform issues the PO (and tells the ERP), or the ERP issues it and the platform follows it.
+2. **Scope: direct materials and outside processing first.** Indirect spend and services later.
+3. **Invoices: hand off to finance first, three-way match as the second release. The invoice must also go to the manufacturing site** (PR-055). The first release therefore includes
+   invoice capture and the hand-off to finance and to the receiving plant; the match, tolerances and mismatch queue come after.
+4. **Supplier portal: later** (needs the external identity type first).
+5. **Tax and country: India (GST) first.**
+6. **Real process: build generic.** The process differs from customer to customer, so every approval path, approval limit, inspection rule and tolerance is configuration, not code, and the
+   first template is generic. This makes PR-063 (customer-defined approval steps) a **must**, not a should.
 
 ## 6. Implementation plan
 
@@ -160,13 +163,14 @@ Each phase is one branch and one pull request (or two when large), is tested, en
 | **4. Purchase orders** | PO and schedule lines, creation from every source, lifecycle and history, dispatch (PDF, e-mail, bus event), acknowledgement, amendments as revisions, late and open orders, ERP mode setting and adapter | PR-030 to PR-035, PR-037, PR-038, PR-080, PR-082 | L |
 | **5. Outside processing** | PO linked to a work-order operation, material sent out and processed parts back, operation status follows the receipt | PR-036 | M |
 | **6. Receiving and inspection** | Receipt against PO lines with tolerances, ASN, quarantine and incoming inspection through the quality module, non-conformance on rejection, return to vendor, lot trace to PO and vendor | PR-040 to PR-045 | L |
-| **7. Invoice and finance hand-off** | Invoice capture, three-way match with tolerances and a mismatch queue, payment hold and proposal export, GST/TDS fields, accrual report | PR-050 to PR-054 | L |
+| **7a. Invoice capture and hand-off** (first release) | Invoice capture with tax lines, routing to finance **and to the receiving plant** with notification and site comment, payment hold and proposal export, GST/TDS fields | PR-050, PR-052, PR-054, PR-055 | M |
+| **7b. Three-way match** (second release) | Match of PO, receipt and invoice with price and quantity tolerances, mismatch queue, accrual report | PR-051, PR-053 | M |
 | **8. Analytics, thread and AI** | Spend, cycle-time and supplier-performance dashboards, scorecards, thread links and AI sync for every new record, Copilot tools | PR-013, PR-070 to PR-074 | M |
 | **9. Supplier portal** | External vendor identity, portal for RFQ answers, order acknowledgement, ASN, documents, invoice view | PR-015 | L |
 | **10. Hardening** | Load test with realistic volumes, security review of the portal and the banking fields, runbooks, the customer's real-process template (question 6) | all | M |
 
-**First useful release = phases 1 to 4 and 6** (a requisition becomes an approved order, is received and inspected, and the ERP is told): roughly the first five of the L/M slices above.
-Phases 7 to 9 follow the answers to questions 3 and 4.
+**First useful release = phases 1 to 4, 6 and 7a** (a requisition becomes an approved order, is received and inspected, the invoice reaches finance and the plant, and the ERP is told).
+Second release: 5, 7b and 8. Then 9 (portal) and 10.
 
 ### What each phase includes (so none is "done" without it)
 Schema and migration (with the schema version bump), API with department rules and licence gate, the screen, search and thread and AI-sync registration, usage figures, custom properties
