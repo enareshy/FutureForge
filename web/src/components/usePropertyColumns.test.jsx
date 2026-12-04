@@ -53,3 +53,17 @@ describe("property columns in a list", () => {
     expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
   });
 });
+
+describe("property columns refresh", () => {
+  it("fetches again when told to, so a value saved elsewhere shows without a reload", async () => {
+    function Probe() {
+      const cols = usePropertyColumns("pdm_item", ROWS);
+      return <button onClick={cols.reload}>again</button>;
+    }
+    const user = userEvent.setup();
+    render(<Probe />);
+    await waitFor(() => expect(properties.columns).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "again" }));
+    await waitFor(() => expect(properties.columns).toHaveBeenCalledTimes(2));
+  });
+});

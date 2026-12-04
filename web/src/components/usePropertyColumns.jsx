@@ -23,6 +23,7 @@ export default function usePropertyColumns(kind, rows) {
   const [choice, setChoice] = useState(() => savedChoice(kind));
   const [result, setResult] = useState({ definitions: [], defaults: [], values: {} });
   const [open, setOpen] = useState(false);
+  const [tick, setTick] = useState(0);
   const ids = useMemo(() => (rows || []).map((r) => r.id).join(","), [rows]);
   const wanted = choice ? choice.join(",") : null;
 
@@ -35,7 +36,7 @@ export default function usePropertyColumns(kind, rows) {
     return () => {
       live = false;
     };
-  }, [kind, ids, wanted]);
+  }, [kind, ids, wanted, tick]);
 
   const shown = choice ?? result.defaults;
   const columns = result.definitions.filter((d) => shown.includes(d.code));
@@ -53,6 +54,7 @@ export default function usePropertyColumns(kind, rows) {
   const show = (v) => (v === null || v === undefined ? "" : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v));
 
   return {
+    reload: () => setTick((t) => t + 1),
     headers: columns.map((d) => <th key={d.code}>{d.label}</th>),
     cells: (row) => columns.map((d) => <td key={d.code}>{show(result.values[row.id]?.[d.code])}</td>),
     chooser: result.definitions.length ? (

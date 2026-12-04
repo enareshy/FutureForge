@@ -30,7 +30,10 @@ Status at 2026-12-04. Nothing here is started. Each item says what is missing an
 ## Custom properties (built 2026-12-04, docs/CUSTOM_PROPERTIES.md)
 
 - Done in the same PR: list columns with a per-user chooser, the item picker, change notices panel.
-- Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server; a browser check against the running stack.
+- Still open: properties on other modules; search and filter by property; import and export of values; the column choice saved on the server.
+
+- Browser check done 2026-12-04 on the rebuilt stack: the Custom properties admin page added a customer property and a global one (the platform admin is offered "Applies to"); the part's panel saved values; the parts list showed the default column and the Columns chooser added the global one (choice kept in the browser); on change requests a required property refused an empty save with the server's message and then saved. Found and fixed: a saved value did not appear in the list column until the page was reloaded.
+- Test records left: properties cost_centre, hazard_class (parts) and customer_ref (change requests); DEMO-PUMP-ASSY and ECR-000002 carry values.
 
 ## Configurable change workflow (built 2026-12-04, docs/CHANGE_WORKFLOW_DESIGN.md)
 
