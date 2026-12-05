@@ -305,11 +305,11 @@ export function taxOf(amountMinor, code) {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
-const publicSettings = (r) => ({ order_mode: r.order_mode, site_sees_amounts: r.site_sees_amounts === true, default_currency: r.default_currency, approval_rule_match: r.approval_rule_match || "PRIORITY", order_revision_threshold_percent: r.order_revision_threshold_percent == null ? 10 : Number(r.order_revision_threshold_percent), default_over_percent: r.default_over_percent == null ? 10 : Number(r.default_over_percent), default_under_percent: r.default_under_percent == null ? 0 : Number(r.default_under_percent), default_tax_profile_id: r.default_tax_profile_id == null ? null : Number(r.default_tax_profile_id), updated_at: r.updated_at });
+const publicSettings = (r) => ({ order_mode: r.order_mode, site_sees_amounts: r.site_sees_amounts === true, default_currency: r.default_currency, approval_rule_match: r.approval_rule_match || "PRIORITY", order_revision_threshold_percent: r.order_revision_threshold_percent == null ? 10 : Number(r.order_revision_threshold_percent), default_over_percent: r.default_over_percent == null ? 10 : Number(r.default_over_percent), default_under_percent: r.default_under_percent == null ? 0 : Number(r.default_under_percent), match_price_percent: r.match_price_percent == null ? 2 : Number(r.match_price_percent), match_quantity_percent: r.match_quantity_percent == null ? 0 : Number(r.match_quantity_percent), default_tax_profile_id: r.default_tax_profile_id == null ? null : Number(r.default_tax_profile_id), updated_at: r.updated_at });
 
 export async function getSettings(db, tenantId) {
   const row = await queryOneAsync(db, "SELECT * FROM proc_settings WHERE tenant_id = ?", [Number(tenantId)]);
-  return publicSettings(row || { order_mode: "PLATFORM", site_sees_amounts: true, default_currency: "INR", approval_rule_match: "PRIORITY", order_revision_threshold_percent: 10, default_over_percent: 10, default_under_percent: 0, default_tax_profile_id: null, updated_at: null });
+  return publicSettings(row || { order_mode: "PLATFORM", site_sees_amounts: true, default_currency: "INR", approval_rule_match: "PRIORITY", order_revision_threshold_percent: 10, default_over_percent: 10, default_under_percent: 0, match_price_percent: 2, match_quantity_percent: 0, default_tax_profile_id: null, updated_at: null });
 }
 export async function updateSettings(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
@@ -329,13 +329,15 @@ export async function updateSettings(db, tenantId, body = {}, actor = null, ip =
   };
   const overPct = pct("default_over_percent", current.default_over_percent);
   const underPct = pct("default_under_percent", current.default_under_percent);
+  const matchPrice = pct("match_price_percent", current.match_price_percent);
+  const matchQty = pct("match_quantity_percent", current.match_quantity_percent);
   const profile = body.default_tax_profile_id === undefined ? current.default_tax_profile_id : await own(db, tenant, "proc_tax_profiles", body.default_tax_profile_id, "Tax profile");
   await runAsync(
     db,
-    `INSERT INTO proc_settings (tenant_id, order_mode, site_sees_amounts, default_currency, approval_rule_match, order_revision_threshold_percent, default_over_percent, default_under_percent, default_tax_profile_id, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (tenant_id) DO UPDATE SET order_mode = EXCLUDED.order_mode, site_sees_amounts = EXCLUDED.site_sees_amounts, default_currency = EXCLUDED.default_currency, approval_rule_match = EXCLUDED.approval_rule_match, order_revision_threshold_percent = EXCLUDED.order_revision_threshold_percent, default_over_percent = EXCLUDED.default_over_percent, default_under_percent = EXCLUDED.default_under_percent,
+    `INSERT INTO proc_settings (tenant_id, order_mode, site_sees_amounts, default_currency, approval_rule_match, order_revision_threshold_percent, default_over_percent, default_under_percent, match_price_percent, match_quantity_percent, default_tax_profile_id, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id) DO UPDATE SET order_mode = EXCLUDED.order_mode, site_sees_amounts = EXCLUDED.site_sees_amounts, default_currency = EXCLUDED.default_currency, approval_rule_match = EXCLUDED.approval_rule_match, order_revision_threshold_percent = EXCLUDED.order_revision_threshold_percent, default_over_percent = EXCLUDED.default_over_percent, default_under_percent = EXCLUDED.default_under_percent, match_price_percent = EXCLUDED.match_price_percent, match_quantity_percent = EXCLUDED.match_quantity_percent,
        default_tax_profile_id = EXCLUDED.default_tax_profile_id, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-    [tenant, mode, sees, currency, match, threshold, overPct, underPct, profile, actor?.id ?? null, nowIso()]
+    [tenant, mode, sees, currency, match, threshold, overPct, underPct, matchPrice, matchQty, profile, actor?.id ?? null, nowIso()]
   );
   await writeAuditAsync(db, { actor, action: "procurement.settings", resourceType: "proc_settings", resourceId: tenant, ip, details: { order_mode: mode, site_sees_amounts: sees, default_currency: currency } });
   return getSettings(db, tenant);

@@ -107,6 +107,11 @@ operation's result so the next operation sees them; the operation completes or i
 Design in `docs/PROCUREMENT_PHASE6.md`: delivery note and certificate, over- and under-delivery limits with a review list, advance shipping notices, inspection plans that hold a lot in quarantine until it is
 decided (a rejection raises a non-conformance in the quality module), and returns to the vendor with a credit or a replacement expected.
 
+## Phase 7: invoices
+
+Design in `docs/PROCUREMENT_PHASE7.md`: invoices captured against orders with the GST breakdown, TDS and e-invoice reference; routed to finance and to the receiving plant (which confirms, comments or disputes);
+three-way match with hold; hand-off to the finance system and its payment report; payment proposals and export; goods received not invoiced.
+
 ## Next
 
-Phase 7: invoices handed to finance and to the receiving plant, then three-way match.
+Phase 8: analytics and vendor scorecards. Phase 9: the supplier portal. Phase 10: hardening.
