@@ -6,12 +6,14 @@ import { OBJECT_TYPES } from "../mes-core/constants.js";
 import { listAgreements } from "../mes-core/procurement.js";
 import { HttpError } from "../../validation.js";
 import * as Process from "../change/process.js";
-import { PROCUREMENT_RESOURCES as R, ORDER_OBJECT, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
+import { PROCUREMENT_RESOURCES as R, INVOICE_OBJECT, ORDER_OBJECT, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
 import * as Approval from "./approval.js";
 import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Inspection from "./inspection.js";
+import * as Invoices from "./invoices.js";
+import * as Payments from "./payments.js";
 import * as Orders from "./orders.js";
 import * as Outside from "./outside-processing.js";
 import * as Rates from "./rates.js";
@@ -190,6 +192,30 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/returns/:ref/ship", ...retn("update"), send((req, t) => Returns.shipReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
   router.post("/returns/:ref/close", ...retn("update"), send((req, t) => Returns.closeReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
   router.post("/returns/:ref/cancel", ...retn("update"), send((req, t) => Returns.cancelReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+
+  // ── Invoices: finance, the receiving plant, the three-way match and payment proposals (phase 7) ──
+  const inv = (action) => [authAsync, scoped(R.invoices, INVOICE_OBJECT, action)];
+  const site = (action) => [authAsync, scoped(R.invoiceSite, INVOICE_OBJECT, action)];
+  const invPage = (req) => ({ page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size });
+  router.get("/invoices", ...inv("read"), send((req, t) => Invoices.listInvoices(db, t, { status: req.query.status, view: req.query.view, q: req.query.q, vendor: req.query.vendor, ...invPage(req) })));
+  router.post("/invoices", ...inv("create"), send((req, t) => Invoices.captureInvoice(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/invoices/received-not-invoiced", ...inv("read"), send((req, t) => Invoices.receivedNotInvoiced(db, t, { asOf: req.query.as_of })));
+  router.get("/site-invoices", ...site("read"), send((req, t) => Invoices.listInvoices(db, t, { status: req.query.status, view: req.query.view, q: req.query.q, site: true, ...invPage(req) })));
+  router.get("/site-invoices/:ref", ...site("read"), send((req, t) => Invoices.getInvoice(db, t, req.params.ref, { site: true })));
+  router.post("/site-invoices/:ref/action", ...site("update"), send((req, t) => Invoices.siteAction(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.get("/invoices/:ref", ...inv("read"), send((req, t) => Invoices.getInvoice(db, t, req.params.ref)));
+  router.post("/invoices/:ref/match", ...inv("update"), send((req, t) => Invoices.rematch(db, t, req.params.ref, req.actor, req.ip)));
+  router.post("/invoices/:ref/match/waive", ...inv("update"), send((req, t) => Invoices.waiveMatch(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/resolve", ...inv("update"), send((req, t) => Invoices.resolveDispute(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/hold", ...inv("update"), send((req, t) => Invoices.holdInvoice(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/release", ...inv("update"), send((req, t) => Invoices.releaseInvoice(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/hand-off", ...inv("update"), send((req, t) => Invoices.handOff(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/paid", ...inv("update"), send((req, t) => Invoices.recordPaid(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/invoices/:ref/cancel", ...inv("update"), send((req, t) => Invoices.cancelInvoice(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.get("/payment-proposals", ...inv("read"), send((_req, t) => Payments.listProposals(db, t)));
+  router.post("/payment-proposals", ...inv("create"), send((req, t) => Payments.createProposal(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/payment-proposals/:ref", ...inv("read"), send((req, t) => Payments.getProposal(db, t, req.params.ref)));
+  router.post("/payment-proposals/:ref/export", ...inv("update"), send((req, t) => Payments.exportProposal(db, t, req.params.ref, req.actor, req.ip)));
 
   return router;
 }
