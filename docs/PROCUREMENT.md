@@ -58,6 +58,35 @@ categories, payment terms, tax). Both new screens show the server's refusals.
 `procurement-module.test.js` (module contract: licence gate, permission, metering), the FR-036 tests `mes-core-procurement.test.js` and `mes-core-procurement-flow.test.js` (on the new grants),
 `web/src/pages/ProcurementVendorsPage.test.jsx` and `ProcurementSettingsPage.test.jsx`.
 
+## Phase 2: requisitions and the approval matrix
+
+Design in `docs/PROCUREMENT_PHASE2.md`. In short:
+
+- **Requisitions** (`proc_requisitions`, lines, attachments, history in `proc_approvals`). Item lines point at the item master; service lines are free text (outside processing). Prices are integer minor units
+  with a currency; the total is kept in the customer's default currency with the rates used. Numbers `REQ-000001` (templates `RQT-`). Sources today: manual, service and work-order shortage; reorder-point and
+  change-driven are reserved and refused until built.
+- **The process engine** (`server/services/change/process.js`) now serves any registered kind of record. Change management is unchanged (its tests are the proof); procurement registers `requisition`
+  with its own shipped template (draft, in approval, returned, approved, rejected, cancelled, sourced or ordered). The customer defines its own statuses and steps; a requisition workflow must keep a
+  `submit` step into a decision status, an `approve` step into an approved status and a done status.
+- **The approval matrix** (`proc_approval_rules`) says who approves: ordered stages, one role each, chosen from the value, category, department and the status of suggested vendors. The customer picks how
+  rules combine (`proc_settings.approval_rule_match`): first by priority, most specific, or all matching rules in sequence. The workflow is the customer's; the matrix is only the "who".
+- **Fixed rules:** the requester never decides (they may withdraw); nobody decides two stages of one submission; approve, reject and return happen only through the stages (a reason for reject and return);
+  a submit needs a rate for every foreign currency, at least one line and a matching rule. A deputy named for a period (`proc_delegations`) decides with the roles of the person who named them, and the record says so.
+- **Warnings, never blocks:** cost-centre budget (approved this calendar year plus this requisition), need-by date in the past, no price, a suggested vendor that is not qualified, has an expired required document,
+  or is blocked on the approved vendor list for the item.
+- **Exchange rates** are entered or imported (`/exchange-rates`, `/exchange-rates/import`); the newest on or before the day applies, the inverse of the opposite pair is used when only that exists. Cost centres
+  are a small table with an optional budget, loaded by hand or by import.
+- **Consolidation:** approved requisitions are added up by item and unit into one sourcing event (`POST /requisitions/consolidate`); each then takes its `convert` step.
+
+New API (all under `/api/v1/procurement`): `/requisitions` (list, create, get, patch, `/steps/:code`, `/decide`, `/copy`, `/template`, `/attachments`), `/requisitions/approvals`, `/requisitions/from-shortages`,
+`/requisitions/consolidate`, `/approval-rules` (+ `/test`), `/cost-centres` (+ `/import`), `/exchange-rates` (+ `/import`), `/delegations`, `/workflows/requisition`, `/step-approvals`. New permission resources:
+`iam.procurement.requisitions` and `iam.procurement.requisition-approval`. New events: `ProcRequisitionSubmitted`, `ProcRequisitionApproved`, `ProcRequisitionDecided`, `ProcRequisitionStepTaken`.
+
+Screens: **Requisitions** (my, all, waiting for me, templates; form with lines; stages, decision, history, attachments; consolidate; from a shortage) and **Approval setup** (matrix with a "try a value" panel,
+cost centres, exchange rates, the requisition workflow designer).
+
+Tests: `server/tests/procurement-requisitions.test.js`; `web/src/pages/ProcurementRequisitionsPage.test.jsx` and `ProcurementApprovalSetupPage.test.jsx`.
+
 ## Next
 
-Phase 2: requisitions and the approval matrix (the change workflow engine generalised into a platform process engine). See the plan.
+Phase 3: sourcing and contracts (attachments, questions and answers, rounds, split awards, price breaks and catalogues). Then orders (phase 4).

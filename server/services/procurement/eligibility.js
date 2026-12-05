@@ -5,7 +5,7 @@ import { queryAllAsync } from "../../db-async.js";
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Reasons (strings) a vendor must not be used now; empty means nothing holds it. `eventId` adds the approved-list check for the event's items. */
-export async function vendorHolds(db, tenantId, vendorId, { eventId = null, on = today() } = {}) {
+export async function vendorHolds(db, tenantId, vendorId, { eventId = null, itemIds = [], on = today() } = {}) {
   const holds = [];
   const docs = await queryAllAsync(
     db,
@@ -21,6 +21,15 @@ export async function vendorHolds(db, tenantId, vendorId, { eventId = null, on =
          JOIN pdm_items i ON i.id = a.item_id
         WHERE a.tenant_id = ? AND a.vendor_id = ? AND a.status = 'BLOCKED'`,
       [Number(eventId), Number(tenantId), Number(vendorId)]
+    );
+    for (const b of blocked) holds.push(`blocked on the approved vendor list for ${b.item_number}`);
+  }
+  if (itemIds.length) {
+    const marks = itemIds.map(() => "?").join(",");
+    const blocked = await queryAllAsync(
+      db,
+      `SELECT i.item_number FROM proc_vendor_items a JOIN pdm_items i ON i.id = a.item_id WHERE a.tenant_id = ? AND a.vendor_id = ? AND a.status = 'BLOCKED' AND a.item_id IN (${marks})`,
+      [Number(tenantId), Number(vendorId), ...itemIds.map(Number)]
     );
     for (const b of blocked) holds.push(`blocked on the approved vendor list for ${b.item_number}`);
   }

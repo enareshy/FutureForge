@@ -1,5 +1,5 @@
 import { OBJECT_TYPES } from "../../services/mes-core/constants.js";
-import { PROCUREMENT_RESOURCES, PROCUREMENT_EVENT_TYPES, PROCUREMENT_RECORD_TABLES, SEARCH_OBJECT_TYPES } from "../../services/procurement/constants.js";
+import { PROCUREMENT_RESOURCES, PROCUREMENT_EVENT_TYPES, PROCUREMENT_RECORD_TABLES, SEARCH_OBJECT_TYPES, REQUISITION_OBJECT } from "../../services/procurement/constants.js";
 
 export default {
   code: "procurement",
@@ -9,10 +9,10 @@ export default {
   licensing: "licensed",
   dependsOn: [],
   permissionResources: Object.values(PROCUREMENT_RESOURCES),
-  navigation: [{ to: "/procurement", label: "Procurement" }, { to: "/procurement/vendors", label: "Vendors" }, { to: "/procurement/settings", label: "Procurement settings" }],
+  navigation: [{ to: "/procurement", label: "Procurement" }, { to: "/procurement/requisitions", label: "Requisitions" }, { to: "/procurement/vendors", label: "Vendors" }, { to: "/procurement/approval-setup", label: "Approval setup" }, { to: "/procurement/settings", label: "Procurement settings" }],
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
   eventTypes: PROCUREMENT_EVENT_TYPES.map((t) => t.code),
   // The FR-036 record types keep their legacy codes (docs/PROCUREMENT_DESIGN.md section 2).
-  accessObjectTypes: [OBJECT_TYPES.vendor, OBJECT_TYPES.sourcingEvent, OBJECT_TYPES.purchaseAgreement],
+  accessObjectTypes: [OBJECT_TYPES.vendor, OBJECT_TYPES.sourcingEvent, OBJECT_TYPES.purchaseAgreement, REQUISITION_OBJECT],
   recordTables: PROCUREMENT_RECORD_TABLES,
 };

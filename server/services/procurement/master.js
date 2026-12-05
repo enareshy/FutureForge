@@ -14,6 +14,7 @@ const RISKS = ["", "LOW", "MEDIUM", "HIGH"];
 const AVL_STATUSES = ["PREFERRED", "APPROVED", "TRIAL", "BLOCKED"];
 const SPLITS = ["SINGLE", "CGST_SGST", "IGST"];
 const ORDER_MODES = ["PLATFORM", "ERP"];
+const MATCH_MODES = ["PRIORITY", "SPECIFIC", "ALL"];
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const CURRENCY = /^[A-Z]{3}$/;
@@ -304,11 +305,11 @@ export function taxOf(amountMinor, code) {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
-const publicSettings = (r) => ({ order_mode: r.order_mode, site_sees_amounts: r.site_sees_amounts === true, default_currency: r.default_currency, default_tax_profile_id: r.default_tax_profile_id == null ? null : Number(r.default_tax_profile_id), updated_at: r.updated_at });
+const publicSettings = (r) => ({ order_mode: r.order_mode, site_sees_amounts: r.site_sees_amounts === true, default_currency: r.default_currency, approval_rule_match: r.approval_rule_match || "PRIORITY", default_tax_profile_id: r.default_tax_profile_id == null ? null : Number(r.default_tax_profile_id), updated_at: r.updated_at });
 
 export async function getSettings(db, tenantId) {
   const row = await queryOneAsync(db, "SELECT * FROM proc_settings WHERE tenant_id = ?", [Number(tenantId)]);
-  return publicSettings(row || { order_mode: "PLATFORM", site_sees_amounts: true, default_currency: "INR", default_tax_profile_id: null, updated_at: null });
+  return publicSettings(row || { order_mode: "PLATFORM", site_sees_amounts: true, default_currency: "INR", approval_rule_match: "PRIORITY", default_tax_profile_id: null, updated_at: null });
 }
 export async function updateSettings(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
@@ -317,13 +318,14 @@ export async function updateSettings(db, tenantId, body = {}, actor = null, ip =
   const sees = body.site_sees_amounts === undefined ? current.site_sees_amounts : flag(body.site_sees_amounts);
   const currency = body.default_currency === undefined ? current.default_currency : v.text(body.default_currency, { max: 3, label: "default_currency", fail: bad }).toUpperCase();
   if (!CURRENCY.test(currency)) throw bad("default_currency must be a three-letter code such as INR");
+  const match = body.approval_rule_match === undefined ? current.approval_rule_match : v.oneOf(body.approval_rule_match, MATCH_MODES, { label: "approval_rule_match", fail: bad });
   const profile = body.default_tax_profile_id === undefined ? current.default_tax_profile_id : await own(db, tenant, "proc_tax_profiles", body.default_tax_profile_id, "Tax profile");
   await runAsync(
     db,
-    `INSERT INTO proc_settings (tenant_id, order_mode, site_sees_amounts, default_currency, default_tax_profile_id, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (tenant_id) DO UPDATE SET order_mode = EXCLUDED.order_mode, site_sees_amounts = EXCLUDED.site_sees_amounts, default_currency = EXCLUDED.default_currency,
+    `INSERT INTO proc_settings (tenant_id, order_mode, site_sees_amounts, default_currency, approval_rule_match, default_tax_profile_id, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id) DO UPDATE SET order_mode = EXCLUDED.order_mode, site_sees_amounts = EXCLUDED.site_sees_amounts, default_currency = EXCLUDED.default_currency, approval_rule_match = EXCLUDED.approval_rule_match,
        default_tax_profile_id = EXCLUDED.default_tax_profile_id, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-    [tenant, mode, sees, currency, profile, actor?.id ?? null, nowIso()]
+    [tenant, mode, sees, currency, match, profile, actor?.id ?? null, nowIso()]
   );
   await writeAuditAsync(db, { actor, action: "procurement.settings", resourceType: "proc_settings", resourceId: tenant, ip, details: { order_mode: mode, site_sees_amounts: sees, default_currency: currency } });
   return getSettings(db, tenant);

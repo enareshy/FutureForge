@@ -47,6 +47,8 @@ const ServicePage = React.lazy(() => import("./pages/ServicePage.jsx"));
 const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
 const ProcurementVendorsPage = React.lazy(() => import("./pages/ProcurementVendorsPage.jsx"));
+const ProcurementRequisitionsPage = React.lazy(() => import("./pages/ProcurementRequisitionsPage.jsx"));
+const ProcurementApprovalSetupPage = React.lazy(() => import("./pages/ProcurementApprovalSetupPage.jsx"));
 const ProcurementSettingsPage = React.lazy(() => import("./pages/ProcurementSettingsPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
@@ -211,7 +213,9 @@ const NAV_SECTIONS = [
     items: [
       // Sourcing and agreements stay open to a customer that has only MES core (they were part of it before the module existed).
       { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"] },
+      { to: "/procurement/requisitions", label: "Requisitions", feature: "procurement" },
       { to: "/procurement/vendors", label: "Vendors", feature: "procurement" },
+      { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement" },
       { to: "/procurement/settings", label: "Settings", feature: "procurement" },
     ],
   },
@@ -655,7 +659,9 @@ export default function App() {
         <Route path="/dispatch" element={<DispatchPage />} />
         <Route path="/service" element={<ServicePage />} />
         <Route path="/procurement" element={<ProcurementPage />} />
+        <Route path="/procurement/requisitions" element={<ProcurementRequisitionsPage />} />
         <Route path="/procurement/vendors" element={<ProcurementVendorsPage />} />
+        <Route path="/procurement/approval-setup" element={<ProcurementApprovalSetupPage />} />
         <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />

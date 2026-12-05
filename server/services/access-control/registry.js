@@ -56,6 +56,7 @@ registerObjectType("mes_service_request", { table: "mes_service_requests", resou
 registerObjectType("mes_vendor", { table: "mes_vendors", resource: "iam.procurement.vendors", label: "Vendor" });
 registerObjectType("mes_sourcing_event", { table: "mes_sourcing_events", resource: "iam.procurement.sourcing", label: "Sourcing event" });
 registerObjectType("mes_purchase_agreement", { table: "mes_purchase_agreements", resource: "iam.procurement.agreements", label: "Purchase agreement" });
+registerObjectType("proc_requisition", { table: "proc_requisitions", resource: "iam.procurement.requisitions", label: "Purchase requisition" });
 registerObjectType("mes_dispatch_list", { table: "mes_dispatch_lists", resource: "iam.mes-core.dispatch", label: "Dispatch list" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });

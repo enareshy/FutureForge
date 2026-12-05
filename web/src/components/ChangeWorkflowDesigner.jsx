@@ -35,8 +35,9 @@ function toPayload(edit) {
   };
 }
 
-export default function ChangeWorkflowDesigner({ onPublished }) {
-  const [kind, setKind] = useState("request");
+// `kinds` and `client` let another module reuse the designer for its own records (procurement does, for requisitions).
+export default function ChangeWorkflowDesigner({ onPublished, kinds = KINDS, client = change, title = "Change workflows", intro = null }) {
+  const [kind, setKind] = useState(kinds[0][0]);
   const [data, setData] = useState(null);
   const [edit, setEdit] = useState(null);
   const [problems, setProblems] = useState([]);
@@ -48,7 +49,7 @@ export default function ChangeWorkflowDesigner({ onPublished }) {
     setError("");
     setProblems([]);
     try {
-      const result = await change.workflow(kind);
+      const result = await client.workflow(kind);
       setData(result);
       setEdit(toEditable(result.draft || result.published));
     } catch (err) {
@@ -82,20 +83,20 @@ export default function ChangeWorkflowDesigner({ onPublished }) {
 
   const save = () =>
     run(async () => {
-      const result = await change.saveWorkflow(kind, toPayload(edit));
+      const result = await client.saveWorkflow(kind, toPayload(edit));
       setProblems(result.problems || []);
       setMessage(result.problems?.length ? "Draft saved, but it cannot be published yet." : "Draft saved. It can be published.");
     });
 
   const publish = () =>
     run(async () => {
-      const saved = await change.saveWorkflow(kind, toPayload(edit));
+      const saved = await client.saveWorkflow(kind, toPayload(edit));
       setProblems(saved.problems || []);
       if (saved.problems?.length) {
         setMessage("Fix the problems below before publishing.");
         return;
       }
-      const published = await change.publishWorkflow(kind);
+      const published = await client.publishWorkflow(kind);
       setMessage(`Version ${published.version} is published. New records start on it; records already in flight keep their version.`);
       await load();
       onPublished?.();
@@ -103,14 +104,13 @@ export default function ChangeWorkflowDesigner({ onPublished }) {
 
   return (
     <div className="panel">
-      <h3>Change workflows</h3>
+      <h3>{title}</h3>
       <p className="subtle">
-        Define your own statuses and steps. Every status has a kind; the product&apos;s rules (the requester cannot decide their own change, release creates effectivity and
-        the baseline, a skip needs a reason and is recorded as skipped) attach to the kind, not to the name you choose.
+        {intro || "Define your own statuses and steps. Every status has a kind; the product's rules (the requester cannot decide their own change, release creates effectivity and the baseline, a skip needs a reason and is recorded as skipped) attach to the kind, not to the name you choose."}
       </p>
       <label className="field">
         <span>Workflow for</span>
-        <select value={kind} onChange={(e) => setKind(e.target.value)}>{KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
+        <select value={kind} onChange={(e) => setKind(e.target.value)}>{kinds.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
       </label>
       <p className="subtle">
         Published: version {data.published.version} ({data.published.name}){data.draft ? ` — you are editing a draft (version ${data.draft.version})` : ""}

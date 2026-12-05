@@ -26,7 +26,17 @@ import { publishChangeEventAsync } from "./events.js";
 import { isBarredRequester, isMeaningfulReason } from "./decisions.js";
 import { selfDecision, decisionReasonRequired, stepReasonRequired, stepNotAllowed, workflowInvalid, approvalPending, approvalNotFound, invalidRequest } from "./errors.js";
 
+// The platform process engine. Change management was its first user; any module can register more kinds of record with
+// registerKind() (procurement registers "requisition"). RECORD_KINDS stays the list the change API offers.
 export const RECORD_KINDS = ["request", "order", "notice"];
+const kinds_ = new Map(); // kind -> { table, template, problems(def, kindsSet) }
+export function registerKind(kind, { table, template, problems = () => [], owner = "" }) {
+  if (!/^[a-z][a-z0-9_]{1,39}$/.test(kind)) throw new Error(`invalid record kind ${kind}`);
+  kinds_.set(kind, { table, template, problems, owner });
+  TEMPLATES[kind] = template;
+  RECORD_TABLES[kind] = table;
+}
+export const kindsOwnedBy = (owner) => [...kinds_.entries()].filter(([, k]) => k.owner === owner).map(([code]) => code);
 export const STATUS_KINDS = ["start", "working", "decision", "approved", "released", "closed-negative", "done"];
 export const GUARDS = ["update", "execute", "board"];
 const FINAL_KINDS = ["released", "done"];
@@ -37,7 +47,7 @@ const DECISION_VERBS = Object.freeze({ approve: "APPROVED", reject: "REJECTED", 
 const S = (code, label, kind) => ({ code, label, kind });
 const T = (code, label, verb, from, to, extra = {}) => ({ code, label, verb, from, to, guard: "update", roles: [], requires_reason: false, is_skip: false, skips: [], approval_roles: [], ...extra });
 
-export const TEMPLATES = Object.freeze({
+export const TEMPLATES = ({
   request: {
     name: "Standard change request",
     statuses: [S("DRAFT", "Draft", "start"), S("SUBMITTED", "Submitted", "working"), S("SCREENING", "Screening", "decision"), S("APPROVED", "Approved", "approved"), S("REJECTED", "Rejected", "closed-negative"), S("WITHDRAWN", "Withdrawn", "closed-negative"), S("PROMOTED", "Promoted", "done")],
@@ -131,7 +141,9 @@ export function validateDefinition(recordKind, def, knownRoles = null) {
     if (!kinds.has("released")) problems.push('a change order workflow needs a status of kind "released"');
   }
   if (recordKind === "notice" && !kinds.has("done")) problems.push('a change notice workflow needs a status of kind "done"');
-  if (recordKind !== "order" && kinds.has("released")) problems.push('only a change order workflow can have a status of kind "released"');
+  const registered = kinds_.get(recordKind);
+  if (registered) problems.push(...registered.problems(def, kinds));
+  else if (recordKind !== "order" && kinds.has("released")) problems.push('only a change order workflow can have a status of kind "released"');
 
   const stepCodes = new Set();
   for (const t of def.steps) {
@@ -266,6 +278,7 @@ export async function draftWorkflowAsync(db, tenantId, recordKind) {
 }
 
 const RECORD_TABLES = { request: "change_requests", order: "change_orders", notice: "change_notices" };
+// (declared before use by registerKind)
 
 /** The published workflow plus every older version some record still follows: what a screen needs to offer the right steps. */
 export async function workflowsInUseAsync(db, tenantId, recordKind) {
@@ -300,7 +313,7 @@ async function knownRoleCodes(db) {
 }
 
 function assertKind(recordKind) {
-  if (!RECORD_KINDS.includes(recordKind)) throw invalidRequest(`Unknown record kind "${recordKind}"`, { kinds: RECORD_KINDS });
+  if (!RECORD_KINDS.includes(recordKind) && !kinds_.has(recordKind)) throw invalidRequest(`Unknown record kind "${recordKind}"`, { kinds: [...RECORD_KINDS, ...kinds_.keys()] });
 }
 
 /** Saves a customer's draft (replacing any earlier draft). Problems are returned, not thrown, so the screen can show them all. */
@@ -356,6 +369,10 @@ async function actorRoles(db, actor) {
   return new Set((access.roles || []).map((r) => r.code));
 }
 
+// Nobody decides a record they requested: board steps and any step out of a decision status. A module can let the requester take
+// some verbs (withdrawing their own request is not a decision about it).
+const barsRequester = (spec, wf, step) => (step.guard === "board" || statusKind(wf, step.from_status) === "decision") && !(spec.requesterVerbs || []).includes(step.verb);
+
 /** The steps this person could take on the record now (roles and separation of duties applied; permission is checked when a step is taken). */
 export async function availableStepsAsync(db, spec, tenantId, row, actor) {
   const wf = await workflowForRowAsync(db, tenantId, spec.recordKind, row);
@@ -364,7 +381,7 @@ export async function availableStepsAsync(db, spec, tenantId, row, actor) {
   const out = [];
   for (const t of stepsFrom(wf, row.status)) {
     if (t.roles.length && !t.roles.some((r) => roles.has(r))) continue;
-    if ((t.guard === "board" || statusKind(wf, t.from_status) === "decision") && isBarredRequester(actor, subjects)) continue;
+    if (barsRequester(spec, wf, t) && isBarredRequester(actor, subjects)) continue;
     out.push({ ...t, to_kind: statusKind(wf, t.to_status), needs_approval: t.approval_roles.length > 0 });
   }
   return { workflow: { id: wf.id, version: wf.version }, status: row.status, status_kind: statusKind(wf, row.status), steps: out };
@@ -429,9 +446,9 @@ export async function runStepAsync(db, spec, { tenantId, ref, code = null, verb 
 
   // Separation of duties: nobody decides a change they asked for. No role is exempt, and the approver of a step is held to it too.
   const subjects = await spec.subjects(db, tenant, row);
-  if ((step.guard === "board" || fromKind === "decision") && isBarredRequester(actor, subjects)) {
-    await recordDecisionDeniedAsync(db, { entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], decision: (DECISION_VERBS[step.verb] || step.verb || step.code).toUpperCase(), reason: "self_decision", actor, ip });
-    throw selfDecision();
+  if (barsRequester(spec, wf, step) && isBarredRequester(actor, subjects)) {
+    await (spec.recordDenied || recordDecisionDeniedAsync)(db, { entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], decision: (DECISION_VERBS[step.verb] || step.verb || step.code).toUpperCase(), reason: "self_decision", actor, ip });
+    throw (spec.selfDecision || selfDecision)();
   }
 
   // A step that needs a second person only asks, until that person approves.
@@ -440,7 +457,7 @@ export async function runStepAsync(db, spec, { tenantId, ref, code = null, verb 
     if (waiting) throw approvalPending(step.label);
     const made = await runAsync(db, "INSERT INTO change_step_approvals (tenant_id, record_kind, record_id, record_ref, workflow_id, step_code, reason, requested_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, spec.recordKind, row.id, row[spec.refField], wf.id, step.code, why, actor?.id ?? null, nowIso()]);
     const pending = await queryOneAsync(db, "SELECT * FROM change_step_approvals WHERE id = ?", [Number(made.lastInsertId)]);
-    await recordChangeAsync(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: "STEP_REQUESTED", version: row.version, status: row.status, actor, ip, details: { step: step.code, step_label: step.label, from: row.status, to: step.to_status, reason: why, approval_roles: step.approval_roles } });
+    await (spec.recordHistory || recordChangeAsync)(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: "STEP_REQUESTED", version: row.version, status: row.status, actor, ip, details: { step: step.code, step_label: step.label, from: row.status, to: step.to_status, reason: why, approval_roles: step.approval_roles } });
     return { row, pending_approval: publicApproval(pending), step, out: {} };
   }
 
@@ -466,10 +483,10 @@ export async function runStepAsync(db, spec, { tenantId, ref, code = null, verb 
     ...(approval ? { approved_by: approval.decided_by, requested_by: approval.requested_by } : {}),
     ...(prepared.details || {}),
   };
-  await recordChangeAsync(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: prepared.action || (step.is_skip ? "STEP_SKIPPED" : "STATUS_CHANGED"), version: updated.version, status: step.to_status, before, after: spec.publicRow(updated), actor, ip, details });
+  await (spec.recordHistory || recordChangeAsync)(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: prepared.action || (step.is_skip ? "STEP_SKIPPED" : "STATUS_CHANGED"), version: updated.version, status: step.to_status, before, after: spec.publicRow(updated), actor, ip, details });
   const eventType = prepared.eventType === null ? null : prepared.eventType || spec.eventFor(step);
   if (eventType) {
-    await publishChangeEventAsync(db, { eventType, objectType: spec.objectType, objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { [spec.refField]: updated[spec.refField], from: row.status, to: step.to_status, step: step.code, ...(prepared.payload || {}) } }, actor);
+    await (spec.publishEvent || publishChangeEventAsync)(db, { eventType, objectType: spec.objectType, objectId: row.id, tenantId: tenant, organizationId: updated.organization_id, payload: { [spec.refField]: updated[spec.refField], from: row.status, to: step.to_status, step: step.code, ...(prepared.payload || {}) } }, actor);
   }
   await spec.afterMove?.({ ...ctx, row: updated, previous: row });
   return { row: updated, pending_approval: null, step, out: ctx.out };
@@ -482,8 +499,8 @@ function publicApproval(r) {
 }
 
 /** Approvals waiting in this customer: the ones this person can decide, and the ones they asked for. */
-export async function listApprovalsAsync(db, tenantId, actor) {
-  const rows = await queryAllAsync(db, "SELECT * FROM change_step_approvals WHERE tenant_id = ? AND state = 'pending' ORDER BY created_at, id", [Number(tenantId)]);
+export async function listApprovalsAsync(db, tenantId, actor, recordKinds = RECORD_KINDS) {
+  const rows = (await queryAllAsync(db, "SELECT * FROM change_step_approvals WHERE tenant_id = ? AND state = 'pending' ORDER BY created_at, id", [Number(tenantId)])).filter((r) => recordKinds.includes(r.record_kind));
   const roles = await actorRoles(db, actor);
   const out = [];
   for (const r of rows) {
@@ -497,10 +514,10 @@ export async function listApprovalsAsync(db, tenantId, actor) {
   return out;
 }
 
-export async function decideApprovalAsync(db, tenantId, id, decision, reason, actor, ip = null) {
+export async function decideApprovalAsync(db, tenantId, id, decision, reason, actor, ip = null, recordKinds = RECORD_KINDS) {
   const tenant = Number(tenantId);
   const r = await queryOneAsync(db, "SELECT * FROM change_step_approvals WHERE id = ? AND tenant_id = ?", [Number(id), tenant]);
-  if (!r) throw approvalNotFound(id);
+  if (!r || !recordKinds.includes(r.record_kind)) throw approvalNotFound(id);
   if (r.state !== "pending") throw invalidRequest(`This approval was already ${r.state}`, { state: r.state });
   const verdict = String(decision || "").toLowerCase();
   if (!["approved", "rejected"].includes(verdict)) throw invalidRequest("decision must be approved or rejected", { field: "decision" });
@@ -516,7 +533,7 @@ export async function decideApprovalAsync(db, tenantId, id, decision, reason, ac
   const row = await queryOneAsync(db, `SELECT * FROM ${spec.table} WHERE id = ? AND tenant_id = ?`, [r.record_id, tenant]);
   if (verdict === "rejected") {
     await runAsync(db, "UPDATE change_step_approvals SET state = 'rejected', decided_by = ?, decision_reason = ?, decided_at = ? WHERE id = ?", [actor?.id ?? null, why, ts, r.id]);
-    await recordChangeAsync(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: "STEP_REJECTED", version: row.version, status: row.status, actor, ip, details: { step: step.code, step_label: step.label, requested_by: r.requested_by, reason: why } });
+    await (spec.recordHistory || recordChangeAsync)(db, { tenantId: tenant, entityType: spec.entity, entityId: row.id, entityRef: row[spec.refField], action: "STEP_REJECTED", version: row.version, status: row.status, actor, ip, details: { step: step.code, step_label: step.label, requested_by: r.requested_by, reason: why } });
     return { approval: publicApproval({ ...r, state: "rejected", decided_by: actor?.id, decision_reason: why, decided_at: ts }), row };
   }
   // Carry the step out first; the approval only counts as approved if the move actually happened.
