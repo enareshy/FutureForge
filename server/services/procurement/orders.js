@@ -25,6 +25,7 @@ import { publishProcurementEvent } from "./events.js";
 import { getSettings, taxOf } from "./master.js";
 import { convertMinor, rateFor } from "./rates.js";
 import { markOrdered, nextNumber, requireRow as requisitionRow, roleHolders } from "./requisitions.js";
+import { afterReceipt } from "./receiving.js";
 import { resolveOutside } from "./outside-link.js";
 import "./order-workflow.js";
 
@@ -795,14 +796,16 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
   const location = body.location ? await requireLocation(db, tenant, body.location, "update") : null;
   if (location && location.status !== "ACTIVE") throw bad(`Location ${location.code} is inactive`);
   const warnings = [];
-  if (line.received_quantity + quantity > line.quantity + 1e-9) warnings.push(`${line.item_number}: ${round4(line.received_quantity + quantity)} received against ${line.quantity} ordered`);
+  let checks = { inspectionId: null, outsideTolerance: false };
   if (isRequester(row, actor)) warnings.push("Received by the person who raised this order");
   const approver = await queryOneAsync(db, "SELECT id FROM proc_order_stages WHERE order_id = ? AND state = 'approved' AND (decided_by = ? OR on_behalf_of = ?) LIMIT 1", [row.id, actor?.id ?? 0, actor?.id ?? 0]);
   if (approver) warnings.push("Received by a person who approved this order");
   await transactionAsync(db, async () => {
     const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip);
     if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip);
-    await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, order_id, order_line_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, line.id, line.item_id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
+    const receiptMade = await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, order_id, order_line_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, line.id, line.item_id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
+    checks = await afterReceipt(db, tenant, { order: row, line, receiptId: Number(receiptMade.lastInsertId), lot, quantity, body, actor });
+    warnings.push(...checks.warnings);
     await runAsync(db, "UPDATE proc_order_lines SET received_quantity = received_quantity + ? WHERE id = ?", [quantity, line.id]);
     let left = quantity;
     for (const s of line.schedules) {
@@ -817,7 +820,7 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
     await recordHistory(db, { tenantId: tenant, entityId: row.id, entityRef: row.number, action: "RECEIVED", status: row.status, actor, ip, details: { line: line.line_no, item: line.item_number, lot: lot.lot_number, quantity, warnings } });
     await syncReceiving(db, tenant, row, wf, actor, ip, { line: line.line_no, quantity });
   });
-  return { ...(await getOrder(db, tenant, row.id, actor)), receipt_warnings: warnings };
+  return { ...(await getOrder(db, tenant, row.id, actor)), receipt_warnings: warnings, inspection_id: checks.inspectionId, outside_tolerance: checks.outsideTolerance };
 }
 
 /** Moves the order to part received or received from what its lines have taken in. Parts an outside vendor spoiled count as accounted for. */

@@ -11,9 +11,11 @@ import * as Approval from "./approval.js";
 import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
+import * as Inspection from "./inspection.js";
 import * as Orders from "./orders.js";
 import * as Outside from "./outside-processing.js";
 import * as Rates from "./rates.js";
+import * as Returns from "./returns.js";
 import * as Req from "./requisitions.js";
 import * as Master from "./master.js";
 import { mountCoreProcurementRoutes } from "./routes-core.js";
@@ -163,6 +165,31 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.get("/orders/:ref/print", ...ord("read"), send((req, t) => Orders.printable(db, t, req.params.ref)));
   router.get("/orders/:ref/receipts", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "read")], send((req, t) => Orders.receiptsOf(db, t, req.params.ref)));
   router.post("/orders/:ref/receipts", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "update")], send((req, t) => Orders.receive(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+
+  // ── Receiving checks, inspection, tolerances and returns (phase 6) ──
+  const insp = (action) => [authAsync, scoped(R.inspection, ORDER_OBJECT, action)];
+  const rec = (action) => [authAsync, scoped(R.receipts, ORDER_OBJECT, action)];
+  const retn = (action) => [authAsync, scoped(R.returns, ORDER_OBJECT, action)];
+  router.get("/inspection-plans", ...read, send((_req, t) => Inspection.listPlans(db, t)));
+  router.post("/inspection-plans", ...admin("create"), send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.patch("/inspection-plans/:id", ...admin("update"), send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
+  router.delete("/inspection-plans/:id", ...admin("delete"), send((req, t) => Inspection.deletePlan(db, t, req.params.id, req.actor, req.ip)));
+  router.get("/tolerances", ...read, send((_req, t) => Inspection.listTolerances(db, t)));
+  router.post("/tolerances", ...admin("create"), send((req, t) => Inspection.saveTolerance(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.delete("/tolerances/:id", ...admin("delete"), send((req, t) => Inspection.deleteTolerance(db, t, req.params.id, req.actor, req.ip)));
+  router.get("/inspections", ...insp("read"), send((req, t) => Inspection.listInspections(db, t, { status: req.query.status })));
+  router.get("/inspections/:id", ...insp("read"), send((req, t) => Inspection.getInspection(db, t, req.params.id)));
+  router.post("/inspections/:id/decide", ...insp("execute"), send((req, t) => Inspection.decideInspection(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
+  router.get("/receiving/review", ...rec("read"), send((_req, t) => Inspection.reviewList(db, t)));
+  router.post("/receipts/:id/review", ...rec("execute"), send((req, t) => Inspection.reviewReceipt(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
+  router.get("/orders/:ref/asn", ...ord("read"), send((req, t) => Inspection.listAsns(db, t, req.params.ref)));
+  router.post("/orders/:ref/asn", ...ord("update"), send((req, t) => Inspection.addAsn(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/returns", ...retn("read"), send((req, t) => Returns.listReturns(db, t, { status: req.query.status })));
+  router.post("/returns", ...retn("create"), send((req, t) => Returns.createReturn(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/returns/:ref", ...retn("read"), send((req, t) => Returns.getReturn(db, t, req.params.ref)));
+  router.post("/returns/:ref/ship", ...retn("update"), send((req, t) => Returns.shipReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/returns/:ref/close", ...retn("update"), send((req, t) => Returns.closeReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/returns/:ref/cancel", ...retn("update"), send((req, t) => Returns.cancelReturn(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
 
   return router;
 }
