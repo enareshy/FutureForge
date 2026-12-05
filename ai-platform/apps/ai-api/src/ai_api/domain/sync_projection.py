@@ -699,7 +699,12 @@ MES_SOURCING_EVENTS = frozenset({"MesSourcingEventChanged", "MesSourcingBidRecei
 MES_AGREEMENT_EVENTS = frozenset({"MesPurchaseAgreementChanged"})
 # Purchasing (the procurement module): requisitions, purchase orders and vendor invoices.
 PROC_REQUISITION_EVENTS = frozenset(
-    {"ProcRequisitionSubmitted", "ProcRequisitionApproved", "ProcRequisitionDecided", "ProcRequisitionStepTaken"}
+    {
+        "ProcRequisitionSubmitted",
+        "ProcRequisitionApproved",
+        "ProcRequisitionDecided",
+        "ProcRequisitionStepTaken",
+    }
 )
 PROC_ORDER_EVENTS = frozenset(
     {
@@ -1337,7 +1342,7 @@ def proc_requisition_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def proc_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """The entity of a purchase order, its vendor, the requisitions it fulfils and the lots received."""
+    """The entity of a purchase order: its vendor, requisitions it fulfils, lots received."""
 
     number = _text(snapshot, "number")
     received = (

@@ -142,13 +142,15 @@ ENTITY_TYPES: tuple[EntityTypeSpec, ...] = (
         "proc_requisition",
         "Purchase requisition",
         "supply",
-        "A request to buy: its items, where it came from (shortage, reorder, change, service) and its approval state.",
+        "A request to buy: its items, where it came from (shortage, reorder, change, service)"
+        " and its approval state.",
     ),
     EntityTypeSpec(
         "proc_order",
         "Purchase order",
         "supply",
-        "An order to a vendor with its lines, what has been received and the requisitions it fulfils.",
+        "An order to a vendor with its lines, what has been received and the requisitions"
+        " it fulfils.",
     ),
     EntityTypeSpec(
         "proc_invoice",

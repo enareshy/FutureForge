@@ -29,55 +29,94 @@ TENANT = 7
 
 def _vendor(**kw: Any) -> dict:
     snapshot = {
-        "id": 91, "organization_id": 11, "code": "PV-A", "name": "Alpha Supplies",
-        "status": "QUALIFIED", "qualified_at": "2027-01-05T00:00:00Z",
-    }  # fmt: skip
+        "id": 91,
+        "organization_id": 11,
+        "code": "PV-A",
+        "name": "Alpha Supplies",
+        "status": "QUALIFIED",
+        "qualified_at": "2027-01-05T00:00:00Z",
+    }
     snapshot.update(kw)
     return snapshot
 
 
 def _requisition(**kw: Any) -> dict:
     snapshot = {
-        "id": 201, "organization_id": 11, "number": "REQ-000001", "title": "Bearings",
-        "status": "APPROVED", "status_label": "Approved by lead", "source_kind": "REORDER",
-        "source_ref": "reorder:2027-01-02", "work_order": None, "need_by": "2027-02-01",
-        "currency": "INR", "total_minor": 120000,
+        "id": 201,
+        "organization_id": 11,
+        "number": "REQ-000001",
+        "title": "Bearings",
+        "status": "APPROVED",
+        "status_label": "Approved by lead",
+        "source_kind": "REORDER",
+        "source_ref": "reorder:2027-01-02",
+        "work_order": None,
+        "need_by": "2027-02-01",
+        "currency": "INR",
+        "total_minor": 120000,
         "lines": [{"item_number": "BRG-1", "quantity": 50, "uom": "EA"}],
-    }  # fmt: skip
+    }
     snapshot.update(kw)
     return snapshot
 
 
 def _order(**kw: Any) -> dict:
     snapshot = {
-        "id": 301, "organization_id": 11, "number": "PO-000001", "status": "OPEN",
-        "status_label": "Sent", "revision": 0, "vendor": "PV-A", "mode": "PLATFORM",
-        "currency": "INR", "total_minor": 120000, "source_kind": "REQUISITION",
-        "sent_at": "2027-01-03T10:00:00Z", "acknowledged_at": None,
-        "requisitions": ["REQ-000001"], "work_orders": [], "received_lots": [],
+        "id": 301,
+        "organization_id": 11,
+        "number": "PO-000001",
+        "status": "OPEN",
+        "status_label": "Sent",
+        "revision": 0,
+        "vendor": "PV-A",
+        "mode": "PLATFORM",
+        "currency": "INR",
+        "total_minor": 120000,
+        "source_kind": "REQUISITION",
+        "sent_at": "2027-01-03T10:00:00Z",
+        "acknowledged_at": None,
+        "requisitions": ["REQ-000001"],
+        "work_orders": [],
+        "received_lots": [],
         "lines": [{"item_number": "BRG-1", "quantity": 50, "received": 0}],
-    }  # fmt: skip
+    }
     snapshot.update(kw)
     return snapshot
 
 
 def _invoice(**kw: Any) -> dict:
     snapshot = {
-        "id": 401, "organization_id": 11, "number": "INV-000001", "status": "OPEN",
-        "status_label": "Routed", "vendor": "PV-A", "vendor_invoice_number": "A-77",
-        "invoice_date": "2027-01-20", "due_date": "2027-02-19", "currency": "INR",
-        "total_minor": 120000, "match_status": "MATCHED", "on_hold": False, "paid_on": None,
+        "id": 401,
+        "organization_id": 11,
+        "number": "INV-000001",
+        "status": "OPEN",
+        "status_label": "Routed",
+        "vendor": "PV-A",
+        "vendor_invoice_number": "A-77",
+        "invoice_date": "2027-01-20",
+        "due_date": "2027-02-19",
+        "currency": "INR",
+        "total_minor": 120000,
+        "match_status": "MATCHED",
+        "on_hold": False,
+        "paid_on": None,
         "orders": ["PO-000001"],
-    }  # fmt: skip
+    }
     snapshot.update(kw)
     return snapshot
 
 
 def _event(ref: str, event_type: str, snapshot: dict, object_type: str, object_id: Any) -> dict:
     return {
-        "event_ref": ref, "event_type": event_type, "event_version": 1, "source_module": "procurement",
-        "object_type": object_type, "object_id": str(object_id), "payload": {}, "snapshot": snapshot,
-    }  # fmt: skip
+        "event_ref": ref,
+        "event_type": event_type,
+        "event_version": 1,
+        "source_module": "procurement",
+        "object_type": object_type,
+        "object_id": str(object_id),
+        "payload": {},
+        "snapshot": snapshot,
+    }
 
 
 @pytest.fixture()
@@ -90,9 +129,13 @@ def stack():
         repository=repository, audit=audit, access=AccessControl(), governance=governance
     )
     products = ProductService(
-        repository=repository, audit=audit, access=AccessControl(), governance=governance,
-        graph=graph, events=None,
-    )  # fmt: skip
+        repository=repository,
+        audit=audit,
+        access=AccessControl(),
+        governance=governance,
+        graph=graph,
+        events=None,
+    )
     projector = SyncProjector(inbox, products, repository, max_attempts=3, graph=graph)
     return projector, inbox, repository
 
@@ -109,18 +152,34 @@ async def _entity(repository, entity_type: str, key: str) -> dict[str, Any]:
 
 async def _targets(repository, source_id: int, relationship_type: str) -> set[int]:
     edges, _ = await repository.list_graph_relationships(
-        TENANT, entity_ids=[source_id], relationship_types=[relationship_type],
-        direction="outgoing", include_inactive=True, limit=100, offset=0,
-    )  # fmt: skip
+        TENANT,
+        entity_ids=[source_id],
+        relationship_types=[relationship_type],
+        direction="outgoing",
+        include_inactive=True,
+        limit=100,
+        offset=0,
+    )
     return {int(e["target_entity_id"]) for e in edges}
 
 
 def test_the_graph_knows_the_purchasing_types_and_the_events_are_projected() -> None:
     for code in ("proc_requisition", "proc_order", "proc_invoice"):
         assert code in ENTITY_TYPE_BY_CODE
-    for code in ("proc_with_vendor", "proc_fulfils", "proc_for_work_order", "proc_received", "proc_bills"):
+    for code in (
+        "proc_with_vendor",
+        "proc_fulfils",
+        "proc_for_work_order",
+        "proc_received",
+        "proc_bills",
+    ):
         assert code in RELATIONSHIP_TYPE_BY_CODE
-    for event in ("ProcRequisitionApproved", "ProcOrderChanged", "ProcOrderReceived", "ProcInvoicePaid"):
+    for event in (
+        "ProcRequisitionApproved",
+        "ProcOrderChanged",
+        "ProcOrderReceived",
+        "ProcInvoicePaid",
+    ):
         assert event in PROJECTED_EVENTS
 
 
@@ -129,7 +188,11 @@ def test_snapshots_become_entities_with_the_customers_wording_kept_and_a_fixed_l
     assert req["entity"]["lifecycle_status"] == "released"
     assert req["entity"]["properties"]["status_label"] == "Approved by lead"
     order = proc_order_fields(_order(received_lots=[{"item_number": "BRG-1", "lot_number": "L1"}]))
-    assert (order["vendor"], order["requisitions"], order["lots"]) == ("PV-A", ["REQ-000001"], ["BRG-1:L1"])
+    assert (order["vendor"], order["requisitions"], order["lots"]) == (
+        "PV-A",
+        ["REQ-000001"],
+        ["BRG-1:L1"],
+    )
     assert order["entity"]["lifecycle_status"] == "active"
     assert proc_order_fields(_order(status="CANCELLED"))["entity"]["lifecycle_status"] == "archived"
     invoice = proc_invoice_fields(_invoice(status="DONE", paid_on="2027-02-10"))
@@ -141,10 +204,14 @@ def test_snapshots_become_entities_with_the_customers_wording_kept_and_a_fixed_l
     ):
         assert access_owner(event, snap) == expected
     with pytest.raises(Unprojectable):
-        proc_order_fields(_order(status="Sent by lead"))  # the customer's own wording is never the status
+        proc_order_fields(
+            _order(status="Sent by lead")
+        )  # the customer's own wording is never the status
 
 
-async def test_orders_and_invoices_become_graph_edges_and_wait_for_what_they_point_at(stack) -> None:
+async def test_orders_and_invoices_become_graph_edges_and_wait_for_what_they_point_at(
+    stack,
+) -> None:
     projector, inbox, repository = stack
     await _put(inbox, "PO1", "ProcOrderChanged", _order(), "proc_order")
     first = await projector.run_once()

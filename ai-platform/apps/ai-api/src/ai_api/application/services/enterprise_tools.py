@@ -97,7 +97,9 @@ _MES_TOOLS: frozenset[str] = frozenset({TOOL_MES_ANALYTICS, TOOL_MES_PRODUCTION,
 TOOL_PROC_ON_ORDER = "procurement.on_order"
 TOOL_PROC_LATE_ORDERS = "procurement.late_orders"
 TOOL_PROC_CHEAPEST = "procurement.cheapest_vendors"
-_PROC_TOOLS: frozenset[str] = frozenset({TOOL_PROC_ON_ORDER, TOOL_PROC_LATE_ORDERS, TOOL_PROC_CHEAPEST})
+_PROC_TOOLS: frozenset[str] = frozenset(
+    {TOOL_PROC_ON_ORDER, TOOL_PROC_LATE_ORDERS, TOOL_PROC_CHEAPEST}
+)
 _MES_GROUPS = ("day", "machine", "operation", "work_order")
 
 # The product module each tool needs. A tool is offered, selected and run only for a caller
@@ -1205,7 +1207,8 @@ def _prepare_proc(
         if vendor:
             params["vendor"] = vendor
         return spec.path, params, None
-    ref = _require_text(args, "work_order" if spec.name == TOOL_PROC_ON_ORDER else "item", required=True)
+    field = "work_order" if spec.name == TOOL_PROC_ON_ORDER else "item"
+    ref = _require_text(args, field, required=True)
     return spec.path.replace("{ref}", quote(ref, safe="")), {}, None
 
 
@@ -1214,7 +1217,7 @@ def _num(value: Any) -> Any:
 
 
 def _proc_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
-    """Bounded reduction of a procurement answer: numbers, codes, statuses and amounts, no free text."""
+    """Bounded reduction of a procurement answer: codes, statuses, amounts; no free text."""
 
     data = payload if isinstance(payload, dict) else {}
     if name == TOOL_PROC_LATE_ORDERS:
@@ -1238,7 +1241,12 @@ def _proc_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
     if name == TOOL_PROC_ON_ORDER:
         def rows(key: str, fields: tuple[str, ...]) -> list[dict[str, Any]]:
             return [
-                {f: (_num(r.get(f)) if isinstance(r.get(f), (int, float)) else _trim(r.get(f), 60)) for f in fields}
+                {
+                    f: _num(r.get(f))
+                    if isinstance(r.get(f), (int, float))
+                    else _trim(r.get(f), 60)
+                    for f in fields
+                }
                 for r in (data.get(key) or [])[:limit]
                 if isinstance(r, dict)
             ]
@@ -1248,8 +1256,12 @@ def _proc_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
             "work_order": _trim(data.get("work_order"), 40),
             "requisitions": rows("requisitions", ("number", "status")),
             "orders": rows("orders", ("number", "vendor", "status")),
-            "outside_processing": rows("outside_processing", ("order", "operation", "item", "sent", "at_vendor")),
-            "open_lines": rows("open_lines", ("order", "line_no", "item", "ordered", "received", "due")),
+            "outside_processing": rows(
+                "outside_processing", ("order", "operation", "item", "sent", "at_vendor")
+            ),
+            "open_lines": rows(
+                "open_lines", ("order", "line_no", "item", "ordered", "received", "due")
+            ),
         }
     vendors = [v for v in data.get("vendors") or [] if isinstance(v, dict)]
     return {
@@ -1501,30 +1513,68 @@ def _build_specs() -> list[EnterpriseToolSpec]:
         ),
         EnterpriseToolSpec(
             name=TOOL_PROC_ON_ORDER,
-            description="What is on order for a work order: its requisitions, purchase orders, outside processing and the lines still open.",
+            description=(
+                "What is on order for a work order: its requisitions, purchase orders, outside "
+                "processing and the lines still open."
+            ),
             capability="iam.procurement.analytics:read",
             method="GET",
             path="/api/v1/procurement/analytics/work-orders/{ref}/on-order",
-            intent_keywords=("on order", "what is on order", "purchase order for", "outside processing", "waiting for material", "bought for work order"),  # fmt: skip
-            input_schema={"type": "object", "properties": {"work_order": {"type": "string", "minLength": 1}}, "required": ["work_order"]},
+            intent_keywords=(
+                "on order",
+                "what is on order",
+                "purchase order for",
+                "outside processing",
+                "waiting for material",
+                "bought for work order",
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {"work_order": {"type": "string", "minLength": 1}},
+                "required": ["work_order"],
+            },
         ),
         EnterpriseToolSpec(
             name=TOOL_PROC_LATE_ORDERS,
-            description="Purchase orders that are late: sent, not complete, with a delivery date that has passed.",
+            description=(
+                "Purchase orders that are late: sent, not complete, with a delivery date that "
+                "has passed."
+            ),
             capability="iam.procurement.orders:read",
             method="GET",
             path="/api/v1/procurement/orders",
-            intent_keywords=("late order", "late purchase", "overdue delivery", "overdue purchase", "which orders are late", "supplier late"),  # fmt: skip
+            intent_keywords=(
+                "late order",
+                "late purchase",
+                "overdue delivery",
+                "overdue purchase",
+                "which orders are late",
+                "supplier late",
+            ),
             input_schema={"type": "object", "properties": {"vendor": {"type": "string"}}},
         ),
         EnterpriseToolSpec(
             name=TOOL_PROC_CHEAPEST,
-            description="Who is the cheapest usable (approved, qualified) vendor for an item, from contract prices or the last order.",
+            description=(
+                "Who is the cheapest usable (approved, qualified) vendor for an item, from "
+                "contract prices or the last order."
+            ),
             capability="iam.procurement.analytics:read",
             method="GET",
             path="/api/v1/procurement/analytics/items/{ref}/cheapest-vendors",
-            intent_keywords=("cheapest vendor", "cheapest supplier", "lowest price vendor", "best price for", "who sells", "approved vendor for"),  # fmt: skip
-            input_schema={"type": "object", "properties": {"item": {"type": "string", "minLength": 1}}, "required": ["item"]},
+            intent_keywords=(
+                "cheapest vendor",
+                "cheapest supplier",
+                "lowest price vendor",
+                "best price for",
+                "who sells",
+                "approved vendor for",
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {"item": {"type": "string", "minLength": 1}},
+                "required": ["item"],
+            },
         ),
         EnterpriseToolSpec(
             name=TOOL_MES_TRACE,
