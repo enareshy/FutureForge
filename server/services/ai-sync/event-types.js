@@ -33,4 +33,8 @@ export const AI_SYNC_EVENT_TYPES = Object.freeze([
   "MesServiceRequestCreated", "MesServiceRequestChanged", "MesServiceActionRecorded",
   // Dispatch lists of finished goods, and procurement: vendors, sourcing events (with their bids) and purchase agreements.
   "MesDispatchListChanged", "MesVendorChanged", "MesSourcingEventChanged", "MesSourcingBidReceived", "MesPurchaseAgreementChanged",
+  // Purchasing: requisitions, purchase orders and vendor invoices (the vendor portal and the payment side stay out).
+  "ProcRequisitionSubmitted", "ProcRequisitionApproved", "ProcRequisitionDecided", "ProcRequisitionStepTaken",
+  "ProcOrderChanged", "ProcOrderApproved", "ProcOrderAcknowledged", "ProcOrderReceived", "ProcOrderStepTaken", "ProcOrderImported",
+  "ProcInvoiceRouted", "ProcInvoiceChanged", "ProcInvoiceHandedOff", "ProcInvoicePaid",
 ]);

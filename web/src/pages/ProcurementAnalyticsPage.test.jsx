@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   procurement: {
     analyticsSpend: vi.fn(), analyticsCommitments: vi.fn(), analyticsSavings: vi.fn(), analyticsCycleTimes: vi.fn(), analyticsVendors: vi.fn(),
-    analyticsVendorTrend: vi.fn(), analyticsOnOrder: vi.fn(), analyticsCheapest: vi.fn(), analyticsTrace: vi.fn(), updateSettings: vi.fn(),
+    analyticsVendorTrend: vi.fn(), analyticsExport: vi.fn(), analyticsOnOrder: vi.fn(), analyticsCheapest: vi.fn(), analyticsTrace: vi.fn(), updateSettings: vi.fn(),
   },
 }));
 
@@ -68,5 +68,18 @@ describe("ProcurementAnalyticsPage", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Cycle times" }));
     expect(await screen.findByRole("table", { name: "Cycle times" })).toHaveTextContent("order approval");
     expect(screen.getByRole("table", { name: "Waiting now" })).toHaveTextContent("Sent");
+  });
+
+  it("downloads what is on the screen as a CSV file", async () => {
+    procurement.analyticsExport.mockResolvedValue({ blob: new Blob(["a,b"]), filename: "procurement-spend.csv" });
+    const create = vi.fn(() => "blob:x");
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    render(<ProcurementAnalyticsPage />);
+    await screen.findByRole("table", { name: "Spend" });
+    await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+    await waitFor(() => expect(procurement.analyticsExport).toHaveBeenCalledWith("spend", "?group=vendor"));
+    expect(create).toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalled();
   });
 });

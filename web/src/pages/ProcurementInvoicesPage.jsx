@@ -83,9 +83,9 @@ export default function ProcurementInvoicesPage() {
   async function capture() {
     const body = {
       vendor: form.vendor, vendor_invoice_number: form.vendor_invoice_number, ...(form.invoice_date ? { invoice_date: form.invoice_date } : {}), ...(form.due_date ? { due_date: form.due_date } : {}),
-      ...(form.stated_total ? { stated_total_minor: Math.round(Number(form.stated_total) * 100) } : {}), ...(form.e_invoice_ref ? { e_invoice_ref: form.e_invoice_ref } : {}),
-      ...(form.tds_section ? { tds_section: form.tds_section } : {}), ...(form.tds ? { tds_minor: Math.round(Number(form.tds) * 100) } : {}),
-      lines: form.lines.map((l) => ({ order: l.order, line: Number(l.line), quantity: Number(l.quantity), ...(l.price ? { unit_price_minor: Math.round(Number(l.price) * 100) } : {}) })),
+      ...(form.stated_total ? { stated_total: Number(form.stated_total) } : {}), ...(form.e_invoice_ref ? { e_invoice_ref: form.e_invoice_ref } : {}),
+      ...(form.tds_section ? { tds_section: form.tds_section } : {}), ...(form.tds ? { tds: Number(form.tds) } : {}),
+      lines: form.lines.map((l) => ({ order: l.order, line: Number(l.line), quantity: Number(l.quantity), ...(l.price ? { unit_price: Number(l.price) } : {}) })),
     };
     const r = await run(() => procurement.captureInvoice(body), "");
     if (r) { setForm(null); setDetail(r); setPlantView(false); setMessage(`Invoice ${r.number} routed to finance and to the receiving plant. Match: ${r.match_status.toLowerCase().replace(/_/g, " ")}.${r.warnings.length ? ` Note: ${r.warnings.join("; ")}` : ""}`); }

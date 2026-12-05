@@ -43,7 +43,7 @@ describe("ProcurementInvoicesPage", () => {
     await userEvent.type(screen.getByLabelText("Invoice line 1 quantity"), "10");
     await userEvent.type(screen.getByLabelText("Invoice line 1 price"), "100.50");
     await userEvent.click(screen.getByRole("button", { name: "Route the invoice" }));
-    await waitFor(() => expect(procurement.captureInvoice).toHaveBeenCalledWith({ vendor: "V1", vendor_invoice_number: "VI-77", tds_section: "194C", tds_minor: 1050, lines: [{ order: "PO-000001", line: 1, quantity: 10, unit_price_minor: 10050 }] }));
+    await waitFor(() => expect(procurement.captureInvoice).toHaveBeenCalledWith({ vendor: "V1", vendor_invoice_number: "VI-77", tds_section: "194C", tds: 10.5, lines: [{ order: "PO-000001", line: 1, quantity: 10, unit_price: 100.5 }] }));
     expect(await screen.findByText(/routed to finance and to the receiving plant. Match: mismatch/)).toBeInTheDocument();
     expect(screen.getAllByText(/person who received goods/).length).toBeGreaterThan(0);
   });

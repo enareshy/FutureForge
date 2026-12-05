@@ -24,8 +24,10 @@ import { vendorHolds } from "./eligibility.js";
 import { publishProcurementEvent } from "./events.js";
 import { getSettings, taxOf } from "./master.js";
 import { convertMinor, rateFor } from "./rates.js";
+import { toMajor, toMinor } from "./currency.js";
 import { markOrdered, nextNumber, requireRow as requisitionRow, roleHolders } from "./requisitions.js";
 import { afterReceipt } from "./receiving.js";
+import { mailVendor } from "./mail.js";
 import { resolveOutside } from "./outside-link.js";
 import "./order-workflow.js";
 
@@ -190,9 +192,9 @@ export async function listOrders(db, tenantId, { status, q, mine, vendor, view, 
 
 /** The contract's price for a quantity, as minor units of the contract's currency (breaks applied). */
 async function contractPrice(db, agreementLineId, quantity) {
-  const line = await queryOneAsync(db, "SELECT unit_price FROM proc_agreement_lines WHERE id = ?", [Number(agreementLineId)]);
+  const line = await queryOneAsync(db, "SELECT al.unit_price, a.currency FROM proc_agreement_lines al JOIN mes_purchase_agreements a ON a.id = al.agreement_id WHERE al.id = ?", [Number(agreementLineId)]);
   const hit = await queryOneAsync(db, "SELECT unit_price FROM proc_price_breaks WHERE agreement_line_id = ? AND from_quantity <= ? ORDER BY from_quantity DESC LIMIT 1", [Number(agreementLineId), quantity]);
-  return Math.round(Number(hit ? hit.unit_price : line.unit_price) * 100);
+  return toMinor(hit ? hit.unit_price : line.unit_price, line.currency);
 }
 
 async function taxCodeOf(db, tenant, ref) {
@@ -229,7 +231,8 @@ async function cleanLines(db, tenant, input, currency, { allowEmpty = false } = 
       if (!al) throw bad(`${at}: agreement line ${l.agreement_line_id} does not exist`);
       agreementLineId = Number(al.id);
     }
-    let price = l.unit_price_minor == null || l.unit_price_minor === "" ? null : Number(l.unit_price_minor);
+    // The price may be given in major units (`unit_price`, 12.5), which the order's own currency turns into minor units; `unit_price_minor` is exact.
+    let price = l.unit_price_minor == null || l.unit_price_minor === "" ? (l.unit_price == null || l.unit_price === "" ? null : (Number.isFinite(Number(l.unit_price)) ? toMinor(l.unit_price, currency) : NaN)) : Number(l.unit_price_minor);
     if (price != null && (!Number.isInteger(price) || price < 0)) throw bad(`${at}: unit_price_minor must be a whole number of minor units of zero or more`);
     let source = l.price_source && ["MANUAL", "CONTRACT", "AWARD", "ERP"].includes(l.price_source) ? l.price_source : "MANUAL";
     let contractMinor = null;
@@ -348,7 +351,7 @@ async function computeWarnings(db, tenant, order, lines, settings) {
     if (al.valid_to && today() > al.valid_to) warnings.push(`${at}: contract ${al.number} expired on ${al.valid_to}`);
     if (al.valid_from && today() < al.valid_from) warnings.push(`${at}: contract ${al.number} is not valid before ${al.valid_from}`);
     if (al.min_quantity != null && Number(l.quantity) < Number(al.min_quantity)) warnings.push(`${at}: below the contract minimum quantity ${Number(al.min_quantity)}`);
-    if (l.contract_price_minor != null && l.unit_price_minor > l.contract_price_minor) warnings.push(`${at}: price ${l.unit_price_minor / 100} is above the contract price ${l.contract_price_minor / 100}${l.price_reason ? ` (${l.price_reason})` : " and no reason is given"}`);
+    if (l.contract_price_minor != null && l.unit_price_minor > l.contract_price_minor) warnings.push(`${at}: price ${toMajor(l.unit_price_minor, order.currency)} is above the contract price ${toMajor(l.contract_price_minor, order.currency)}${l.price_reason ? ` (${l.price_reason})` : " and no reason is given"}`);
     if (al.quantity != null) {
       const key = String(al.id);
       if (!agreements.has(key)) agreements.set(key, { al, released: await releasedAgainst(db, tenant, al.id, order.id), mine: 0 });
@@ -397,7 +400,7 @@ async function valueInDefault(db, tenant, order, totalMinor) {
   if (order.currency === settings.default_currency) return totalMinor;
   const found = await rateFor(db, tenant, order.currency, settings.default_currency);
   if (!found) throw bad(`There is no exchange rate for ${order.currency}/${settings.default_currency}. Enter it under Approval setup, then try again`, { missing_rates: [`${order.currency}/${settings.default_currency}`] });
-  return convertMinor(totalMinor, found.rate);
+  return convertMinor(totalMinor, found.rate, order.currency, settings.default_currency);
 }
 
 async function makeStages(db, tenant, order, revisionNo, round, totalMinor) {
@@ -499,6 +502,7 @@ const spec = {
     if (step.verb === "send") {
       const vendor = await queryOneAsync(db, "SELECT code FROM mes_vendors WHERE id = ?", [row.vendor_id]);
       await runAsync(db, "INSERT INTO proc_order_events (tenant_id, order_id, kind, details_json, actor_user_id) VALUES (?, ?, 'DISPATCHED', ?, ?)", [row.tenant_id, row.id, JSON.stringify({ revision: Number(row.revision), vendor: vendor.code }), ctx.actor?.id ?? null]);
+      await mailVendor(db, row.tenant_id, row.vendor_id, { kind: "order-sent", subject: `Purchase order ${row.number} (revision ${Number(row.revision)})`, lines: [`Purchase order ${row.number} has been sent to you. Please acknowledge it with the dates you can deliver.`], objectType: ORDER_OBJECT, objectId: row.number, key: `order:${row.number}:${Number(row.revision)}` });
     }
   },
 };
@@ -662,7 +666,7 @@ export async function createFromOperation(db, tenantId, body = {}, actor = null,
   if (!(quantity > 0)) throw bad("There is nothing to send for this operation (quantity is zero)");
   return createOrder(db, tenant, {
     ...body, organization_id: body.organization_id ?? wo.organization_id,
-    lines: [{ kind: "ITEM", item_id: Number(itemId), description: `${op.name || op.code} for ${wo.number}`, quantity, uom: body.uom || wo.uom || "EA", unit_price_minor: body.unit_price_minor ?? 0, tax_code: body.tax_code, due_date: body.due_date, outside: { work_order: wo.number, operation: op.code } }],
+    lines: [{ kind: "ITEM", item_id: Number(itemId), description: `${op.name || op.code} for ${wo.number}`, quantity, uom: body.uom || wo.uom || "EA", ...(body.unit_price_minor == null && body.unit_price != null ? { unit_price: body.unit_price } : { unit_price_minor: body.unit_price_minor ?? 0 }), tax_code: body.tax_code, due_date: body.due_date, outside: { work_order: wo.number, operation: op.code } }],
   }, actor, ip, { kind: "MANUAL", ref: wo.number });
 }
 
@@ -774,6 +778,7 @@ export async function remind(db, tenantId, ref, body = {}, actor = null, ip = nu
   await runAsync(db, "INSERT INTO proc_order_events (tenant_id, order_id, kind, details_json, actor_user_id) VALUES (?, ?, 'REMINDER', ?, ?)", [tenant, row.id, JSON.stringify({ note }), actor?.id ?? null]);
   await recordHistory(db, { tenantId: tenant, entityId: row.id, entityRef: row.number, action: "REMINDER", status: row.status, actor, ip, details: { note } });
   await orderEvent(db, row, row, "ProcOrderChanged", { action: "remind", note }, actor);
+  await mailVendor(db, tenant, row.vendor_id, { kind: "order-reminder", subject: `Reminder: purchase order ${row.number}`, lines: [`This is a reminder about purchase order ${row.number}.${note ? ` ${note}` : ""}`], objectType: ORDER_OBJECT, objectId: row.number });
   return getOrder(db, tenant, row.id, actor);
 }
 
@@ -884,6 +889,8 @@ export async function amend(db, tenantId, ref, body = {}, actor = null, ip = nul
   const wf = await workflowForRowAsync(db, tenant, KIND, row);
   const kind = statusKind(wf, row.status);
   if (["start", "decision"].includes(kind) || ["closed-negative", "done"].includes(kind) || !row.approved_at) throw conflict(`Purchase order ${row.number} is ${row.status.toLowerCase().replace(/_/g, " ")}; an amendment is for an order that is approved and still open`, { status: row.status });
+  // A new price may be given in major units (`unit_price`); the order's own currency makes it minor units.
+  for (const c of Array.isArray(body.lines) ? body.lines : []) if (c && c.unit_price_minor == null && c.unit_price != null && c.unit_price !== "") c.unit_price_minor = Number.isFinite(Number(c.unit_price)) ? toMinor(c.unit_price, row.currency) : NaN;
   const reason = v.text(body.reason, { max: 1000, label: "reason", required: true, fail: bad });
   if (await queryOneAsync(db, "SELECT id FROM proc_order_revisions WHERE order_id = ? AND state = 'PENDING'", [row.id])) throw conflict("An earlier amendment of this order is still waiting for approval");
   const lines = await loadLines(db, row.id);

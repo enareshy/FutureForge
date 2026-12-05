@@ -3,6 +3,7 @@
 // The tenant comes from the vendor user, never from a header. Behind the sign-in the usual module metering, licence and entitlement apply.
 import { HttpError } from "../../validation.js";
 import * as Portal from "./portal.js";
+import * as Files from "./portal-files.js";
 
 export function createPortalRouter({ express, db, wrap, gates = [] }) {
   const router = express.Router();
@@ -22,11 +23,16 @@ export function createPortalRouter({ express, db, wrap, gates = [] }) {
     req.tenantId = ctx.tenantId;
     next();
   });
-  const door = [auth, ...gates];
+  // When the customer requires two-factor sign-in, a user who has not enrolled can do nothing but enrol (or look at who they are, or sign out).
+  const enrolled = (req, _res, next) => (req.portal.mustEnrol && !/^\/(me|logout|two-factor)(\/|$)/.test(req.path) ? next(new HttpError(403, "Your customer requires two-factor sign-in: set it up first", { code: "two_factor_enrollment_required" })) : next());
+  const door = [auth, enrolled, ...gates];
   const admin = (req, _res, next) => (req.portal.user.role === "ADMIN" ? next() : next(new HttpError(403, "Only a portal administrator of your company can do this")));
   const send = (fn, status = 200) => wrap(async (req, res) => res.status(status).json(await fn(req.portal, req)));
 
   router.get("/me", ...door, send((c) => Portal.me(c)));
+  router.post("/two-factor/start", ...door, send((c) => Portal.startTwoFactor(db, c)));
+  router.post("/two-factor/confirm", ...door, send((c, req) => Portal.confirmTwoFactor(db, c, req.body || {}, ip(req))));
+  router.post("/two-factor/disable", ...door, send((c, req) => Portal.disableTwoFactor(db, c, req.body || {}, ip(req))));
   router.post("/logout", ...door, wrap(async (req, res) => res.json(await Portal.logout(db, req.portalToken))));
 
   // Colleagues: the vendor's own administrators manage their own company's users.
@@ -34,6 +40,7 @@ export function createPortalRouter({ express, db, wrap, gates = [] }) {
   router.post("/users", ...door, admin, send((c, req) => Portal.inviteUser(db, c.tenantId, c.vendorCode, req.body || {}, { ip: ip(req), byVendorUser: c.user }), 201));
   router.post("/users/:id/reinvite", ...door, admin, send((c, req) => Portal.reinviteUser(db, c.tenantId, c.vendorCode, req.params.id, { ip: ip(req), byVendorUser: c.user })));
   router.post("/users/:id/disable", ...door, admin, send((c, req) => Portal.setUserStatus(db, c.tenantId, c.vendorCode, req.params.id, "DISABLED", { ip: ip(req), byVendorUser: c.user })));
+  router.post("/users/:id/reset-two-factor", ...door, admin, send((c, req) => Portal.resetTwoFactor(db, c.tenantId, c.vendorCode, req.params.id, { ip: ip(req), byVendorUser: c.user })));
   router.post("/users/:id/enable", ...door, admin, send((c, req) => Portal.setUserStatus(db, c.tenantId, c.vendorCode, req.params.id, "ACTIVE", { ip: ip(req), byVendorUser: c.user })));
 
   router.get("/rfqs", ...door, send((c) => Portal.listRfqs(db, c)));
@@ -47,6 +54,13 @@ export function createPortalRouter({ express, db, wrap, gates = [] }) {
   router.post("/orders/:ref/acknowledge", ...door, send((c, req) => Portal.acknowledgeOrder(db, c, req.params.ref, req.body || {}, ip(req))));
   router.post("/orders/:ref/shipping-notices", ...door, send((c, req) => Portal.sendShippingNotice(db, c, req.params.ref, req.body || {}, ip(req)), 201));
 
+  // Files: the bytes are the request body (a file's own content type), the name and purpose are in the query.
+  const bytes = express.raw({ type: () => true, limit: Files.MAX_FILE_BYTES + 1024 });
+  router.post("/files", ...door, bytes, send((c, req) => Files.uploadFile(db, c, { name: req.query.name, purpose: req.query.purpose, ref: req.query.ref, buffer: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) }, ip(req)), 201));
+  router.get("/files", ...door, send((c) => Files.listFiles(db, c)));
+  router.get("/files/:id/download", ...door, wrap(async (req, res) => Files.sendDownload(res, await Files.downloadOwn(db, req.portal, req.params.id))));
+
+  router.post("/invoices", ...door, send((c, req) => Portal.enterInvoice(db, c, req.body || {}, ip(req)), 201));
   router.get("/invoices", ...door, send((c) => Portal.listInvoices(db, c)));
   router.get("/invoices/:ref", ...door, send((c, req) => Portal.getInvoice(db, c, req.params.ref)));
 

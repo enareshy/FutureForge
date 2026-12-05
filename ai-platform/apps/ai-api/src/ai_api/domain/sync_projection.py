@@ -697,6 +697,23 @@ MES_DISPATCH_EVENTS = frozenset({"MesDispatchListChanged"})
 MES_VENDOR_EVENTS = frozenset({"MesVendorChanged"})
 MES_SOURCING_EVENTS = frozenset({"MesSourcingEventChanged", "MesSourcingBidReceived"})
 MES_AGREEMENT_EVENTS = frozenset({"MesPurchaseAgreementChanged"})
+# Purchasing (the procurement module): requisitions, purchase orders and vendor invoices.
+PROC_REQUISITION_EVENTS = frozenset(
+    {"ProcRequisitionSubmitted", "ProcRequisitionApproved", "ProcRequisitionDecided", "ProcRequisitionStepTaken"}
+)
+PROC_ORDER_EVENTS = frozenset(
+    {
+        "ProcOrderChanged",
+        "ProcOrderApproved",
+        "ProcOrderAcknowledged",
+        "ProcOrderReceived",
+        "ProcOrderStepTaken",
+        "ProcOrderImported",
+    }
+)
+PROC_INVOICE_EVENTS = frozenset(
+    {"ProcInvoiceRouted", "ProcInvoiceChanged", "ProcInvoiceHandedOff", "ProcInvoicePaid"}
+)
 MES_DELETED_EVENTS: dict[str, str] = {
     "MesFactoryNodeDeleted": "mes_factory_node",
     "MesResourceDeleted": "mes_resource",
@@ -717,6 +734,9 @@ PROJECTED_EVENTS = (
     | MES_VENDOR_EVENTS
     | MES_SOURCING_EVENTS
     | MES_AGREEMENT_EVENTS
+    | PROC_REQUISITION_EVENTS
+    | PROC_ORDER_EVENTS
+    | PROC_INVOICE_EVENTS
     | frozenset(MES_DELETED_EVENTS)
 )
 
@@ -732,6 +752,9 @@ MES_DISPATCH = "mes_dispatch_list"
 MES_VENDOR = "mes_vendor"
 MES_SOURCING = "mes_sourcing_event"
 MES_AGREEMENT = "mes_purchase_agreement"
+PROC_REQUISITION = "proc_requisition"
+PROC_ORDER = "proc_order"
+PROC_INVOICE = "proc_invoice"
 
 # Enterprise status -> AI lifecycle state. The enterprise status is always kept in ``properties``.
 _MES_LIFECYCLE: dict[str, dict[str, str]] = {
@@ -803,6 +826,25 @@ _MES_LIFECYCLE: dict[str, dict[str, str]] = {
         "EXECUTED": "released",
         "CANCELLED": "archived",
     },
+    # The customer names its own purchasing statuses; the enterprise sends a fixed vocabulary here
+    # (``status``) and the customer's own wording as ``status_label``.
+    PROC_REQUISITION: {
+        "DRAFT": "draft",
+        "IN_APPROVAL": "active",
+        "APPROVED": "released",
+        "OPEN": "active",
+        "DONE": "inactive",
+        "CANCELLED": "archived",
+    },
+    PROC_ORDER: {
+        "DRAFT": "draft",
+        "IN_APPROVAL": "active",
+        "APPROVED": "released",
+        "OPEN": "active",
+        "DONE": "inactive",
+        "CANCELLED": "archived",
+    },
+    PROC_INVOICE: {"OPEN": "active", "DONE": "inactive", "CANCELLED": "archived"},
 }
 
 
@@ -1267,6 +1309,105 @@ def mes_agreement_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def proc_requisition_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a purchase requisition, the work order it is for and the items it asks for."""
+
+    number = _text(snapshot, "number")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=PROC_REQUISITION,
+            key=number,
+            name=f"{number} {_text(snapshot, 'title')}".strip(),
+            properties={
+                "number": number,
+                "title": _text(snapshot, "title") or None,
+                "status_label": _text(snapshot, "status_label") or None,
+                "source_kind": _text(snapshot, "source_kind") or None,
+                "source_ref": _text(snapshot, "source_ref") or None,
+                "work_order": _text(snapshot, "work_order") or None,
+                "need_by": snapshot.get("need_by"),
+                "currency": _text(snapshot, "currency") or None,
+                "total_minor": snapshot.get("total_minor"),
+                "lines": snapshot.get("lines") if isinstance(snapshot.get("lines"), list) else [],
+            },
+        ),
+        "work_order": _text(snapshot, "work_order") or None,
+    }
+
+
+def proc_order_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a purchase order, its vendor, the requisitions it fulfils and the lots received."""
+
+    number = _text(snapshot, "number")
+    received = (
+        snapshot.get("received_lots") if isinstance(snapshot.get("received_lots"), list) else []
+    )
+    lots = sorted(
+        {
+            mes_lot_key(_text(lot, "item_number"), _text(lot, "lot_number"))
+            for lot in received
+            if isinstance(lot, dict) and _text(lot, "item_number") and _text(lot, "lot_number")
+        }
+    )
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=PROC_ORDER,
+            key=number,
+            name=number,
+            properties={
+                "number": number,
+                "status_label": _text(snapshot, "status_label") or None,
+                "revision": snapshot.get("revision"),
+                "vendor": _text(snapshot, "vendor") or None,
+                "mode": _text(snapshot, "mode") or None,
+                "currency": _text(snapshot, "currency") or None,
+                "total_minor": snapshot.get("total_minor"),
+                "source_kind": _text(snapshot, "source_kind") or None,
+                "sent_at": snapshot.get("sent_at"),
+                "acknowledged_at": snapshot.get("acknowledged_at"),
+                "lines": snapshot.get("lines") if isinstance(snapshot.get("lines"), list) else [],
+                "received_lots": received,
+            },
+        ),
+        "vendor": _text(snapshot, "vendor") or None,
+        "requisitions": _codes(snapshot, "requisitions"),
+        "work_orders": _codes(snapshot, "work_orders"),
+        "lots": lots,
+    }
+
+
+def proc_invoice_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The entity of a vendor invoice, its vendor and the orders it bills."""
+
+    number = _text(snapshot, "number")
+    return {
+        "entity": _mes_entity(
+            snapshot,
+            entity_type=PROC_INVOICE,
+            key=number,
+            name=f"{number} {_text(snapshot, 'vendor_invoice_number')}".strip(),
+            properties={
+                "number": number,
+                "status_label": _text(snapshot, "status_label") or None,
+                "vendor": _text(snapshot, "vendor") or None,
+                "vendor_invoice_number": _text(snapshot, "vendor_invoice_number") or None,
+                "invoice_date": snapshot.get("invoice_date"),
+                "due_date": snapshot.get("due_date"),
+                "currency": _text(snapshot, "currency") or None,
+                "total_minor": snapshot.get("total_minor"),
+                "match_status": _text(snapshot, "match_status") or None,
+                "on_hold": bool(snapshot.get("on_hold")),
+                "paid_on": snapshot.get("paid_on"),
+                "orders": _codes(snapshot, "orders"),
+            },
+        ),
+        "vendor": _text(snapshot, "vendor") or None,
+        "orders": _codes(snapshot, "orders"),
+    }
+
+
 def mes_deleted_ref(event_type: str, snapshot: dict[str, Any]) -> tuple[str, str]:
     """``(entity type, stable key)`` of the record a delete event names."""
 
@@ -1304,6 +1445,9 @@ ACCESS_TYPE_BY_EVENT_GROUP: tuple[tuple[frozenset[str], str], ...] = (
     (MES_VENDOR_EVENTS, "mes_vendor"),
     (MES_SOURCING_EVENTS, "mes_sourcing_event"),
     (MES_AGREEMENT_EVENTS, "mes_purchase_agreement"),
+    (PROC_REQUISITION_EVENTS, "proc_requisition"),
+    (PROC_ORDER_EVENTS, "proc_order"),
+    (PROC_INVOICE_EVENTS, "proc_invoice"),
 )
 
 

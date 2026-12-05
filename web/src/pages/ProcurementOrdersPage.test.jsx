@@ -54,7 +54,7 @@ describe("ProcurementOrdersPage", () => {
     await userEvent.type(screen.getByLabelText("Line 1 tax code"), "GST18");
     await userEvent.click(screen.getByRole("button", { name: "Save order" }));
     await waitFor(() => expect(procurement.createOrder).toHaveBeenCalled());
-    expect(procurement.createOrder.mock.calls[0][0]).toMatchObject({ vendor: "V1", lines: [{ kind: "ITEM", item: "BRG-1", quantity: 5, unit_price_minor: 2050, tax_code: "GST18" }] });
+    expect(procurement.createOrder.mock.calls[0][0]).toMatchObject({ vendor: "V1", lines: [{ kind: "ITEM", item: "BRG-1", quantity: 5, unit_price: 20.5, tax_code: "GST18" }] });
   });
 
   it("shows the decision controls only for my stage and sends the reason with a return", async () => {
@@ -130,7 +130,7 @@ describe("ProcurementOrdersPage", () => {
     await userEvent.selectOptions(screen.getByLabelText("Processing vendor"), "V1");
     await userEvent.type(screen.getByLabelText("Processing price per part"), "45.5");
     await userEvent.click(screen.getByRole("button", { name: "Order the operation" }));
-    await waitFor(() => expect(procurement.orderFromOperation).toHaveBeenCalledWith({ work_order: "WO-000007", operation: "HEAT", vendor: "V1", unit_price_minor: 4550 }));
+    await waitFor(() => expect(procurement.orderFromOperation).toHaveBeenCalledWith({ work_order: "WO-000007", operation: "HEAT", vendor: "V1", unit_price: 45.5 }));
   });
 
   it("names the operation on an order line, sends material out and receives the parts back", async () => {

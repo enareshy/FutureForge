@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { toMajor, toMinor } from "../procurement/currency.js";
 import { procurement } from "../api.js";
 import ChangeWorkflowDesigner from "../components/ChangeWorkflowDesigner.jsx";
 
@@ -13,7 +14,6 @@ const WORKFLOW_KINDS = [["requisition", "Purchase requisition"], ["purchase_orde
 const RULE_KINDS = [["requisition", "Requisitions"], ["purchase_order", "Purchase orders"]];
 const workflowClient = { workflow: procurement.workflow, saveWorkflow: procurement.saveWorkflow, publishWorkflow: procurement.publishWorkflow };
 const EMPTY_RULE = { name: "", priority: "100", from: "", to: "", vendor_status: "", stages: "" };
-const minor = (major) => (major === "" ? null : Math.round(Number(major) * 100));
 
 export default function ProcurementApprovalSetupPage() {
   const [settings, setSettings] = useState(null);
@@ -54,9 +54,12 @@ export default function ProcurementApprovalSetupPage() {
     }
   }
 
+  // Limits and budgets are in the customer's default currency, whose decimals decide what a minor unit is.
+  const minor = (major) => (major === "" ? null : toMinor(major, settings?.default_currency));
+  const major = (m) => toMajor(m, settings?.default_currency);
   const stagesOf = (text) => text.split(",").map((t) => t.trim()).filter(Boolean).map((role) => ({ role, label: role }));
   const describe = (r) => [
-    r.amount_from_minor != null ? `from ${r.amount_from_minor / 100}` : "", r.amount_to_minor != null ? `up to ${r.amount_to_minor / 100}` : "", r.vendor_status ? `vendor ${r.vendor_status.toLowerCase()}` : "",
+    r.amount_from_minor != null ? `from ${major(r.amount_from_minor)}` : "", r.amount_to_minor != null ? `up to ${major(r.amount_to_minor)}` : "", r.vendor_status ? `vendor ${r.vendor_status.toLowerCase()}` : "",
   ].filter(Boolean).join(", ") || "every requisition";
 
   if (!settings) return <section><h2>Approval setup</h2>{error ? <p className="error" role="alert">{error}</p> : <p>Loading...</p>}</section>;
@@ -131,7 +134,7 @@ export default function ProcurementApprovalSetupPage() {
 
       <div className="panel">
         <h3>Cost centres</h3>
-        <ul>{centres.map((c) => <li key={c.id}><span className="mono">{c.code}</span> {c.name}{c.budget_minor != null ? `, budget ${c.budget_minor / 100}, approved this year ${(c.committed_minor || 0) / 100}` : ""}{c.active ? "" : " (not in use)"}</li>)}</ul>
+        <ul>{centres.map((c) => <li key={c.id}><span className="mono">{c.code}</span> {c.name}{c.budget_minor != null ? `, budget ${major(c.budget_minor)}, approved this year ${(c.committed_minor || 0) / 100}` : ""}{c.active ? "" : " (not in use)"}</li>)}</ul>
         <div className="grid">
           <label className="field"><span>Cost centre code</span><input value={centre.code} onChange={(e) => setCentre({ ...centre, code: e.target.value })} /></label>
           <label className="field"><span>Cost centre name</span><input value={centre.name} onChange={(e) => setCentre({ ...centre, name: e.target.value })} /></label>

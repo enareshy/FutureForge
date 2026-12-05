@@ -5564,6 +5564,9 @@ class PostgresAiRepository:
         "mes_vendor": _GRAPH_DIRECT.format(entity="mes_vendor"),
         "mes_sourcing_event": _GRAPH_DIRECT.format(entity="mes_sourcing_event"),
         "mes_purchase_agreement": _GRAPH_DIRECT.format(entity="mes_purchase_agreement"),
+        "proc_requisition": _GRAPH_DIRECT.format(entity="proc_requisition"),
+        "proc_order": _GRAPH_DIRECT.format(entity="proc_order"),
+        "proc_invoice": _GRAPH_DIRECT.format(entity="proc_invoice"),
     }
 
     async def record_owner(

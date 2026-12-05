@@ -46,3 +46,22 @@ expired; vendors sign in again. Invitation links issued after the backup no long
 ## Monitoring
 Events `ProcOrderChanged`, `ProcOrderAcknowledged`, `ProcInvoiceRouted`, `ProcInvoiceHandedOff`, `ProcInvoicePaid`, `ProcPortalRequest`, `ProcPortalInvited` are published for notification rules and the
 ERP or EDI adapter. A failed adapter delivery appears in the integration failure queue, not in procurement.
+
+## Reorders and change-driven requisitions
+Set a reorder point and an "order up to" quantity per item (Reorders & changes → Reorder points). Open **Reorder proposals** when you plan purchasing: tick the items, adjust the quantity, make one
+requisition. Nothing is created without a click. **From released changes** lists the new-revision parts of recently released changes that nothing covers; enter the quantity needed and make the
+requisition. If a proposal seems wrong, check the three numbers beside it (on hand, on order, on requisition); stock committed to work orders is not subtracted.
+
+## Vendor mail
+Supplier portal → Settings: give the portal address (the link in every message), then switch vendor mail on. The **Mail log** shows each message and its status. A message that stays `queued` means
+the delivery layer has no email provider configured (or is not running): configure one under the platform's delivery providers; the portal and orders work without it, and invitation links are
+always shown to the inviter as well.
+
+## Two-factor for vendor users
+A user enrols under Security in the portal. Lost device: the vendor's administrator, or you (Supplier portal → Vendor users → Reset two-factor), clears it and the user enrols again. To require
+it for every vendor user, tick it in the portal settings: users without it can then only reach the Security tab. Recovery codes work once each.
+
+## Vendor files and invoices
+Vendors' files are listed under Supplier portal → Vendor files with a download button (always downloaded, never opened in the browser). An invoice a vendor entered shows "entered through the portal"
+and goes through the normal match and hold; the TDS and the hold are yours. A file the virus scan refuses is never stored.
+

@@ -12,6 +12,7 @@ import { getSubstituteRow } from "../bom/substitutes.js";
 import { resolveItemRef } from "./resolve.js";
 import { changeQualitySnapshotFor } from "./snapshots-change.js";
 import { mesSnapshotFor } from "./snapshots-mes.js";
+import { procurementSnapshotFor } from "./snapshots-procurement.js";
 
 const ITEM_EVENTS = new Set(["PdmItemCreated", "PdmItemUpdated", "PdmItemStatusChanged"]);
 const REVISION_EVENTS = new Set([
@@ -75,7 +76,7 @@ export function snapshotFor(db, event, payload = {}) {
     const item = getItemRow(db, tenantId, revision.item_id);
     return item ? revisionSnapshot(revision, item) : null;
   }
-  return bomSnapshotFor(db, event, payload) ?? changeQualitySnapshotFor(db, event, payload) ?? mesSnapshotFor(db, event, payload);
+  return bomSnapshotFor(db, event, payload) ?? changeQualitySnapshotFor(db, event, payload) ?? mesSnapshotFor(db, event, payload) ?? procurementSnapshotFor(db, event);
 }
 
 // ── BOM ─────────────────────────────────────────────────────────────────────────────────────────

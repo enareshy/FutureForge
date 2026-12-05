@@ -53,7 +53,7 @@ describe("ProcurementRequisitionsPage", () => {
     await waitFor(() => expect(procurement.createRequisition).toHaveBeenCalled());
     const body = procurement.createRequisition.mock.calls[0][0];
     expect(body.title).toBe("Fasteners");
-    expect(body.lines).toEqual([{ kind: "ITEM", item: "FST-1", description: "", quantity: 20, uom: "EA", price_minor: 1250 }]);
+    expect(body.lines).toEqual([{ kind: "ITEM", item: "FST-1", description: "", quantity: 20, uom: "EA", price: 12.5 }]);
   });
 
   it("shows the decision controls only when it is my stage, and sends the reason with a return", async () => {

@@ -90,6 +90,14 @@ TOOL_MES_ANALYTICS = "mes.analytics"
 TOOL_MES_PRODUCTION = "mes.production_status"
 TOOL_MES_TRACE = "mes.trace"
 _MES_TOOLS: frozenset[str] = frozenset({TOOL_MES_ANALYTICS, TOOL_MES_PRODUCTION, TOOL_MES_TRACE})
+
+# Procurement tools: what is on order for a work order, which orders are late, and who is the
+# cheapest usable vendor for an item. Read-only, through the enterprise procurement endpoints with
+# the caller's own token (department rules and the analytics / orders permissions apply there).
+TOOL_PROC_ON_ORDER = "procurement.on_order"
+TOOL_PROC_LATE_ORDERS = "procurement.late_orders"
+TOOL_PROC_CHEAPEST = "procurement.cheapest_vendors"
+_PROC_TOOLS: frozenset[str] = frozenset({TOOL_PROC_ON_ORDER, TOOL_PROC_LATE_ORDERS, TOOL_PROC_CHEAPEST})
 _MES_GROUPS = ("day", "machine", "operation", "work_order")
 
 # The product module each tool needs. A tool is offered, selected and run only for a caller
@@ -126,6 +134,9 @@ _TOOL_MODULE: dict[str, str] = {
     TOOL_MES_ANALYTICS: "mes_core",
     TOOL_MES_PRODUCTION: "mes_core",
     TOOL_MES_TRACE: "mes_core",
+    TOOL_PROC_ON_ORDER: "procurement",
+    TOOL_PROC_LATE_ORDERS: "procurement",
+    TOOL_PROC_CHEAPEST: "procurement",
     TOOL_GRAPH_DIGITAL_THREAD: "digital_thread",
 }
 
@@ -444,6 +455,14 @@ class EnterpriseToolClient:
 
         rows, total = _as_rows(payload)
         limit = self._settings.ai_copilot_tool_result_limit
+        if spec.name in _PROC_TOOLS:
+            return ToolOutcome(
+                name=name,
+                status="succeeded",
+                read_only=spec.read_only,
+                summary=_proc_summary(spec.name, payload, limit),
+                duration_ms=int((time.perf_counter() - started) * 1000),
+            )
         if spec.name in _MES_TOOLS:
             return ToolOutcome(
                 name=name,
@@ -1124,6 +1143,8 @@ def _prepare(
 
     if spec.name in _MES_TOOLS:
         return _prepare_mes(spec, args)
+    if spec.name in _PROC_TOOLS:
+        return _prepare_proc(spec, args)
 
     query = _require_text(args, "query", required=False)
     params: dict[str, Any] = {"page": 1, "pageSize": 10}
@@ -1175,8 +1196,79 @@ def _prepare_mes(
     return f"{spec.path}/{kind}/{quote(ref, safe='')}", params, None
 
 
+def _prepare_proc(
+    spec: EnterpriseToolSpec, args: dict[str, Any]
+) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
+    if spec.name == TOOL_PROC_LATE_ORDERS:
+        params: dict[str, Any] = {"view": "late", "pageSize": 10}
+        vendor = str(args.get("vendor") or "").strip()[:100]
+        if vendor:
+            params["vendor"] = vendor
+        return spec.path, params, None
+    ref = _require_text(args, "work_order" if spec.name == TOOL_PROC_ON_ORDER else "item", required=True)
+    return spec.path.replace("{ref}", quote(ref, safe="")), {}, None
+
+
 def _num(value: Any) -> Any:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _proc_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
+    """Bounded reduction of a procurement answer: numbers, codes, statuses and amounts, no free text."""
+
+    data = payload if isinstance(payload, dict) else {}
+    if name == TOOL_PROC_LATE_ORDERS:
+        items = [i for i in data.get("items") or [] if isinstance(i, dict)]
+        return {
+            "tool": name,
+            "total": _num(data.get("total")) or len(items),
+            "returned": min(len(items), limit),
+            "rows": [
+                {
+                    "order": _trim(i.get("number"), 40),
+                    "vendor": _trim(i.get("vendor_code"), 40),
+                    "status": _trim(i.get("status"), 40),
+                    "sent_at": _trim(i.get("sent_at"), 30) or None,
+                    "total_minor": _num(i.get("total_minor")),
+                    "currency": _trim(i.get("currency"), 3),
+                }
+                for i in items[:limit]
+            ],
+        }
+    if name == TOOL_PROC_ON_ORDER:
+        def rows(key: str, fields: tuple[str, ...]) -> list[dict[str, Any]]:
+            return [
+                {f: (_num(r.get(f)) if isinstance(r.get(f), (int, float)) else _trim(r.get(f), 60)) for f in fields}
+                for r in (data.get(key) or [])[:limit]
+                if isinstance(r, dict)
+            ]
+
+        return {
+            "tool": name,
+            "work_order": _trim(data.get("work_order"), 40),
+            "requisitions": rows("requisitions", ("number", "status")),
+            "orders": rows("orders", ("number", "vendor", "status")),
+            "outside_processing": rows("outside_processing", ("order", "operation", "item", "sent", "at_vendor")),
+            "open_lines": rows("open_lines", ("order", "line_no", "item", "ordered", "received", "due")),
+        }
+    vendors = [v for v in data.get("vendors") or [] if isinstance(v, dict)]
+    return {
+        "tool": name,
+        "item": _trim(data.get("item"), 100),
+        "cheapest": _trim(data.get("cheapest"), 40) or None,
+        "currency": _trim(data.get("currency"), 3),
+        "returned": min(len(vendors), limit),
+        "rows": [
+            {
+                "vendor": _trim(v.get("vendor"), 40),
+                "usable": bool(v.get("usable")),
+                "price_source": _trim(v.get("price_source"), 20) or None,
+                "unit_price_minor": _num(v.get("unit_price_default_minor")),
+                "holds": [_trim(h, 120) for h in (v.get("holds") or [])[:3]],
+            }
+            for v in vendors[:limit]
+        ],
+    }
 
 
 def _mes_summary(name: str, payload: Any, limit: int) -> dict[str, Any]:
@@ -1406,6 +1498,33 @@ def _build_specs() -> list[EnterpriseToolSpec]:
                     "status": {"type": "string"},
                 },
             },
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_PROC_ON_ORDER,
+            description="What is on order for a work order: its requisitions, purchase orders, outside processing and the lines still open.",
+            capability="iam.procurement.analytics:read",
+            method="GET",
+            path="/api/v1/procurement/analytics/work-orders/{ref}/on-order",
+            intent_keywords=("on order", "what is on order", "purchase order for", "outside processing", "waiting for material", "bought for work order"),  # fmt: skip
+            input_schema={"type": "object", "properties": {"work_order": {"type": "string", "minLength": 1}}, "required": ["work_order"]},
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_PROC_LATE_ORDERS,
+            description="Purchase orders that are late: sent, not complete, with a delivery date that has passed.",
+            capability="iam.procurement.orders:read",
+            method="GET",
+            path="/api/v1/procurement/orders",
+            intent_keywords=("late order", "late purchase", "overdue delivery", "overdue purchase", "which orders are late", "supplier late"),  # fmt: skip
+            input_schema={"type": "object", "properties": {"vendor": {"type": "string"}}},
+        ),
+        EnterpriseToolSpec(
+            name=TOOL_PROC_CHEAPEST,
+            description="Who is the cheapest usable (approved, qualified) vendor for an item, from contract prices or the last order.",
+            capability="iam.procurement.analytics:read",
+            method="GET",
+            path="/api/v1/procurement/analytics/items/{ref}/cheapest-vendors",
+            intent_keywords=("cheapest vendor", "cheapest supplier", "lowest price vendor", "best price for", "who sells", "approved vendor for"),  # fmt: skip
+            input_schema={"type": "object", "properties": {"item": {"type": "string", "minLength": 1}}, "required": ["item"]},
         ),
         EnterpriseToolSpec(
             name=TOOL_MES_TRACE,

@@ -99,7 +99,7 @@ import { createPredictiveRouter } from "./services/predictive-intelligence/route
 import * as deployment from "./services/deployment/index.js";
 import { ensureModuleResources } from "./modules/bootstrap.js";
 import { migrateProcurementGrants } from "./services/procurement/migrate-grants.js";
-import { ensureProcurementEventTypes } from "./services/procurement/events.js";
+import { ensureProcurementEventTypes, ensureProcurementThreadTypes } from "./services/procurement/events.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
@@ -506,8 +506,9 @@ export function createApp(db) {
   }
   try {
     ensureProcurementEventTypes(db);
+    ensureProcurementThreadTypes(db);
   } catch {
-    /* Event type registration is idempotent and must never block application boot */
+    /* Event type and thread type registration is idempotent and must never block application boot */
   }
   // Audit & History Framework: propagate a request/correlation id on every
   // request and capture failed access attempts automatically.

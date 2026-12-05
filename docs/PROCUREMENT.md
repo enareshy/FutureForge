@@ -124,4 +124,8 @@ Design in `docs/PROCUREMENT_PHASE9.md`: separate vendor accounts with their own 
 
 Design in `docs/PROCUREMENT_PHASE10.md` (volume test, security review of the portal, starter template) and the operating guide `docs/PROCUREMENT_RUNBOOK.md`.
 
+## The pending round
+
+Design in `docs/PROCUREMENT_PENDING_ROUND.md`: reorder-point and change-driven requisitions, vendor mail and two-factor, portal files and invoices, thread, AI sync and Copilot, exports and currency decimals.
+
 The procurement plan's ten phases are complete. What remains is listed in `docs/PENDING_ITEMS.md`.

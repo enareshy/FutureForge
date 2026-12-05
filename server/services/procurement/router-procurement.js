@@ -13,7 +13,11 @@ import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Analytics from "./analytics.js";
 import * as Portal from "./portal.js";
+import * as Mail from "./mail.js";
+import * as PortalFiles from "./portal-files.js";
 import * as Templates from "./templates.js";
+import * as Sources from "./sources.js";
+import { analyticsTable, toCsv } from "./csv.js";
 import * as Inspection from "./inspection.js";
 import * as Invoices from "./invoices.js";
 import * as Payments from "./payments.js";
@@ -46,6 +50,12 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/portal/vendors/:ref/users/:id/disable", ...portal("update"), send((req, t) => Portal.setUserStatus(db, t, req.params.ref, req.params.id, "DISABLED", { actor: req.actor, ip: req.ip })));
   router.post("/portal/vendors/:ref/users/:id/enable", ...portal("update"), send((req, t) => Portal.setUserStatus(db, t, req.params.ref, req.params.id, "ACTIVE", { actor: req.actor, ip: req.ip })));
   router.get("/portal/vendors/:ref/activity", ...portal("read"), send((req, t) => Portal.portalLog(db, t, req.params.ref, { limit: req.query.limit })));
+  router.post("/portal/vendors/:ref/users/:id/reset-two-factor", ...portal("update"), send((req, t) => Portal.resetTwoFactor(db, t, req.params.ref, req.params.id, { actor: req.actor, ip: req.ip })));
+  router.get("/portal/settings", authAsync, scoped(R.vendorPortal, undefined, "read"), send((_req, t) => Mail.getPortalSettings(db, t)));
+  router.put("/portal/settings", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Mail.updatePortalSettings(db, t, req.body || {})));
+  router.get("/portal/vendors/:ref/files", ...portal("read"), send((req, t) => PortalFiles.listVendorFiles(db, t, req.params.ref)));
+  router.get("/portal/files/:id/download", authAsync, scoped(R.vendorPortal, undefined, "read"), wrap(async (req, res) => PortalFiles.sendDownload(res, await PortalFiles.downloadForBuyer(db, tenantOf(req), req.params.id))));
+  router.get("/portal/mail", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Mail.mailLog(db, t, { limit: req.query.limit })));
   router.get("/portal/requests", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Portal.listChangeRequests(db, t, { status: req.query.status })));
   router.post("/portal/requests/:id/decide", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Portal.decideChangeRequest(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
 
@@ -118,6 +128,15 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   // ── Requisitions ──
   const reqs = (action) => [authAsync, scoped(R.requisitions, REQUISITION_OBJECT, action)];
   const approving = [authAsync, scoped(R.requisitionApproval, REQUISITION_OBJECT, "execute")];
+  // The reserved requisition sources: reorder points and released changes. Proposals are read on request; a person turns the ones they pick into a requisition.
+  const sourcing = (action) => [authAsync, scoped(R.requisitions, undefined, action)];
+  router.get("/reorder-points", ...sourcing("read"), send((_req, t) => Sources.listReorderPoints(db, t)));
+  router.put("/reorder-points", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.saveReorderPoint(db, t, req.body || {}, req.actor, req.ip)));
+  router.delete("/reorder-points/:item", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.deleteReorderPoint(db, t, req.params.item, req.actor, req.ip)));
+  router.get("/reorder-proposals", ...sourcing("read"), send((_req, t) => Sources.reorderProposals(db, t)));
+  router.post("/reorder-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createReorderRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/change-proposals", ...sourcing("read"), send((req, t) => Sources.changeProposals(db, t, { days: req.query.days })));
+  router.post("/change-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createChangeRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/requisitions", ...reqs("read"), send((req, t) => Req.listRequisitions(db, t, { status: req.query.status, q: req.query.q, mine: req.query.mine === "1", source_kind: req.query.source_kind, templates: req.query.templates === "1", page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor)));
   router.post("/requisitions", ...reqs("create"), send((req, t) => Req.createRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/requisitions/approvals", ...approving, send((req, t) => Req.approvalInbox(db, t, req.actor)));
@@ -235,11 +254,21 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
 
   // ── Analytics, scorecards and lookups (phase 8): read-only, inside the caller's departments ──
   const an = [authAsync, scoped(R.analytics, ORDER_OBJECT, "read")];
-  router.get("/analytics/spend", ...an, send((req, t) => Analytics.spend(db, t, { from: req.query.from, to: req.query.to, group: req.query.group, vendor: req.query.vendor })));
-  router.get("/analytics/commitments", ...an, send((req, t) => Analytics.commitments(db, t, { vendor: req.query.vendor })));
-  router.get("/analytics/savings", ...an, send((req, t) => Analytics.savings(db, t, { from: req.query.from, to: req.query.to })));
-  router.get("/analytics/cycle-times", ...an, send((req, t) => Analytics.cycleTimes(db, t, { from: req.query.from, to: req.query.to })));
-  router.get("/analytics/vendors", ...an, send((req, t) => Analytics.scorecards(db, t, { from: req.query.from, to: req.query.to, vendor: req.query.vendor })));
+  // The same answers as a CSV file for a spreadsheet: add ?format=csv.
+  const answer = (kind, fn) => wrap(async (req, res) => {
+    const data = await fn(req, tenantOf(req));
+    if (String(req.query.format || "").toLowerCase() !== "csv") return res.json(data);
+    const { header, rows } = analyticsTable(kind, data);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="procurement-${kind}.csv"`);
+    return res.send(`﻿${toCsv(header, rows)}
+`);
+  });
+  router.get("/analytics/spend", ...an, answer("spend", (req, t) => Analytics.spend(db, t, { from: req.query.from, to: req.query.to, group: req.query.group, vendor: req.query.vendor })));
+  router.get("/analytics/commitments", ...an, answer("commitments", (req, t) => Analytics.commitments(db, t, { vendor: req.query.vendor })));
+  router.get("/analytics/savings", ...an, answer("savings", (req, t) => Analytics.savings(db, t, { from: req.query.from, to: req.query.to })));
+  router.get("/analytics/cycle-times", ...an, answer("cycle-times", (req, t) => Analytics.cycleTimes(db, t, { from: req.query.from, to: req.query.to })));
+  router.get("/analytics/vendors", ...an, answer("vendors", (req, t) => Analytics.scorecards(db, t, { from: req.query.from, to: req.query.to, vendor: req.query.vendor })));
   router.get("/analytics/vendors/:code/trend", ...an, send((req, t) => Analytics.vendorTrend(db, t, req.params.code, { months: req.query.months ?? 12 })));
   router.get("/analytics/work-orders/:ref/on-order", ...an, send((req, t) => Analytics.onOrderForWorkOrder(db, t, req.params.ref)));
   router.get("/analytics/items/:ref/cheapest-vendors", ...an, send((req, t) => Analytics.cheapestVendors(db, t, req.params.ref)));

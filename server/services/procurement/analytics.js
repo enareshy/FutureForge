@@ -12,6 +12,7 @@ import { PROCUREMENT_RESOURCES as PR, INVOICE_OBJECT, ORDER_OBJECT } from "./con
 import { vendorHolds } from "./eligibility.js";
 import { getSettings } from "./master.js";
 import { rateFor } from "./rates.js";
+import { scaleMinor, toMinor } from "./currency.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
 const EPS = 1e-6;
@@ -78,7 +79,7 @@ function converter(db, tenant, base) {
       const found = cache.get(key);
       if (!found) { missing.add(`${currency}/${base}`); return 0; }
       used[`${currency}/${base}`] = { rate: found.rate, effective_on: found.effective_on };
-      return Math.round(n * found.rate);
+      return scaleMinor(n, found.rate, currency, base);
     },
   };
 }
@@ -433,7 +434,7 @@ export async function cheapestVendors(db, tenantId, itemRef) {
     const contract = await queryOneAsync(db, "SELECT al.unit_price, a.currency, a.number FROM proc_agreement_lines al JOIN mes_purchase_agreements a ON a.id = al.agreement_id WHERE a.vendor_id = ? AND al.item_id = ? AND a.status = 'EXECUTED' AND (a.valid_to IS NULL OR a.valid_to >= ?) AND (a.valid_from IS NULL OR a.valid_from <= ?) ORDER BY a.id DESC LIMIT 1", [vd.id, item.id, today(), today()]);
     const last = await queryOneAsync(db, `SELECT l.unit_price_minor, o.currency, o.number FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id WHERE ${scope.sql} AND o.vendor_id = ? AND l.item_id = ? ORDER BY o.approved_at DESC LIMIT 1`, [...scope.params, vd.id, item.id]);
     const holds = await vendorHolds(db, tenant, vd.id, { itemIds: [item.id] });
-    const source = contract ? { kind: "contract", ref: contract.number, currency: contract.currency, minor: Math.round(Number(contract.unit_price) * 100) } : last ? { kind: "last order", ref: last.number, currency: last.currency, minor: Number(last.unit_price_minor) } : null;
+    const source = contract ? { kind: "contract", ref: contract.number, currency: contract.currency, minor: toMinor(contract.unit_price, contract.currency) } : last ? { kind: "last order", ref: last.number, currency: last.currency, minor: Number(last.unit_price_minor) } : null;
     const usable = vd.status === "QUALIFIED" && listed?.status !== "BLOCKED" && !holds.length;
     out.push({ vendor: vd.code, name: vd.name, status: vd.status, approved_list: listed?.status || null, usable, holds, price_source: source ? source.kind : null, price_ref: source?.ref || null, currency: source?.currency || null, unit_price_minor: source?.minor ?? null, unit_price_default_minor: source ? await conv.to(source.minor, source.currency, today()) : null });
   }

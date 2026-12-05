@@ -12,7 +12,7 @@ export const DRIFT_KINDS = Object.freeze([
   "items", "bom_headers", "bom_lines", "bom_substitutes",
   "change_requests", "change_orders", "change_affected", "quality_issues", "quality_actions", "quality_inspections",
   "mes_nodes", "mes_resources", "mes_plans", "mes_work_orders", "mes_lots", "mes_serials", "mes_executions", "mes_service_requests",
-  "mes_dispatch_lists", "mes_vendors", "mes_sourcing_events", "mes_purchase_agreements",
+  "mes_dispatch_lists", "mes_vendors", "mes_sourcing_events", "mes_purchase_agreements", "proc_requisitions", "proc_orders", "proc_invoices",
 ]);
 
 // What the enterprise holds, counted with the same notion of "present" as the AI side (DOCUMENT items are
@@ -41,6 +41,9 @@ const COUNT_SQL = {
   mes_vendors: "SELECT COUNT(*) AS c FROM mes_vendors WHERE tenant_id = ? AND status <> 'DISQUALIFIED'",
   mes_sourcing_events: "SELECT COUNT(*) AS c FROM mes_sourcing_events WHERE tenant_id = ? AND status <> 'CANCELLED'",
   mes_purchase_agreements: "SELECT COUNT(*) AS c FROM mes_purchase_agreements WHERE tenant_id = ? AND status <> 'CANCELLED'",
+  proc_requisitions: "SELECT COUNT(*) AS c FROM proc_requisitions r WHERE r.tenant_id = ? AND r.is_template = false AND COALESCE((SELECT s.kind FROM change_workflow_statuses s WHERE s.workflow_id = r.workflow_id AND s.code = r.status), '') <> 'closed-negative'",
+  proc_orders: "SELECT COUNT(*) AS c FROM proc_orders o WHERE o.tenant_id = ? AND COALESCE((SELECT s.kind FROM change_workflow_statuses s WHERE s.workflow_id = o.workflow_id AND s.code = o.status), '') <> 'closed-negative'",
+  proc_invoices: "SELECT COUNT(*) AS c FROM proc_invoices WHERE tenant_id = ? AND status <> 'CANCELLED'",
 };
 
 export function enterpriseCounts(db, tenantId, { query = queryOne } = {}) {

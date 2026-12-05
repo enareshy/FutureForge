@@ -2,6 +2,7 @@
 // dates it is valid, and terms. A contract is made directly (an award's agreement is made by the award); both go to the ERP and come back
 // executed through the same steps (send, confirm, cancel) on /purchase-agreements. The catalogue is what executed, valid agreements offer.
 // Prices are decimals in major units, as in the bids they come from; a requisition turns them into minor units when it picks one.
+import { exponent } from "./currency.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -171,7 +172,7 @@ export async function priceFor(db, tenantId, ref, { item, quantity } = {}) {
   return {
     agreement: row.number, item: it.item_number, quantity: q, uom: line.uom, currency: row.currency,
     unit_price: hit ? Number(hit.unit_price) : Number(line.unit_price), break_from: hit ? Number(hit.from_quantity) : null,
-    amount: Math.round(q * (hit ? Number(hit.unit_price) : Number(line.unit_price)) * 100) / 100, allowed: warnings.length === 0, warnings,
+    amount: Math.round(q * (hit ? Number(hit.unit_price) : Number(line.unit_price)) * 10 ** exponent(row.currency)) / 10 ** exponent(row.currency), allowed: warnings.length === 0, warnings,
   };
 }
 

@@ -30,6 +30,9 @@
 //   mes.agreement.with          purchase agreement -> vendor
 //   mes.agreement.received      purchase agreement -> lot received against it
 //   mes.work-order.documents    work order -> document item (drawing, specification) linked to it
+//   proc.requisition.for-work-order / .requests   requisition -> work order / PDM item
+//   proc.order.with / .buys / .fulfils / .from-agreement / .processes-for / .received   purchase order -> vendor / item / requisition / agreement / work order (outside work) / lot
+//   proc.invoice.bills          invoice -> purchase order
 //
 // The provider also answers for BOM revisions and BOP headers so that a walk that arrives from the BOM side finds the plans built
 // on them. Every node is a protected record (access registry), so the engine shows a node only to a caller who could open the record.
@@ -41,10 +44,10 @@ import { PROVIDERS } from "./constants.js";
 import { bomProvider } from "./provider-bom.js";
 import { pdmProvider } from "./provider-pdm.js";
 
-const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request", "mes_dispatch_list", "mes_vendor", "mes_sourcing_event", "mes_purchase_agreement"];
+const OWN_TYPES = ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request", "mes_dispatch_list", "mes_vendor", "mes_sourcing_event", "mes_purchase_agreement", "proc_requisition", "proc_order", "proc_invoice"];
 const BRIDGE_TYPES = ["bom_revision", "bom_header"];
 const ITEM_TYPE = "pdm_item"; // asked for its lots and serials; the PDM provider owns the node
-const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [], mes_service_request: ["CANCELLED"], mes_dispatch_list: ["CANCELLED"], mes_vendor: ["DISQUALIFIED"], mes_sourcing_event: ["CANCELLED"], mes_purchase_agreement: ["CANCELLED"] };
+const INACTIVE = { mes_factory_node: ["INACTIVE"], mes_resource: ["RETIRED"], mes_process_plan: ["OBSOLETE"], mes_work_order: ["CANCELLED"], mes_lot: ["SCRAPPED"], mes_serial: ["SCRAPPED"], mes_operation_execution: [], mes_service_request: ["CANCELLED"], mes_dispatch_list: ["CANCELLED"], mes_vendor: ["DISQUALIFIED"], mes_sourcing_event: ["CANCELLED"], mes_purchase_agreement: ["CANCELLED"] , proc_requisition: ["CANCELLED", "REJECTED"], proc_order: ["CANCELLED", "REJECTED"], proc_invoice: ["CANCELLED"]};
 
 const parseJson = (raw, fallback) => {
   try {
@@ -211,6 +214,18 @@ function nodeOfPurchaseAgreement(row, definition) {
   };
 }
 
+function nodeOfRequisition(row, definition) {
+  return { ...base("proc_requisition", row), domain: domainForType("proc_requisition", definition), display_name: `${row.number} ${row.title}`, number: row.number, revision: "", lifecycle_state: row.status || "", metadata: { source_kind: row.source_kind, source_ref: row.source_ref || "", work_order_id: row.work_order_id == null ? null : Number(row.work_order_id), need_by: row.need_by || null } };
+}
+
+function nodeOfProcOrder(row, definition) {
+  return { ...base("proc_order", row), domain: domainForType("proc_order", definition), display_name: row.number, number: row.number, revision: String(row.revision ?? ""), lifecycle_state: row.status || "", metadata: { vendor_id: Number(row.vendor_id), currency: row.currency, mode: row.mode, sent_at: row.sent_at || null } };
+}
+
+function nodeOfInvoice(row, definition) {
+  return { ...base("proc_invoice", row), domain: domainForType("proc_invoice", definition), display_name: `${row.number} ${row.vendor_invoice_number}`, number: row.number, revision: "", lifecycle_state: row.status || "", metadata: { vendor_id: Number(row.vendor_id), currency: row.currency, match_status: row.match_status, hold: row.hold === true } };
+}
+
 const TABLES = {
   mes_factory_node: { table: "mes_factory_nodes", build: nodeOfFactoryNode },
   mes_resource: { table: "mes_resources", build: nodeOfResource },
@@ -224,6 +239,9 @@ const TABLES = {
   mes_vendor: { table: "mes_vendors", build: nodeOfVendor },
   mes_sourcing_event: { table: "mes_sourcing_events", build: nodeOfSourcingEvent },
   mes_purchase_agreement: { table: "mes_purchase_agreements", build: nodeOfPurchaseAgreement },
+  proc_requisition: { table: "proc_requisitions", build: nodeOfRequisition },
+  proc_order: { table: "proc_orders", build: nodeOfProcOrder },
+  proc_invoice: { table: "proc_invoices", build: nodeOfInvoice },
 };
 
 function edge(type, sourceType, sourceId, targetType, targetId, id, extra = {}) {
@@ -304,6 +322,9 @@ export const mesCoreProvider = {
     const vendorIds = idsOf(refs, "mes_vendor");
     const sourcingIds = idsOf(refs, "mes_sourcing_event");
     const agreementIds = idsOf(refs, "mes_purchase_agreement");
+    const requisitionIds = idsOf(refs, "proc_requisition");
+    const poIds = idsOf(refs, "proc_order");
+    const invoiceIds = idsOf(refs, "proc_invoice");
 
     if (nodeIds.length) {
       const rows = await queryAllAsync(db, `SELECT id, parent_id FROM mes_factory_nodes WHERE tenant_id = ? AND parent_id IS NOT NULL AND (parent_id IN (${marks(nodeIds)}) OR id IN (${marks(nodeIds)}))`, [tenant, ...nodeIds, ...nodeIds]);
@@ -516,6 +537,64 @@ export const mesCoreProvider = {
           }
         }
       }
+    }
+
+    // Purchasing: a requisition leads to the work order and items it is for; a purchase order to its vendor, items, requisitions, agreement, the work orders it does outside
+    // work for and the lots received against it; an invoice to the orders it bills. Each is found from either end; only edges that touch a node asked about are returned.
+    if (requisitionIds.length || poIds.length || invoiceIds.length || vendorIds.length || itemIds.length || orderIds.length || lotIds.length || agreementIds.length) {
+      const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
+      const askedP = { req: new Set(requisitionIds), po: new Set(poIds), inv: new Set(invoiceIds), vendor: new Set(vendorIds), item: new Set(itemIds), wo: new Set(orderIds), lot: new Set(lotIds), agreement: new Set(agreementIds) };
+      const reqs = await queryAllAsync(
+        db,
+        `SELECT r.id, r.work_order_id FROM proc_requisitions r WHERE r.tenant_id = ? AND r.is_template = false AND (r.id IN (${marksOf(requisitionIds)}) OR r.work_order_id IN (${marksOf(orderIds)})
+           OR r.id IN (SELECT requisition_id FROM proc_requisition_lines WHERE item_id IN (${marksOf(itemIds)}))
+           OR r.id IN (SELECT rl.requisition_id FROM proc_requisition_lines rl JOIN proc_order_lines ol ON ol.requisition_line_id = rl.id WHERE ol.order_id IN (${marksOf(poIds)}))) ORDER BY r.id DESC LIMIT 500`,
+        [tenant, ...requisitionIds, ...orderIds, ...itemIds, ...poIds]
+      );
+      const reqIds = reqs.map((r) => Number(r.id));
+      for (const r of reqs) if (r.work_order_id != null && (askedP.req.has(Number(r.id)) || askedP.wo.has(Number(r.work_order_id)))) out.push(edge("proc.requisition.for-work-order", "proc_requisition", r.id, "mes_work_order", r.work_order_id, r.id));
+      if (reqIds.length) {
+        const lines = await queryAllAsync(db, `SELECT DISTINCT requisition_id, item_id FROM proc_requisition_lines WHERE item_id IS NOT NULL AND requisition_id IN (${marks(reqIds)})`, reqIds);
+        for (const l of lines) if (askedP.req.has(Number(l.requisition_id)) || askedP.item.has(Number(l.item_id))) out.push(edge("proc.requisition.requests", "proc_requisition", l.requisition_id, ITEM_TYPE, l.item_id, `${l.requisition_id}-${l.item_id}`));
+      }
+      const pos = await queryAllAsync(
+        db,
+        `SELECT o.id, o.vendor_id, o.agreement_id, o.status FROM proc_orders o WHERE o.tenant_id = ? AND (o.id IN (${marksOf(poIds)}) OR o.vendor_id IN (${marksOf(vendorIds)}) OR o.agreement_id IN (${marksOf(agreementIds)})
+           OR o.id IN (SELECT order_id FROM proc_order_lines WHERE item_id IN (${marksOf(itemIds)}) OR requisition_line_id IN (SELECT id FROM proc_requisition_lines WHERE requisition_id IN (${marksOf(requisitionIds)})))
+           OR o.id IN (SELECT ol.order_id FROM proc_outside_ops oo JOIN proc_order_lines ol ON ol.id = oo.order_line_id WHERE oo.work_order_id IN (${marksOf(orderIds)}))
+           OR o.id IN (SELECT order_id FROM mes_purchase_receipts WHERE lot_id IN (${marksOf(lotIds)}))
+           OR o.id IN (SELECT il.order_id FROM proc_invoice_lines il WHERE il.invoice_id IN (${marksOf(invoiceIds)}))) ORDER BY o.id DESC LIMIT 500`,
+        [tenant, ...poIds, ...vendorIds, ...agreementIds, ...itemIds, ...requisitionIds, ...orderIds, ...lotIds, ...invoiceIds]
+      );
+      const allPo = pos.map((o) => Number(o.id));
+      for (const o of pos) {
+        const mine = askedP.po.has(Number(o.id));
+        if (mine || askedP.vendor.has(Number(o.vendor_id))) out.push(edge("proc.order.with", "proc_order", o.id, "mes_vendor", o.vendor_id, o.id, { lifecycle_context: o.status }));
+        if (o.agreement_id != null && (mine || askedP.agreement.has(Number(o.agreement_id)))) out.push(edge("proc.order.from-agreement", "proc_order", o.id, "mes_purchase_agreement", o.agreement_id, o.id));
+      }
+      if (allPo.length) {
+        const lines = await queryAllAsync(
+          db,
+          `SELECT DISTINCT l.order_id, l.item_id, rl.requisition_id FROM proc_order_lines l LEFT JOIN proc_requisition_lines rl ON rl.id = l.requisition_line_id WHERE l.order_id IN (${marks(allPo)})`,
+          allPo
+        );
+        const seenLine = new Set();
+        for (const l of lines) {
+          const mine = askedP.po.has(Number(l.order_id));
+          if (l.item_id != null && (mine || askedP.item.has(Number(l.item_id))) && !seenLine.has(`i${l.order_id}-${l.item_id}`)) { seenLine.add(`i${l.order_id}-${l.item_id}`); out.push(edge("proc.order.buys", "proc_order", l.order_id, ITEM_TYPE, l.item_id, `${l.order_id}-${l.item_id}`)); }
+          if (l.requisition_id != null && (mine || askedP.req.has(Number(l.requisition_id))) && !seenLine.has(`r${l.order_id}-${l.requisition_id}`)) { seenLine.add(`r${l.order_id}-${l.requisition_id}`); out.push(edge("proc.order.fulfils", "proc_order", l.order_id, "proc_requisition", l.requisition_id, `${l.order_id}-${l.requisition_id}`)); }
+        }
+        const outside = await queryAllAsync(db, `SELECT DISTINCT ol.order_id, oo.work_order_id FROM proc_outside_ops oo JOIN proc_order_lines ol ON ol.id = oo.order_line_id WHERE ol.order_id IN (${marks(allPo)})`, allPo);
+        for (const r of outside) if (askedP.po.has(Number(r.order_id)) || askedP.wo.has(Number(r.work_order_id))) out.push(edge("proc.order.processes-for", "proc_order", r.order_id, "mes_work_order", r.work_order_id, `${r.order_id}-${r.work_order_id}`));
+        const got = await queryAllAsync(db, `SELECT DISTINCT order_id, lot_id FROM mes_purchase_receipts WHERE lot_id IS NOT NULL AND order_id IN (${marks(allPo)})`, allPo);
+        for (const r of got) if (askedP.po.has(Number(r.order_id)) || askedP.lot.has(Number(r.lot_id))) out.push(edge("proc.order.received", "proc_order", r.order_id, "mes_lot", r.lot_id, `${r.order_id}-${r.lot_id}`));
+      }
+      const invoices = await queryAllAsync(
+        db,
+        `SELECT DISTINCT i.id, il.order_id FROM proc_invoices i JOIN proc_invoice_lines il ON il.invoice_id = i.id WHERE i.tenant_id = ? AND i.status <> 'CANCELLED' AND (i.id IN (${marksOf(invoiceIds)}) OR il.order_id IN (${marksOf(poIds)})) ORDER BY i.id DESC LIMIT 500`,
+        [tenant, ...invoiceIds, ...poIds]
+      );
+      for (const i of invoices) if (askedP.inv.has(Number(i.id)) || askedP.po.has(Number(i.order_id))) out.push(edge("proc.invoice.bills", "proc_invoice", i.id, "proc_order", i.order_id, `${i.id}-${i.order_id}`));
     }
 
     // Documents (drawings, specifications) linked to a work order, and from a document item back to the orders that use it.

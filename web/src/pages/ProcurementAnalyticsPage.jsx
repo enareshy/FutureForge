@@ -8,6 +8,23 @@ import { money } from "../procurement/orderModel.js";
 const TABS = [["spend", "Spend"], ["commitments", "Open commitments"], ["savings", "Savings"], ["cycle", "Cycle times"], ["vendors", "Vendor scorecards"], ["lookups", "Lookups"]];
 const GROUPS = [["vendor", "Vendor"], ["category", "Category"], ["item", "Item"], ["department", "Department"], ["month", "Month"]];
 const WEIGHTS = [["delivery", "Delivery"], ["quality", "Quality"], ["price", "Price"], ["invoices", "Invoices"], ["acknowledgement", "Acknowledgement"]];
+const EXPORT_KIND = { spend: "spend", commitments: "commitments", savings: "savings", cycle: "cycle-times", vendors: "vendors" };
+
+/** A horizontal bar for a share of a whole (the figure is also written next to it, so the bar is only a picture). */
+const Bar = ({ percent }) => <span aria-hidden="true" style={{ display: "inline-block", height: 10, width: `${Math.max(0, Math.min(100, Number(percent) || 0))}%`, minWidth: 1, background: "var(--accent, #3b82f6)", verticalAlign: "middle" }} />;
+
+/** A month-by-month line of a vendor's score (the numbers are in the table beside it). */
+function Spark({ values }) {
+  const points = values.map((v, i) => (v == null ? null : [i, v])).filter(Boolean);
+  if (points.length < 2) return null;
+  const w = 160; const h = 36; const step = w / Math.max(1, values.length - 1);
+  return (
+    <svg role="img" aria-label="Score by month" width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <polyline fill="none" stroke="currentColor" strokeWidth="2" points={points.map(([i, v]) => `${(i * step).toFixed(1)},${(h - (Number(v) / 100) * (h - 4) - 2).toFixed(1)}`).join(" ")} />
+    </svg>
+  );
+}
+
 const label = (s) => String(s || "").replace(/_/g, " ");
 const score = (v) => (v == null ? "no data" : v);
 
@@ -62,6 +79,20 @@ export default function ProcurementAnalyticsPage() {
       setError(err.message);
     }
   }
+  async function exportCsv() {
+    setError("");
+    try {
+      const { blob, filename } = await procurement.analyticsExport(EXPORT_KIND[tab], qs());
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || `procurement-${EXPORT_KIND[tab]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
   async function openTrend(code) {
     try { setTrend(await procurement.analyticsVendorTrend(code, 12)); } catch (err) { setError(err.message); }
   }
@@ -92,6 +123,7 @@ export default function ProcurementAnalyticsPage() {
           {tab === "spend" ? <label><span>Group by</span><select value={group} onChange={(e) => setGroup(e.target.value)}>{GROUPS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label> : null}
         </div>
       ) : null}
+      {EXPORT_KIND[tab] ? <p><button className="btn ghost" onClick={exportCsv}>Download CSV</button></p> : null}
       {data?.note ? <p className="notice">{data.note}</p> : null}
       {data?.rates_used && Object.keys(data.rates_used).length ? <p className="muted">Rates used: {Object.entries(data.rates_used).map(([pair, r]) => `${pair} ${r.rate} (from ${r.effective_on})`).join("; ")}</p> : null}
 
@@ -100,7 +132,7 @@ export default function ProcurementAnalyticsPage() {
           <table aria-label="Spend">
             <thead><tr><th>{label(group)}</th><th>Orders</th><th>Ordered</th><th>Received</th><th>Invoiced</th><th>Share</th></tr></thead>
             <tbody>
-              {data.items.map((r) => <tr key={r.key}><td>{r.key}</td><td>{r.orders}</td><td>{money(r.ordered_minor, cur)}</td><td>{money(r.received_minor, cur)}</td><td>{money(r.invoiced_minor, cur)}</td><td>{r.share_percent}%</td></tr>)}
+              {data.items.map((r) => <tr key={r.key}><td>{r.key}</td><td>{r.orders}</td><td>{money(r.ordered_minor, cur)}</td><td>{money(r.received_minor, cur)}</td><td>{money(r.invoiced_minor, cur)}</td><td>{r.share_percent}% <Bar percent={r.share_percent} /></td></tr>)}
               <tr><th>Total</th><th>{data.total.orders}</th><th>{money(data.total.ordered_minor, cur)}</th><th>{money(data.total.received_minor, cur)}</th><th>{money(data.total.invoiced_minor, cur)}</th><th /></tr>
             </tbody>
           </table>
@@ -149,7 +181,7 @@ export default function ProcurementAnalyticsPage() {
           </table>
           {trend ? (
             <table aria-label="Vendor trend">
-              <caption>{trend.vendor} over the last 12 months</caption>
+              <caption>{trend.vendor} over the last 12 months <Spark values={trend.months.map((m) => m.score)} /></caption>
               <thead><tr><th>Month</th><th>Orders</th><th>Score</th><th>Delivery</th><th>Quality</th><th>Price</th><th>Invoices</th></tr></thead>
               <tbody>{trend.months.map((m) => <tr key={m.month}><td>{m.month}</td><td>{m.orders}</td><td>{score(m.score)}</td><td>{score(m.delivery)}</td><td>{score(m.quality)}</td><td>{score(m.price)}</td><td>{score(m.invoices)}</td></tr>)}</tbody>
             </table>
