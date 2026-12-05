@@ -14304,3 +14304,8 @@ CREATE TABLE IF NOT EXISTS proc_payment_proposal_lines (
   due_date TEXT
 );
 
+-- ── Procurement phase 8: analytics and vendor scorecards (docs/PROCUREMENT_PHASE8.md) ──────────────────────────────────────────────
+ALTER TABLE proc_settings ADD COLUMN IF NOT EXISTS scorecard_weights_json TEXT NOT NULL DEFAULT '{"delivery":40,"quality":30,"price":15,"invoices":10,"acknowledgement":5}';
+CREATE INDEX IF NOT EXISTS idx_proc_orders_approved ON proc_orders (tenant_id, approved_at);
+CREATE INDEX IF NOT EXISTS idx_mes_purchase_receipts_received ON mes_purchase_receipts (order_id, received_at);
+

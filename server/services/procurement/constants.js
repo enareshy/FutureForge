@@ -19,6 +19,7 @@ export const PROCUREMENT_RESOURCES = Object.freeze({
   returns: "iam.procurement.returns",
   invoices: "iam.procurement.invoices",
   invoiceSite: "iam.procurement.invoice-site",
+  analytics: "iam.procurement.analytics",
 });
 
 // Record tables the module owns (usage metering counts them). The first four are the FR-036 tables, extended in place.
