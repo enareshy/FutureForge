@@ -116,6 +116,10 @@ three-way match with hold; hand-off to the finance system and its payment report
 
 Design in `docs/PROCUREMENT_PHASE8.md`: spend, commitments, savings, cycle times, weighted vendor scorecards with trend (the customer sets the weights), and read-only lookups by work order, item and order.
 
+## Phase 9: the supplier portal
+
+Design in `docs/PROCUREMENT_PHASE9.md`: separate vendor accounts with their own sign-in and API, RFQ answers and bids, order acknowledgement and shipping notices, invoice and payment view, profile and document change requests the buyer decides.
+
 ## Next
 
-Phase 9: the supplier portal. Phase 10: hardening.
+Phase 10: hardening.

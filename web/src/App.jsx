@@ -48,6 +48,7 @@ const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
 const ProcurementVendorsPage = React.lazy(() => import("./pages/ProcurementVendorsPage.jsx"));
 const ProcurementInvoicesPage = React.lazy(() => import("./pages/ProcurementInvoicesPage.jsx"));
+const ProcurementPortalPage = React.lazy(() => import("./pages/ProcurementPortalPage.jsx"));
 const ProcurementAnalyticsPage = React.lazy(() => import("./pages/ProcurementAnalyticsPage.jsx"));
 const ProcurementReceivingPage = React.lazy(() => import("./pages/ProcurementReceivingPage.jsx"));
 const ProcurementOrdersPage = React.lazy(() => import("./pages/ProcurementOrdersPage.jsx"));
@@ -225,6 +226,7 @@ const NAV_SECTIONS = [
       { to: "/procurement/analytics", label: "Analytics & scorecards", feature: "procurement" },
       { to: "/procurement/contracts", label: "Contracts & catalogue", feature: "procurement" },
       { to: "/procurement/vendors", label: "Vendors", feature: "procurement" },
+      { to: "/procurement/portal", label: "Supplier portal", feature: "procurement" },
       { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement" },
       { to: "/procurement/settings", label: "Settings", feature: "procurement" },
     ],
@@ -674,6 +676,7 @@ export default function App() {
         <Route path="/procurement/receiving" element={<ProcurementReceivingPage />} />
         <Route path="/procurement/invoices" element={<ProcurementInvoicesPage />} />
         <Route path="/procurement/analytics" element={<ProcurementAnalyticsPage />} />
+        <Route path="/procurement/portal" element={<ProcurementPortalPage />} />
         <Route path="/procurement/contracts" element={<ProcurementContractsPage />} />
         <Route path="/procurement/vendors" element={<ProcurementVendorsPage />} />
         <Route path="/procurement/approval-setup" element={<ProcurementApprovalSetupPage />} />
