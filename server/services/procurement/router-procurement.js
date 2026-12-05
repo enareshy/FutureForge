@@ -3,7 +3,12 @@
 // records, and follow the record recipe in docs/ACCESS_MANAGEMENT.md for every record type you add.
 import { createScopedGuard } from "../access-control/guard.js";
 import { OBJECT_TYPES } from "../mes-core/constants.js";
-import { PROCUREMENT_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
+import * as Process from "../change/process.js";
+import { PROCUREMENT_RESOURCES as R, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
+import * as Approval from "./approval.js";
+import * as Centres from "./cost-centres.js";
+import * as Rates from "./rates.js";
+import * as Req from "./requisitions.js";
 import * as Master from "./master.js";
 import { mountCoreProcurementRoutes } from "./routes-core.js";
 
@@ -50,6 +55,54 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/tax-profiles/:id/codes", ...admin("create"), send((req, t) => Master.saveTaxCode(db, t, req.params.id, req.body || {}, req.actor, req.ip), 201));
   router.get("/settings", ...read, send((_req, t) => Master.getSettings(db, t)));
   router.patch("/settings", ...admin("update"), send((req, t) => Master.updateSettings(db, t, req.body || {}, req.actor, req.ip)));
+
+  // ── Exchange rates, cost centres, delegations (read by everyone in the module; administrators change them) ──
+  router.get("/exchange-rates", ...read, send((req, t) => Rates.listRates(db, t, { from: req.query.from, to: req.query.to })));
+  router.post("/exchange-rates", ...admin("create"), send((req, t) => Rates.saveRate(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/exchange-rates/import", ...admin("create"), send((req, t) => Rates.importRates(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/cost-centres", ...read, send((req, t) => Centres.listCentres(db, t, { all: req.query.all === "1" })));
+  router.post("/cost-centres", ...admin("create"), send((req, t) => Centres.saveCentre(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/cost-centres/import", ...admin("create"), send((req, t) => Centres.importCentres(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.patch("/cost-centres/:id", ...admin("update"), send((req, t) => Centres.saveCentre(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
+  router.get("/delegations", ...read, send((req, t) => Centres.listDelegations(db, t, req.actor)));
+  router.post("/delegations", ...read, send((req, t) => Centres.createDelegation(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.delete("/delegations/:id", ...read, send((req, t) => Centres.deleteDelegation(db, t, req.params.id, req.actor, req.ip)));
+
+  // ── The approval matrix ──
+  router.get("/approval-rules", ...read, send((_req, t) => Approval.listRules(db, t)));
+  router.post("/approval-rules", ...admin("create"), send((req, t) => Approval.saveRule(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/approval-rules/test", ...admin("read"), send((req, t) => Approval.testRules(db, t, req.body || {})));
+  router.patch("/approval-rules/:id", ...admin("update"), send((req, t) => Approval.saveRule(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
+  router.delete("/approval-rules/:id", ...admin("delete"), send((req, t) => Approval.deleteRule(db, t, req.params.id, req.actor, req.ip)));
+
+  // ── The customer's requisition workflow (platform process engine) ──
+  const kindOf = () => "requisition";
+  router.get("/workflows/vocabulary", ...admin("read"), wrap(async (_req, res) => res.json({ record_kinds: Process.kindsOwnedBy("procurement"), status_kinds: Process.STATUS_KINDS, guards: Process.GUARDS })));
+  router.get("/workflows/requisition/in-use", ...read, send((_req, t) => Process.workflowsInUseAsync(db, t, kindOf())));
+  router.get("/workflows/requisition", ...admin("read"), send(async (_req, t) => ({ published: await Process.publishedWorkflowAsync(db, t, kindOf()), draft: await Process.draftWorkflowAsync(db, t, kindOf()), versions: await Process.listWorkflowVersionsAsync(db, t, kindOf()), template: Process.TEMPLATES[kindOf()] })));
+  router.put("/workflows/requisition", ...admin("update"), send((req, t) => Process.saveDraftAsync(db, t, kindOf(), req.body || {}, req.actor)));
+  router.post("/workflows/requisition/publish", ...admin("update"), send((_req, t) => Process.publishDraftAsync(db, t, kindOf())));
+  const procurementKinds = () => Process.kindsOwnedBy("procurement");
+  router.get("/step-approvals", authAsync, send((req, t) => Process.listApprovalsAsync(db, t, req.actor, procurementKinds()).then((items) => ({ items }))));
+  router.post("/step-approvals/:id/decide", authAsync, send((req, t) => Process.decideApprovalAsync(db, t, req.params.id, req.body?.decision, req.body?.reason, req.actor, req.ip, procurementKinds())));
+
+  // ── Requisitions ──
+  const reqs = (action) => [authAsync, scoped(R.requisitions, REQUISITION_OBJECT, action)];
+  const approving = [authAsync, scoped(R.requisitionApproval, REQUISITION_OBJECT, "execute")];
+  router.get("/requisitions", ...reqs("read"), send((req, t) => Req.listRequisitions(db, t, { status: req.query.status, q: req.query.q, mine: req.query.mine === "1", source_kind: req.query.source_kind, templates: req.query.templates === "1", page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor)));
+  router.post("/requisitions", ...reqs("create"), send((req, t) => Req.createRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/requisitions/approvals", ...approving, send((req, t) => Req.approvalInbox(db, t, req.actor)));
+  router.post("/requisitions/from-shortages", ...reqs("create"), send((req, t) => Req.createFromShortages(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/requisitions/consolidate", ...reqs("update"), send((req, t) => Req.consolidateToSourcing(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/requisitions/:ref", ...reqs("read"), send((req, t) => Req.getRequisition(db, t, req.params.ref, req.actor)));
+  router.patch("/requisitions/:ref", ...reqs("update"), send((req, t) => Req.updateRequisition(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/requisitions/:ref/steps/:code", ...reqs("read"), send((req, t) => Req.takeStep(db, t, req.params.ref, req.params.code, { reason: req.body?.reason }, req.actor, req.ip)));
+  router.post("/requisitions/:ref/decide", ...approving, send((req, t) => Req.decideStage(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/requisitions/:ref/copy", ...reqs("create"), send((req, t) => Req.copyRequisition(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.post("/requisitions/:ref/template", ...reqs("create"), send((req, t) => Req.saveAsTemplate(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/requisitions/:ref/attachments", ...reqs("read"), send((req, t) => Req.requireRow(db, t, req.params.ref).then((row) => Req.listAttachments(db, t, row.id))));
+  router.post("/requisitions/:ref/attachments", ...reqs("update"), send((req, t) => Req.addAttachment(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.delete("/requisitions/:ref/attachments/:id", ...reqs("update"), send((req, t) => Req.removeAttachment(db, t, req.params.ref, req.params.id, req.actor, req.ip)));
 
   return router;
 }
