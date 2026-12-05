@@ -4,7 +4,7 @@ import { procurement } from "../api.js";
 // Purchase requisitions: raise one, send it for approval, decide the stage that is waiting for you, copy or keep it as a template,
 // and consolidate approved ones into a sourcing event. Statuses and steps are the customer's own (see "Approval setup").
 const money = (minor, currency) => `${(Number(minor || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency || ""}`.trim();
-const EMPTY_LINE = { kind: "ITEM", item: "", description: "", quantity: "1", uom: "EA", price: "", currency: "" };
+const EMPTY_LINE = { kind: "ITEM", item: "", description: "", quantity: "1", uom: "EA", price: "", currency: "", vendor: "" };
 const TABS = [["mine", "My requisitions"], ["all", "All"], ["waiting", "Waiting for me"], ["templates", "Templates"]];
 const DECISION_VERBS = ["approve", "reject", "return"];
 
@@ -23,6 +23,7 @@ const toPayload = (form) => ({
     uom: l.uom || "EA",
     price_minor: l.price === "" ? 0 : Math.round(Number(l.price) * 100),
     ...(l.currency ? { currency: l.currency.toUpperCase() } : {}),
+    ...(l.vendor ? { suggested_vendor: l.vendor } : {}),
   })),
 });
 
@@ -32,7 +33,7 @@ const fromView = (view) => ({
   cost_centre: view.cost_centre?.code || "",
   project: view.project || "",
   reason: view.reason || "",
-  lines: (view.lines || []).map((l) => ({ kind: l.kind, item: l.item_number || "", description: l.description, quantity: String(l.quantity), uom: l.uom, price: String(l.price_minor / 100), currency: l.currency })),
+  lines: (view.lines || []).map((l) => ({ kind: l.kind, item: l.item_number || "", description: l.description, quantity: String(l.quantity), uom: l.uom, price: String(l.price_minor / 100), currency: l.currency, vendor: l.vendor_code || "" })),
 });
 
 export default function ProcurementRequisitionsPage() {
@@ -46,6 +47,7 @@ export default function ProcurementRequisitionsPage() {
   const [checked, setChecked] = useState([]);
   const [attachment, setAttachment] = useState({ title: "", file_reference: "" });
   const [workOrder, setWorkOrder] = useState("");
+  const [catalogue, setCatalogue] = useState({ q: "", items: null });
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,6 +118,17 @@ export default function ProcurementRequisitionsPage() {
       setReason("");
     }
   }
+
+  async function searchCatalogue() {
+    try {
+      setCatalogue((c) => ({ ...c, items: null }));
+      const r = await procurement.catalogue(`?q=${encodeURIComponent(catalogue.q)}`);
+      setCatalogue((c) => ({ ...c, items: r.items || [] }));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  const fromCatalogue = (c) => setForm((f) => ({ ...f, lines: [...f.lines.filter((l) => l.item || l.description), { kind: "ITEM", item: c.item_number, description: "", quantity: String(c.min_quantity || 1), uom: c.uom, price: String(c.unit_price), currency: c.currency, vendor: c.vendor }] }));
 
   const toggle = (number) => setChecked((c) => (c.includes(number) ? c.filter((n) => n !== number) : [...c, number]));
   const consolidatable = items.filter((r) => checked.includes(r.number) && r.status_kind === "approved");
@@ -205,6 +218,21 @@ export default function ProcurementRequisitionsPage() {
             </tbody>
           </table>
           <button className="btn ghost" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { ...EMPTY_LINE }] }))}>Add line</button>
+          <div className="panel">
+            <h4>Pick from the catalogue</h4>
+            <label className="field"><span>Search the catalogue</span><input value={catalogue.q} onChange={(e) => setCatalogue({ ...catalogue, q: e.target.value })} /></label>
+            <button className="btn ghost" onClick={searchCatalogue}>Search</button>
+            {catalogue.items ? (
+              <ul aria-label="Catalogue results">
+                {catalogue.items.map((c) => (
+                  <li key={`${c.agreement}-${c.item_number}`}>{c.item_number} from {c.vendor} at {c.unit_price} {c.currency} (contract {c.agreement}){" "}
+                    <button type="button" className="btn ghost" onClick={() => fromCatalogue(c)}>Add {c.item_number} from {c.vendor}</button>
+                  </li>
+                ))}
+                {!catalogue.items.length ? <li className="muted">Nothing in the catalogue matches.</li> : null}
+              </ul>
+            ) : null}
+          </div>
           <button className="btn" disabled={busy || !form.title} onClick={save}>Save requisition</button>
           <button className="btn ghost" onClick={() => setForm(null)}>Cancel</button>
         </div>

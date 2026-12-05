@@ -30,6 +30,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - **Old MES paths** (`/api/v1/mes-core/vendors`, `/sourcing`, `/purchase-agreements`) and the grants on `iam.mes-core.procurement*` are kept for one release, then removed.
 - **Phase 2 (requisitions and approval matrix) built** (`docs/PROCUREMENT_PHASE2.md`): platform process engine generalised, requisitions, matrix with three combine modes, cost centres with a warning budget,
   exchange rates, delegations, shortage-driven requisitions, consolidation into sourcing.
+- **Phase 3 (sourcing and contracts) built** (`docs/PROCUREMENT_PHASE3.md`): files, Q&A, addenda, rounds, split award with reasons, contracts with quantity breaks, catalogue and import, cross-currency ranking. Checked in a browser on the dev stack.
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 

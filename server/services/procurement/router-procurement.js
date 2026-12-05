@@ -3,10 +3,13 @@
 // records, and follow the record recipe in docs/ACCESS_MANAGEMENT.md for every record type you add.
 import { createScopedGuard } from "../access-control/guard.js";
 import { OBJECT_TYPES } from "../mes-core/constants.js";
+import { listAgreements } from "../mes-core/procurement.js";
 import * as Process from "../change/process.js";
 import { PROCUREMENT_RESOURCES as R, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
 import * as Approval from "./approval.js";
 import * as Centres from "./cost-centres.js";
+import * as Contracts from "./contracts.js";
+import * as Extras from "./sourcing-extras.js";
 import * as Rates from "./rates.js";
 import * as Req from "./requisitions.js";
 import * as Master from "./master.js";
@@ -103,6 +106,31 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.get("/requisitions/:ref/attachments", ...reqs("read"), send((req, t) => Req.requireRow(db, t, req.params.ref).then((row) => Req.listAttachments(db, t, row.id))));
   router.post("/requisitions/:ref/attachments", ...reqs("update"), send((req, t) => Req.addAttachment(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
   router.delete("/requisitions/:ref/attachments/:id", ...reqs("update"), send((req, t) => Req.removeAttachment(db, t, req.params.ref, req.params.id, req.actor, req.ip)));
+
+  // ── Sourcing: files, questions and answers, addenda, rounds, ranking (phase 3) ──
+  const src = (action) => [authAsync, scoped(R.sourcing, OBJECT_TYPES.sourcingEvent, action)];
+  router.get("/sourcing/:ref/files", ...src("read"), send((req, t) => Extras.listFiles(db, t, req.params.ref)));
+  router.post("/sourcing/:ref/files", ...src("update"), send((req, t) => Extras.addFile(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.delete("/sourcing/:ref/files/:id", ...src("update"), send((req, t) => Extras.removeFile(db, t, req.params.ref, req.params.id, req.actor, req.ip)));
+  router.get("/sourcing/:ref/questions", ...src("read"), send((req, t) => Extras.listQuestions(db, t, req.params.ref)));
+  router.post("/sourcing/:ref/questions", ...src("update"), send((req, t) => Extras.ask(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.post("/sourcing/:ref/questions/:id/answer", ...src("update"), send((req, t) => Extras.answer(db, t, req.params.ref, req.params.id, req.body || {}, req.actor, req.ip)));
+  router.get("/sourcing/:ref/addenda", ...src("read"), send((req, t) => Extras.listAddenda(db, t, req.params.ref)));
+  router.post("/sourcing/:ref/addenda", ...src("update"), send((req, t) => Extras.addAddendum(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/sourcing/:ref/rounds", ...src("read"), send((req, t) => Extras.listRounds(db, t, req.params.ref)));
+  router.post("/sourcing/:ref/rounds", ...src("update"), send((req, t) => Extras.startRound(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/sourcing/:ref/ranking", ...src("read"), send((req, t) => Extras.ranking(db, t, req.params.ref, { rateDate: req.query.rate_date })));
+
+  // ── Contracts and the catalogue (phase 3). Send, confirm, cancel and receipts are the /purchase-agreements steps. ──
+  const agr = (action) => [authAsync, scoped(R.agreements, OBJECT_TYPES.purchaseAgreement, action)];
+  const pageOf = (req) => ({ page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size });
+  router.get("/contracts", ...agr("read"), send(async (req, t) => listAgreements(db, t, { kind: "CONTRACT", status: req.query.status, q: req.query.q, expiringWithin: req.query.expiring_within, ...pageOf(req) })));
+  router.post("/contracts", ...agr("create"), send((req, t) => Contracts.createContract(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/contracts/:ref", ...agr("read"), send((req, t) => Contracts.getContract(db, t, req.params.ref)));
+  router.patch("/contracts/:ref", ...agr("update"), send((req, t) => Contracts.updateContract(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/contracts/:ref/lines/import", ...agr("update"), send((req, t) => Contracts.importLines(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.get("/agreements/:ref/price", ...agr("read"), send((req, t) => Contracts.priceFor(db, t, req.params.ref, { item: req.query.item, quantity: req.query.quantity })));
+  router.get("/catalogue", ...agr("read"), send((req, t) => Contracts.catalogue(db, t, { q: req.query.q, vendor: req.query.vendor, quantity: req.query.quantity, ...pageOf(req) })));
 
   return router;
 }

@@ -9,7 +9,7 @@ export default {
   licensing: "licensed",
   dependsOn: [],
   permissionResources: Object.values(PROCUREMENT_RESOURCES),
-  navigation: [{ to: "/procurement", label: "Procurement" }, { to: "/procurement/requisitions", label: "Requisitions" }, { to: "/procurement/vendors", label: "Vendors" }, { to: "/procurement/approval-setup", label: "Approval setup" }, { to: "/procurement/settings", label: "Procurement settings" }],
+  navigation: [{ to: "/procurement", label: "Procurement" }, { to: "/procurement/requisitions", label: "Requisitions" }, { to: "/procurement/contracts", label: "Contracts & catalogue" }, { to: "/procurement/vendors", label: "Vendors" }, { to: "/procurement/approval-setup", label: "Approval setup" }, { to: "/procurement/settings", label: "Procurement settings" }],
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
   eventTypes: PROCUREMENT_EVENT_TYPES.map((t) => t.code),
   // The FR-036 record types keep their legacy codes (docs/PROCUREMENT_DESIGN.md section 2).
