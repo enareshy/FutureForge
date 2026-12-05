@@ -162,7 +162,7 @@ export default function ProcurementOrdersPage() {
           <label className="field"><span>Processing price per part</span><input type="number" step="0.01" value={fromOp.price} onChange={(e) => setFromOp({ ...fromOp, price: e.target.value })} /></label>
           <label className="field"><span>Back by</span><input type="date" value={fromOp.due_date} onChange={(e) => setFromOp({ ...fromOp, due_date: e.target.value })} /></label>
         </div>
-        <button className="btn ghost" disabled={busy || !fromOp.work_order || !fromOp.operation || !fromOp.vendor} onClick={async () => { const r = await run(() => procurement.orderFromOperation({ work_order: fromOp.work_order, operation: fromOp.operation, vendor: fromOp.vendor, ...(fromOp.item ? { item: fromOp.item } : {}), ...(fromOp.price ? { unit_price_minor: Math.round(Number(fromOp.price) * 100) } : {}), ...(fromOp.due_date ? { due_date: fromOp.due_date } : {}) }), "Order made for the operation"); if (r) { setFromOp({ work_order: "", operation: "", vendor: "", item: "", price: "", due_date: "" }); showResult(r); } }}>Order the operation</button>
+        <button className="btn ghost" disabled={busy || !fromOp.work_order || !fromOp.operation || !fromOp.vendor} onClick={async () => { const r = await run(() => procurement.orderFromOperation({ work_order: fromOp.work_order, operation: fromOp.operation, vendor: fromOp.vendor, ...(fromOp.item ? { item: fromOp.item } : {}), ...(fromOp.price ? { unit_price: Number(fromOp.price) } : {}), ...(fromOp.due_date ? { due_date: fromOp.due_date } : {}) }), "Order made for the operation"); if (r) { setFromOp({ work_order: "", operation: "", vendor: "", item: "", price: "", due_date: "" }); showResult(r); } }}>Order the operation</button>
       </div>
 
       {form ? (
@@ -328,7 +328,7 @@ export default function ProcurementOrdersPage() {
                 <label className="field"><span>Reason for the amendment</span><input value={amend.reason} onChange={(e) => setAmend({ ...amend, reason: e.target.value })} /></label>
               </div>
               <button className="btn ghost" disabled={busy || !amend.reason || (!amend.quantity && !amend.price)} onClick={async () => {
-                const r = await run(() => procurement.amendOrder(detail.number, { reason: amend.reason, lines: [{ line_no: Number(amend.line_no), ...(amend.quantity ? { quantity: Number(amend.quantity) } : {}), ...(amend.price ? { unit_price_minor: Math.round(Number(amend.price) * 100) } : {}) }] }), "");
+                const r = await run(() => procurement.amendOrder(detail.number, { reason: amend.reason, lines: [{ line_no: Number(amend.line_no), ...(amend.quantity ? { quantity: Number(amend.quantity) } : {}), ...(amend.price ? { unit_price: Number(amend.price) } : {}) }] }), "");
                 if (r) { setDetail(r); setAmend({ line_no: "1", quantity: "", price: "", reason: "" }); setMessage(r.amendment.state === "PENDING" ? `Amendment ${r.amendment.revision_no} (${r.amendment.change_percent}%) waits for approval` : `Amendment ${r.amendment.revision_no} applied`); }
               }}>Amend</button>
             </div>

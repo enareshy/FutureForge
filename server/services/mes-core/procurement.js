@@ -10,6 +10,7 @@
 // Separation of duties: the person who recommends cannot approve, and approving (and qualifying a vendor) needs the specific permission
 // `iam.mes-core.procurement-approval:execute`. Only a QUALIFIED vendor can be invited. The ERP is reached through the event bus: the agreement is
 // published (MesPurchaseAgreementChanged, status SENT) with everything the ERP needs, and the ERP's own reference is recorded when it confirms.
+import { mailVendor } from "../procurement/mail.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -346,7 +347,9 @@ export async function issueRfp(db, tenantId, ref, actor = null, ip = null) {
   const gone = bidders.find((b) => b.status !== "QUALIFIED");
   if (gone) throw conflict(`Vendor ${gone.code} is no longer qualified; remove it from the bidders list`, { vendor: gone.code });
   for (const b of bidders) await requireNoHolds(db, tenant, b, row.id);
-  return step(db, tenant, row, { status: "RFP_ISSUED" }, "issue_rfp", actor, ip);
+  const issued = await step(db, tenant, row, { status: "RFP_ISSUED" }, "issue_rfp", actor, ip);
+  for (const b of bidders) await mailVendor(db, tenant, b.id, { kind: "rfq-issued", subject: `Request for quotation ${row.number}: ${row.title}`, lines: [`You are invited to bid on ${row.number} (${row.title}). Bids are due ${row.bids_due}.`], objectType: "mes_sourcing_event", objectId: row.number, key: `rfq:${row.number}` });
+  return issued;
 }
 
 export async function recordBid(db, tenantId, ref, body = {}, actor = null, ip = null) {

@@ -60,6 +60,11 @@ from ai_api.domain.sync_projection import (
     MES_VENDOR_EVENTS,
     NOT_APPLICABLE,
     ORDER_ENTITY_TYPE,
+    PROC_INVOICE_EVENTS,
+    PROC_ORDER,
+    PROC_ORDER_EVENTS,
+    PROC_REQUISITION,
+    PROC_REQUISITION_EVENTS,
     PROJECTED_EVENTS,
     QUALITY_ACTION_EVENTS,
     QUALITY_INSPECTION_EVENTS,
@@ -94,6 +99,9 @@ from ai_api.domain.sync_projection import (
     mes_service_fields,
     mes_sourcing_fields,
     mes_vendor_fields,
+    proc_invoice_fields,
+    proc_order_fields,
+    proc_requisition_fields,
     quality_action_fields,
     quality_inspection_fields,
     quality_issue_fields,
@@ -289,6 +297,12 @@ class SyncProjector:
             await self._project_mes_sourcing(tenant_id, principal, snapshot)
         elif event_type in MES_AGREEMENT_EVENTS:
             await self._project_mes_agreement(tenant_id, principal, snapshot)
+        elif event_type in PROC_REQUISITION_EVENTS:
+            await self._project_proc_requisition(tenant_id, principal, snapshot)
+        elif event_type in PROC_ORDER_EVENTS:
+            await self._project_proc_order(tenant_id, principal, snapshot)
+        elif event_type in PROC_INVOICE_EVENTS:
+            await self._project_proc_invoice(tenant_id, principal, snapshot)
         elif event_type in MES_DELETED_EVENTS:
             await self._archive_mes(tenant_id, principal, event_type, snapshot)
         elif event_type == BOM_SUBSTITUTE_ADDED:
@@ -762,6 +776,69 @@ class SyncProjector:
             principal,
             mapped["entity"],
             [("mes_awards", events), ("mes_with_vendor", vendors), ("mes_received", lots)],
+        )
+
+    async def _project_proc_requisition(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = proc_requisition_fields(snapshot)
+        orders: set[int] = set()
+        if mapped["work_order"]:
+            orders.add(
+                await self._mes_entity_id(tenant_id, MES_ORDER, mapped["work_order"], "work order")
+            )
+        await self._mes_entity_with_edges(
+            tenant_id, principal, mapped["entity"], [("proc_for_work_order", orders)]
+        )
+
+    async def _project_proc_order(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = proc_order_fields(snapshot)
+        vendors: set[int] = set()
+        if mapped["vendor"]:
+            vendors.add(
+                await self._mes_entity_id(tenant_id, MES_VENDOR, mapped["vendor"], "vendor")
+            )
+        requisitions = {
+            await self._mes_entity_id(tenant_id, PROC_REQUISITION, number, "requisition")
+            for number in mapped["requisitions"]
+        }
+        work_orders = {
+            await self._mes_entity_id(tenant_id, MES_ORDER, number, "work order")
+            for number in mapped["work_orders"]
+        }
+        lots = {await self._mes_entity_id(tenant_id, MES_LOT, key, "lot") for key in mapped["lots"]}
+        await self._mes_entity_with_edges(
+            tenant_id,
+            principal,
+            mapped["entity"],
+            [
+                ("proc_with_vendor", vendors),
+                ("proc_fulfils", requisitions),
+                ("proc_for_work_order", work_orders),
+                ("proc_received", lots),
+            ],
+        )
+
+    async def _project_proc_invoice(
+        self, tenant_id: int, principal: Principal, snapshot: dict[str, Any]
+    ) -> None:
+        mapped = proc_invoice_fields(snapshot)
+        vendors: set[int] = set()
+        if mapped["vendor"]:
+            vendors.add(
+                await self._mes_entity_id(tenant_id, MES_VENDOR, mapped["vendor"], "vendor")
+            )
+        orders = {
+            await self._mes_entity_id(tenant_id, PROC_ORDER, number, "purchase order")
+            for number in mapped["orders"]
+        }
+        await self._mes_entity_with_edges(
+            tenant_id,
+            principal,
+            mapped["entity"],
+            [("proc_with_vendor", vendors), ("proc_bills", orders)],
         )
 
     async def _archive_mes(

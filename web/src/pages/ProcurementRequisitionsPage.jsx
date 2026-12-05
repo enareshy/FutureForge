@@ -3,7 +3,9 @@ import { procurement } from "../api.js";
 
 // Purchase requisitions: raise one, send it for approval, decide the stage that is waiting for you, copy or keep it as a template,
 // and consolidate approved ones into a sourcing event. Statuses and steps are the customer's own (see "Approval setup").
-const money = (minor, currency) => `${(Number(minor || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency || ""}`.trim();
+import { formatMoney, toMajor } from "../procurement/currency.js";
+
+const money = formatMoney;
 const EMPTY_LINE = { kind: "ITEM", item: "", description: "", quantity: "1", uom: "EA", price: "", currency: "", vendor: "" };
 const TABS = [["mine", "My requisitions"], ["all", "All"], ["waiting", "Waiting for me"], ["templates", "Templates"]];
 const DECISION_VERBS = ["approve", "reject", "return"];
@@ -21,7 +23,7 @@ const toPayload = (form) => ({
     description: l.description,
     quantity: Number(l.quantity),
     uom: l.uom || "EA",
-    price_minor: l.price === "" ? 0 : Math.round(Number(l.price) * 100),
+    price: l.price === "" ? 0 : Number(l.price),
     ...(l.currency ? { currency: l.currency.toUpperCase() } : {}),
     ...(l.vendor ? { suggested_vendor: l.vendor } : {}),
   })),
@@ -33,7 +35,7 @@ const fromView = (view) => ({
   cost_centre: view.cost_centre?.code || "",
   project: view.project || "",
   reason: view.reason || "",
-  lines: (view.lines || []).map((l) => ({ kind: l.kind, item: l.item_number || "", description: l.description, quantity: String(l.quantity), uom: l.uom, price: String(l.price_minor / 100), currency: l.currency, vendor: l.vendor_code || "" })),
+  lines: (view.lines || []).map((l) => ({ kind: l.kind, item: l.item_number || "", description: l.description, quantity: String(l.quantity), uom: l.uom, price: String(toMajor(l.price_minor, l.currency)), currency: l.currency, vendor: l.vendor_code || "" })),
 });
 
 export default function ProcurementRequisitionsPage() {

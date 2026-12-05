@@ -48,6 +48,7 @@ const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
 const ProcurementVendorsPage = React.lazy(() => import("./pages/ProcurementVendorsPage.jsx"));
 const ProcurementInvoicesPage = React.lazy(() => import("./pages/ProcurementInvoicesPage.jsx"));
+const ProcurementSourcesPage = React.lazy(() => import("./pages/ProcurementSourcesPage.jsx"));
 const ProcurementPortalPage = React.lazy(() => import("./pages/ProcurementPortalPage.jsx"));
 const ProcurementAnalyticsPage = React.lazy(() => import("./pages/ProcurementAnalyticsPage.jsx"));
 const ProcurementReceivingPage = React.lazy(() => import("./pages/ProcurementReceivingPage.jsx"));
@@ -220,6 +221,7 @@ const NAV_SECTIONS = [
       // Sourcing and agreements stay open to a customer that has only MES core (they were part of it before the module existed).
       { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"] },
       { to: "/procurement/requisitions", label: "Requisitions", feature: "procurement" },
+      { to: "/procurement/proposals", label: "Reorders & changes", feature: "procurement" },
       { to: "/procurement/orders", label: "Purchase orders", feature: "procurement" },
       { to: "/procurement/receiving", label: "Receiving & inspection", feature: "procurement" },
       { to: "/procurement/invoices", label: "Invoices", feature: "procurement" },
@@ -677,6 +679,7 @@ export default function App() {
         <Route path="/procurement/invoices" element={<ProcurementInvoicesPage />} />
         <Route path="/procurement/analytics" element={<ProcurementAnalyticsPage />} />
         <Route path="/procurement/portal" element={<ProcurementPortalPage />} />
+        <Route path="/procurement/proposals" element={<ProcurementSourcesPage />} />
         <Route path="/procurement/contracts" element={<ProcurementContractsPage />} />
         <Route path="/procurement/vendors" element={<ProcurementVendorsPage />} />
         <Route path="/procurement/approval-setup" element={<ProcurementApprovalSetupPage />} />

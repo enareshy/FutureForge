@@ -138,6 +138,26 @@ ENTITY_TYPES: tuple[EntityTypeSpec, ...] = (
         "supply",
         "An agreement awarded from a sourcing event, with its lines and what has been received.",
     ),
+    EntityTypeSpec(
+        "proc_requisition",
+        "Purchase requisition",
+        "supply",
+        "A request to buy: its items, where it came from (shortage, reorder, change, service)"
+        " and its approval state.",
+    ),
+    EntityTypeSpec(
+        "proc_order",
+        "Purchase order",
+        "supply",
+        "An order to a vendor with its lines, what has been received and the requisitions"
+        " it fulfils.",
+    ),
+    EntityTypeSpec(
+        "proc_invoice",
+        "Vendor invoice",
+        "supply",
+        "A vendor's invoice against purchase orders, with its match result and payment.",
+    ),
     EntityTypeSpec("supplier", "Supplier", "supply", "An external supplier."),
     EntityTypeSpec("quality_issue", "Quality Issue", "quality", "A quality problem."),
     EntityTypeSpec("nonconformance", "Nonconformance", "quality", "A nonconforming item."),
@@ -317,6 +337,41 @@ RELATIONSHIP_TYPES: tuple[RelationshipTypeSpec, ...] = (
         "A purchase agreement is with a vendor.",
         ("mes_purchase_agreement",),
         ("mes_vendor",),
+    ),
+    RelationshipTypeSpec(
+        "proc_with_vendor",
+        "PROC_WITH_VENDOR",
+        "A purchase order or invoice is with a vendor.",
+        ("proc_order", "proc_invoice"),
+        ("mes_vendor",),
+    ),
+    RelationshipTypeSpec(
+        "proc_fulfils",
+        "PROC_FULFILS",
+        "A purchase order fulfils a requisition.",
+        ("proc_order",),
+        ("proc_requisition",),
+    ),
+    RelationshipTypeSpec(
+        "proc_for_work_order",
+        "PROC_FOR_WORK_ORDER",
+        "A requisition or purchase order is for a work order (material or outside processing).",
+        ("proc_requisition", "proc_order"),
+        ("mes_work_order",),
+    ),
+    RelationshipTypeSpec(
+        "proc_received",
+        "PROC_RECEIVED",
+        "A lot was received against a purchase order.",
+        ("proc_order",),
+        ("mes_lot",),
+    ),
+    RelationshipTypeSpec(
+        "proc_bills",
+        "PROC_BILLS",
+        "A vendor invoice bills a purchase order.",
+        ("proc_invoice",),
+        ("proc_order",),
     ),
     RelationshipTypeSpec(
         "mes_received",

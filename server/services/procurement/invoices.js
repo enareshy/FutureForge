@@ -6,6 +6,7 @@
 //   match:   NOT_MATCHED -> MATCHED | MISMATCH -> WAIVED      (a mismatch puts it on hold; waiving it needs a reason)
 // Business differences only warn and are recorded; what the three-way match finds puts the invoice on HOLD, which keeps it out of payment proposals and
 // is said to the finance system, but never stops it being captured or handed off. A vendor invoice number is booked once per vendor (integrity).
+import { toMajor, toMinor } from "./currency.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -61,7 +62,7 @@ async function invoiceOut(db, row, { site = false } = {}) {
   const tax = (await queryAllAsync(db, "SELECT * FROM proc_invoice_tax WHERE invoice_id = ? ORDER BY code", [row.id])).map((t) => ({ code: t.code, rate_percent: Number(t.rate_percent), base_minor: Number(t.base_minor), cgst_minor: Number(t.cgst_minor), sgst_minor: Number(t.sgst_minor), igst_minor: Number(t.igst_minor), amount_minor: Number(t.amount_minor) }));
   const notes = (await queryAllAsync(db, "SELECT n.*, u.username FROM proc_invoice_notes n LEFT JOIN users u ON u.id = n.by_user WHERE n.invoice_id = ? ORDER BY n.id", [row.id])).map((n) => ({ id: Number(n.id), kind: n.kind, note: n.note, by: n.username || "", at: n.at }));
   const out = {
-    id: Number(row.id), number: row.number, vendor: row.vendor_code, vendor_name: row.vendor_name, vendor_invoice_number: row.vendor_invoice_number, invoice_date: row.invoice_date, due_date: row.due_date || null, currency: row.currency,
+    entered_via: row.entered_via || "STAFF", id: Number(row.id), number: row.number, vendor: row.vendor_code, vendor_name: row.vendor_name, vendor_invoice_number: row.vendor_invoice_number, invoice_date: row.invoice_date, due_date: row.due_date || null, currency: row.currency,
     subtotal_minor: Number(row.subtotal_minor), tax_minor: Number(row.tax_minor), total_minor: Number(row.total_minor), stated_total_minor: row.stated_total_minor == null ? null : Number(row.stated_total_minor),
     vendor_tax_id: row.vendor_tax_id || "", e_invoice_ref: row.e_invoice_ref || "", tds_section: row.tds_section || "", tds_minor: Number(row.tds_minor),
     status: row.status, site_status: row.site_status, match_status: row.match_status, match: json(row.match_json, []), match_waive_reason: row.match_waive_reason || "", hold: row.hold === true, hold_reason: row.hold_reason || "",
@@ -189,7 +190,7 @@ const changed = (db, tenant, row, action, actor, extra = {}) => publishProcureme
  */
 export async function captureInvoice(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  if (!actor?.id) throw bad("A user must be signed in");
+  if (!actor?.id && !actor?.portal_vendor_user_id) throw bad("A user must be signed in");
   const vkey = String(body.vendor ?? "").trim();
   if (!vkey) throw bad("vendor is required");
   const vendor = isId(vkey) ? await queryOneAsync(db, "SELECT * FROM mes_vendors WHERE id = ? AND tenant_id = ?", [Number(vkey), tenant]) : await queryOneAsync(db, "SELECT * FROM mes_vendors WHERE code = ? AND tenant_id = ?", [vkey.toUpperCase(), tenant]);
@@ -220,7 +221,7 @@ export async function captureInvoice(db, tenantId, body = {}, actor = null, ip =
     if (!currency) currency = order.currency;
     const quantity = Number(l.quantity);
     if (!(quantity > 0)) throw bad(`${at}: quantity must be above zero`);
-    const price = l.unit_price_minor == null || l.unit_price_minor === "" ? Number(ol.unit_price_minor) : Number(l.unit_price_minor);
+    const price = l.unit_price_minor == null || l.unit_price_minor === "" ? (l.unit_price == null || l.unit_price === "" ? Number(ol.unit_price_minor) : (Number.isFinite(Number(l.unit_price)) ? toMinor(l.unit_price, currency || order.currency) : NaN)) : Number(l.unit_price_minor);
     if (!Number.isInteger(price) || price < 0) throw bad(`${at}: unit_price_minor must be a whole number of minor units of zero or more`);
     let code = null;
     const ckey = l.tax_code ?? (ol.tax_code_id ? ol.tax_code_id : null);
@@ -235,10 +236,13 @@ export async function captureInvoice(db, tenantId, body = {}, actor = null, ip =
   const tax = prepared.reduce((s, p) => s + p.tax.total, 0);
   const total = subtotal + tax;
   let stated = null;
-  if (body.stated_total_minor != null && body.stated_total_minor !== "") {
-    stated = Number(body.stated_total_minor);
+  // Amounts may be given in major units (`stated_total`, `tds`: 1180.50), which the invoice's own currency turns into minor units; the `_minor` forms are exact.
+  const asMinor = (minorKey, majorKey) => (body[minorKey] != null && body[minorKey] !== "" ? body[minorKey] : body[majorKey] != null && body[majorKey] !== "" ? (Number.isFinite(Number(body[majorKey])) ? toMinor(body[majorKey], currency) : NaN) : null);
+  const statedGiven = asMinor("stated_total_minor", "stated_total");
+  if (statedGiven != null) {
+    stated = Number(statedGiven);
     if (!Number.isInteger(stated) || stated < 0) throw bad("stated_total_minor must be a whole number of minor units");
-    if (Math.abs(stated - total) > 1) warnings.push(`The vendor's total ${stated / 100} differs from the lines' ${total / 100}`);
+    if (Math.abs(stated - total) > 1) warnings.push(`The vendor's total ${toMajor(stated, currency)} differs from the lines' ${toMajor(total, currency)}`);
   }
   for (const order of orders.values()) if (!order.sent_at && order.mode !== "ERP") warnings.push(`Order ${order.number} has not been sent to the vendor`);
   if (!vendor.tax_id && (vendor.country || "").toUpperCase() === "IN") warnings.push(`Vendor ${vendor.code} has no GSTIN in the vendor master`);
@@ -251,7 +255,8 @@ export async function captureInvoice(db, tenantId, body = {}, actor = null, ip =
     const terms = await queryOneAsync(db, "SELECT net_days FROM proc_payment_terms WHERE id = ?", [first.payment_terms_id]);
     if (terms) due = addDays(invoiceDate, Number(terms.net_days));
   }
-  const tdsMinor = body.tds_minor == null || body.tds_minor === "" ? 0 : Number(body.tds_minor);
+  const tdsGiven = asMinor("tds_minor", "tds");
+  const tdsMinor = tdsGiven == null ? 0 : Number(tdsGiven);
   if (!Number.isInteger(tdsMinor) || tdsMinor < 0) throw bad("tds_minor must be a whole number of minor units of zero or more");
   await guardCreate(db, { tenantId: tenant, resource: PR.invoices, ownerOrg: first.organization_id });
   const created = await transactionAsync(db, async () => {

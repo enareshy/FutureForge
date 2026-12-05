@@ -1,6 +1,7 @@
 // Exchange rates: entered or imported by a finance user, never fetched from a live service. A rate says how many units of the "to"
 // currency one unit of the "from" currency buys, from its effective date until a newer rate for the pair replaces it.
 // Amounts everywhere in procurement are integer minor units (paise, cents) of their own currency.
+import { scaleMinor } from "./currency.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -69,4 +70,5 @@ export async function rateFor(db, tenantId, from, to, on = today()) {
   return null;
 }
 
-export const convertMinor = (amountMinor, rate) => Math.round(Number(amountMinor) * Number(rate));
+// Minor units of one currency at a rate into minor units of another; the currencies are needed when their decimals differ (yen to rupees).
+export const convertMinor = (amountMinor, rate, from = null, to = null) => (from && to ? scaleMinor(amountMinor, rate, from, to) : Math.round(Number(amountMinor) * Number(rate)));

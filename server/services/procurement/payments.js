@@ -9,6 +9,8 @@ import { invalidProcurement, procurementNotFound } from "../mes-core/errors.js";
 import * as v from "../mes-core/validation.js";
 import { PROCUREMENT_RESOURCES as PR, INVOICE_OBJECT } from "./constants.js";
 import { nextNumber } from "./requisitions.js";
+import { csvCell } from "./csv.js";
+import { exponent, toMajor } from "./currency.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -82,7 +84,6 @@ export async function getProposal(db, tenantId, ref) {
   return proposalOut(db, await proposalRow(db, Number(tenantId), ref));
 }
 
-const csvCell = (x) => `"${String(x ?? "").replace(/"/g, '""')}"`;
 
 /** The proposal as a file for the finance system. Exporting marks it exported (and says when) but changes nothing else. */
 export async function exportProposal(db, tenantId, ref, actor = null, ip = null) {
@@ -91,7 +92,7 @@ export async function exportProposal(db, tenantId, ref, actor = null, ip = null)
   if (row.status !== "EXPORTED") await runAsync(db, "UPDATE proc_payment_proposals SET status = 'EXPORTED', exported_at = ? WHERE id = ?", [nowIso(), row.id]);
   const out = await proposalOut(db, await queryOneAsync(db, "SELECT * FROM proc_payment_proposals WHERE id = ?", [row.id]));
   const header = ["proposal", "invoice", "vendor", "vendor_invoice_number", "due_date", "currency", "amount"];
-  const csv = [header.join(","), ...out.lines.map((l) => [out.number, l.invoice, l.vendor, l.vendor_invoice_number, l.due_date, l.currency, (l.amount_minor / 100).toFixed(2)].map(csvCell).join(","))].join("\n");
+  const csv = [header.join(","), ...out.lines.map((l) => [out.number, l.invoice, l.vendor, l.vendor_invoice_number, l.due_date, l.currency, toMajor(l.amount_minor, l.currency).toFixed(exponent(l.currency))].map(csvCell).join(","))].join("\n");
   await writeAuditAsync(db, { actor, action: "procurement.payment_proposal.export", resourceType: "proc_payment_proposal", resourceId: row.id, ip, details: { number: row.number, lines: out.lines.length } });
   return { ...out, csv };
 }

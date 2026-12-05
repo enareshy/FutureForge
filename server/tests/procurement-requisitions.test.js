@@ -298,7 +298,7 @@ describe("Procurement phase 2: requisitions, the approval matrix, exchange rates
     assert.equal((await api("mfg", "GET", `/requisitions/${copy.body.number}`)).status, 404);
     assert.equal((await api("nobody", "GET", "/requisitions")).status, 403);
     assert.equal((await api("englead", "GET", `/requisitions/${copy.body.number}`)).status, 200, "the engineering lead reaches the design department");
-    assert.equal((await api("designer", "POST", "/requisitions", { title: "Wrong kind", source_kind: "REORDER" })).status, 422, "reorder is not available yet");
+    assert.equal((await api("designer", "POST", "/requisitions", { title: "Wrong kind", source_kind: "NOPE" })).status, 422, "only the known sources can be used");
   });
 
   test("approved requisitions are consolidated into one sourcing event, adding up the same item", async () => {

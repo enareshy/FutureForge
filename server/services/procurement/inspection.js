@@ -116,7 +116,7 @@ export async function deleteTolerance(db, tenantId, id, actor = null, ip = null)
 
 // ── Advance shipping notices ──────────────────────────────────────────────────
 
-const asnOut = (a) => ({ id: Number(a.id), asn_number: a.asn_number, shipped_on: a.shipped_on || null, expected_on: a.expected_on || null, lines: json(a.lines_json, []), status: a.status, note: a.note || "", created_at: a.created_at });
+const asnOut = (a) => ({ id: Number(a.id), asn_number: a.asn_number, shipped_on: a.shipped_on || null, expected_on: a.expected_on || null, lines: json(a.lines_json, []), status: a.status, note: a.note || "", file_reference: a.file_reference || "", created_at: a.created_at });
 
 export async function listAsns(db, tenantId, ref) {
   const order = await requireOrder(db, tenantId, ref);

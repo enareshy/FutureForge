@@ -5,7 +5,7 @@
 // the vendor user's name ("vendor:CODE/Name"), and `proc_portal_log` keeps one row per action.
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
-import { hashPassword, randomToken, sha256, verifyPassword } from "../../crypto.js";
+import { decryptSecret, encryptSecret, generateTotpSecret, hashPassword, otpauthUri, randomToken, sha256, totpCode, verifyPassword } from "../../crypto.js";
 import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
 import { loadWorkflowAsync, statusKind } from "../change/process.js";
@@ -13,11 +13,14 @@ import { declineBidder, recordBid, vendorRow } from "../mes-core/procurement.js"
 import { invalidProcurement, procurementConflict, procurementNotFound } from "../mes-core/errors.js";
 import * as v from "../mes-core/validation.js";
 import { addAsn, listAsns } from "./inspection.js";
+import { captureInvoice } from "./invoices.js";
+import { ownedReference } from "./portal-files.js";
 import { acknowledge, loadLines } from "./orders.js";
 import { addDocument, updateVendorProfile, vendorProfile } from "./master.js";
 import { ask } from "./sourcing-extras.js";
 import { assertRateLimitAsync } from "../ratelimit.js";
 import { publishProcurementEvent } from "./events.js";
+import { getPortalSettings, mailLink } from "./mail.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
 const conflict = (message, details) => procurementConflict(message, details);
@@ -45,7 +48,7 @@ async function logAction(db, ctx, action, kind, ref, details = {}, ip = null) {
 
 // ── Vendor users: invitation, sign-in, sessions ───────────────────────────────
 
-const userOut = (u) => ({ id: Number(u.id), email: u.email, display_name: u.display_name, role: u.role, status: u.status, last_login_at: u.last_login_at || null, invite_expires_at: u.status === "INVITED" ? u.invite_expires_at || null : null, created_at: u.created_at });
+const userOut = (u) => ({ id: Number(u.id), email: u.email, display_name: u.display_name, role: u.role, status: u.status, two_factor: u.totp_enabled === true, last_login_at: u.last_login_at || null, invite_expires_at: u.status === "INVITED" ? u.invite_expires_at || null : null, created_at: u.created_at });
 
 function passwordProblem(password, email) {
   const p = String(password ?? "");
@@ -78,17 +81,18 @@ export async function inviteUser(db, tenantId, vendorRef, body = {}, { actor = n
   await writeAuditAsync(db, { actor: actor || { id: null, username: `vendor:${vendor.code}/${byVendorUser?.display_name || ""}` }, action: "procurement.portal.invite", resourceType: "mes_vendor", resourceId: vendor.id, ip, details: { code: vendor.code, email, role } });
   await publishProcurementEvent(db, { eventType: "ProcPortalInvited", objectType: "mes_vendor", objectId: vendor.id, tenantId: tenant, payload: { vendor: vendor.code, email, role, expires_in_days: INVITE_DAYS } }, actor);
   const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ?", [Number(made.lastInsertId)]);
-  return { user: userOut(user), invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS };
+  const mail = body.send_email === false ? { sent: false, reason: "Not requested" } : await mailLink(db, tenant, { to: email, name, vendorName: vendor.name, token, purpose: "INVITATION" });
+  return { user: userOut(user), invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS, mail };
 }
 
-export async function reinviteUser(db, tenantId, vendorRef, userId, { actor = null, ip = null, byVendorUser = null } = {}) {
+export async function reinviteUser(db, tenantId, vendorRef, userId, { actor = null, ip = null, byVendorUser = null, sendEmail = true } = {}) {
   const vendor = await vendorRow(db, tenantId, vendorRef);
   const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ? AND vendor_id = ?", [Number(userId), vendor.id]);
   if (!user) throw procurementNotFound("Portal user", userId);
   // For a user who already signed in this is the password reset: the link sets a new password, and ends every session when used.
   const token = await newInvite(db, user.id);
   await writeAuditAsync(db, { actor: actor || { id: null, username: `vendor:${vendor.code}/${byVendorUser?.display_name || ""}` }, action: user.status === "ACTIVE" ? "procurement.portal.password_reset_link" : "procurement.portal.reinvite", resourceType: "mes_vendor", resourceId: vendor.id, ip, details: { code: vendor.code, email: user.email } });
-  return { user: userOut({ ...user, invite_expires_at: stamp(Date.now() + INVITE_DAYS * 86400000), status: user.status === "ACTIVE" ? "ACTIVE" : "INVITED" }), purpose: user.status === "ACTIVE" ? "PASSWORD_RESET" : "INVITATION", invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS };
+  return { user: userOut({ ...user, invite_expires_at: stamp(Date.now() + INVITE_DAYS * 86400000), status: user.status === "ACTIVE" ? "ACTIVE" : "INVITED" }), purpose: user.status === "ACTIVE" ? "PASSWORD_RESET" : "INVITATION", mail: sendEmail ? await mailLink(db, tenantId, { to: user.email, name: user.display_name, vendorName: vendor.name, token, purpose: user.status === "ACTIVE" ? "PASSWORD_RESET" : "INVITATION" }) : { sent: false, reason: "Not requested" }, invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS };
 }
 
 export async function listUsers(db, tenantId, vendorRef) {
@@ -150,7 +154,13 @@ export async function login(db, body = {}, ip = null) {
   }
   if (user.status !== "ACTIVE") throw fail();
   if (user.locked_until && user.locked_until > nowIso()) throw new HttpError(429, `This account is locked for ${LOCK_MINUTES} minutes after repeated wrong passwords`);
-  if (!verifyPassword(password, user.password_hash, user.password_salt)) {
+  const wrongPassword = !verifyPassword(password, user.password_hash, user.password_salt);
+  let secondFactorFailed = false;
+  if (!wrongPassword && user.totp_enabled === true) {
+    if (!String(body.code ?? "").trim()) throw new HttpError(401, "Enter the verification code from your authenticator app, or a recovery code", { two_factor_required: true });
+    secondFactorFailed = !(await checkSecondFactor(db, user, String(body.code)));
+  }
+  if (wrongPassword || secondFactorFailed) {
     const failed = Number(user.failed_attempts) + 1;
     await runAsync(db, "UPDATE proc_vendor_users SET failed_attempts = ?, locked_until = ? WHERE id = ?", [failed, failed >= MAX_FAILED ? stamp(Date.now() + LOCK_MINUTES * 60000) : null, user.id]);
     if (failed >= MAX_FAILED) await writeAuditAsync(db, { actor: { id: null, username: `vendor-user:${user.email}` }, action: "procurement.portal.locked", resourceType: "mes_vendor", resourceId: user.vendor_id, ip, details: { email: user.email } });
@@ -175,10 +185,81 @@ export async function authenticate(db, token) {
     [sha256(token)]
   );
   if (!row || row.status !== "ACTIVE" || row.expires_at < nowIso()) return null;
-  return { tenantId: Number(row.tenant_id), vendorId: Number(row.vendor_id), vendorCode: row.vendor_code, vendorName: row.vendor_name, user: { id: Number(row.id), email: row.email, display_name: row.display_name, role: row.role } };
+  const policy = await getPortalSettings(db, row.tenant_id);
+  return { tenantId: Number(row.tenant_id), vendorId: Number(row.vendor_id), vendorCode: row.vendor_code, vendorName: row.vendor_name, mustEnrol: policy.require_two_factor && row.totp_enabled !== true, user: { id: Number(row.id), email: row.email, display_name: row.display_name, role: row.role, two_factor: row.totp_enabled === true } };
 }
 
-export const me = (ctx) => ({ user: ctx.user, vendor: { code: ctx.vendorCode, name: ctx.vendorName } });
+export const me = (ctx) => ({ user: ctx.user, vendor: { code: ctx.vendorCode, name: ctx.vendorName }, two_factor_required_by_customer: ctx.mustEnrol === true });
+
+// ── Two-factor sign-in (authenticator app) ───────────────────────────────────
+
+const RECOVERY_CODES = 8;
+const newRecoveryCodes = () => Array.from({ length: RECOVERY_CODES }, () => randomToken(5).toUpperCase());
+
+/** A code from the authenticator app (each 30-second step works once) or an unused recovery code. */
+async function checkSecondFactor(db, user, code) {
+  const text = code.replace(/\s+/g, "");
+  if (/^\d{6}$/.test(text) && user.totp_secret_enc) {
+    const secret = decryptSecret(user.totp_secret_enc);
+    const now = Math.floor(Date.now() / 30000);
+    for (const step of [now, now - 1, now + 1]) {
+      if (step > Number(user.totp_last_step) && totpCode(secret, step) === text) {
+        const taken = await runAsync(db, "UPDATE proc_vendor_users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?", [step, user.id, step]);
+        return taken.changes > 0;
+      }
+    }
+    return false;
+  }
+  const hashes = json(user.recovery_hashes_json, []);
+  const hash = sha256(text.toUpperCase());
+  if (!hashes.includes(hash)) return false;
+  await runAsync(db, "UPDATE proc_vendor_users SET recovery_hashes_json = ? WHERE id = ?", [JSON.stringify(hashes.filter((h) => h !== hash)), user.id]);
+  return true;
+}
+
+export async function startTwoFactor(db, ctx) {
+  const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ?", [ctx.user.id]);
+  if (user.totp_enabled === true) throw conflict("Two-factor sign-in is already on; turn it off first to enrol a new device");
+  const secret = generateTotpSecret();
+  await runAsync(db, "UPDATE proc_vendor_users SET totp_pending_enc = ? WHERE id = ?", [encryptSecret(secret), user.id]);
+  return { secret, otpauth_uri: otpauthUri(secret, user.email, `Supplier portal (${ctx.vendorCode})`) };
+}
+
+export async function confirmTwoFactor(db, ctx, body = {}, ip = null) {
+  const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ?", [ctx.user.id]);
+  if (!user.totp_pending_enc) throw conflict("Start the enrolment first");
+  const secret = decryptSecret(user.totp_pending_enc);
+  const text = String(body.code ?? "").replace(/\s+/g, "");
+  const now = Math.floor(Date.now() / 30000);
+  const step = [now, now - 1, now + 1].find((st) => totpCode(secret, st) === text);
+  if (!/^\d{6}$/.test(text) || step === undefined) throw bad("That code is not right; check the time on your device and try the next code");
+  const codes = newRecoveryCodes();
+  await runAsync(db, "UPDATE proc_vendor_users SET totp_secret_enc = ?, totp_pending_enc = '', totp_enabled = true, totp_last_step = ?, recovery_hashes_json = ? WHERE id = ?", [encryptSecret(secret), step, JSON.stringify(codes.map((c) => sha256(c))), user.id]);
+  await logAction(db, ctx, "TWO_FACTOR_ON", "vendor_user", ctx.user.email, {}, ip);
+  return { enabled: true, recovery_codes: codes, note: "Keep these recovery codes somewhere safe; each works once and they are not shown again." };
+}
+
+export async function disableTwoFactor(db, ctx, body = {}, ip = null) {
+  const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ?", [ctx.user.id]);
+  if (user.totp_enabled !== true) return { enabled: false };
+  if ((await getPortalSettings(db, ctx.tenantId)).require_two_factor) throw conflict("Your customer requires two-factor sign-in; it cannot be turned off");
+  if (!verifyPassword(String(body.password ?? ""), user.password_hash, user.password_salt)) throw bad("The password is not correct");
+  if (!(await checkSecondFactor(db, user, String(body.code ?? "")))) throw bad("The verification code is not right");
+  await runAsync(db, "UPDATE proc_vendor_users SET totp_secret_enc = '', totp_pending_enc = '', totp_enabled = false, recovery_hashes_json = '[]' WHERE id = ?", [user.id]);
+  await logAction(db, ctx, "TWO_FACTOR_OFF", "vendor_user", ctx.user.email, {}, ip);
+  return { enabled: false };
+}
+
+/** A lost device: an administrator (the vendor's own, or the buyer) clears the user's second factor; the user's sessions end and they enrol again at the next sign-in. */
+export async function resetTwoFactor(db, tenantId, vendorRef, userId, { actor = null, ip = null, byVendorUser = null } = {}) {
+  const vendor = await vendorRow(db, tenantId, vendorRef);
+  const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ? AND vendor_id = ?", [Number(userId), vendor.id]);
+  if (!user) throw procurementNotFound("Portal user", userId);
+  await runAsync(db, "UPDATE proc_vendor_users SET totp_secret_enc = '', totp_pending_enc = '', totp_enabled = false, recovery_hashes_json = '[]' WHERE id = ?", [user.id]);
+  await runAsync(db, "DELETE FROM proc_vendor_sessions WHERE vendor_user_id = ?", [user.id]);
+  await writeAuditAsync(db, { actor: actor || { id: null, username: `vendor:${vendor.code}/${byVendorUser?.display_name || ""}` }, action: "procurement.portal.two_factor_reset", resourceType: "mes_vendor", resourceId: vendor.id, ip, details: { code: vendor.code, email: user.email } });
+  return { user: userOut({ ...user, totp_enabled: false }) };
+}
 
 // ── Requests for quotation ────────────────────────────────────────────────────
 
@@ -228,7 +309,16 @@ export async function submitBid(db, ctx, ref, body = {}, ip = null) {
   if (Array.isArray(body.lines) && body.lines.length > MAX_ROWS) throw bad(`A bid can have at most ${MAX_ROWS} lines`);
   const e = await myEvent(db, ctx, ref);
   if (e.bidder_status === "DECLINED") throw conflict("You declined this request; ask the buyer to invite you again");
+  const attachments = [];
+  for (const ref of Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : []) attachments.push(await ownedReference(db, ctx, ref));
   await recordBid(db, ctx.tenantId, e.id, { vendor: ctx.vendorCode, lines: body.lines, currency: body.currency, lead_time_days: body.lead_time_days, notes: body.notes }, actorOf(ctx), ip);
+  if (attachments.length) {
+    const bid = await queryOneAsync(db, "SELECT id FROM mes_sourcing_bids WHERE event_id = ? AND vendor_id = ?", [e.id, ctx.vendorId]);
+    for (const file of attachments) {
+      if (await queryOneAsync(db, "SELECT id FROM proc_attachments WHERE record_kind = 'sourcing_bid' AND record_id = ? AND file_reference = ?", [bid.id, file])) continue;
+      await runAsync(db, "INSERT INTO proc_attachments (tenant_id, record_kind, record_id, title, file_reference) VALUES (?, 'sourcing_bid', ?, ?, ?)", [ctx.tenantId, bid.id, "Sent by the vendor", file]);
+    }
+  }
   await logAction(db, ctx, "BID", "sourcing_event", e.number, { currency: body.currency || "INR" }, ip);
   return getRfq(db, ctx, e.number);
 }
@@ -300,7 +390,9 @@ export async function sendShippingNotice(db, ctx, ref, body = {}, ip = null) {
   if (Array.isArray(body.lines) && body.lines.length > MAX_ROWS) throw bad(`A shipping notice can have at most ${MAX_ROWS} lines`);
   const row = await myOrder(db, ctx, ref);
   if ((await vendorState(db, ctx, row, new Map())) === "CANCELLED") throw conflict(`Purchase order ${row.number} was cancelled`);
+  const file = body.file ? await ownedReference(db, ctx, body.file) : "";
   await addAsn(db, ctx.tenantId, row.id, body, actorOf(ctx), ip);
+  if (file) await runAsync(db, "UPDATE proc_asns SET file_reference = ? WHERE id = (SELECT MAX(id) FROM proc_asns WHERE order_id = ?)", [file, row.id]);
   await logAction(db, ctx, "SHIPPING_NOTICE", "purchase_order", row.number, { asn: body.asn_number || "" }, ip);
   return getOrder(db, ctx, row.number);
 }
@@ -308,6 +400,7 @@ export async function sendShippingNotice(db, ctx, ref, body = {}, ip = null) {
 // ── Invoices and payments (read only) ─────────────────────────────────────────
 
 const invoiceRow = (r) => ({
+  entered_by_you: r.entered_via === "PORTAL",
   number: r.number, vendor_invoice_number: r.vendor_invoice_number, invoice_date: r.invoice_date, due_date: r.due_date || null, currency: r.currency, subtotal_minor: Number(r.subtotal_minor), tax_minor: Number(r.tax_minor), total_minor: Number(r.total_minor),
   status: r.status === "CANCELLED" ? "CANCELLED" : r.status === "PAID" ? "PAID" : r.hold ? "UNDER_REVIEW" : r.status === "HANDED_OFF" ? "APPROVED_FOR_PAYMENT" : "RECEIVED",
   paid_on: r.paid_on || null, payment_reference: r.status === "PAID" ? r.payment_reference || "" : "",
@@ -323,6 +416,27 @@ export async function getInvoice(db, ctx, ref) {
   if (!r) throw procurementNotFound("Invoice", ref);
   const lines = await queryAllAsync(db, "SELECT l.*, o.number AS order_number, ol.line_no AS order_line_no FROM proc_invoice_lines l JOIN proc_order_lines ol ON ol.id = l.order_line_id JOIN proc_orders o ON o.id = ol.order_id WHERE l.invoice_id = ? ORDER BY l.line_no", [r.id]);
   return { ...invoiceRow(r), lines: lines.map((l) => ({ line_no: Number(l.line_no), order: l.order_number, order_line: Number(l.order_line_no), quantity: Number(l.quantity), unit_price_minor: Number(l.unit_price_minor), line_total_minor: Number(l.line_total_minor) })) };
+}
+
+
+/** The vendor enters its own invoice against its sent orders. It is routed and matched exactly like one entered by staff; the buyer's TDS and the match result are not the vendor's to set. */
+export async function enterInvoice(db, ctx, body = {}, ip = null) {
+  if (!Array.isArray(body.lines) || !body.lines.length) throw bad("lines is required: [{ order, line, quantity }]");
+  for (const [i, l] of body.lines.entries()) {
+    const o = await queryOneAsync(db, "SELECT id, sent_at, workflow_id, status FROM proc_orders WHERE tenant_id = ? AND vendor_id = ? AND number = ?", [ctx.tenantId, ctx.vendorId, String(l.order ?? "").trim().toUpperCase()]);
+    if (!o || !o.sent_at) throw bad(`Line ${i + 1}: ${l.order} is not one of your purchase orders`);
+    if ((await vendorState(db, ctx, o, new Map())) === "CANCELLED") throw conflict(`Line ${i + 1}: ${l.order} was cancelled`);
+  }
+  const file = body.file ? await ownedReference(db, ctx, body.file) : "";
+  const made = await captureInvoice(
+    db, ctx.tenantId,
+    { vendor: ctx.vendorCode, vendor_invoice_number: body.vendor_invoice_number, invoice_date: body.invoice_date, due_date: body.due_date, stated_total_minor: body.stated_total_minor, e_invoice_ref: body.e_invoice_ref, file_reference: file, currency: body.currency,
+      lines: body.lines.map((l) => ({ order: l.order, line: l.line, quantity: l.quantity, unit_price_minor: l.unit_price_minor, tax_code: l.tax_code, description: l.description })) },
+    actorOf(ctx), ip
+  );
+  await runAsync(db, "UPDATE proc_invoices SET entered_via = 'PORTAL', entered_by_vendor_user_id = ? WHERE id = ?", [ctx.user.id, made.id]);
+  await logAction(db, ctx, "INVOICE", "invoice", made.number, { vendor_invoice_number: body.vendor_invoice_number }, ip);
+  return getInvoice(db, ctx, made.number);
 }
 
 // ── Profile and documents: a request the buyer decides ────────────────────────
@@ -359,6 +473,7 @@ export async function requestDocument(db, ctx, body = {}, ip = null) {
   for (const [f, text] of Object.entries(payload)) if (text.length > MAX_FIELD) throw bad(`${f} is too long (${MAX_FIELD} characters at most)`);
   if (Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM proc_vendor_change_requests WHERE tenant_id = ? AND vendor_id = ? AND kind = 'DOCUMENT' AND status = 'PENDING'", [ctx.tenantId, ctx.vendorId])).c) >= MAX_PENDING_DOCUMENTS) throw conflict(`${MAX_PENDING_DOCUMENTS} documents are already waiting for the buyer; wait for them to be decided first`);
   if (!String(payload.kind || "").trim()) throw bad("kind is required, for example ISO 9001 certificate");
+  if (body.file) payload.file_reference = await ownedReference(db, ctx, body.file);
   return raiseRequest(db, ctx, "DOCUMENT", payload, ip);
 }
 

@@ -6,6 +6,7 @@
 // AI inbox treats an unchanged object as a duplicate and a changed object as a new, later event.
 // Order: PDM items, PDM revisions, BOM headers, BOM revisions, BOM lines, BOM substitutes, change requests, change
 // orders, affected items, quality issues, corrective actions, inspections, so the AI projects parents first.
+import { requisitionSnapshot, purchaseOrderSnapshot, vendorInvoiceSnapshot } from "./snapshots-procurement.js";
 import { queryAll, queryOne } from "../../db.js";
 import { AFFECTED_ITEM_OBJECT_TYPE, affectedItemObjectId, forwardEvent } from "./forward.js";
 import { resolveAffectedTarget, resolveBomRef } from "./resolve.js";
@@ -54,7 +55,7 @@ export async function backfillTenant(
   const summary = {
     items: 0, revisions: 0, boms: 0, bom_revisions: 0, bom_lines: 0, bom_substitutes: 0,
     change_requests: 0, change_orders: 0, change_affected: 0, quality_issues: 0, quality_actions: 0, quality_inspections: 0,
-    mes_nodes: 0, mes_resources: 0, mes_plans: 0, mes_work_orders: 0, mes_lots: 0, mes_serials: 0, mes_executions: 0, mes_service_requests: 0, mes_dispatch_lists: 0, mes_vendors: 0, mes_sourcing_events: 0, mes_purchase_agreements: 0,
+    mes_nodes: 0, mes_resources: 0, mes_plans: 0, mes_work_orders: 0, mes_lots: 0, mes_serials: 0, mes_executions: 0, mes_service_requests: 0, mes_dispatch_lists: 0, mes_vendors: 0, mes_sourcing_events: 0, mes_purchase_agreements: 0, proc_requisitions: 0, proc_orders: 0, proc_invoices: 0,
     sent: 0, duplicates: 0, failed: 0, aborted: false, errors: [],
   };
   const refCache = new Map(); // object/item references repeat heavily across lines
@@ -332,6 +333,26 @@ export async function backfillTenant(
       for (const row of page) {
         afterId = row.id;
         const event = syntheticEvent({ refresh, tenantId, kind, row, eventType, objectType, module: "mes_core" });
+        if (!(await push(event, build(db, row), counter))) return summary;
+      }
+      onProgress({ ...summary });
+    }
+  }
+  // Purchasing: requisitions first, then the orders that fulfil them, then the invoices that bill the orders (ids rise with creation). Templates are not records.
+  const purchasing = [
+    ["proc_requisitions", "procreq", "ProcRequisitionApproved", "proc_requisition", requisitionSnapshot, "proc_requisitions"],
+    ["proc_orders", "procpo", "ProcOrderChanged", "proc_order", purchaseOrderSnapshot, "proc_orders"],
+    ["proc_invoices", "procinv", "ProcInvoiceRouted", "proc_invoice", vendorInvoiceSnapshot, "proc_invoices"],
+  ];
+  for (const [table, kind, eventType, objectType, build, counter] of purchasing) {
+    afterId = 0;
+    for (;;) {
+      const page = read(db, table, tenantId, afterId, pageSize);
+      if (!page.length) break;
+      for (const row of page) {
+        afterId = row.id;
+        if (table === "proc_requisitions" && row.is_template === true) continue;
+        const event = syntheticEvent({ refresh, tenantId, kind, row, eventType, objectType, module: "procurement" });
         if (!(await push(event, build(db, row), counter))) return summary;
       }
       onProgress({ ...summary });

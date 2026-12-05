@@ -8,7 +8,7 @@ vi.mock("./portalApi.js", () => {
   return {
     portalToken: () => token,
     setPortalToken: (t) => { token = t; },
-    portalApi: { login: vi.fn(), accept: vi.fn(), logout: vi.fn(), me: vi.fn(), rfqs: vi.fn(), rfq: vi.fn(), ask: vi.fn(), bid: vi.fn(), decline: vi.fn(), orders: vi.fn(), order: vi.fn(), acknowledge: vi.fn(), shippingNotice: vi.fn(), invoices: vi.fn(), profile: vi.fn(), requestProfile: vi.fn(), requestDocument: vi.fn(), withdraw: vi.fn(), users: vi.fn(), inviteUser: vi.fn(), reinvite: vi.fn(), setUser: vi.fn() },
+    portalApi: { login: vi.fn(), accept: vi.fn(), logout: vi.fn(), me: vi.fn(), rfqs: vi.fn(), rfq: vi.fn(), ask: vi.fn(), bid: vi.fn(), decline: vi.fn(), orders: vi.fn(), order: vi.fn(), acknowledge: vi.fn(), shippingNotice: vi.fn(), invoices: vi.fn(), profile: vi.fn(), requestProfile: vi.fn(), requestDocument: vi.fn(), withdraw: vi.fn(), users: vi.fn(), inviteUser: vi.fn(), reinvite: vi.fn(), setUser: vi.fn(), upload: vi.fn(), files: vi.fn(), enterInvoice: vi.fn(), startTwoFactor: vi.fn(), confirmTwoFactor: vi.fn(), disableTwoFactor: vi.fn(), resetTwoFactor: vi.fn() },
   };
 });
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   portalApi.order.mockResolvedValue(order);
   portalApi.acknowledge.mockResolvedValue({ ...order, state: "ACKNOWLEDGED" });
   portalApi.login.mockResolvedValue({ token: "tok" });
+  portalApi.invoices.mockResolvedValue({ items: [] });
   portalApi.accept.mockResolvedValue({ token: "tok2" });
 });
 
@@ -84,5 +85,58 @@ describe("PortalApp", () => {
     await screen.findByText(/supplier portal/);
     expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Company" })).toBeInTheDocument();
+  });
+
+  it("asks for the verification code once the password is right, and signs in with it", async () => {
+    const need = Object.assign(new Error("Enter the verification code from your authenticator app, or a recovery code"), { status: 401, details: { two_factor_required: true } });
+    portalApi.login.mockRejectedValueOnce(need);
+    render(<PortalApp />);
+    await userEvent.type(await screen.findByLabelText("Email"), "a@v.example");
+    await userEvent.type(screen.getByLabelText("Password"), "correct-horse-battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.type(await screen.findByLabelText("Verification code (or a recovery code)"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(portalApi.login).toHaveBeenLastCalledWith({ email: "a@v.example", password: "correct-horse-battery", code: "123456" }));
+    expect(await screen.findByText(/Vendor One — supplier portal/)).toBeInTheDocument();
+  });
+
+  it("sets up two-factor and shows the recovery codes once", async () => {
+    setPortalToken("tok");
+    portalApi.startTwoFactor.mockResolvedValue({ secret: "ABCD EFGH", otpauth_uri: "otpauth://totp/x" });
+    portalApi.confirmTwoFactor.mockResolvedValue({ recovery_codes: ["AAAA1", "BBBB2"] });
+    render(<PortalApp />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Security" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Set up two-factor sign-in" }));
+    expect(await screen.findByText("ABCD EFGH")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Code from the app"), "654321");
+    await userEvent.click(screen.getByRole("button", { name: "Turn two-factor on" }));
+    await waitFor(() => expect(portalApi.confirmTwoFactor).toHaveBeenCalledWith("654321"));
+    expect(await screen.findByRole("list", { name: "Recovery codes" })).toHaveTextContent("AAAA1");
+  });
+
+  it("opens only the Security tab while the customer requires two-factor and the user has none", async () => {
+    setPortalToken("tok");
+    portalApi.me.mockResolvedValue({ user: { id: 1, display_name: "Ana", role: "ADMIN", email: "a@v.example", two_factor: false }, vendor: { code: "V1", name: "Vendor One" }, two_factor_required_by_customer: true });
+    render(<PortalApp />);
+    expect(await screen.findByText("Your customer requires two-factor sign-in. Set it up to continue.")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Security"]);
+  });
+
+  it("enters an invoice with the price as typed and the uploaded copy", async () => {
+    setPortalToken("tok");
+    portalApi.upload.mockResolvedValue({ id: 9, name: "inv.pdf", reference: "portal-file:9" });
+    portalApi.enterInvoice.mockResolvedValue({ number: "INV-000001", status: "UNDER_REVIEW" });
+    render(<PortalApp />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Invoices and payments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Enter an invoice" }));
+    await userEvent.type(screen.getByLabelText("Your invoice number"), "A-77");
+    await userEvent.type(screen.getByLabelText("Order 1"), "PO-000001");
+    await userEvent.type(screen.getByLabelText("Quantity 1"), "10");
+    await userEvent.type(screen.getByLabelText("Unit price 1 (if different from the order)"), "12.5");
+    await userEvent.upload(screen.getByLabelText("A copy of the invoice"), new File(["%PDF-1.4"], "inv.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText(/Sent: inv\.pdf/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Send the invoice" }));
+    await waitFor(() => expect(portalApi.enterInvoice).toHaveBeenCalledWith({ vendor_invoice_number: "A-77", file: 9, lines: [{ order: "PO-000001", line: 1, quantity: 10, unit_price: 12.5 }] }));
+    expect(await screen.findByText(/Invoice INV-000001 was received and is under review by the buyer/)).toBeInTheDocument();
   });
 });

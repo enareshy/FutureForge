@@ -25,6 +25,7 @@ import { vendorHolds } from "./eligibility.js";
 import { publishProcurementEvent } from "./events.js";
 import { getSettings } from "./master.js";
 import { convertMinor, rateFor } from "./rates.js";
+import { toMajor, toMinor } from "./currency.js";
 import "./requisition-workflow.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
@@ -32,7 +33,7 @@ const conflict = (message, details) => procurementConflict(message, details);
 const isId = (ref) => /^[0-9]+$/.test(String(ref).trim());
 const today = () => new Date().toISOString().slice(0, 10);
 const CURRENCY = /^[A-Z]{3}$/;
-const CREATABLE_SOURCES = ["MANUAL", "SHORTAGE", "SERVICE"];
+const CREATABLE_SOURCES = ["MANUAL", "SHORTAGE", "SERVICE", "REORDER", "CHANGE"];
 const STAGE_DECISIONS = { approve: "approved", reject: "rejected", return: "returned" };
 const UPDATE_COLUMNS = ["title", "status", "version", "updated_by", "approved_at", "submitted_at", "submit_round", "total_minor", "currency", "rates_json", "warnings_json", "consolidated_into"];
 
@@ -179,7 +180,9 @@ async function cleanLines(db, tenant, input, defaultCurrency) {
     if (kind === "SERVICE" && !description) throw bad(`${at}: a service line needs a description`);
     const quantity = Number(l.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) throw bad(`${at}: quantity must be above zero`);
-    const price = l.price_minor == null || l.price_minor === "" ? 0 : Number(l.price_minor);
+    const priceCurrency = String(l.currency || defaultCurrency).trim().toUpperCase();
+    // `price` (major units, 12.5) is turned into minor units with the line's own currency; `price_minor` is exact.
+    const price = l.price_minor == null || l.price_minor === "" ? (l.price == null || l.price === "" ? 0 : (Number.isFinite(Number(l.price)) ? toMinor(l.price, priceCurrency) : NaN)) : Number(l.price_minor);
     if (!Number.isInteger(price) || price < 0) throw bad(`${at}: price_minor must be a whole number of minor units (paise, cents) of zero or more`);
     const currency = String(l.currency || defaultCurrency).trim().toUpperCase();
     if (!CURRENCY.test(currency)) throw bad(`${at}: currency must be a three-letter code`);
@@ -239,7 +242,7 @@ export async function priceLines(db, tenant, lines, defaultCurrency, { strict = 
       if (!missing.includes(key)) missing.push(key);
       continue;
     }
-    total += convertMinor(native, rates[key].rate);
+    total += convertMinor(native, rates[key].rate, l.currency, defaultCurrency);
   }
   if (strict && missing.length) throw bad(`There is no exchange rate for ${missing.join(", ")}. Enter it under Procurement settings, then submit again`, { missing_rates: missing });
   for (const key of Object.keys(rates)) if (!rates[key]) delete rates[key];
@@ -256,7 +259,7 @@ async function computeWarnings(db, tenant, row, lines, priced) {
     const c = await queryOneAsync(db, "SELECT * FROM proc_cost_centres WHERE id = ?", [Number(row.cost_centre_id)]);
     if (c?.budget_minor != null) {
       const committed = (await committedMinor(db, tenant, c.id)) - (row.approved_at ? Number(row.total_minor) : 0);
-      if (committed + priced.total_minor > Number(c.budget_minor)) warnings.push(`Cost centre ${c.code} would be over its budget: ${(committed + priced.total_minor) / 100} against ${Number(c.budget_minor) / 100}`);
+      if (committed + priced.total_minor > Number(c.budget_minor)) warnings.push(`Cost centre ${c.code} would be over its budget: ${toMajor(committed + priced.total_minor, row.currency)} against ${toMajor(Number(c.budget_minor), row.currency)}`);
     }
   }
   const byVendor = new Map();
