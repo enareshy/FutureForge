@@ -29,7 +29,7 @@ function listen(app) {
   });
 }
 
-function request(port, method, path, { token, body } = {}) {
+function request(port, method, path, { token, body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const payload = body ? JSON.stringify(body) : null;
     const req = http.request(
@@ -41,6 +41,7 @@ function request(port, method, path, { token, body } = {}) {
         headers: {
           ...(payload !== null ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
         },
       },
       (res) => {
@@ -136,6 +137,8 @@ export async function startAccessHarness({ prefix, grants, supervisorGrants = nu
     MFG,
     people,
     api: (who, method, path, body) => request(port, method, path, { token: token[who], body }),
+    raw: (method, path, body, headers) => request(port, method, path, { body, headers }),
+    staffToken: token,
     close: () => {
       server.close();
       db.close();

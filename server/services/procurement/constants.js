@@ -20,6 +20,7 @@ export const PROCUREMENT_RESOURCES = Object.freeze({
   invoices: "iam.procurement.invoices",
   invoiceSite: "iam.procurement.invoice-site",
   analytics: "iam.procurement.analytics",
+  vendorPortal: "iam.procurement.vendor-portal",
 });
 
 // Record tables the module owns (usage metering counts them). The first four are the FR-036 tables, extended in place.
@@ -50,6 +51,8 @@ export const PROCUREMENT_EVENT_TYPES = [
   { code: "ProcReceiptInspected", description: "Goods received against a purchase order were inspected (accepted, accepted with a deviation or rejected)" },
   { code: "ProcReturnChanged", description: "A return of goods to a vendor was made, shipped, closed or cancelled" },
   { code: "ProcOutsideSent", description: "Material was sent to a vendor for an operation of a work order" },
+  { code: "ProcPortalRequest", description: "A vendor asked, through the supplier portal, for a change to its profile or documents" },
+  { code: "ProcPortalInvited", description: "A vendor user was invited to the supplier portal (the invitation link is given to the buyer, not mailed by the platform)" },
   { code: "ProcOutsideReturned", description: "Processed parts came back from a vendor for an operation of a work order" },
 ];
 

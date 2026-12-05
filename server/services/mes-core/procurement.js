@@ -351,7 +351,7 @@ export async function issueRfp(db, tenantId, ref, actor = null, ip = null) {
 
 export async function recordBid(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  if (!actor?.id) throw bad("A user must be signed in");
+  if (!actor?.id && !actor?.portal_vendor_user_id) throw bad("A user must be signed in");
   const row = await eventRow(db, tenant, ref, "update");
   must(row, "RFP_ISSUED");
   const vendor = await vendorRow(db, tenant, body.vendor);
@@ -385,10 +385,10 @@ export async function recordBid(db, tenantId, ref, body = {}, actor = null, ip =
     let bidId;
     if (existing) {
       bidId = Number(existing.id);
-      await runAsync(db, "UPDATE mes_sourcing_bids SET currency = ?, lead_time_days = ?, total = ?, notes = ?, received_by = ?, received_at = ? WHERE id = ?", [currency, lead, total, notes, actor.id, nowIso(), bidId]);
+      await runAsync(db, "UPDATE mes_sourcing_bids SET currency = ?, lead_time_days = ?, total = ?, notes = ?, received_by = ?, received_at = ? WHERE id = ?", [currency, lead, total, notes, actor.id ?? null, nowIso(), bidId]);
       await runAsync(db, "DELETE FROM mes_sourcing_bid_lines WHERE bid_id = ?", [bidId]);
     } else {
-      const created = await runAsync(db, "INSERT INTO mes_sourcing_bids (tenant_id, event_id, vendor_id, currency, lead_time_days, total, notes, received_by, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, vendor.id, currency, lead, total, notes, actor.id, nowIso()]);
+      const created = await runAsync(db, "INSERT INTO mes_sourcing_bids (tenant_id, event_id, vendor_id, currency, lead_time_days, total, notes, received_by, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, vendor.id, currency, lead, total, notes, actor.id ?? null, nowIso()]);
       bidId = Number(created.lastInsertId);
     }
     for (const [lineId, price] of priceOf) await runAsync(db, "INSERT INTO mes_sourcing_bid_lines (tenant_id, bid_id, line_id, unit_price) VALUES (?, ?, ?, ?)", [tenant, bidId, lineId, price]);

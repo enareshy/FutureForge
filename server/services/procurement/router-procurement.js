@@ -12,6 +12,7 @@ import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Analytics from "./analytics.js";
+import * as Portal from "./portal.js";
 import * as Inspection from "./inspection.js";
 import * as Invoices from "./invoices.js";
 import * as Payments from "./payments.js";
@@ -35,6 +36,17 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
     scoped(R.overview, undefined, "read"),
     wrap(async (_req, res) => res.json({ status: "ok", source_module: SOURCE_MODULE }))
   );
+
+  // Supplier portal, the buyer's side: who may sign in for a vendor, what vendors asked to change, and what they did.
+  const portal = (action) => [authAsync, scoped(R.vendorPortal, OBJECT_TYPES.vendor, action)];
+  router.get("/portal/vendors/:ref/users", ...portal("read"), send((req, t) => Portal.listUsers(db, t, req.params.ref)));
+  router.post("/portal/vendors/:ref/users", ...portal("update"), send((req, t) => Portal.inviteUser(db, t, req.params.ref, req.body || {}, { actor: req.actor, ip: req.ip }), 201));
+  router.post("/portal/vendors/:ref/users/:id/reinvite", ...portal("update"), send((req, t) => Portal.reinviteUser(db, t, req.params.ref, req.params.id, { actor: req.actor, ip: req.ip })));
+  router.post("/portal/vendors/:ref/users/:id/disable", ...portal("update"), send((req, t) => Portal.setUserStatus(db, t, req.params.ref, req.params.id, "DISABLED", { actor: req.actor, ip: req.ip })));
+  router.post("/portal/vendors/:ref/users/:id/enable", ...portal("update"), send((req, t) => Portal.setUserStatus(db, t, req.params.ref, req.params.id, "ACTIVE", { actor: req.actor, ip: req.ip })));
+  router.get("/portal/vendors/:ref/activity", ...portal("read"), send((req, t) => Portal.portalLog(db, t, req.params.ref, { limit: req.query.limit })));
+  router.get("/portal/requests", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Portal.listChangeRequests(db, t, { status: req.query.status })));
+  router.post("/portal/requests/:id/decide", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Portal.decideChangeRequest(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
 
   // The FR-036 operations (vendors, sourcing, agreements, receipts), now under this module's permissions.
   mountCoreProcurementRoutes(router, { db, authAsync, scoped, wrap });

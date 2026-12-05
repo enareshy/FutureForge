@@ -103,6 +103,7 @@ import { ensureProcurementEventTypes } from "./services/procurement/events.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
+import { createPortalRouter } from "./services/procurement/router-portal.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -320,7 +321,7 @@ export function createApp(db) {
   app.use(
     cors({
       origin: corsOrigins(),
-      allowedHeaders: ["Content-Type", "Authorization", "X-Session-Token", "X-Tenant-Id"],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Session-Token", "X-Tenant-Id", "X-Portal-Token"],
       exposedHeaders: ["X-Request-Id", "Retry-After"],
     })
   );
@@ -10792,6 +10793,9 @@ export function createApp(db) {
   const procurementRouter = createProcurementRouter({ express, db, authAsync, wrap });
   app.use("/api/procurement", ...entitled("procurement"), procurementRouter);
   app.use("/api/v1/procurement", ...entitled("procurement"), procurementRouter);
+  // The supplier portal signs vendor users in itself (no staff session); behind the sign-in it has the same metering, licence and entitlement as the module.
+  const portalGates = [deployment.Usage.meterModule(db, "procurement"), deployment.ModuleLicenses.requireModuleLicense(db, "procurement"), requireFeature(db, "procurement", { strict: true })];
+  app.use("/api/v1/portal", createPortalRouter({ express, db, wrap, gates: portalGates }));
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────
