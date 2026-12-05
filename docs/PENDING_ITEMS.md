@@ -35,6 +35,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - **Phase 5 (outside processing) built** (`docs/PROCUREMENT_PHASE5.md`): order line linked to a work order operation, material out, parts back, operation result, At vendors view.
 - **Phase 6 (receiving checks, inspection, returns) built** (`docs/PROCUREMENT_PHASE6.md`): tolerances with a review list, advance notices, inspection plans with quarantine and quality-module records, returns to vendor.
 - **Phase 7 (invoices, plant routing, three-way match, payment proposals) built** (`docs/PROCUREMENT_PHASE7.md`). A customer adds a notification rule on `ProcInvoiceRouted` to tell the plant.
+- **Phase 8 (analytics, vendor scorecards) built** (`docs/PROCUREMENT_PHASE8.md`). **Not done:** digital-thread nodes, AI-sync entries and Copilot tool registration for procurement records (PR-073 to PR-075); charts and exports.
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 

@@ -11,6 +11,7 @@ import * as Approval from "./approval.js";
 import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
+import * as Analytics from "./analytics.js";
 import * as Inspection from "./inspection.js";
 import * as Invoices from "./invoices.js";
 import * as Payments from "./payments.js";
@@ -216,6 +217,18 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/payment-proposals", ...inv("create"), send((req, t) => Payments.createProposal(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/payment-proposals/:ref", ...inv("read"), send((req, t) => Payments.getProposal(db, t, req.params.ref)));
   router.post("/payment-proposals/:ref/export", ...inv("update"), send((req, t) => Payments.exportProposal(db, t, req.params.ref, req.actor, req.ip)));
+
+  // ── Analytics, scorecards and lookups (phase 8): read-only, inside the caller's departments ──
+  const an = [authAsync, scoped(R.analytics, ORDER_OBJECT, "read")];
+  router.get("/analytics/spend", ...an, send((req, t) => Analytics.spend(db, t, { from: req.query.from, to: req.query.to, group: req.query.group, vendor: req.query.vendor })));
+  router.get("/analytics/commitments", ...an, send((req, t) => Analytics.commitments(db, t, { vendor: req.query.vendor })));
+  router.get("/analytics/savings", ...an, send((req, t) => Analytics.savings(db, t, { from: req.query.from, to: req.query.to })));
+  router.get("/analytics/cycle-times", ...an, send((req, t) => Analytics.cycleTimes(db, t, { from: req.query.from, to: req.query.to })));
+  router.get("/analytics/vendors", ...an, send((req, t) => Analytics.scorecards(db, t, { from: req.query.from, to: req.query.to, vendor: req.query.vendor })));
+  router.get("/analytics/vendors/:code/trend", ...an, send((req, t) => Analytics.vendorTrend(db, t, req.params.code, { months: req.query.months ?? 12 })));
+  router.get("/analytics/work-orders/:ref/on-order", ...an, send((req, t) => Analytics.onOrderForWorkOrder(db, t, req.params.ref)));
+  router.get("/analytics/items/:ref/cheapest-vendors", ...an, send((req, t) => Analytics.cheapestVendors(db, t, req.params.ref)));
+  router.get("/analytics/trace/orders/:ref", ...an, send((req, t) => Analytics.traceOrder(db, t, req.params.ref)));
 
   return router;
 }

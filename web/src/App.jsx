@@ -48,6 +48,7 @@ const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
 const ProcurementVendorsPage = React.lazy(() => import("./pages/ProcurementVendorsPage.jsx"));
 const ProcurementInvoicesPage = React.lazy(() => import("./pages/ProcurementInvoicesPage.jsx"));
+const ProcurementAnalyticsPage = React.lazy(() => import("./pages/ProcurementAnalyticsPage.jsx"));
 const ProcurementReceivingPage = React.lazy(() => import("./pages/ProcurementReceivingPage.jsx"));
 const ProcurementOrdersPage = React.lazy(() => import("./pages/ProcurementOrdersPage.jsx"));
 const ProcurementContractsPage = React.lazy(() => import("./pages/ProcurementContractsPage.jsx"));
@@ -221,6 +222,7 @@ const NAV_SECTIONS = [
       { to: "/procurement/orders", label: "Purchase orders", feature: "procurement" },
       { to: "/procurement/receiving", label: "Receiving & inspection", feature: "procurement" },
       { to: "/procurement/invoices", label: "Invoices", feature: "procurement" },
+      { to: "/procurement/analytics", label: "Analytics & scorecards", feature: "procurement" },
       { to: "/procurement/contracts", label: "Contracts & catalogue", feature: "procurement" },
       { to: "/procurement/vendors", label: "Vendors", feature: "procurement" },
       { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement" },
@@ -671,6 +673,7 @@ export default function App() {
         <Route path="/procurement/orders" element={<ProcurementOrdersPage />} />
         <Route path="/procurement/receiving" element={<ProcurementReceivingPage />} />
         <Route path="/procurement/invoices" element={<ProcurementInvoicesPage />} />
+        <Route path="/procurement/analytics" element={<ProcurementAnalyticsPage />} />
         <Route path="/procurement/contracts" element={<ProcurementContractsPage />} />
         <Route path="/procurement/vendors" element={<ProcurementVendorsPage />} />
         <Route path="/procurement/approval-setup" element={<ProcurementApprovalSetupPage />} />
