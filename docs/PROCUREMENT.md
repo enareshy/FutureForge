@@ -97,6 +97,11 @@ catalogue (including file import), expiry list. Screens: **Contracts & catalogue
 Design and rules in `docs/PROCUREMENT_PHASE4.md`: orders with tax and delivery dates from a requisition, an award, a contract release or the ERP; approval through the matrix and the customer's own workflow;
 dispatch event and printable order; the vendor's acknowledgement; receiving against lines; amendments as revisions; late and open views; ERP mode. Business limits only warn.
 
+## Phase 5: outside processing
+
+Design in `docs/PROCUREMENT_PHASE5.md`: an order line names a work order operation; material is sent out of stock and counted at the vendor; processed parts are received against the line and recorded as the
+operation's result so the next operation sees them; the operation completes or is closed short with a reason; an At vendors view.
+
 ## Next
 
-Phase 5: outside processing (a PO that sends material for an operation of a work order and brings the parts back). Phase 6: receiving checks and inspection.
+Phase 6: receiving checks and incoming inspection (tolerances, quarantine, returns to vendor).

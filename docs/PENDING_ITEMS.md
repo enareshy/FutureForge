@@ -32,6 +32,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
   exchange rates, delegations, shortage-driven requisitions, consolidation into sourcing.
 - **Phase 3 (sourcing and contracts) built** (`docs/PROCUREMENT_PHASE3.md`): files, Q&A, addenda, rounds, split award with reasons, contracts with quantity breaks, catalogue and import, cross-currency ranking. Checked in a browser on the dev stack.
 - **Phase 4 (purchase orders) built** (`docs/PROCUREMENT_PHASE4.md`): orders from every source, approval, dispatch event and printable order, acknowledgement, receiving link, amendments, late and open views, ERP import. Limits only warn (owner, 2026-12-05).
+- **Phase 5 (outside processing) built** (`docs/PROCUREMENT_PHASE5.md`): order line linked to a work order operation, material out, parts back, operation result, At vendors view.
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 

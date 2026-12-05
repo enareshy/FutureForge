@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   procurement: {
     orders: vi.fn(), order: vi.fn(), createOrder: vi.fn(), updateOrder: vi.fn(), orderFromRequisition: vi.fn(), orderFromAgreement: vi.fn(), orderApprovals: vi.fn(), orderStep: vi.fn(), decideOrder: vi.fn(),
-    acknowledgeOrder: vi.fn(), remindVendor: vi.fn(), amendOrder: vi.fn(), decideRevision: vi.fn(), receiveOrder: vi.fn(), orderPrint: vi.fn(), vendors: vi.fn(),
+    acknowledgeOrder: vi.fn(), remindVendor: vi.fn(), amendOrder: vi.fn(), decideRevision: vi.fn(), receiveOrder: vi.fn(), orderPrint: vi.fn(), vendors: vi.fn(), orderFromOperation: vi.fn(), outside: vi.fn(), sendOutside: vi.fn(), returnOutside: vi.fn(),
   },
 }));
 
@@ -120,5 +120,58 @@ describe("ProcurementOrdersPage", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Waiting for me" }));
     expect(await screen.findByText("PO-000011")).toBeInTheDocument();
     expect(screen.getByText("Finance (amendment 2)")).toBeInTheDocument();
+  });
+
+  it("orders an operation for a vendor straight from the work order", async () => {
+    procurement.orderFromOperation.mockResolvedValue(view({ number: "PO-000020" }));
+    render(<ProcurementOrdersPage />);
+    await userEvent.type(await screen.findByLabelText("Work order"), "WO-000007");
+    await userEvent.type(screen.getByLabelText("Operation (code or number)"), "HEAT");
+    await userEvent.selectOptions(screen.getByLabelText("Processing vendor"), "V1");
+    await userEvent.type(screen.getByLabelText("Processing price per part"), "45.5");
+    await userEvent.click(screen.getByRole("button", { name: "Order the operation" }));
+    await waitFor(() => expect(procurement.orderFromOperation).toHaveBeenCalledWith({ work_order: "WO-000007", operation: "HEAT", vendor: "V1", unit_price_minor: 4550 }));
+  });
+
+  it("names the operation on an order line, sends material out and receives the parts back", async () => {
+    procurement.createOrder.mockResolvedValue(view());
+    render(<ProcurementOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "New order" }));
+    await userEvent.selectOptions(screen.getByLabelText("Vendor"), "V1");
+    await userEvent.type(screen.getByLabelText("Line 1 item"), "GEAR-1");
+    await userEvent.type(screen.getByLabelText("Line 1 work order"), "WO-000007");
+    await userEvent.type(screen.getByLabelText("Line 1 operation"), "HEAT");
+    await userEvent.click(screen.getByRole("button", { name: "Save order" }));
+    await waitFor(() => expect(procurement.createOrder).toHaveBeenCalled());
+    expect(procurement.createOrder.mock.calls[0][0].lines[0].outside).toEqual({ work_order: "WO-000007", operation: "HEAT" });
+
+    const outsideLine = { ...view().lines[0], outside: { work_order: "WO-000007", operation: "HEAT", sent: 60, at_vendor: 60, returned_good: 0, returned_rejected: 0 } };
+    procurement.order.mockResolvedValue(view({ sent_at: "2026-12-05", approved_at: "2026-12-05", lines: [outsideLine] }));
+    procurement.sendOutside.mockResolvedValue({ ...view({ lines: [outsideLine] }), outside_warnings: ["Purchase order PO-000001 is not approved yet"] });
+    procurement.returnOutside.mockResolvedValue({ ...view({ lines: [outsideLine] }), outside_warnings: [], operation: { code: "HEAT", work_order: "WO-000007", completed: true }, non_conformance_suggested: true });
+    await userEvent.click(await screen.findByRole("button", { name: "PO-000001" }));
+    expect(await screen.findByText(/outside: WO-000007 HEAT, sent 60, at vendor 60/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Send: lot"), "G-1");
+    await userEvent.type(screen.getByLabelText("Send: quantity"), "60");
+    await userEvent.type(screen.getByLabelText("Send: from location"), "STORES");
+    await userEvent.click(screen.getByRole("button", { name: "Send material to the vendor" }));
+    await waitFor(() => expect(procurement.sendOutside).toHaveBeenCalledWith("PO-000001", { line: 1, quantity: 60, location: "STORES", lot_number: "G-1" }));
+    expect(await screen.findByText(/not approved yet/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Back: good parts"), "58");
+    await userEvent.type(screen.getByLabelText("Back: spoiled parts"), "2");
+    await userEvent.type(screen.getByLabelText("Why they were spoiled"), "Cracked");
+    await userEvent.type(screen.getByLabelText("Back: lot of the processed parts"), "HT-1");
+    await userEvent.click(screen.getByRole("button", { name: "Receive parts back" }));
+    await waitFor(() => expect(procurement.returnOutside).toHaveBeenCalledWith("PO-000001", { line: 1, accepted: 58, rejected: 2, reject_reason: "Cracked", lot_number: "HT-1" }));
+    expect(await screen.findByText(/Operation HEAT of WO-000007 is complete. Parts were spoiled: raise a non-conformance/)).toBeInTheDocument();
+  });
+
+  it("lists what is at vendors on its own tab", async () => {
+    procurement.outside.mockResolvedValue({ items: [{ order: "PO-000030", vendor: "V1", line_no: 1, work_order: "WO-000007", operation: "HEAT", operation_name: "Heat treat", item: "GEAR-1", sent: 60, returned_good: 20, returned_rejected: 0, at_vendor: 40, next_due: "2020-01-01", late: true }] });
+    render(<ProcurementOrdersPage />);
+    await userEvent.click(await screen.findByRole("tab", { name: "At vendors" }));
+    expect(procurement.outside).toHaveBeenCalledWith("?view=at_vendor");
+    expect(await screen.findByLabelText("At vendors")).toHaveTextContent("HEAT Heat treat");
+    expect(screen.getByLabelText("At vendors")).toHaveTextContent("2020-01-01 (late)");
   });
 });

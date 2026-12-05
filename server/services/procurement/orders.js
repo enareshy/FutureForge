@@ -15,6 +15,7 @@ import { annotateAsync, availableStepsAsync, publishedWorkflowAsync, registerSpe
 import { invalidProcurement, procurementConflict, procurementNotFound } from "../mes-core/errors.js";
 import { receiveLot } from "../mes-core/identities.js";
 import { receiveStock, requireLocation } from "../mes-core/inventory.js";
+import { balanceOf } from "../mes-core/execution.js";
 import { agreementRow } from "../mes-core/procurement.js";
 import * as v from "../mes-core/validation.js";
 import { PROCUREMENT_RESOURCES as PR, ORDER_OBJECT, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
@@ -24,6 +25,7 @@ import { publishProcurementEvent } from "./events.js";
 import { getSettings, taxOf } from "./master.js";
 import { convertMinor, rateFor } from "./rates.js";
 import { markOrdered, nextNumber, requireRow as requisitionRow, roleHolders } from "./requisitions.js";
+import { resolveOutside } from "./outside-link.js";
 import "./order-workflow.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
@@ -71,7 +73,7 @@ export async function requireRow(db, tenant, ref, { action = "read", resource = 
   return row;
 }
 
-async function loadLines(db, id) {
+export async function loadLines(db, id) {
   const lines = await queryAllAsync(
     db,
     `SELECT l.*, i.item_number, i.name AS item_name, tc.code AS tax_code FROM proc_order_lines l
@@ -79,7 +81,23 @@ async function loadLines(db, id) {
     [Number(id)]
   );
   const schedules = lines.length ? await queryAllAsync(db, `SELECT * FROM proc_order_schedules WHERE order_line_id IN (${lines.map(() => "?").join(",")}) ORDER BY due_date, id`, lines.map((l) => l.id)) : [];
+  const outside = lines.length
+    ? await queryAllAsync(
+        db,
+        `SELECT oo.order_line_id, oo.id, w.number AS wo_number, op.code AS op_code, op.name AS op_name, op.status AS op_status,
+                COALESCE((SELECT SUM(quantity) FROM proc_outside_moves m WHERE m.outside_op_id = oo.id AND m.direction = 'OUT'), 0) AS sent,
+                COALESCE((SELECT SUM(quantity) FROM proc_outside_moves m WHERE m.outside_op_id = oo.id AND m.direction = 'IN'), 0) AS back_ok,
+                COALESCE((SELECT SUM(rejected) FROM proc_outside_moves m WHERE m.outside_op_id = oo.id AND m.direction = 'IN'), 0) AS back_bad
+           FROM proc_outside_ops oo JOIN mes_work_orders w ON w.id = oo.work_order_id JOIN mes_work_order_operations op ON op.id = oo.work_order_operation_id
+          WHERE oo.order_line_id IN (${lines.map(() => "?").join(",")})`,
+        lines.map((l) => l.id)
+      )
+    : [];
   return lines.map((l) => ({
+    outside: (() => {
+      const o = outside.find((x) => Number(x.order_line_id) === Number(l.id));
+      return o ? { id: Number(o.id), work_order: o.wo_number, operation: o.op_code, operation_name: o.op_name, operation_status: o.op_status, sent: Number(o.sent), returned_good: Number(o.back_ok), returned_rejected: Number(o.back_bad), at_vendor: round4(Number(o.sent) - Number(o.back_ok) - Number(o.back_bad)) } : null;
+    })(),
     id: Number(l.id), line_no: Number(l.line_no), kind: l.kind, item_id: l.item_id == null ? null : Number(l.item_id), item_number: l.item_number || null, item_name: l.item_name || null, description: l.description || "",
     quantity: Number(l.quantity), uom: l.uom, unit_price_minor: Number(l.unit_price_minor), tax_code: l.tax_code || null, tax_code_id: l.tax_code_id == null ? null : Number(l.tax_code_id), tax_minor: Number(l.tax_minor),
     line_total_minor: Number(l.line_total_minor), requisition_line_id: l.requisition_line_id == null ? null : Number(l.requisition_line_id), agreement_line_id: l.agreement_line_id == null ? null : Number(l.agreement_line_id),
@@ -223,6 +241,11 @@ async function cleanLines(db, tenant, input, currency, { allowEmpty = false } = 
     }
     if (price == null) price = 0;
     const tax = await taxCodeOf(db, tenant, l.tax_code ?? l.tax_code_id);
+    let outsideLink = null;
+    if (l.outside) {
+      if (kind !== "ITEM" || !item) throw bad(`${at}: a line for outside processing is an item line: the part that is sent and comes back`);
+      outsideLink = await resolveOutside(db, tenant, l.outside, at);
+    }
     const schedules = (Array.isArray(l.schedules) && l.schedules.length ? l.schedules : l.due_date ? [{ due_date: l.due_date, quantity }] : []).map((s, n) => ({
       due_date: v.dateText(s.due_date, { label: `${at} schedule ${n + 1} due_date`, fail: bad }) || bad(`${at} schedule ${n + 1}: due_date is required`),
       quantity: round4(Number(s.quantity)),
@@ -234,7 +257,7 @@ async function cleanLines(db, tenant, input, currency, { allowEmpty = false } = 
     }
     out.push({
       kind, item_id: item ? Number(item.id) : null, description, quantity: round4(quantity), uom: v.text(l.uom || "EA", { max: 20, label: `${at} uom`, fail: bad }) || "EA", unit_price_minor: price, tax, requisition_line_id: l.requisition_line_id ?? null,
-      agreement_line_id: agreementLineId, price_source: source, contract_price_minor: contractMinor, price_reason: v.text(l.price_reason, { max: 500, label: `${at} price_reason`, fail: bad }), operation_ref: v.text(l.operation_ref, { max: 100, label: `${at} operation_ref`, fail: bad }), schedules,
+      outside_link: outsideLink, agreement_line_id: agreementLineId, price_source: source, contract_price_minor: contractMinor, price_reason: v.text(l.price_reason, { max: 500, label: `${at} price_reason`, fail: bad }), operation_ref: v.text(l.operation_ref, { max: 100, label: `${at} operation_ref`, fail: bad }), schedules,
     });
   }
   return out;
@@ -265,6 +288,7 @@ async function writeLines(db, tenant, orderId, lines) {
       [tenant, Number(orderId), n, l.kind, l.item_id, l.description, l.quantity, l.uom, l.unit_price_minor, l.tax?.id ?? null, l.tax_minor, l.line_total_minor, l.requisition_line_id, l.agreement_line_id, l.price_source, l.contract_price_minor, l.price_reason, l.operation_ref]
     );
     for (const s of l.schedules) await runAsync(db, "INSERT INTO proc_order_schedules (tenant_id, order_line_id, due_date, quantity, confirmed_date) VALUES (?, ?, ?, ?, ?)", [tenant, Number(made.lastInsertId), s.due_date, s.quantity, s.confirmed_date]);
+    if (l.outside_link) await runAsync(db, "INSERT INTO proc_outside_ops (tenant_id, order_line_id, work_order_id, work_order_operation_id) VALUES (?, ?, ?, ?)", [tenant, Number(made.lastInsertId), l.outside_link.work_order_id, l.outside_link.operation_id]);
   }
 }
 
@@ -343,7 +367,7 @@ async function refresh(db, tenant, id, settings = null) {
   await runAsync(db, "UPDATE proc_orders SET warnings_json = ? WHERE id = ?", [JSON.stringify(warnings), Number(id)]);
 }
 
-async function recordHistory(db, input) {
+export async function recordHistory(db, input) {
   const actor = input.actor || null;
   await runAsync(db, "INSERT INTO proc_approvals (tenant_id, record_kind, record_id, record_ref, action, status, actor_user_id, actor_username, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [Number(input.tenantId), KIND, Number(input.entityId), input.entityRef || "", String(input.action || "UPDATED").toUpperCase(), input.status || "", actor?.id ?? null, actor?.username || "", JSON.stringify(input.details || {}), nowIso()]);
   await writeAuditAsync(db, { actor, action: `procurement.order.${String(input.action || "updated").toLowerCase()}`, resourceType: ORDER_OBJECT, resourceId: input.entityId, resourceName: input.entityRef || "", ip: input.ip || null, details: { status: input.status, ...(input.details || {}) } });
@@ -621,6 +645,26 @@ export async function createFromAgreement(db, tenantId, body = {}, actor = null,
   return createOrder(db, tenant, { ...body, vendor: vendor.code, currency: body.currency || agreement.currency, lines, organization_id: body.organization_id ?? agreement.organization_id }, actor, ip, { kind, ref: agreement.number, agreementId: Number(agreement.id) });
 }
 
+/**
+ * An order for the vendor to do an operation of a work order: one line for the part, the quantity the operation has available (or the quantity given), at the
+ * price given, linked to the operation. Sending the material and receiving the parts back are in outside-processing.js.
+ */
+export async function createFromOperation(db, tenantId, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const link = await resolveOutside(db, tenant, { work_order: body.work_order, operation: body.operation });
+  const wo = link.work_order;
+  const op = link.operation;
+  const itemId = body.item ? (await queryOneAsync(db, "SELECT id FROM pdm_items WHERE lower(item_number) = lower(?) AND tenant_id = ?", [String(body.item).trim(), tenant]))?.id : wo.item_id;
+  if (!itemId) throw bad("Say which part is processed (item): the work order does not name one");
+  const available = (await balanceOf(db, wo, op)).available;
+  const quantity = body.quantity != null ? Number(body.quantity) : available;
+  if (!(quantity > 0)) throw bad("There is nothing to send for this operation (quantity is zero)");
+  return createOrder(db, tenant, {
+    ...body, organization_id: body.organization_id ?? wo.organization_id,
+    lines: [{ kind: "ITEM", item_id: Number(itemId), description: `${op.name || op.code} for ${wo.number}`, quantity, uom: body.uom || wo.uom || "EA", unit_price_minor: body.unit_price_minor ?? 0, tax_code: body.tax_code, due_date: body.due_date, outside: { work_order: wo.number, operation: op.code } }],
+  }, actor, ip, { kind: "MANUAL", ref: wo.number });
+}
+
 // ── Stages ────────────────────────────────────────────────────────────────────
 
 /** Approve, reject or return an order at its current stage. The last approval takes the workflow's "approve" step. */
@@ -771,15 +815,21 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
     }
     if (left > 0 && line.schedules.length) await runAsync(db, "UPDATE proc_order_schedules SET received_quantity = received_quantity + ? WHERE id = ?", [left, line.schedules[line.schedules.length - 1].id]);
     await recordHistory(db, { tenantId: tenant, entityId: row.id, entityRef: row.number, action: "RECEIVED", status: row.status, actor, ip, details: { line: line.line_no, item: line.item_number, lot: lot.lot_number, quantity, warnings } });
-    const fresh = await loadLines(db, row.id);
-    const all = fresh.every((l) => !l.item_number || l.received_quantity >= l.quantity - 1e-9);
-    const any = fresh.some((l) => l.received_quantity > 0);
-    const verb = all ? "receive_all" : any ? "receive_partial" : null;
-    const step = verb ? stepByVerb(wf, verb, row.status) : null;
-    if (step) await runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason: "", actor, ip, approval: { system: true, decided_by: actor?.id ?? null } });
-    else await orderEvent(db, row, row, "ProcOrderReceived", { action: "receive", line: line.line_no, quantity }, actor);
+    await syncReceiving(db, tenant, row, wf, actor, ip, { line: line.line_no, quantity });
   });
   return { ...(await getOrder(db, tenant, row.id, actor)), receipt_warnings: warnings };
+}
+
+/** Moves the order to part received or received from what its lines have taken in. Parts an outside vendor spoiled count as accounted for. */
+export async function syncReceiving(db, tenant, row, wf, actor, ip, said = {}) {
+  const fresh = await loadLines(db, row.id);
+  const all = fresh.every((l) => !l.item_number || l.received_quantity + (l.outside?.returned_rejected || 0) >= l.quantity - 1e-9);
+  const any = fresh.some((l) => l.received_quantity > 0 || (l.outside?.returned_rejected || 0) > 0);
+  const verb = all ? "receive_all" : any ? "receive_partial" : null;
+  const current = await queryOneAsync(db, "SELECT status FROM proc_orders WHERE id = ?", [row.id]);
+  const step = verb ? stepByVerb(wf, verb, current.status) : null;
+  if (step) await runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason: "", actor, ip, approval: { system: true, decided_by: actor?.id ?? null } });
+  else if (said.line) await orderEvent(db, row, row, "ProcOrderReceived", { action: "receive", line: said.line, quantity: said.quantity }, actor);
 }
 
 export async function receiptsOf(db, tenantId, ref) {
