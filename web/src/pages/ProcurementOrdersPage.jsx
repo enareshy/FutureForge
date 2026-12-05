@@ -18,7 +18,8 @@ export default function ProcurementOrdersPage() {
   const [source, setSource] = useState({ requisition: "", vendor: "", agreement: "", releaseLines: "" });
   const [reason, setReason] = useState("");
   const [ack, setAck] = useState({ line_no: "1", confirmed_date: "", note: "" });
-  const [receipt, setReceipt] = useState({ line: "1", quantity: "", lot_number: "", location: "" });
+  const [receipt, setReceipt] = useState({ line: "1", quantity: "", lot_number: "", location: "", delivery_note: "", certificate: "" });
+  const [asn, setAsn] = useState({ asn_number: "", line_no: "1", quantity: "", lot_number: "" });
   const [amend, setAmend] = useState({ line_no: "1", quantity: "", price: "", reason: "" });
   const [printing, setPrinting] = useState(null);
   const [atVendor, setAtVendor] = useState([]);
@@ -275,8 +276,18 @@ export default function ProcurementOrdersPage() {
                 <label className="field"><span>Quantity received</span><input type="number" value={receipt.quantity} onChange={(e) => setReceipt({ ...receipt, quantity: e.target.value })} /></label>
                 <label className="field"><span>Lot number</span><input value={receipt.lot_number} onChange={(e) => setReceipt({ ...receipt, lot_number: e.target.value })} /></label>
                 <label className="field"><span>Stock location</span><input value={receipt.location} onChange={(e) => setReceipt({ ...receipt, location: e.target.value })} /></label>
+                <label className="field"><span>Delivery note number</span><input value={receipt.delivery_note} onChange={(e) => setReceipt({ ...receipt, delivery_note: e.target.value })} /></label>
+                <label className="field"><span>Certificate of conformance (file reference)</span><input value={receipt.certificate} onChange={(e) => setReceipt({ ...receipt, certificate: e.target.value })} /></label>
               </div>
-              <button className="btn ghost" disabled={busy || !receipt.quantity || !receipt.lot_number} onClick={async () => { const r = await run(() => procurement.receiveOrder(detail.number, { line: Number(receipt.line), quantity: Number(receipt.quantity), lot_number: receipt.lot_number, ...(receipt.location ? { location: receipt.location } : {}) }), "Goods received"); if (r) { setDetail(r); setReceipt({ ...receipt, quantity: "", lot_number: "" }); if (r.receipt_warnings?.length) setMessage(`Received. Note: ${r.receipt_warnings.join("; ")}`); } }}>Receive</button>
+              <button className="btn ghost" disabled={busy || !receipt.quantity || !receipt.lot_number} onClick={async () => { const r = await run(() => procurement.receiveOrder(detail.number, { line: Number(receipt.line), quantity: Number(receipt.quantity), lot_number: receipt.lot_number, ...(receipt.location ? { location: receipt.location } : {}), ...(receipt.delivery_note ? { delivery_note: receipt.delivery_note } : {}), ...(receipt.certificate ? { certificate: receipt.certificate } : {}) }), "Goods received"); if (r) { setDetail(r); setReceipt({ ...receipt, quantity: "", lot_number: "", delivery_note: "", certificate: "" }); if (r.receipt_warnings?.length) setMessage(`Received.${r.inspection_id ? ` Held for inspection ${r.inspection_id}.` : ""} Note: ${r.receipt_warnings.join("; ")}`); } }}>Receive</button>
+              <h4>Advance shipping notice from the vendor</h4>
+              <div className="grid">
+                <label className="field"><span>Notice number</span><input value={asn.asn_number} onChange={(e) => setAsn({ ...asn, asn_number: e.target.value })} /></label>
+                <label className="field"><span>Notice: line</span><input type="number" value={asn.line_no} onChange={(e) => setAsn({ ...asn, line_no: e.target.value })} /></label>
+                <label className="field"><span>Notice: quantity</span><input type="number" value={asn.quantity} onChange={(e) => setAsn({ ...asn, quantity: e.target.value })} /></label>
+                <label className="field"><span>Notice: lot</span><input value={asn.lot_number} onChange={(e) => setAsn({ ...asn, lot_number: e.target.value })} /></label>
+              </div>
+              <button className="btn ghost" disabled={busy || !asn.quantity} onClick={async () => { const r = await run(() => procurement.addAsn(detail.number, { asn_number: asn.asn_number, lines: [{ line_no: Number(asn.line_no), quantity: Number(asn.quantity), ...(asn.lot_number ? { lot_number: asn.lot_number } : {}) }] }), "Advance shipping notice recorded"); if (r) setAsn({ asn_number: "", line_no: "1", quantity: "", lot_number: "" }); }}>Record advance notice</button>
             </div>
           ) : null}
 

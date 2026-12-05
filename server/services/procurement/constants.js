@@ -15,10 +15,12 @@ export const PROCUREMENT_RESOURCES = Object.freeze({
   requisitionApproval: "iam.procurement.requisition-approval",
   orders: "iam.procurement.orders",
   orderApproval: "iam.procurement.order-approval",
+  inspection: "iam.procurement.inspection",
+  returns: "iam.procurement.returns",
 });
 
 // Record tables the module owns (usage metering counts them). The first four are the FR-036 tables, extended in place.
-export const PROCUREMENT_RECORD_TABLES = ["mes_vendors", "mes_sourcing_events", "mes_purchase_agreements", "mes_purchase_receipts", "proc_vendor_documents", "proc_vendor_items", "proc_requisitions", "proc_orders"];
+export const PROCUREMENT_RECORD_TABLES = ["mes_vendors", "mes_sourcing_events", "mes_purchase_agreements", "mes_purchase_receipts", "proc_vendor_documents", "proc_vendor_items", "proc_requisitions", "proc_orders", "proc_returns"];
 
 // Resources the module took over from MES core: [old, new...]. The one-time grant copy reads this.
 export const LEGACY_GRANT_MAP = Object.freeze([
@@ -38,6 +40,8 @@ export const PROCUREMENT_EVENT_TYPES = [
   { code: "ProcOrderReceived", description: "Goods were received against a purchase order line" },
   { code: "ProcOrderStepTaken", description: "A step of the customer's purchase order workflow was taken" },
   { code: "ProcOrderImported", description: "A purchase order issued by the ERP was imported or updated" },
+  { code: "ProcReceiptInspected", description: "Goods received against a purchase order were inspected (accepted, accepted with a deviation or rejected)" },
+  { code: "ProcReturnChanged", description: "A return of goods to a vendor was made, shipped, closed or cancelled" },
   { code: "ProcOutsideSent", description: "Material was sent to a vendor for an operation of a work order" },
   { code: "ProcOutsideReturned", description: "Processed parts came back from a vendor for an operation of a work order" },
 ];

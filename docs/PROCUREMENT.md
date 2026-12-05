@@ -102,6 +102,11 @@ dispatch event and printable order; the vendor's acknowledgement; receiving agai
 Design in `docs/PROCUREMENT_PHASE5.md`: an order line names a work order operation; material is sent out of stock and counted at the vendor; processed parts are received against the line and recorded as the
 operation's result so the next operation sees them; the operation completes or is closed short with a reason; an At vendors view.
 
+## Phase 6: receiving checks, inspection and returns
+
+Design in `docs/PROCUREMENT_PHASE6.md`: delivery note and certificate, over- and under-delivery limits with a review list, advance shipping notices, inspection plans that hold a lot in quarantine until it is
+decided (a rejection raises a non-conformance in the quality module), and returns to the vendor with a credit or a replacement expected.
+
 ## Next
 
-Phase 6: receiving checks and incoming inspection (tolerances, quarantine, returns to vendor).
+Phase 7: invoices handed to finance and to the receiving plant, then three-way match.
