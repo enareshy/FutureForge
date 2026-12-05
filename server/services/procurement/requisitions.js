@@ -280,7 +280,7 @@ async function refreshTotals(db, tenant, id, settings = null) {
 
 // ── Numbers and history ───────────────────────────────────────────────────────
 
-async function nextNumber(db, tenant, kind, prefix) {
+export async function nextNumber(db, tenant, kind, prefix) {
   const row = await queryOneAsync(db, "INSERT INTO proc_counters (tenant_id, kind, value) VALUES (?, ?, 1) ON CONFLICT (tenant_id, kind) DO UPDATE SET value = proc_counters.value + 1 RETURNING value", [tenant, kind]);
   return `${prefix}-${String(Number(row.value)).padStart(6, "0")}`;
 }
@@ -468,7 +468,7 @@ export async function takeStep(db, tenantId, ref, code, { reason = "" } = {}, ac
 // ── Approval stages ───────────────────────────────────────────────────────────
 
 /** role code -> null when the person holds it, or the user they stand in for (a deputy acts with the roles of whoever named them). */
-async function roleHolders(db, tenant, actor) {
+export async function roleHolders(db, tenant, actor) {
   const own = new Map();
   for (const r of (await effectiveAccessAsync(db, actor.id)).roles || []) own.set(r.code, null);
   for (const from of await delegatorsOf(db, tenant, actor.id)) {
@@ -588,6 +588,19 @@ export async function removeAttachment(db, tenantId, ref, attachmentId, actor = 
 // ── From a work-order shortage ────────────────────────────────────────────────
 
 /** A draft requisition for what a work order is short of. Items already on a live requisition for the same work order are left out. */
+/** An approved requisition that has been ordered takes its "convert" step and remembers the order. A workflow without that step is left alone. */
+export async function markOrdered(db, tenantId, ref, orderNumber, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await findRow(db, tenant, ref);
+  if (!row) return null;
+  await runAsync(db, "UPDATE proc_requisitions SET consolidated_into = ? WHERE id = ?", [orderNumber, row.id]);
+  const wf = await workflowForRowAsync(db, tenant, "requisition", row);
+  const step = statusKind(wf, row.status) === "approved" ? stepByVerb(wf, "convert", row.status) : null;
+  if (!step) return row;
+  await runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason: `Purchase order ${orderNumber}`, actor, ip, approval: { system: true, decided_by: actor?.id ?? null } });
+  return row;
+}
+
 export async function createFromShortages(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   if (!body.work_order) throw bad("work_order is required");

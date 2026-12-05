@@ -92,6 +92,11 @@ Tests: `server/tests/procurement-requisitions.test.js`; `web/src/pages/Procureme
 Design and rules in `docs/PROCUREMENT_PHASE3.md`: files, questions and answers, addenda, rounds, ranking across currencies, award reasons and split awards, contracts with validity and quantity breaks,
 catalogue (including file import), expiry list. Screens: **Contracts & catalogue**, and extra panels on a sourcing event.
 
+## Phase 4: purchase orders
+
+Design and rules in `docs/PROCUREMENT_PHASE4.md`: orders with tax and delivery dates from a requisition, an award, a contract release or the ERP; approval through the matrix and the customer's own workflow;
+dispatch event and printable order; the vendor's acknowledgement; receiving against lines; amendments as revisions; late and open views; ERP mode. Business limits only warn.
+
 ## Next
 
-Phase 4: purchase orders (from a requisition, an award, a contract, or a blanket release), in both order modes.
+Phase 5: outside processing (a PO that sends material for an operation of a work order and brings the parts back). Phase 6: receiving checks and inspection.

@@ -13,10 +13,12 @@ export const PROCUREMENT_RESOURCES = Object.freeze({
   receipts: "iam.procurement.receipts",
   requisitions: "iam.procurement.requisitions",
   requisitionApproval: "iam.procurement.requisition-approval",
+  orders: "iam.procurement.orders",
+  orderApproval: "iam.procurement.order-approval",
 });
 
 // Record tables the module owns (usage metering counts them). The first four are the FR-036 tables, extended in place.
-export const PROCUREMENT_RECORD_TABLES = ["mes_vendors", "mes_sourcing_events", "mes_purchase_agreements", "mes_purchase_receipts", "proc_vendor_documents", "proc_vendor_items", "proc_requisitions"];
+export const PROCUREMENT_RECORD_TABLES = ["mes_vendors", "mes_sourcing_events", "mes_purchase_agreements", "mes_purchase_receipts", "proc_vendor_documents", "proc_vendor_items", "proc_requisitions", "proc_orders"];
 
 // Resources the module took over from MES core: [old, new...]. The one-time grant copy reads this.
 export const LEGACY_GRANT_MAP = Object.freeze([
@@ -30,9 +32,16 @@ export const PROCUREMENT_EVENT_TYPES = [
   { code: "ProcRequisitionApproved", description: "A purchase requisition was approved (all approval stages passed)" },
   { code: "ProcRequisitionDecided", description: "A purchase requisition was returned, rejected or cancelled" },
   { code: "ProcRequisitionStepTaken", description: "A step of the customer's requisition workflow was taken" },
+  { code: "ProcOrderChanged", description: "A purchase order was created, sent, revised, cancelled or reminded (the ERP or an EDI adapter acts on it)" },
+  { code: "ProcOrderApproved", description: "A purchase order was approved (all approval stages passed)" },
+  { code: "ProcOrderAcknowledged", description: "The vendor acknowledged a purchase order and confirmed dates" },
+  { code: "ProcOrderReceived", description: "Goods were received against a purchase order line" },
+  { code: "ProcOrderStepTaken", description: "A step of the customer's purchase order workflow was taken" },
+  { code: "ProcOrderImported", description: "A purchase order issued by the ERP was imported or updated" },
 ];
 
 export const REQUISITION_OBJECT = "proc_requisition";
+export const ORDER_OBJECT = "proc_order";
 
 // { code, name, description } each. Also register the search type in access-control/registry.js for protected records.
 export const SEARCH_OBJECT_TYPES = [];

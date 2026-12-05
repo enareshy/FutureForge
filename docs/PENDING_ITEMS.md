@@ -31,6 +31,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - **Phase 2 (requisitions and approval matrix) built** (`docs/PROCUREMENT_PHASE2.md`): platform process engine generalised, requisitions, matrix with three combine modes, cost centres with a warning budget,
   exchange rates, delegations, shortage-driven requisitions, consolidation into sourcing.
 - **Phase 3 (sourcing and contracts) built** (`docs/PROCUREMENT_PHASE3.md`): files, Q&A, addenda, rounds, split award with reasons, contracts with quantity breaks, catalogue and import, cross-currency ranking. Checked in a browser on the dev stack.
+- **Phase 4 (purchase orders) built** (`docs/PROCUREMENT_PHASE4.md`): orders from every source, approval, dispatch event and printable order, acknowledgement, receiving link, amendments, late and open views, ERP import. Limits only warn (owner, 2026-12-05).
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 
@@ -52,6 +53,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - Customers define complete workflows with their own statuses; the product's rules attach to the status kind.
 - Releasing an order warns about affected parts missing from the product data and does not block.
 - Requisitions (2026-12-05): the customer chooses how approval rules combine (first by priority, most specific, or all); the budget only warns; manual, service and shortage-driven requisitions first; several currencies with entered rates.
+- Purchase orders (2026-12-05): receiving only linked in phase 4; dispatch is an event plus a printable page; a price above the contract is allowed with a flag; contract limits (including blanket-release maximum) only warn; the order, not the agreement, goes to the ERP.
 - Procurement defaults (2026-12-04): banking referenced by a finance reference; cost centres a small imported table; exchange rates entered or imported; legacy record type codes kept.
 - Custom properties: global ones by the platform team, customer ones by the customer's administrator and visible only to that customer; the user chooses list columns.
 

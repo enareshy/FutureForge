@@ -12,6 +12,7 @@ import { invalidProcurement, procurementNotFound } from "../mes-core/errors.js";
 import * as v from "../mes-core/validation.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
+export const RULE_KINDS = ["requisition", "purchase_order"];
 export const MATCH_MODES = ["PRIORITY", "SPECIFIC", "ALL"];
 const VENDOR_STATUSES = ["CANDIDATE", "QUALIFIED", "SUSPENDED", "DISQUALIFIED"];
 
@@ -31,8 +32,14 @@ const publicRule = (r) => ({
 
 const specificity = (r) => (r.amount_from_minor != null || r.amount_to_minor != null ? 1 : 0) + (r.category_id != null ? 1 : 0) + (r.organization_id != null ? 1 : 0) + (r.vendor_status ? 1 : 0);
 
-export async function listRules(db, tenantId) {
-  const rows = await queryAllAsync(db, "SELECT * FROM proc_approval_rules WHERE tenant_id = ? AND record_kind = 'requisition' ORDER BY priority, id", [Number(tenantId)]);
+const ruleKind = (kind) => {
+  const k = kind || "requisition";
+  if (!RULE_KINDS.includes(k)) throw bad(`record_kind must be one of ${RULE_KINDS.join(", ")}`);
+  return k;
+};
+
+export async function listRules(db, tenantId, kind = "requisition") {
+  const rows = await queryAllAsync(db, "SELECT * FROM proc_approval_rules WHERE tenant_id = ? AND record_kind = ? ORDER BY priority, id", [Number(tenantId), ruleKind(kind)]);
   return { items: rows.map(publicRule) };
 }
 
@@ -69,12 +76,13 @@ export async function saveRule(db, tenantId, body = {}, actor = null, ip = null,
   if (vendorStatus && !VENDOR_STATUSES.includes(vendorStatus)) throw bad(`vendor_status must be one of ${VENDOR_STATUSES.join(", ")}`);
   const stages = body.stages === undefined && current ? JSON.parse(current.stages_json) : await cleanStages(db, body.stages);
   const active = body.active === undefined ? current?.active ?? true : body.active === true || body.active === "true";
+  const kind = current ? current.record_kind : ruleKind(body.record_kind);
   const ts = nowIso();
   let ruleId = id == null ? null : Number(id);
   if (current) {
     await runAsync(db, "UPDATE proc_approval_rules SET name = ?, priority = ?, amount_from_minor = ?, amount_to_minor = ?, category_id = ?, organization_id = ?, vendor_status = ?, stages_json = ?, active = ?, updated_at = ? WHERE id = ?", [name, priority, from, to, category, org, vendorStatus, JSON.stringify(stages), active, ts, current.id]);
   } else {
-    ruleId = Number((await runAsync(db, "INSERT INTO proc_approval_rules (tenant_id, record_kind, name, priority, amount_from_minor, amount_to_minor, category_id, organization_id, vendor_status, stages_json, active, created_at, updated_at) VALUES (?, 'requisition', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, name, priority, from, to, category, org, vendorStatus, JSON.stringify(stages), active, ts, ts])).lastInsertId);
+    ruleId = Number((await runAsync(db, "INSERT INTO proc_approval_rules (tenant_id, record_kind, name, priority, amount_from_minor, amount_to_minor, category_id, organization_id, vendor_status, stages_json, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, kind, name, priority, from, to, category, org, vendorStatus, JSON.stringify(stages), active, ts, ts])).lastInsertId);
   }
   await writeAuditAsync(db, { actor, action: current ? "procurement.approval_rule.update" : "procurement.approval_rule.create", resourceType: "proc_approval_rule", resourceId: ruleId, ip, details: { name, priority } });
   return publicRule(await queryOneAsync(db, "SELECT * FROM proc_approval_rules WHERE id = ?", [ruleId]));
@@ -123,8 +131,8 @@ export async function matchMode(db, tenantId) {
   return row?.approval_rule_match || "PRIORITY";
 }
 
-export async function resolveStages(db, tenantId, facts) {
-  const rules = (await listRules(db, tenantId)).items;
+export async function resolveStages(db, tenantId, facts, kind = "requisition") {
+  const rules = (await listRules(db, tenantId, kind)).items;
   const mode = await matchMode(db, tenantId);
   return { mode, ...chooseStages(rules, facts, mode) };
 }
@@ -137,5 +145,5 @@ export async function testRules(db, tenantId, body = {}) {
     organizationId: body.organization_id == null || body.organization_id === "" ? null : Number(body.organization_id),
     vendorStatuses: (Array.isArray(body.vendor_statuses) ? body.vendor_statuses : body.vendor_status ? [body.vendor_status] : []).map((s) => String(s).toUpperCase()),
   };
-  return resolveStages(db, tenantId, facts);
+  return resolveStages(db, tenantId, facts, ruleKind(body.record_kind));
 }

@@ -365,7 +365,7 @@ describe("Procurement phase 2: requisitions, the approval matrix, exchange rates
     const change = await h.api("designer", "GET", "/api/v1/change/workflows/vocabulary");
     if (change.status === 200) assert.deepEqual(change.body.record_kinds, ["request", "order", "notice"]);
     const kinds = (await api("designer", "GET", "/workflows/vocabulary")).body.record_kinds;
-    assert.deepEqual(kinds, ["requisition"]);
+    assert.deepEqual([...kinds].sort(), ["purchase_order", "requisition"]);
     assert.ok([400, 403].includes((await h.api("designer", "GET", "/api/v1/change/workflows/requisition")).status), "the change API does not serve procurement kinds");
   });
 

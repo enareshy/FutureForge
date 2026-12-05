@@ -46,7 +46,7 @@ describe("ProcurementApprovalSetupPage", () => {
     await userEvent.type(screen.getByLabelText("Amount up to"), "50000");
     await userEvent.type(screen.getByLabelText("Approver roles (role codes, in order, comma separated)"), "buyer-lead, finance");
     await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
-    await waitFor(() => expect(procurement.saveApprovalRule).toHaveBeenCalledWith({ name: "Mid", priority: 100, amount_from_minor: 100000, amount_to_minor: 5000000, vendor_status: "", stages: [{ role: "buyer-lead", label: "buyer-lead" }, { role: "finance", label: "finance" }] }));
+    await waitFor(() => expect(procurement.saveApprovalRule).toHaveBeenCalledWith({ record_kind: "requisition", name: "Mid", priority: 100, amount_from_minor: 100000, amount_to_minor: 5000000, vendor_status: "", stages: [{ role: "buyer-lead", label: "buyer-lead" }, { role: "finance", label: "finance" }] }));
   });
 
   it("shows who would approve a requisition of a given value", async () => {
@@ -54,7 +54,7 @@ describe("ProcurementApprovalSetupPage", () => {
     render(<ProcurementApprovalSetupPage />);
     await userEvent.type(await screen.findByLabelText("Requisition value to try"), "800");
     await userEvent.click(screen.getByRole("button", { name: "Show who would approve" }));
-    await waitFor(() => expect(procurement.testApprovalRules).toHaveBeenCalledWith({ amount_minor: 80000 }));
+    await waitFor(() => expect(procurement.testApprovalRules).toHaveBeenCalledWith({ record_kind: "requisition", amount_minor: 80000 }));
     expect(await screen.findByLabelText("Matrix result")).toHaveTextContent("Approvers: buyer-lead (rules used: Small)");
   });
 
