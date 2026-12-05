@@ -9,7 +9,8 @@ const MODES = [
   ["SPECIFIC", "The most specific matching rule"],
   ["ALL", "Every matching rule, one after another"],
 ];
-const WORKFLOW_KINDS = [["requisition", "Purchase requisition"]];
+const WORKFLOW_KINDS = [["requisition", "Purchase requisition"], ["purchase_order", "Purchase order"]];
+const RULE_KINDS = [["requisition", "Requisitions"], ["purchase_order", "Purchase orders"]];
 const workflowClient = { workflow: procurement.workflow, saveWorkflow: procurement.saveWorkflow, publishWorkflow: procurement.publishWorkflow };
 const EMPTY_RULE = { name: "", priority: "100", from: "", to: "", vendor_status: "", stages: "" };
 const minor = (major) => (major === "" ? null : Math.round(Number(major) * 100));
@@ -17,6 +18,7 @@ const minor = (major) => (major === "" ? null : Math.round(Number(major) * 100))
 export default function ProcurementApprovalSetupPage() {
   const [settings, setSettings] = useState(null);
   const [rules, setRules] = useState([]);
+  const [ruleKind, setRuleKind] = useState("requisition");
   const [centres, setCentres] = useState([]);
   const [rates, setRates] = useState([]);
   const [rule, setRule] = useState(EMPTY_RULE);
@@ -28,7 +30,7 @@ export default function ProcurementApprovalSetupPage() {
 
   const load = useCallback(async () => {
     try {
-      const [s, r, c, x] = await Promise.all([procurement.settings(), procurement.approvalRules(), procurement.costCentres(true), procurement.exchangeRates()]);
+      const [s, r, c, x] = await Promise.all([procurement.settings(), procurement.approvalRules(ruleKind), procurement.costCentres(true), procurement.exchangeRates()]);
       setSettings(s);
       setRules(r.items || []);
       setCentres(c.items || []);
@@ -36,7 +38,7 @@ export default function ProcurementApprovalSetupPage() {
     } catch (err) {
       setError(err.message);
     }
-  }, []);
+  }, [ruleKind]);
   useEffect(() => { load(); }, [load]);
 
   async function run(action) {
@@ -66,6 +68,10 @@ export default function ProcurementApprovalSetupPage() {
 
       <div className="panel">
         <h3>Approval matrix</h3>
+        <label className="field">
+          <span>Rules for</span>
+          <select value={ruleKind} onChange={(e) => setRuleKind(e.target.value)}>{RULE_KINDS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>
+        </label>
         <label className="field">
           <span>When several rules match</span>
           <select value={settings.approval_rule_match} onChange={(e) => run(() => procurement.updateSettings({ approval_rule_match: e.target.value }))}>
@@ -99,7 +105,7 @@ export default function ProcurementApprovalSetupPage() {
           <label className="field"><span>Approver roles (role codes, in order, comma separated)</span><input value={rule.stages} onChange={(e) => setRule({ ...rule, stages: e.target.value })} /></label>
         </div>
         <button className="btn" disabled={busy || !rule.name || !rule.stages} onClick={() => run(async () => {
-          await procurement.saveApprovalRule({ name: rule.name, priority: Number(rule.priority), amount_from_minor: minor(rule.from), amount_to_minor: minor(rule.to), vendor_status: rule.vendor_status, stages: stagesOf(rule.stages) });
+          await procurement.saveApprovalRule({ record_kind: ruleKind, name: rule.name, priority: Number(rule.priority), amount_from_minor: minor(rule.from), amount_to_minor: minor(rule.to), vendor_status: rule.vendor_status, stages: stagesOf(rule.stages) });
           setRule(EMPTY_RULE);
         })}>Add rule</button>
 
@@ -107,12 +113,20 @@ export default function ProcurementApprovalSetupPage() {
         <div className="grid">
           <label className="field"><span>Requisition value to try</span><input type="number" value={probe.amount} onChange={(e) => setProbe({ ...probe, amount: e.target.value })} /></label>
         </div>
-        <button className="btn ghost" disabled={busy || probe.amount === ""} onClick={() => run(async () => setProbe({ ...probe, result: await procurement.testApprovalRules({ amount_minor: minor(probe.amount) }) }))}>Show who would approve</button>
+        <button className="btn ghost" disabled={busy || probe.amount === ""} onClick={() => run(async () => setProbe({ ...probe, result: await procurement.testApprovalRules({ record_kind: ruleKind, amount_minor: minor(probe.amount) }) }))}>Show who would approve</button>
         {probe.result ? (
           <p aria-label="Matrix result">
             {probe.result.stages.length ? `Approvers: ${probe.result.stages.map((s) => s.role).join(" → ")} (rules used: ${probe.result.used.map((u) => u.name).join(", ")})` : "No rule matches: the requisition could not be submitted."}
           </p>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h3>Order amendments</h3>
+        <label className="field">
+          <span>An amendment changing the total by more than this percent needs approval</span>
+          <input type="number" defaultValue={settings.order_revision_threshold_percent} onBlur={(e) => Number(e.target.value) !== settings.order_revision_threshold_percent && run(() => procurement.updateSettings({ order_revision_threshold_percent: Number(e.target.value) }))} />
+        </label>
       </div>
 
       <div className="panel">

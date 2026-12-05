@@ -4,12 +4,14 @@
 import { createScopedGuard } from "../access-control/guard.js";
 import { OBJECT_TYPES } from "../mes-core/constants.js";
 import { listAgreements } from "../mes-core/procurement.js";
+import { HttpError } from "../../validation.js";
 import * as Process from "../change/process.js";
-import { PROCUREMENT_RESOURCES as R, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
+import { PROCUREMENT_RESOURCES as R, ORDER_OBJECT, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
 import * as Approval from "./approval.js";
 import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
+import * as Orders from "./orders.js";
 import * as Rates from "./rates.js";
 import * as Req from "./requisitions.js";
 import * as Master from "./master.js";
@@ -72,19 +74,22 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.delete("/delegations/:id", ...read, send((req, t) => Centres.deleteDelegation(db, t, req.params.id, req.actor, req.ip)));
 
   // ── The approval matrix ──
-  router.get("/approval-rules", ...read, send((_req, t) => Approval.listRules(db, t)));
+  router.get("/approval-rules", ...read, send((req, t) => Approval.listRules(db, t, req.query.kind)));
   router.post("/approval-rules", ...admin("create"), send((req, t) => Approval.saveRule(db, t, req.body || {}, req.actor, req.ip), 201));
   router.post("/approval-rules/test", ...admin("read"), send((req, t) => Approval.testRules(db, t, req.body || {})));
   router.patch("/approval-rules/:id", ...admin("update"), send((req, t) => Approval.saveRule(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
   router.delete("/approval-rules/:id", ...admin("delete"), send((req, t) => Approval.deleteRule(db, t, req.params.id, req.actor, req.ip)));
 
   // ── The customer's requisition workflow (platform process engine) ──
-  const kindOf = () => "requisition";
+  const kindFrom = (req) => {
+    if (!Process.kindsOwnedBy("procurement").includes(req.params.kind)) throw new HttpError(404, `No workflow for "${req.params.kind}"`);
+    return req.params.kind;
+  };
   router.get("/workflows/vocabulary", ...admin("read"), wrap(async (_req, res) => res.json({ record_kinds: Process.kindsOwnedBy("procurement"), status_kinds: Process.STATUS_KINDS, guards: Process.GUARDS })));
-  router.get("/workflows/requisition/in-use", ...read, send((_req, t) => Process.workflowsInUseAsync(db, t, kindOf())));
-  router.get("/workflows/requisition", ...admin("read"), send(async (_req, t) => ({ published: await Process.publishedWorkflowAsync(db, t, kindOf()), draft: await Process.draftWorkflowAsync(db, t, kindOf()), versions: await Process.listWorkflowVersionsAsync(db, t, kindOf()), template: Process.TEMPLATES[kindOf()] })));
-  router.put("/workflows/requisition", ...admin("update"), send((req, t) => Process.saveDraftAsync(db, t, kindOf(), req.body || {}, req.actor)));
-  router.post("/workflows/requisition/publish", ...admin("update"), send((_req, t) => Process.publishDraftAsync(db, t, kindOf())));
+  router.get("/workflows/:kind/in-use", ...read, send((req, t) => Process.workflowsInUseAsync(db, t, kindFrom(req))));
+  router.get("/workflows/:kind", ...admin("read"), send(async (req, t) => { const k = kindFrom(req); return { published: await Process.publishedWorkflowAsync(db, t, k), draft: await Process.draftWorkflowAsync(db, t, k), versions: await Process.listWorkflowVersionsAsync(db, t, k), template: Process.TEMPLATES[k] }; }));
+  router.put("/workflows/:kind", ...admin("update"), send((req, t) => Process.saveDraftAsync(db, t, kindFrom(req), req.body || {}, req.actor)));
+  router.post("/workflows/:kind/publish", ...admin("update"), send((req, t) => Process.publishDraftAsync(db, t, kindFrom(req))));
   const procurementKinds = () => Process.kindsOwnedBy("procurement");
   router.get("/step-approvals", authAsync, send((req, t) => Process.listApprovalsAsync(db, t, req.actor, procurementKinds()).then((items) => ({ items }))));
   router.post("/step-approvals/:id/decide", authAsync, send((req, t) => Process.decideApprovalAsync(db, t, req.params.id, req.body?.decision, req.body?.reason, req.actor, req.ip, procurementKinds())));
@@ -131,6 +136,28 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/contracts/:ref/lines/import", ...agr("update"), send((req, t) => Contracts.importLines(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
   router.get("/agreements/:ref/price", ...agr("read"), send((req, t) => Contracts.priceFor(db, t, req.params.ref, { item: req.query.item, quantity: req.query.quantity })));
   router.get("/catalogue", ...agr("read"), send((req, t) => Contracts.catalogue(db, t, { q: req.query.q, vendor: req.query.vendor, quantity: req.query.quantity, ...pageOf(req) })));
+
+  // ── Purchase orders (phase 4) ──
+  const ord = (action) => [authAsync, scoped(R.orders, ORDER_OBJECT, action)];
+  const orderApproving = [authAsync, scoped(R.orderApproval, ORDER_OBJECT, "execute")];
+  router.get("/orders", ...ord("read"), send((req, t) => Orders.listOrders(db, t, { status: req.query.status, q: req.query.q, mine: req.query.mine === "1", vendor: req.query.vendor, view: req.query.view, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor)));
+  router.post("/orders", ...ord("create"), send((req, t) => Orders.createOrder(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/orders/from-requisition", ...ord("create"), send((req, t) => Orders.createFromRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/orders/from-agreement", ...ord("create"), send((req, t) => Orders.createFromAgreement(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/orders/import", ...ord("create"), send((req, t) => Orders.importOrder(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/orders/approvals", ...orderApproving, send((req, t) => Orders.approvalInbox(db, t, req.actor)));
+  router.get("/orders/:ref", ...ord("read"), send((req, t) => Orders.getOrder(db, t, req.params.ref, req.actor)));
+  router.patch("/orders/:ref", ...ord("update"), send((req, t) => Orders.updateOrder(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/orders/:ref/steps/:code", ...ord("read"), send((req, t) => Orders.takeStep(db, t, req.params.ref, req.params.code, { reason: req.body?.reason }, req.actor, req.ip)));
+  router.post("/orders/:ref/decide", ...orderApproving, send((req, t) => Orders.decideStage(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/orders/:ref/acknowledge", ...ord("update"), send((req, t) => Orders.acknowledge(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/orders/:ref/remind", ...ord("update"), send((req, t) => Orders.remind(db, t, req.params.ref, req.body || {}, req.actor, req.ip)));
+  router.post("/orders/:ref/amend", ...ord("update"), send((req, t) => Orders.amend(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/orders/:ref/revisions", ...ord("read"), send((req, t) => Orders.listRevisions(db, t, req.params.ref)));
+  router.post("/orders/:ref/revisions/:no/decide", ...orderApproving, send((req, t) => Orders.decideRevision(db, t, req.params.ref, req.params.no, req.body || {}, req.actor, req.ip)));
+  router.get("/orders/:ref/print", ...ord("read"), send((req, t) => Orders.printable(db, t, req.params.ref)));
+  router.get("/orders/:ref/receipts", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "read")], send((req, t) => Orders.receiptsOf(db, t, req.params.ref)));
+  router.post("/orders/:ref/receipts", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "update")], send((req, t) => Orders.receive(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
 
   return router;
 }
