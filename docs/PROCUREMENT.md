@@ -87,6 +87,11 @@ cost centres, exchange rates, the requisition workflow designer).
 
 Tests: `server/tests/procurement-requisitions.test.js`; `web/src/pages/ProcurementRequisitionsPage.test.jsx` and `ProcurementApprovalSetupPage.test.jsx`.
 
+## Phase 3: sourcing and contracts
+
+Design and rules in `docs/PROCUREMENT_PHASE3.md`: files, questions and answers, addenda, rounds, ranking across currencies, award reasons and split awards, contracts with validity and quantity breaks,
+catalogue (including file import), expiry list. Screens: **Contracts & catalogue**, and extra panels on a sourcing event.
+
 ## Next
 
-Phase 3: sourcing and contracts (attachments, questions and answers, rounds, split awards, price breaks and catalogues). Then orders (phase 4).
+Phase 4: purchase orders (from a requisition, an award, a contract, or a blanket release), in both order modes.

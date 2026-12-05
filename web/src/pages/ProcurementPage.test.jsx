@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
+  procurementLicensed: () => false,
   mes: {
     vendors: vi.fn(), createVendor: vi.fn(), setVendorStatus: vi.fn(), sourcing: vi.fn(), sourcingEvent: vi.fn(), createSourcing: vi.fn(), updateSourcing: vi.fn(),
     removeBidder: vi.fn(), sourcingStep: vi.fn(), agreements: vi.fn(), agreement: vi.fn(), agreementStep: vi.fn(), sourcingComparison: vi.fn(), sourcingFromShortages: vi.fn(), agreementReceipts: vi.fn(),

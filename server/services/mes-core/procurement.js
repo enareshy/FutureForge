@@ -18,6 +18,7 @@ import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { PROCUREMENT_RESOURCES as PR } from "../procurement/constants.js";
 import { vendorHolds } from "../procurement/eligibility.js";
+import { rankBids } from "../procurement/ranking.js";
 import { invalidProcurement, procurementConflict, procurementNotFound } from "./errors.js";
 import { publishMesEvent } from "./events.js";
 import { fromStore, parseInstant, toIso, toStore } from "./time.js";
@@ -44,12 +45,12 @@ async function requireApprover(db, actor, tenant, ownerOrg, what, resource = PR.
 }
 
 /** An expired required document or an approved-list block stops a vendor being invited, issued to or awarded, even while its status is QUALIFIED. */
-async function requireNoHolds(db, tenant, vendor, eventId) {
+export async function requireNoHolds(db, tenant, vendor, eventId) {
   const holds = await vendorHolds(db, tenant, vendor.id, { eventId });
   if (holds.length) throw conflict(`Vendor ${vendor.code} cannot be used: ${holds.join("; ")}`, { vendor: vendor.code, holds });
 }
 
-async function allocate(db, table, prefix, tenant, insert) {
+export async function allocate(db, table, prefix, tenant, insert) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
       return await transactionAsync(db, async () => {
@@ -151,7 +152,7 @@ export async function listVendors(db, tenantId, { status, q, page, pageSize } = 
 
 // ── Sourcing events ───────────────────────────────────────────────────────────
 
-async function eventRow(db, tenantId, ref, action = "read") {
+export async function eventRow(db, tenantId, ref, action = "read") {
   const key = String(ref ?? "").trim();
   const row = isId(key)
     ? await queryOneAsync(db, "SELECT * FROM mes_sourcing_events WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
@@ -233,7 +234,7 @@ export async function createEvent(db, tenantId, body = {}, actor = null, ip = nu
 }
 
 /** Apply a change to an event, audit it, publish it, return it. */
-async function step(db, tenant, row, patch, action, actor, ip, extra = {}) {
+export async function step(db, tenant, row, patch, action, actor, ip, extra = {}) {
   const keys = Object.keys(patch);
   if (keys.length) {
     // A change of status only applies to the status the caller saw: of two people acting at once, one wins and the other is told.
@@ -283,7 +284,7 @@ export async function listEvents(db, tenantId, { status, q, page, pageSize } = {
   };
 }
 
-const must = (row, ...statuses) => {
+export const must = (row, ...statuses) => {
   if (!statuses.includes(row.status)) throw conflict(`This step needs a sourcing event that is ${statuses.map(label).join(" or ")}; it is ${label(row.status)}`, { status: row.status });
 };
 
@@ -444,6 +445,7 @@ export async function comparison(db, tenantId, ref) {
   return {
     event: { number: event.number, title: event.title, status: event.status, bids_due: event.bids_due },
     mixed_currencies: currencies.length > 1,
+    ranking: await rankBids(db, tenantId, event.id),
     items: event.lines.map((l) => ({
       line_id: l.id, item_number: l.item_number, quantity: l.quantity, uom: l.uom,
       prices: event.bids.map((b) => {
@@ -571,7 +573,7 @@ export async function cancelEvent(db, tenantId, ref, body = {}, actor = null, ip
 
 // ── Purchase agreements ───────────────────────────────────────────────────────
 
-async function agreementRow(db, tenantId, ref, action = "read") {
+export async function agreementRow(db, tenantId, ref, action = "read") {
   const key = String(ref ?? "").trim();
   const row = isId(key)
     ? await queryOneAsync(db, "SELECT * FROM mes_purchase_agreements WHERE id = ? AND tenant_id = ?", [Number(key), Number(tenantId)])
@@ -581,19 +583,29 @@ async function agreementRow(db, tenantId, ref, action = "read") {
   return row;
 }
 
-async function agreementOut(db, id) {
-  const a = await queryOneAsync(db, "SELECT a.*, e.number AS event_number, e.title AS event_title, v.code AS vendor_code, v.name AS vendor_name FROM mes_purchase_agreements a JOIN mes_sourcing_events e ON e.id = a.event_id JOIN mes_vendors v ON v.id = a.vendor_id WHERE a.id = ?", [Number(id)]);
-  const lines = await queryAllAsync(db, "SELECT i.item_number, l.quantity, l.uom, bl.unit_price FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id JOIN mes_sourcing_bid_lines bl ON bl.line_id = l.id AND bl.bid_id = ? WHERE l.event_id = ? ORDER BY l.id", [a.bid_id, a.event_id]);
+const todayText = () => new Date().toISOString().slice(0, 10);
+const daysLeft = (to) => (to ? Math.ceil((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${todayText()}T00:00:00Z`)) / 86400000) : null);
+
+export async function agreementOut(db, id) {
+  const a = await queryOneAsync(db, "SELECT a.*, e.number AS event_number, e.title AS event_title, v.code AS vendor_code, v.name AS vendor_name FROM mes_purchase_agreements a LEFT JOIN mes_sourcing_events e ON e.id = a.event_id JOIN mes_vendors v ON v.id = a.vendor_id WHERE a.id = ?", [Number(id)]);
+  const lines = await queryAllAsync(db, "SELECT l.id, i.item_number, i.name AS item_name, l.quantity, l.min_quantity, l.uom, l.unit_price FROM proc_agreement_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.agreement_id = ? ORDER BY l.id", [a.id]);
+  const breaks = lines.length ? await queryAllAsync(db, `SELECT agreement_line_id, from_quantity, unit_price FROM proc_price_breaks WHERE agreement_line_id IN (${lines.map(() => "?").join(",")}) ORDER BY from_quantity`, lines.map((l) => l.id)) : [];
+  const left = daysLeft(a.valid_to);
   return {
-    id: Number(a.id), number: a.number, status: a.status, event: { number: a.event_number, title: a.event_title }, vendor: { code: a.vendor_code, name: a.vendor_name },
+    id: Number(a.id), number: a.number, kind: a.kind, title: a.title || null, status: a.status, event: a.event_number ? { number: a.event_number, title: a.event_title } : null, vendor: { code: a.vendor_code, name: a.vendor_name },
     total: round(Number(a.total), 2), currency: a.currency, terms: a.terms || null, erp_reference: a.erp_reference || null,
+    valid_from: a.valid_from || null, valid_to: a.valid_to || null, days_left: left, expired: left != null && left < 0,
     sent_at: a.sent_at || null, executed_at: a.executed_at || null, cancel_reason: a.cancel_reason || null,
-    lines: lines.map((l) => ({ item_number: l.item_number, quantity: Number(l.quantity), uom: l.uom, unit_price: Number(l.unit_price), amount: round(Number(l.quantity) * Number(l.unit_price), 2) })),
+    lines: lines.map((l) => ({
+      id: Number(l.id), item_number: l.item_number, item_name: l.item_name, quantity: l.quantity == null ? null : Number(l.quantity), min_quantity: l.min_quantity == null ? null : Number(l.min_quantity), uom: l.uom, unit_price: Number(l.unit_price),
+      amount: l.quantity == null ? null : round(Number(l.quantity) * Number(l.unit_price), 2),
+      breaks: breaks.filter((b) => Number(b.agreement_line_id) === Number(l.id)).map((b) => ({ from_quantity: Number(b.from_quantity), unit_price: Number(b.unit_price) })),
+    })),
     organization_id: a.organization_id == null ? null : Number(a.organization_id), created_at: a.created_at, updated_at: a.updated_at, source_module: SOURCE_MODULE,
   };
 }
 
-async function agreementStep(db, tenant, row, patch, action, actor, ip, payload = {}) {
+export async function agreementStep(db, tenant, row, patch, action, actor, ip, payload = {}) {
   const keys = Object.keys(patch);
   if (keys.length) {
     const moves = "status" in patch;
@@ -606,38 +618,117 @@ async function agreementStep(db, tenant, row, patch, action, actor, ip, payload 
   return out;
 }
 
-/** Award an approved sourcing event: the agreement is made from the recommended bid, at the prices of that bid. */
+/** Writes one agreement (with its lines) for a winning bid. Runs inside the award's transaction. */
+async function makeAgreement(db, tenant, row, entry, terms, actor) {
+  const total = entry.shares.reduce((sum, s) => sum + s.quantity * s.unit_price, 0);
+  return allocate(db, "mes_purchase_agreements", "PA", tenant, async (seq, number) => {
+    const ts = nowIso();
+    const created = await runAsync(db, "INSERT INTO mes_purchase_agreements (tenant_id, organization_id, seq, number, event_id, vendor_id, bid_id, status, total, currency, terms, kind, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, 'AWARD', ?, ?, ?)", [tenant, row.organization_id, seq, number, row.id, entry.bid.vendor_id, entry.bid.id, entry.whole ? entry.bid.total : total, entry.bid.currency, terms, actor.id, ts, ts]);
+    const agreementId = Number(created.lastInsertId);
+    for (const s of entry.shares) {
+      await runAsync(db, "INSERT INTO proc_agreement_lines (tenant_id, agreement_id, item_id, uom, quantity, unit_price, event_line_id) VALUES (?, ?, ?, ?, ?, ?, ?)", [tenant, agreementId, s.line.item_id, s.line.uom, s.quantity, s.unit_price, s.line.id]);
+      await runAsync(db, "INSERT INTO proc_award_shares (tenant_id, event_id, agreement_id, line_id, vendor_id, quantity, unit_price, lowest, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, agreementId, s.line.id, entry.bid.vendor_id, s.quantity, s.unit_price, s.lowest, s.reason || ""]);
+    }
+    return agreementId;
+  });
+}
+
+/**
+ * Award an approved sourcing event.
+ *   - Without `splits`: one agreement from the recommended bid, at that bid's prices. When the recommended bid is not the lowest acceptable one
+ *     (converted into the default currency with the entered rates), `reason` says why; it is recorded with the award.
+ *   - With `splits` ([{ item, vendor, quantity, reason }]): the quantity of each item is shared between vendors that bid, one agreement per
+ *     vendor. It needs the approval permission and a `reason`; a share that does not go to the lowest bid for that item needs its own reason.
+ * Every winner must be qualified, free of holds and technically acceptable.
+ */
 export async function award(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("A user must be signed in");
   const row = await eventRow(db, tenant, ref, "update");
   must(row, "APPROVED");
-  const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE id = ?", [row.recommended_bid_id]);
-  if (!bid) throw conflict("The recommended bid is missing");
   const terms = v.text(body.terms, { max: 4000, label: "terms", fail: bad });
-  const winner = await queryOneAsync(db, "SELECT v.id, v.code, v.status, b.technically_acceptable FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.id = ?", [bid.id]);
-  if (winner.status !== "QUALIFIED") throw conflict(`Vendor ${winner.code} is ${label(winner.status)} now; send the recommendation back for review`, { vendor: winner.code, status: winner.status });
-  await requireNoHolds(db, tenant, winner, row.id);
-  if (winner.technically_acceptable !== true) throw conflict("The recommended bid is no longer technically acceptable");
-  const id = await allocate(db, "mes_purchase_agreements", "PA", tenant, async (seq, number) => {
+  const reason = v.text(body.reason, { max: 1000, label: "reason", fail: bad });
+  const lines = await queryAllAsync(db, "SELECT l.id, l.item_id, l.quantity, l.uom, i.item_number FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.event_id = ? ORDER BY l.id", [row.id]);
+  const ranking = await rankBids(db, tenant, row.id);
+  const rateOf = new Map(ranking.items.map((r) => [r.bid_id, r.rate]));
+  const priceRows = await queryAllAsync(db, "SELECT bl.bid_id, bl.line_id, bl.unit_price FROM mes_sourcing_bid_lines bl JOIN mes_sourcing_bids b ON b.id = bl.bid_id WHERE b.event_id = ?", [row.id]);
+  const priceOf = (bidId, lineId) => Number(priceRows.find((p) => Number(p.bid_id) === Number(bidId) && Number(p.line_id) === Number(lineId))?.unit_price);
+  // The lowest unit price per item among the bids that can be compared (a bid with no rate for its currency cannot be).
+  const lowestPrice = (lineId) => {
+    const all = priceRows.filter((p) => Number(p.line_id) === Number(lineId) && rateOf.get(Number(p.bid_id)) != null).map((p) => Number(p.unit_price) * rateOf.get(Number(p.bid_id)));
+    return all.length ? Math.min(...all) : null;
+  };
+  const isLowest = (bidId, lineId) => {
+    const low = lowestPrice(lineId);
+    const rate = rateOf.get(Number(bidId));
+    return low == null || rate == null ? true : Number(priceOf(bidId, lineId)) * rate <= low + 1e-9;
+  };
+  const plan = [];
+  if (Array.isArray(body.splits) && body.splits.length) {
+    await requireApprover(db, actor, tenant, row.organization_id, "A split award");
+    if (Number(row.recommended_by) === Number(actor.id)) throw conflict("The person who made the recommendation cannot split the award");
+    if (reason.length < 3) throw bad("Say why the award is split (reason)");
+    const byVendor = new Map();
+    const given = new Map();
+    for (const s of body.splits) {
+      const line = lines.find((l) => String(l.item_number).toLowerCase() === String(s.item ?? "").trim().toLowerCase());
+      if (!line) throw bad(`${s.item} is not on this request`);
+      const quantity = Number(s.quantity);
+      if (!(quantity > 0)) throw bad(`The quantity of ${line.item_number} given to ${s.vendor} must be above 0`);
+      const vendor = await vendorRow(db, tenant, s.vendor);
+      const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE event_id = ? AND vendor_id = ?", [row.id, vendor.id]);
+      if (!bid) throw conflict(`Vendor ${vendor.code} did not bid on this event`);
+      const shareReason = v.text(s.reason, { max: 500, label: "split reason", fail: bad });
+      const lowest = isLowest(bid.id, line.id);
+      if (!lowest && shareReason.length < 3) throw bad(`Say why ${line.item_number} goes to ${vendor.code}, who is not the lowest bid for it`);
+      const entry = byVendor.get(Number(vendor.id)) || { bid, vendor, shares: [], whole: false };
+      if (entry.shares.some((x) => Number(x.line.id) === Number(line.id))) throw bad(`${line.item_number} is listed twice for ${vendor.code}`);
+      entry.shares.push({ line, quantity, unit_price: priceOf(bid.id, line.id), lowest, reason: shareReason });
+      byVendor.set(Number(vendor.id), entry);
+      given.set(Number(line.id), (given.get(Number(line.id)) || 0) + quantity);
+    }
+    for (const l of lines) {
+      const got = given.get(Number(l.id)) || 0;
+      if (Math.abs(got - Number(l.quantity)) > 1e-6) throw bad(`The shares of ${l.item_number} add up to ${got}, but ${Number(l.quantity)} are needed`, { item: l.item_number, given: got, needed: Number(l.quantity) });
+    }
+    plan.push(...byVendor.values());
+  } else {
+    const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE id = ?", [row.recommended_bid_id]);
+    if (!bid) throw conflict("The recommended bid is missing");
+    const vendor = await queryOneAsync(db, "SELECT id, code, status FROM mes_vendors WHERE id = ?", [bid.vendor_id]);
+    const mine = ranking.items.find((r) => r.bid_id === Number(bid.id));
+    const lowest = ranking.items.find((r) => r.vendor === ranking.lowest_vendor);
+    if (mine?.converted_total != null && lowest && lowest.vendor !== vendor.code && mine.converted_total > lowest.converted_total && reason.length < 3) {
+      throw bad(`This award is not to the lowest acceptable bid (${lowest.vendor}, ${lowest.converted_total} ${ranking.default_currency}); say why in "reason"`, { lowest_vendor: lowest.vendor });
+    }
+    plan.push({ bid, vendor, whole: true, shares: lines.map((l) => ({ line: l, quantity: Number(l.quantity), unit_price: priceOf(bid.id, l.id), lowest: isLowest(bid.id, l.id), reason: "" })) });
+  }
+  for (const entry of plan) {
+    const winner = await queryOneAsync(db, "SELECT v.id, v.code, v.status, b.technically_acceptable FROM mes_sourcing_bids b JOIN mes_vendors v ON v.id = b.vendor_id WHERE b.id = ?", [entry.bid.id]);
+    if (winner.status !== "QUALIFIED") throw conflict(`Vendor ${winner.code} is ${label(winner.status)} now; send the recommendation back for review`, { vendor: winner.code, status: winner.status });
+    await requireNoHolds(db, tenant, winner, row.id);
+    if (winner.technically_acceptable !== true) throw conflict(`The bid of ${winner.code} is not technically acceptable`);
+  }
+  const ids = await transactionAsync(db, async () => {
     // Two people awarding at once: the second waits here, then finds the event already awarded.
     const locked = await queryOneAsync(db, "SELECT status FROM mes_sourcing_events WHERE id = ? FOR UPDATE", [row.id]);
     if (locked.status !== "APPROVED") throw conflict(`This event is ${label(locked.status)}; it was awarded or changed by someone else`, { status: locked.status });
-    const ts = nowIso();
-    const created = await runAsync(db, "INSERT INTO mes_purchase_agreements (tenant_id, organization_id, seq, number, event_id, vendor_id, bid_id, status, total, currency, terms, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)", [tenant, row.organization_id, seq, number, row.id, bid.vendor_id, bid.id, bid.total, bid.currency, terms, actor.id, ts, ts]);
-    await runAsync(db, "UPDATE mes_sourcing_events SET status = 'AWARDED', updated_at = ? WHERE id = ?", [ts, row.id]);
-    return Number(created.lastInsertId);
+    const made = [];
+    for (const entry of plan) made.push(await makeAgreement(db, tenant, row, entry, terms, actor));
+    await runAsync(db, "UPDATE mes_sourcing_events SET status = 'AWARDED', award_reason = ?, updated_at = ? WHERE id = ?", [reason, nowIso(), row.id]);
+    return made;
   });
-  const event = await step(db, tenant, { ...row, status: "APPROVED" }, {}, "award", actor, ip);
-  const agreement = await agreementStep(db, tenant, await queryOneAsync(db, "SELECT * FROM mes_purchase_agreements WHERE id = ?", [id]), {}, "create", actor, ip);
-  return { event, agreement };
+  const event = await step(db, tenant, { ...row, status: "APPROVED" }, {}, "award", actor, ip, plan.length > 1 ? { split: plan.length, reason } : reason ? { reason } : {});
+  const agreements = [];
+  for (const id of ids) agreements.push(await agreementStep(db, tenant, await queryOneAsync(db, "SELECT * FROM mes_purchase_agreements WHERE id = ?", [id]), {}, "create", actor, ip));
+  return { event, agreement: agreements[0], agreements };
 }
 
 export async function getAgreement(db, tenantId, ref) {
   return agreementOut(db, (await agreementRow(db, tenantId, ref)).id);
 }
 
-export async function listAgreements(db, tenantId, { status, q, page, pageSize } = {}) {
+export async function listAgreements(db, tenantId, { status, q, kind, expiringWithin, page, pageSize } = {}) {
   const clauses = ["a.tenant_id = ?"];
   const params = [Number(tenantId)];
   if (status) {
@@ -646,10 +737,19 @@ export async function listAgreements(db, tenantId, { status, q, page, pageSize }
     clauses.push("a.status = ?");
     params.push(s);
   }
+  if (kind) {
+    clauses.push("a.kind = ?");
+    params.push(v.oneOf(kind, ["AWARD", "CONTRACT"], { label: "kind", fail: bad }));
+  }
+  if (expiringWithin !== undefined && expiringWithin !== null && expiringWithin !== "") {
+    const days = v.wholeNumber(expiringWithin, { label: "expiring_within", min: 0, max: 3650, fail: bad });
+    clauses.push("a.valid_to IS NOT NULL AND a.valid_to <= ? AND a.status IN ('SENT', 'EXECUTED')");
+    params.push(new Date(Date.now() + days * 86400000).toISOString().slice(0, 10));
+  }
   if (q) {
-    clauses.push("(a.number ILIKE ? OR v.name ILIKE ? OR a.erp_reference ILIKE ?)");
+    clauses.push("(a.number ILIKE ? OR v.name ILIKE ? OR a.erp_reference ILIKE ? OR a.title ILIKE ?)");
     const like = `%${String(q).trim()}%`;
-    params.push(like, like, like);
+    params.push(like, like, like, like);
   }
   const access = await listFilter(db, { tenantId, resource: PR.agreements, objectType: OBJECT_TYPES.purchaseAgreement, orgColumn: "a.organization_id", idColumn: "a.id" });
   if (access) {
@@ -657,26 +757,26 @@ export async function listAgreements(db, tenantId, { status, q, page, pageSize }
     params.push(...access.params);
   }
   const { limit, offset } = v.pageOf({ page, pageSize });
-  const from = "FROM mes_purchase_agreements a JOIN mes_vendors v ON v.id = a.vendor_id JOIN mes_sourcing_events e ON e.id = a.event_id";
+  const from = "FROM mes_purchase_agreements a JOIN mes_vendors v ON v.id = a.vendor_id LEFT JOIN mes_sourcing_events e ON e.id = a.event_id";
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c ${from} WHERE ${clauses.join(" AND ")}`, params))?.c || 0);
-  const rows = await queryAllAsync(db, `SELECT a.id, a.number, a.status, a.total, a.currency, a.erp_reference, v.code AS vendor_code, v.name AS vendor_name, e.number AS event_number ${from} WHERE ${clauses.join(" AND ")} ORDER BY a.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  const rows = await queryAllAsync(db, `SELECT a.id, a.number, a.kind, a.title, a.valid_from, a.valid_to, a.status, a.total, a.currency, a.erp_reference, v.code AS vendor_code, v.name AS vendor_name, e.number AS event_number ${from} WHERE ${clauses.join(" AND ")} ORDER BY a.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
   return {
-    items: rows.map((r) => ({ id: Number(r.id), number: r.number, status: r.status, total: round(Number(r.total), 2), currency: r.currency, erp_reference: r.erp_reference || null, vendor: { code: r.vendor_code, name: r.vendor_name }, event: r.event_number })),
+    items: rows.map((r) => ({ id: Number(r.id), number: r.number, status: r.status, total: round(Number(r.total), 2), currency: r.currency, erp_reference: r.erp_reference || null, vendor: { code: r.vendor_code, name: r.vendor_name }, event: r.event_number || null, kind: r.kind, title: r.title || null, valid_from: r.valid_from || null, valid_to: r.valid_to || null, days_left: daysLeft(r.valid_to), expired: r.valid_to ? daysLeft(r.valid_to) < 0 : false })),
     total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE,
   };
 }
 
 // ── Goods received against an executed agreement ─────────────────────────────
 
-const RECEIVED = "COALESCE((SELECT SUM(r.quantity) FROM mes_purchase_receipts r WHERE r.agreement_id = ? AND r.item_id = i.id), 0)";
+const RECEIVED = "COALESCE((SELECT SUM(r.quantity) FROM mes_purchase_receipts r WHERE r.agreement_id = ? AND r.item_id = l.item_id), 0)";
 
 /** Per item: ordered, received and still open, and the receipts themselves. */
 export async function receiptsOf(db, tenantId, ref) {
   const row = await agreementRow(db, tenantId, ref);
-  const lines = await queryAllAsync(db, `SELECT i.item_number, l.quantity, l.uom, ${RECEIVED} AS received FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.event_id = ? ORDER BY l.id`, [row.id, row.event_id]);
+  const lines = await queryAllAsync(db, `SELECT i.item_number, l.quantity, l.uom, ${RECEIVED} AS received FROM proc_agreement_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.agreement_id = ? ORDER BY l.id`, [row.id, row.id]);
   const receipts = await queryAllAsync(db, "SELECT r.id, r.quantity, r.uom, r.note, r.received_at, i.item_number, lt.lot_number, u.display_name AS by FROM mes_purchase_receipts r JOIN pdm_items i ON i.id = r.item_id LEFT JOIN mes_lots lt ON lt.id = r.lot_id LEFT JOIN users u ON u.id = r.received_by WHERE r.agreement_id = ? ORDER BY r.id", [row.id]);
-  const items = lines.map((l) => ({ item_number: l.item_number, ordered: Number(l.quantity), received: Number(l.received), open: Math.max(0, round(Number(l.quantity) - Number(l.received))), uom: l.uom }));
-  const all = items.every((i) => i.open <= 1e-9);
+  const items = lines.map((l) => ({ item_number: l.item_number, ordered: l.quantity == null ? null : Number(l.quantity), received: Number(l.received), open: l.quantity == null ? null : Math.max(0, round(Number(l.quantity) - Number(l.received))), uom: l.uom }));
+  const all = items.some((i) => i.open != null) && items.every((i) => i.open == null || i.open <= 1e-9);
   const any = items.some((i) => i.received > 0);
   return {
     agreement: row.number, status: row.status, receipt_status: all ? "COMPLETE" : any ? "PARTIAL" : "NONE", items,
@@ -696,9 +796,9 @@ export async function receiveAgainstAgreement(db, tenantId, ref, body = {}, acto
   const item = await requireItem(db, tenant, body.item);
   const quantity = Number(body.quantity);
   if (!(quantity > 0)) throw bad("quantity must be a number above 0");
-  const line = await queryOneAsync(db, `SELECT l.quantity, l.uom, ${RECEIVED} AS received FROM mes_sourcing_lines l WHERE l.event_id = ? AND l.item_id = ?`.replace("i.id", "l.item_id"), [row.id, row.event_id, item.id]);
+  const line = await queryOneAsync(db, `SELECT l.quantity, l.uom, ${RECEIVED} AS received FROM proc_agreement_lines l WHERE l.agreement_id = ? AND l.item_id = ?`, [row.id, row.id, item.id]);
   if (!line) throw bad(`${item.item_number} is not on agreement ${row.number}`);
-  const open = Number(line.quantity) - Number(line.received);
+  const open = line.quantity == null ? Infinity : Number(line.quantity) - Number(line.received);
   if (quantity > open + 1e-9) throw conflict(`${item.item_number} has ${Math.max(0, open)} ${line.uom} still to arrive on ${row.number}; ${quantity} offered`, { open: Math.max(0, open) });
   const location = body.location ? await requireLocation(db, tenant, body.location, "update") : null;
   if (location && location.status !== "ACTIVE") throw bad(`Location ${location.code} is inactive`);

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { mes } from "../api.js";
+import { mes, procurementLicensed } from "../api.js";
+import SourcingExtrasPanel from "../components/SourcingExtrasPanel.jsx";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
@@ -620,6 +621,7 @@ function SourcingDetail({ number, onChanged }) {
           </button>
         </div>
       ) : null}
+      {procurementLicensed() ? <SourcingExtrasPanel event={e} onChanged={done} /> : null}
       {can.cancel ? (
         <div className="row" role="group" aria-label="Cancel">
           <Field label="Reason for cancelling" grow>

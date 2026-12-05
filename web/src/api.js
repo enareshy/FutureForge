@@ -370,6 +370,7 @@ export const objects = {
 const MES = "/api/v1/mes-core";
 // Vendors, sourcing and agreements are served by the procurement module; a customer with only MES core still reaches them on the old path.
 let procurementBase = MES;
+export const procurementLicensed = () => procurementBase !== MES;
 export function setProcurementBase(licensed) {
   procurementBase = licensed ? "/api/v1/procurement" : MES;
 }
@@ -3716,6 +3717,27 @@ export const procurement = {
   delegations: () => api(`${PROC}/delegations`),
   createDelegation: (body) => api(`${PROC}/delegations`, { method: "POST", body }),
   deleteDelegation: (id) => api(`${PROC}/delegations/${id}`, { method: "DELETE" }),
+  // Phase 3: sourcing files, questions, addenda, rounds, ranking, split awards, contracts, catalogue.
+  sourcingFiles: (ref) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/files`),
+  addSourcingFile: (ref, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/files`, { method: "POST", body }),
+  removeSourcingFile: (ref, id) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/files/${id}`, { method: "DELETE" }),
+  sourcingQuestions: (ref) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/questions`),
+  askSourcingQuestion: (ref, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/questions`, { method: "POST", body }),
+  answerSourcingQuestion: (ref, id, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/questions/${id}/answer`, { method: "POST", body }),
+  sourcingAddenda: (ref) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/addenda`),
+  addSourcingAddendum: (ref, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/addenda`, { method: "POST", body }),
+  sourcingRounds: (ref) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/rounds`),
+  startSourcingRound: (ref, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/rounds`, { method: "POST", body }),
+  sourcingRanking: (ref, qs) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/ranking${qs || ""}`),
+  awardSourcing: (ref, body) => api(`${PROC}/sourcing/${encodeURIComponent(ref)}/award`, { method: "POST", body }),
+  contracts: (qs) => api(`${PROC}/contracts${qs || ""}`),
+  contract: (ref) => api(`${PROC}/contracts/${encodeURIComponent(ref)}`),
+  createContract: (body) => api(`${PROC}/contracts`, { method: "POST", body }),
+  updateContract: (ref, body) => api(`${PROC}/contracts/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
+  importContractLines: (ref, rows) => api(`${PROC}/contracts/${encodeURIComponent(ref)}/lines/import`, { method: "POST", body: { rows } }),
+  agreementPrice: (ref, item, quantity) => api(`${PROC}/agreements/${encodeURIComponent(ref)}/price?item=${encodeURIComponent(item)}&quantity=${encodeURIComponent(quantity)}`),
+  agreementAction: (ref, action, body = {}) => api(`${PROC}/purchase-agreements/${encodeURIComponent(ref)}/${action}`, { method: "POST", body }),
+  catalogue: (qs) => api(`${PROC}/catalogue${qs || ""}`),
   workflow: (kind) => api(`${PROC}/workflows/${encodeURIComponent(kind)}`),
   saveWorkflow: (kind, body) => api(`${PROC}/workflows/${encodeURIComponent(kind)}`, { method: "PUT", body }),
   publishWorkflow: (kind) => api(`${PROC}/workflows/${encodeURIComponent(kind)}/publish`, { method: "POST", body: {} }),
