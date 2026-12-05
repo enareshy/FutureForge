@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   procurement: {
     settings: vi.fn(), updateSettings: vi.fn(), categories: vi.fn(), createCategory: vi.fn(), paymentTerms: vi.fn(), createPaymentTerms: vi.fn(),
-    taxProfiles: vi.fn(), createTaxProfile: vi.fn(), createTaxCode: vi.fn(),
+    taxProfiles: vi.fn(), createTaxProfile: vi.fn(), createTaxCode: vi.fn(), applyTemplate: vi.fn(),
   },
 }));
 
@@ -51,5 +51,15 @@ describe("ProcurementSettingsPage", () => {
     await userEvent.type(screen.getByLabelText("Tax name"), "GST 5%");
     await userEvent.click(screen.getByRole("button", { name: "Add tax code" }));
     await waitFor(() => expect(procurement.createTaxCode).toHaveBeenCalledWith("3", expect.objectContaining({ code: "GST5", rate_percent: 18, split: "CGST_SGST" })));
+  });
+
+  it("applies the generic starter template with the approver roles and says what was added", async () => {
+    procurement.applyTemplate.mockResolvedValue({ created: { payment_terms: ["NET30"], categories: ["RAW", "COMP"], approval_rules: ["a", "b", "c", "d"] }, skipped: {}, notes: [] });
+    render(<ProcurementSettingsPage />);
+    await userEvent.type(await screen.findByLabelText("First approver role"), "buyer");
+    await userEvent.type(screen.getByLabelText("Second approver role"), "director");
+    await userEvent.click(screen.getByRole("button", { name: "Apply the generic template" }));
+    await waitFor(() => expect(procurement.applyTemplate).toHaveBeenCalledWith("GENERIC", { roles: { first_approver: "buyer", second_approver: "director" } }));
+    expect(await screen.findByText(/Added 1 payment terms, 2 categories and 4 approval rules/)).toBeInTheDocument();
   });
 });

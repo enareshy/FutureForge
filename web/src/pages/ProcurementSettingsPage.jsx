@@ -11,6 +11,8 @@ export default function ProcurementSettingsPage() {
   const [term, setTerm] = useState({ code: "", name: "", net_days: 30 });
   const [profile, setProfile] = useState({ code: "", name: "" });
   const [taxCode, setTaxCode] = useState({ profile: "", code: "", name: "", rate_percent: 18, split: "CGST_SGST", hsn_sac: "" });
+  const [roles, setRoles] = useState({ first_approver: "", second_approver: "" });
+  const [applied, setApplied] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -124,6 +126,19 @@ export default function ProcurementSettingsPage() {
         {tax.length ? (
           <button className="btn" disabled={busy || !taxCode.profile || !taxCode.code || !taxCode.name} onClick={() => run(async () => { await procurement.createTaxCode(taxCode.profile, { ...taxCode, rate_percent: Number(taxCode.rate_percent) }); setTaxCode({ ...taxCode, code: "", name: "", hsn_sac: "" }); })}>Add tax code</button>
         ) : null}
+      </div>
+      <div className="panel">
+        <h3>Starter template</h3>
+        <p>The generic template adds payment terms (net 30, 45, 60 and 2% in 10 days), purchase categories, and a two-band approval path for requisitions and orders. It only adds what is missing; edit everything afterwards.</p>
+        <div className="grid">
+          <label className="field"><span>First approver role</span><input value={roles.first_approver} onChange={(e) => setRoles({ ...roles, first_approver: e.target.value })} /></label>
+          <label className="field"><span>Second approver role</span><input value={roles.second_approver} onChange={(e) => setRoles({ ...roles, second_approver: e.target.value })} /></label>
+        </div>
+        <button className="btn" disabled={busy} onClick={() => run(async () => {
+          const r = await procurement.applyTemplate("GENERIC", roles.first_approver ? { roles: { first_approver: roles.first_approver, ...(roles.second_approver ? { second_approver: roles.second_approver } : {}) } } : {});
+          setApplied(`Added ${r.created.payment_terms.length} payment terms, ${r.created.categories.length} categories and ${r.created.approval_rules.length} approval rules.${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
+        })}>Apply the generic template</button>
+        {applied ? <p className="notice">{applied}</p> : null}
       </div>
     </section>
   );

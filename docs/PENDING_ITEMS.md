@@ -37,6 +37,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - **Phase 7 (invoices, plant routing, three-way match, payment proposals) built** (`docs/PROCUREMENT_PHASE7.md`). A customer adds a notification rule on `ProcInvoiceRouted` to tell the plant.
 - **Phase 8 (analytics, vendor scorecards) built** (`docs/PROCUREMENT_PHASE8.md`). **Not done:** digital-thread nodes, AI-sync entries and Copilot tool registration for procurement records (PR-073 to PR-075); charts and exports.
 - **Phase 9 (supplier portal) built** (`docs/PROCUREMENT_PHASE9.md`). **Not done:** mail for invitations (the link is given to the inviter), email password reset, two-factor for vendor users, file upload, vendors entering invoices, the portal security review (Phase 10).
+- **Phase 10 (hardening) built** (`docs/PROCUREMENT_PHASE10.md`, `docs/PROCUREMENT_RUNBOOK.md`): volume test, portal security review (7 findings, 5 fixed, 2 intended), generic starter template. **Not done:** stored summaries beyond a few hundred thousand orders a year, concurrent-load test of the portal, the customer's real process, two-factor for vendor users.
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 

@@ -13,6 +13,7 @@ import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Analytics from "./analytics.js";
 import * as Portal from "./portal.js";
+import * as Templates from "./templates.js";
 import * as Inspection from "./inspection.js";
 import * as Invoices from "./invoices.js";
 import * as Payments from "./payments.js";
@@ -92,6 +93,8 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.delete("/delegations/:id", ...read, send((req, t) => Centres.deleteDelegation(db, t, req.params.id, req.actor, req.ip)));
 
   // ── The approval matrix ──
+  router.get("/templates", ...read, send(() => Templates.listTemplates()));
+  router.post("/templates/:code/apply", ...admin("create"), send((req, t) => Templates.applyTemplate(db, t, req.params.code, req.body || {}, req.actor, req.ip)));
   router.get("/approval-rules", ...read, send((req, t) => Approval.listRules(db, t, req.query.kind)));
   router.post("/approval-rules", ...admin("create"), send((req, t) => Approval.saveRule(db, t, req.body || {}, req.actor, req.ip), 201));
   router.post("/approval-rules/test", ...admin("read"), send((req, t) => Approval.testRules(db, t, req.body || {})));

@@ -3799,6 +3799,7 @@ export const procurement = {
   portalActivity: (vendor) => api(`${PROC}/portal/vendors/${encodeURIComponent(vendor)}/activity`),
   portalRequests: (status) => api(`${PROC}/portal/requests${status ? `?status=${status}` : ""}`),
   portalDecide: (id, body) => api(`${PROC}/portal/requests/${id}/decide`, { method: "POST", body }),
+  applyTemplate: (code, body = {}) => api(`${PROC}/templates/${encodeURIComponent(code)}/apply`, { method: "POST", body }),
   receivedNotInvoiced: (qs) => api(`${PROC}/invoices/received-not-invoiced${qs || ""}`),
   orderPrint: (ref) => api(`${PROC}/orders/${encodeURIComponent(ref)}/print`),
   workflow: (kind) => api(`${PROC}/workflows/${encodeURIComponent(kind)}`),

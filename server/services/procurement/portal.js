@@ -16,6 +16,7 @@ import { addAsn, listAsns } from "./inspection.js";
 import { acknowledge, loadLines } from "./orders.js";
 import { addDocument, updateVendorProfile, vendorProfile } from "./master.js";
 import { ask } from "./sourcing-extras.js";
+import { assertRateLimitAsync } from "../ratelimit.js";
 import { publishProcurementEvent } from "./events.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
@@ -26,6 +27,11 @@ const INVITE_DAYS = 7;
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
 const MIN_PASSWORD = 10;
+// Bounds on what one request may carry or leave waiting, so a vendor user cannot flood the buyer or the database.
+const MAX_ROWS = 500;
+const MAX_USERS_PER_VENDOR = 100;
+const MAX_PENDING_DOCUMENTS = 20;
+const MAX_FIELD = 1000;
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const PROFILE_FIELDS = ["legal_name", "tax_id", "pan", "address", "email", "phone", "country"];
@@ -65,6 +71,7 @@ export async function inviteUser(db, tenantId, vendorRef, body = {}, { actor = n
   const role = body.role === undefined ? (byVendorUser ? "USER" : "ADMIN") : String(body.role).toUpperCase();
   if (!["ADMIN", "USER"].includes(role)) throw bad("role must be ADMIN or USER");
   if (await queryOneAsync(db, "SELECT id FROM proc_vendor_users WHERE email = ?", [email])) throw conflict(`${email} already has a portal account`);
+  if (Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM proc_vendor_users WHERE vendor_id = ?", [vendor.id])).c) >= MAX_USERS_PER_VENDOR) throw conflict(`A vendor can have at most ${MAX_USERS_PER_VENDOR} portal users`);
   if (await queryOneAsync(db, "SELECT id FROM users WHERE email = ?", [email])) throw conflict(`${email} belongs to a staff account; a vendor user needs its own email address`);
   const made = await runAsync(db, "INSERT INTO proc_vendor_users (tenant_id, vendor_id, email, display_name, role, status, invited_by_user_id, invited_by_vendor_user_id) VALUES (?, ?, ?, ?, ?, 'INVITED', ?, ?)", [tenant, vendor.id, email, name, role, actor?.id ?? null, byVendorUser?.id ?? null]);
   const token = await newInvite(db, Number(made.lastInsertId));
@@ -78,10 +85,10 @@ export async function reinviteUser(db, tenantId, vendorRef, userId, { actor = nu
   const vendor = await vendorRow(db, tenantId, vendorRef);
   const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ? AND vendor_id = ?", [Number(userId), vendor.id]);
   if (!user) throw procurementNotFound("Portal user", userId);
-  if (user.status === "ACTIVE") throw conflict(`${user.email} has already accepted the invitation`);
+  // For a user who already signed in this is the password reset: the link sets a new password, and ends every session when used.
   const token = await newInvite(db, user.id);
-  await writeAuditAsync(db, { actor: actor || { id: null, username: `vendor:${vendor.code}/${byVendorUser?.display_name || ""}` }, action: "procurement.portal.reinvite", resourceType: "mes_vendor", resourceId: vendor.id, ip, details: { code: vendor.code, email: user.email } });
-  return { user: userOut({ ...user, status: "INVITED", invite_expires_at: stamp(Date.now() + INVITE_DAYS * 86400000) }), invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS };
+  await writeAuditAsync(db, { actor: actor || { id: null, username: `vendor:${vendor.code}/${byVendorUser?.display_name || ""}` }, action: user.status === "ACTIVE" ? "procurement.portal.password_reset_link" : "procurement.portal.reinvite", resourceType: "mes_vendor", resourceId: vendor.id, ip, details: { code: vendor.code, email: user.email } });
+  return { user: userOut({ ...user, invite_expires_at: stamp(Date.now() + INVITE_DAYS * 86400000), status: user.status === "ACTIVE" ? "ACTIVE" : "INVITED" }), purpose: user.status === "ACTIVE" ? "PASSWORD_RESET" : "INVITATION", invite_token: token, invite_path: `/portal/accept?token=${token}`, expires_in_days: INVITE_DAYS };
 }
 
 export async function listUsers(db, tenantId, vendorRef) {
@@ -116,14 +123,16 @@ async function startSession(db, user, ip) {
 }
 
 export async function acceptInvite(db, body = {}, ip = null) {
+  await assertRateLimitAsync(db, { ip, action: "portal-accept", principal: "token" });
   const token = String(body.token ?? "");
   const user = token ? await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE invite_hash = ? AND invite_hash <> ''", [sha256(token)]) : null;
-  if (!user || user.status !== "INVITED" || !user.invite_expires_at || user.invite_expires_at < nowIso()) throw new HttpError(400, "The invitation is not valid or has expired; ask your buyer for a new one");
+  if (!user || !["INVITED", "ACTIVE"].includes(user.status) || !user.invite_expires_at || user.invite_expires_at < nowIso()) throw new HttpError(400, "The invitation is not valid or has expired; ask your buyer for a new one");
   const problem = passwordProblem(body.password, user.email);
   if (problem) throw bad(problem);
   const { hash, salt } = hashPassword(String(body.password));
   const name = body.display_name === undefined || body.display_name === "" ? user.display_name : v.text(body.display_name, { max: 120, label: "display_name", fail: bad });
-  await runAsync(db, "UPDATE proc_vendor_users SET password_hash = ?, password_salt = ?, display_name = ?, status = 'ACTIVE', invite_hash = '', invite_expires_at = NULL, updated_at = ? WHERE id = ?", [hash, salt, name, nowIso(), user.id]);
+  await runAsync(db, "UPDATE proc_vendor_users SET password_hash = ?, password_salt = ?, display_name = ?, status = 'ACTIVE', invite_hash = '', invite_expires_at = NULL, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?", [hash, salt, name, nowIso(), user.id]);
+  await runAsync(db, "DELETE FROM proc_vendor_sessions WHERE vendor_user_id = ?", [user.id]); // a new password ends every older session
   const vendor = await queryOneAsync(db, "SELECT code FROM mes_vendors WHERE id = ?", [user.vendor_id]);
   await writeAuditAsync(db, { actor: { id: null, username: `vendor:${vendor.code}/${name}` }, action: "procurement.portal.accept", resourceType: "mes_vendor", resourceId: user.vendor_id, ip, details: { email: user.email } });
   return { ...(await startSession(db, user, ip)), user: userOut({ ...user, display_name: name, status: "ACTIVE" }) };
@@ -131,6 +140,7 @@ export async function acceptInvite(db, body = {}, ip = null) {
 
 export async function login(db, body = {}, ip = null) {
   const email = String(body.email ?? "").trim().toLowerCase();
+  await assertRateLimitAsync(db, { ip, action: "portal-login", principal: email || "-" }, { username: email || "anonymous" });
   const password = String(body.password ?? "");
   const user = email ? await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE email = ?", [email]) : null;
   const fail = () => new HttpError(401, "The email or password is not correct");
@@ -143,8 +153,10 @@ export async function login(db, body = {}, ip = null) {
   if (!verifyPassword(password, user.password_hash, user.password_salt)) {
     const failed = Number(user.failed_attempts) + 1;
     await runAsync(db, "UPDATE proc_vendor_users SET failed_attempts = ?, locked_until = ? WHERE id = ?", [failed, failed >= MAX_FAILED ? stamp(Date.now() + LOCK_MINUTES * 60000) : null, user.id]);
+    if (failed >= MAX_FAILED) await writeAuditAsync(db, { actor: { id: null, username: `vendor-user:${user.email}` }, action: "procurement.portal.locked", resourceType: "mes_vendor", resourceId: user.vendor_id, ip, details: { email: user.email } });
     throw fail();
   }
+  await writeAuditAsync(db, { actor: { id: null, username: `vendor-user:${user.email}` }, action: "procurement.portal.login", resourceType: "mes_vendor", resourceId: user.vendor_id, ip, details: { email: user.email } });
   return { ...(await startSession(db, user, ip)), user: userOut(user) };
 }
 
@@ -190,7 +202,7 @@ export async function getRfq(db, ctx, ref) {
   const e = await myEvent(db, ctx, ref);
   const lines = await queryAllAsync(db, "SELECT l.id, l.quantity, l.uom, i.item_number, i.name FROM mes_sourcing_lines l JOIN pdm_items i ON i.id = l.item_id WHERE l.event_id = ? ORDER BY l.id", [e.id]);
   const addenda = await queryAllAsync(db, "SELECT addendum_no, text, new_bids_due, created_at FROM proc_sourcing_addenda WHERE event_id = ? ORDER BY addendum_no", [e.id]);
-  const files = await queryAllAsync(db, "SELECT title, file_reference, created_at FROM proc_attachments WHERE tenant_id = ? AND record_kind = 'sourcing_event' AND record_id = ? ORDER BY id", [ctx.tenantId, e.id]);
+  const files = await queryAllAsync(db, "SELECT title, file_reference, created_at FROM proc_attachments WHERE tenant_id = ? AND record_kind = 'sourcing_event' AND record_id = ? AND share_with_vendors = true ORDER BY id", [ctx.tenantId, e.id]);
   const questions = await queryAllAsync(db, "SELECT id, vendor_id, question, answer, shared, asked_at, answered_at FROM proc_sourcing_questions WHERE event_id = ? AND (vendor_id = ? OR (shared = true AND answer IS NOT NULL AND answer <> '')) ORDER BY id", [e.id, ctx.vendorId]);
   const bid = await queryOneAsync(db, "SELECT * FROM mes_sourcing_bids WHERE event_id = ? AND vendor_id = ?", [e.id, ctx.vendorId]);
   const bidLines = bid ? await queryAllAsync(db, "SELECT line_id, unit_price FROM mes_sourcing_bid_lines WHERE bid_id = ?", [bid.id]) : [];
@@ -206,12 +218,14 @@ export async function getRfq(db, ctx, ref) {
 
 export async function askQuestion(db, ctx, ref, body = {}, ip = null) {
   const e = await myEvent(db, ctx, ref);
+  if (String(body.question ?? "").length > 2000) throw bad("question is too long (2000 characters at most)");
   await ask(db, ctx.tenantId, e.id, { vendor: ctx.vendorCode, question: body.question }, actorOf(ctx), ip);
   await logAction(db, ctx, "QUESTION", "sourcing_event", e.number, {}, ip);
   return getRfq(db, ctx, e.number);
 }
 
 export async function submitBid(db, ctx, ref, body = {}, ip = null) {
+  if (Array.isArray(body.lines) && body.lines.length > MAX_ROWS) throw bad(`A bid can have at most ${MAX_ROWS} lines`);
   const e = await myEvent(db, ctx, ref);
   if (e.bidder_status === "DECLINED") throw conflict("You declined this request; ask the buyer to invite you again");
   await recordBid(db, ctx.tenantId, e.id, { vendor: ctx.vendorCode, lines: body.lines, currency: body.currency, lead_time_days: body.lead_time_days, notes: body.notes }, actorOf(ctx), ip);
@@ -274,6 +288,7 @@ export async function getOrder(db, ctx, ref) {
 }
 
 export async function acknowledgeOrder(db, ctx, ref, body = {}, ip = null) {
+  if (Array.isArray(body.confirmations) && body.confirmations.length > MAX_ROWS) throw bad(`At most ${MAX_ROWS} lines can be confirmed at once`);
   const row = await myOrder(db, ctx, ref);
   if ((await vendorState(db, ctx, row, new Map())) === "CANCELLED") throw conflict(`Purchase order ${row.number} was cancelled`);
   await acknowledge(db, ctx.tenantId, row.id, { confirmations: body.confirmations, note: body.note }, actorOf(ctx), ip);
@@ -282,6 +297,7 @@ export async function acknowledgeOrder(db, ctx, ref, body = {}, ip = null) {
 }
 
 export async function sendShippingNotice(db, ctx, ref, body = {}, ip = null) {
+  if (Array.isArray(body.lines) && body.lines.length > MAX_ROWS) throw bad(`A shipping notice can have at most ${MAX_ROWS} lines`);
   const row = await myOrder(db, ctx, ref);
   if ((await vendorState(db, ctx, row, new Map())) === "CANCELLED") throw conflict(`Purchase order ${row.number} was cancelled`);
   await addAsn(db, ctx.tenantId, row.id, body, actorOf(ctx), ip);
@@ -329,7 +345,8 @@ async function raiseRequest(db, ctx, kind, payload, ip) {
 
 export async function requestProfileChange(db, ctx, body = {}, ip = null) {
   const payload = {};
-  for (const f of PROFILE_FIELDS) if (body[f] !== undefined) payload[f] = String(body[f]);
+  for (const f of PROFILE_FIELDS) if (body[f] !== undefined) payload[f] = String(body[f]).slice(0, MAX_FIELD + 1);
+  for (const [f, text] of Object.entries(payload)) if (text.length > MAX_FIELD) throw bad(`${f} is too long (${MAX_FIELD} characters at most)`);
   if (!Object.keys(payload).length) throw bad(`Give at least one of ${PROFILE_FIELDS.join(", ")}`);
   if (payload.email && !EMAIL.test(payload.email)) throw bad("email must be an email address");
   if (await queryOneAsync(db, "SELECT id FROM proc_vendor_change_requests WHERE tenant_id = ? AND vendor_id = ? AND kind = 'PROFILE' AND status = 'PENDING'", [ctx.tenantId, ctx.vendorId])) throw conflict("A change to your profile is already waiting for the buyer; withdraw it first to send another");
@@ -338,7 +355,9 @@ export async function requestProfileChange(db, ctx, body = {}, ip = null) {
 
 export async function requestDocument(db, ctx, body = {}, ip = null) {
   const payload = {};
-  for (const f of ["kind", "title", "number", "issued_on", "expires_on", "file_reference", "note"]) if (body[f] !== undefined) payload[f] = String(body[f]);
+  for (const f of ["kind", "title", "number", "issued_on", "expires_on", "file_reference", "note"]) if (body[f] !== undefined) payload[f] = String(body[f]).slice(0, MAX_FIELD + 1);
+  for (const [f, text] of Object.entries(payload)) if (text.length > MAX_FIELD) throw bad(`${f} is too long (${MAX_FIELD} characters at most)`);
+  if (Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM proc_vendor_change_requests WHERE tenant_id = ? AND vendor_id = ? AND kind = 'DOCUMENT' AND status = 'PENDING'", [ctx.tenantId, ctx.vendorId])).c) >= MAX_PENDING_DOCUMENTS) throw conflict(`${MAX_PENDING_DOCUMENTS} documents are already waiting for the buyer; wait for them to be decided first`);
   if (!String(payload.kind || "").trim()) throw bad("kind is required, for example ISO 9001 certificate");
   return raiseRequest(db, ctx, "DOCUMENT", payload, ip);
 }

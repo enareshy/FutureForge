@@ -120,6 +120,8 @@ Design in `docs/PROCUREMENT_PHASE8.md`: spend, commitments, savings, cycle times
 
 Design in `docs/PROCUREMENT_PHASE9.md`: separate vendor accounts with their own sign-in and API, RFQ answers and bids, order acknowledgement and shipping notices, invoice and payment view, profile and document change requests the buyer decides.
 
-## Next
+## Phase 10: hardening
 
-Phase 10: hardening.
+Design in `docs/PROCUREMENT_PHASE10.md` (volume test, security review of the portal, starter template) and the operating guide `docs/PROCUREMENT_RUNBOOK.md`.
+
+The procurement plan's ten phases are complete. What remains is listed in `docs/PENDING_ITEMS.md`.

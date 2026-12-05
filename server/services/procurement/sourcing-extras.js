@@ -19,7 +19,7 @@ const OPEN_FOR_FILES = ["DRAFT", "RFP_ISSUED", "UNDER_REVIEW", "RECOMMENDED", "A
 
 // ── Attachments ───────────────────────────────────────────────────────────────
 
-const fileOut = (a) => ({ id: Number(a.id), kind: a.record_kind === BID_KIND ? "bid" : "event", bid_id: a.record_kind === BID_KIND ? Number(a.record_id) : null, vendor: a.vendor_code || null, title: a.title, file_reference: a.file_reference, created_by: a.created_by == null ? null : Number(a.created_by), created_at: a.created_at });
+const fileOut = (a) => ({ shared_with_vendors: a.share_with_vendors === true, id: Number(a.id), kind: a.record_kind === BID_KIND ? "bid" : "event", bid_id: a.record_kind === BID_KIND ? Number(a.record_id) : null, vendor: a.vendor_code || null, title: a.title, file_reference: a.file_reference, created_by: a.created_by == null ? null : Number(a.created_by), created_at: a.created_at });
 
 /** Files on the event and on its bids (drawings, specifications, quotations). */
 export async function listFiles(db, tenantId, ref) {
@@ -51,7 +51,7 @@ export async function addFile(db, tenantId, ref, body = {}, actor = null, ip = n
     kind = BID_KIND;
     recordId = bid.id;
   }
-  await runAsync(db, "INSERT INTO proc_attachments (tenant_id, record_kind, record_id, title, file_reference, created_by) VALUES (?, ?, ?, ?, ?, ?)", [tenant, kind, recordId, v.text(body.title, { max: 200, label: "title", fail: bad }), file, actor?.id ?? null]);
+  await runAsync(db, "INSERT INTO proc_attachments (tenant_id, record_kind, record_id, title, file_reference, created_by, share_with_vendors) VALUES (?, ?, ?, ?, ?, ?, ?)", [tenant, kind, recordId, v.text(body.title, { max: 200, label: "title", fail: bad }), file, actor?.id ?? null, kind === EVENT_KIND && (body.share_with_vendors === true || body.share_with_vendors === "true")]);
   await writeAuditAsync(db, { actor, action: "procurement.sourcing.attach", resourceType: OBJECT_TYPES.sourcingEvent, resourceId: row.id, ip, details: { number: row.number, file_reference: file, on: kind === BID_KIND ? "bid" : "event" } });
   return listFiles(db, tenant, row.id);
 }

@@ -157,7 +157,8 @@ describe("Procurement phase 9: the supplier portal", () => {
     assert.equal((await portal(T1, "GET", `/rfqs/${rfq}`)).status, 404);
     assert.equal((await api("designer", "PATCH", `/sourcing/${rfq}`, { bids_due: "2999-12-31T10:00:00Z" })).status, 200);
     assert.equal((await api("designer", "POST", `/sourcing/${rfq}/issue`)).status, 200);
-    assert.equal((await api("designer", "POST", `/sourcing/${rfq}/files`, { title: "Drawing", file_reference: "files/dwg.pdf" })).status, 201);
+    assert.equal((await api("designer", "POST", `/sourcing/${rfq}/files`, { title: "Drawing", file_reference: "files/dwg.pdf", share_with_vendors: true })).status, 201);
+    assert.equal((await api("designer", "POST", `/sourcing/${rfq}/files`, { title: "Our cost estimate", file_reference: "files/internal-cost.xlsx" })).status, 201);
     // one only for vendor two
     const solo = await api("designer", "POST", "/sourcing", { title: "Only V2", scope: "Secret", lines: [{ item: "PT-A", quantity: 1 }] });
     await api("designer", "POST", `/sourcing/${solo.body.number}/bidders`, { vendor: "PT-V2" });
@@ -170,7 +171,8 @@ describe("Procurement phase 9: the supplier portal", () => {
     assert.equal((await portal(T2, "GET", "/rfqs")).body.items.length, 2);
     const view = (await portal(T1, "GET", `/rfqs/${rfq}`)).body;
     assert.deepEqual(view.lines.map((l) => [l.item, l.quantity]), [["PT-A", 100], ["PT-B", 50]]);
-    assert.deepEqual(view.files.map((f) => f.title), ["Drawing"]);
+    assert.deepEqual(view.files.map((f) => f.title), ["Drawing"], "a file is internal until the buyer shares it");
+    assert.deepEqual((await api("designer", "GET", `/sourcing/${rfq}/files`)).body.items.map((f) => [f.title, f.shared_with_vendors]), [["Drawing", true], ["Our cost estimate", false]]);
     assert.equal(view.my_bid, null);
     for (const hidden of ["recommended_bid_id", "recommendation", "bidders", "bids", "work_order_id"]) assert.equal(hidden in view, false, `${hidden} is not shown to a vendor`);
 
@@ -312,6 +314,41 @@ describe("Procurement phase 9: the supplier portal", () => {
     assert.equal((await api("nobody", "POST", "/portal/vendors/PT-V1/users", { email: "z@z.example", display_name: "Z" })).status, 403);
     const types = queryAll(h.db, "SELECT code FROM event_registry WHERE code LIKE 'ProcPortal%' ORDER BY code").map((r) => r.code);
     assert.deepEqual(types, ["ProcPortalInvited", "ProcPortalRequest"]);
+  });
+
+  test("a forgotten password is reset with a new link that also ends every older session", async () => {
+    const users = (await api("designer", "GET", "/portal/vendors/PT-V1/users")).body.items;
+    const cy = users.find((u) => u.email === "cy@vendor-one.example");
+    assert.equal(cy.status, "ACTIVE");
+    const reset = await api("designer", "POST", `/portal/vendors/PT-V1/users/${cy.id}/reinvite`);
+    assert.equal(reset.status, 200, JSON.stringify(reset.body));
+    assert.equal(reset.body.purpose, "PASSWORD_RESET");
+    assert.equal(reset.body.user.status, "ACTIVE", "the user is not locked out while the link is waiting");
+    assert.equal((await portal(T1b, "GET", "/me")).status, 200);
+    assert.equal((await portal(null, "POST", "/accept", { token: reset.body.invite_token, password: "short" })).status, 422);
+    const done = await portal(null, "POST", "/accept", { token: reset.body.invite_token, password: "a-brand-new-passphrase" });
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    assert.equal((await portal(T1b, "GET", "/me")).status, 401, "the old session ended");
+    assert.equal((await portal(null, "POST", "/login", { email: "cy@vendor-one.example", password: STRONG })).status, 401);
+    T1b = (await portal(null, "POST", "/login", { email: "cy@vendor-one.example", password: "a-brand-new-passphrase" })).body.token;
+    assert.equal((await portal(null, "POST", "/accept", { token: reset.body.invite_token, password: "yet-another-passphrase" })).status, 400, "a link works once");
+    const audit = queryAll(h.db, "SELECT action FROM audit_logs WHERE action LIKE 'procurement.portal.%' ORDER BY id").map((r) => r.action);
+    for (const wanted of ["procurement.portal.login", "procurement.portal.locked", "procurement.portal.password_reset_link", "procurement.portal.invite"]) assert.ok(audit.includes(wanted), `${wanted} in ${audit}`);
+  });
+
+  test("a vendor user cannot flood the buyer: sizes, counts and sign-in attempts are bounded", async () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({ item: `X-${i}`, unit_price: 1 }));
+    assert.equal((await portal(T1, "POST", `/rfqs/${rfq}/bid`, { lines: many })).status, 422);
+    assert.equal((await portal(T1, "POST", `/orders/${ord.number}/shipping-notices`, { asn_number: "BIG", lines: Array.from({ length: 501 }, () => ({ line_no: 1, quantity: 1 })) })).status, 422);
+    assert.equal((await portal(T1, "POST", `/rfqs/${rfq}/questions`, { question: "x".repeat(2001) })).status, 422);
+    assert.equal((await portal(T1, "POST", "/documents/requests", { kind: "x".repeat(1001) })).status, 422);
+    assert.equal((await portal(T1, "POST", "/profile/requests", { address: "y".repeat(1001) })).status, 422);
+    for (let i = 0; i < 20; i += 1) assert.equal((await portal(T1, "POST", "/documents/requests", { kind: `Certificate ${i}` })).status, 201);
+    assert.equal((await portal(T1, "POST", "/documents/requests", { kind: "One too many" })).status, 409);
+    // sign-in attempts from one address for one account are limited as well
+    let limited = 0;
+    for (let i = 0; i < 14; i += 1) if ((await portal(null, "POST", "/login", { email: "rate@vendor-one.example", password: "whatever-it-is" })).status === 429) limited += 1;
+    assert.ok(limited >= 3, `sign-in attempts were limited (${limited})`);
   });
 
   test("the portal follows the module: when procurement is off for the customer, vendors cannot use it", async () => {
