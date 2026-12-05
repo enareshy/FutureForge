@@ -14375,3 +14375,8 @@ CREATE TABLE IF NOT EXISTS proc_vendor_change_requests (
   apply_error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_proc_vendor_change_requests ON proc_vendor_change_requests (tenant_id, status, id);
+
+-- ── Procurement phase 10: hardening (docs/PROCUREMENT_PHASE10.md) ──────────────────────────────────────────────────────────────────
+-- Files on a sourcing event are internal until the buyer shares them with the invited vendors (the portal shows only shared files).
+ALTER TABLE proc_attachments ADD COLUMN IF NOT EXISTS share_with_vendors boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_proc_order_lines_item ON proc_order_lines (item_id, order_id);

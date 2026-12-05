@@ -12,7 +12,7 @@ export default function SourcingExtrasPanel({ event, onChanged }) {
   const [addenda, setAddenda] = useState({ items: [], bids_before_latest_addendum: [] });
   const [rounds, setRounds] = useState(null);
   const [ranking, setRanking] = useState(null);
-  const [file, setFile] = useState({ title: "", file_reference: "", vendor: "" });
+  const [file, setFile] = useState({ title: "", file_reference: "", vendor: "", share: false });
   const [question, setQuestion] = useState({ vendor: "", question: "" });
   const [answers, setAnswers] = useState({});
   const [addendum, setAddendum] = useState({ text: "", bids_due: "" });
@@ -63,7 +63,7 @@ export default function SourcingExtrasPanel({ event, onChanged }) {
       <h5>Files</h5>
       <ul aria-label="Files">
         {files.map((f) => (
-          <li key={f.id}>{f.title || f.file_reference} <span className="mono">{f.file_reference}</span> {f.kind === "bid" ? `(bid of ${f.vendor})` : "(event)"}{" "}
+          <li key={f.id}>{f.title || f.file_reference} <span className="mono">{f.file_reference}</span> {f.kind === "bid" ? `(bid of ${f.vendor})` : f.shared_with_vendors ? "(event, shared with vendors)" : "(event, internal)"}{" "}
             <button type="button" className="link" disabled={busy} onClick={() => run(() => procurement.removeSourcingFile(number, f.id))}>remove {f.file_reference}</button>
           </li>
         ))}
@@ -79,8 +79,9 @@ export default function SourcingExtrasPanel({ event, onChanged }) {
             {event.bids.map((b) => <option key={b.id} value={b.vendor.code}>Bid of {b.vendor.code}</option>)}
           </select>
         </label>
+        {!file.vendor ? <label className="field"><span>Share with the invited vendors</span><input type="checkbox" checked={file.share} onChange={(e) => setFile((f) => ({ ...f, share: e.target.checked }))} /></label> : null}
       </div>
-      <button type="button" className="btn ghost" disabled={busy || !file.file_reference} onClick={() => run(() => procurement.addSourcingFile(number, { title: file.title, file_reference: file.file_reference, ...(file.vendor ? { vendor: file.vendor } : {}) }), () => setFile({ title: "", file_reference: "", vendor: "" }))}>Attach file</button>
+      <button type="button" className="btn ghost" disabled={busy || !file.file_reference} onClick={() => run(() => procurement.addSourcingFile(number, { title: file.title, file_reference: file.file_reference, ...(file.vendor ? { vendor: file.vendor } : { share_with_vendors: file.share }) }), () => setFile({ title: "", file_reference: "", vendor: "", share: false }))}>Attach file</button>
 
       <h5>Questions and answers</h5>
       <ul aria-label="Questions">

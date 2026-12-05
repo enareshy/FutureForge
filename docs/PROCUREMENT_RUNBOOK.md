@@ -1,0 +1,48 @@
+# Procurement runbook
+
+For the people who run the platform for a customer. Each entry says what you see, what to check and what to do. Nothing here needs a code change.
+
+## Turn the module on for a customer
+Platform administrator: licence the `procurement` module for the tenant (and `mes_core` if the customer receives into stock or does outside processing). The menu, the permissions
+(`iam.procurement.*`) and the supplier portal follow it. Turning it off blocks the staff screens and the portal at once (403); the data stays.
+After enabling: give roles the permissions (admin, vendors, orders, receipts, inspection, invoices, analytics, vendor-portal), then **Procurement settings → Starter template** to add terms,
+categories and an approval path (name the two approver roles), then check **Approval setup**.
+
+## Onboard a vendor to the supplier portal
+1. The vendor must exist (Vendors). 2. **Supplier portal → Vendor users**: enter the vendor code, invite the vendor's administrator by email address and name. 3. Copy the link shown and
+send it to that person yourself (the platform does not send mail; a notification rule on `ProcPortalInvited` can). It works once and expires in 7 days. 4. They set a password and sign in at
+`/portal`; they invite their own colleagues. **Forgotten password:** Vendor users → "New link" (it ends their old sessions when used). **Someone left the vendor:** Disable (ends their sessions at
+once). **Locked account:** five wrong passwords lock it for 15 minutes; wait, or issue a new link. **A link was sent to the wrong person or leaked:** disable that user and invite again.
+Vendor requests for changes to their details appear in **Change requests**; approve or reject with a reason. A change that fails the vendor checks (for example a malformed GSTIN) stays pending
+with the reason shown.
+
+## Files on a request for quotation
+Files attached to an event are **internal** unless "Share with the invited vendors" was ticked. If a vendor says they cannot see a drawing, check that box (remove and attach again with it ticked).
+Do not put internal remarks in the purchase order's notes: they are printed on the order the vendor sees.
+
+## An order is stuck
+- Not yet sent: it is waiting for approval stages (Approval setup shows the path; the order's stages show who is pending). A deputy (delegation) decides with the delegator's roles.
+- Sent, not acknowledged: **Cycle times → where open orders wait**; use the order's reminder. In ERP mode the ERP owns the order (read-only here).
+- Received less than ordered: Receiving shows the lines still open; over- and under-delivery limits only warn and list the receipt for review.
+- Invoice on hold: **Invoices → Match queue and holds** lists the reasons; waive with a reason, or match again after goods arrive. A hold never blocks capture, only payment proposals.
+
+## Goods in quarantine
+Rejected or inspected-pending lots sit in the MES status `QUARANTINED`, which blocks issuing. Decide the inspection (Receiving → Inspection). A rejection raises a non-conformance in the quality
+module; if raising it failed, the inspection shows the error.
+
+## Slow screens
+Run the volume check on a copy (`PROC_VOLUME=1`, see `docs/PROCUREMENT_PHASE10.md`). The analytics are computed on each call: if "Vendor scorecards" or "Savings" is slow for a very large tenant,
+use a shorter period. Check that schema `postgres_052` is applied (it adds the index on order lines by item that the price comparisons use).
+
+## Backups, restore, retention
+Procurement records live in the platform database and are covered by its backup and restore (`docs/` backup runbooks). The module has no retention rules of its own; retention and legal hold are the platform's data-lifecycle features. After a restore, vendor portal sessions older than the backup are gone or
+expired; vendors sign in again. Invitation links issued after the backup no longer exist: issue them again.
+
+## Incidents
+- **Suspected portal abuse:** Supplier portal → Activity shows what a vendor did (and when); the audit log has `procurement.portal.*`. Disable the vendor's users to cut access immediately.
+- **Wrong data entered by a vendor user:** the records say `vendor:CODE/Name` in their history; correct it as a normal change and tell the vendor.
+- **A staff member entered or approved something they should not have:** separation of duties warns and records; business limits do not block by design (see `docs/PROCUREMENT.md`).
+
+## Monitoring
+Events `ProcOrderChanged`, `ProcOrderAcknowledged`, `ProcInvoiceRouted`, `ProcInvoiceHandedOff`, `ProcInvoicePaid`, `ProcPortalRequest`, `ProcPortalInvited` are published for notification rules and the
+ERP or EDI adapter. A failed adapter delivery appears in the integration failure queue, not in procurement.

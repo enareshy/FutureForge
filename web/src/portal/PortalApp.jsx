@@ -37,13 +37,13 @@ function SignIn({ onSignedIn }) {
       {invite ? (
         <>
           <label><span>Your name</span><input value={form.display_name} onChange={set("display_name")} /></label>
-          <label><span>Choose a password (10 characters or more)</span><input type="password" value={form.password} onChange={set("password")} /></label>
-          <label><span>Repeat the password</span><input type="password" value={form.confirm} onChange={set("confirm")} /></label>
+          <label><span>Choose a password (10 characters or more)</span><input type="password" autoComplete="new-password" value={form.password} onChange={set("password")} /></label>
+          <label><span>Repeat the password</span><input type="password" autoComplete="new-password" value={form.confirm} onChange={set("confirm")} /></label>
         </>
       ) : (
         <>
-          <label><span>Email</span><input type="email" value={form.email} onChange={set("email")} /></label>
-          <label><span>Password</span><input type="password" value={form.password} onChange={set("password")} /></label>
+          <label><span>Email</span><input type="email" autoComplete="username" value={form.email} onChange={set("email")} /></label>
+          <label><span>Password</span><input type="password" autoComplete="current-password" value={form.password} onChange={set("password")} /></label>
         </>
       )}
       <button className="btn" type="submit">{invite ? "Set password and sign in" : "Sign in"}</button>

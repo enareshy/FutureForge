@@ -157,6 +157,17 @@ export async function commitments(db, tenantId, { vendor } = {}) {
   return { as_of: today(), ...note(conv, base), total_minor: total, lines: rows.length, by_vendor: sorted(byVendor).sort((a, b) => b.value_minor - a.value_minor), by_month_due: sorted(byMonth) };
 }
 
+// The price the same vendor was last given for the same item, in the same currency, on an earlier approved order (any department: it is a reference price,
+// not a figure shown). One pass with a window function: a lookup per order line is quadratic and took seconds at a year of purchasing.
+const lastPriceCte = (vendorFilter = false) => `WITH per_order AS (
+    SELECT po.id AS order_id, pl.item_id, po.vendor_id, po.currency, po.approved_at, (array_agg(pl.unit_price_minor ORDER BY pl.id DESC))[1] AS price
+      FROM proc_order_lines pl JOIN proc_orders po ON po.id = pl.order_id
+     WHERE po.tenant_id = ? AND po.approved_at IS NOT NULL AND pl.item_id IS NOT NULL${vendorFilter ? " AND po.vendor_id = ?" : ""}
+     GROUP BY po.id, pl.item_id, po.vendor_id, po.currency, po.approved_at
+  ), last_prices AS (
+    SELECT order_id, item_id, LAG(price) OVER (PARTITION BY item_id, vendor_id, currency ORDER BY approved_at, order_id) AS last_price FROM per_order
+  )`;
+
 /** Savings (and overspend) against the last price paid to the same vendor for the same item, and against the contract price an order line was priced from. */
 export async function savings(db, tenantId, { from, to } = {}) {
   const tenant = Number(tenantId);
@@ -166,13 +177,13 @@ export async function savings(db, tenantId, { from, to } = {}) {
   const conv = converter(db, tenant, base);
   const rows = await queryAllAsync(
     db,
-    `SELECT vd.code AS vendor, o.number AS order_number, o.currency, l.line_no, i.item_number, l.quantity, l.unit_price_minor, l.contract_price_minor,
-            (SELECT pl.unit_price_minor FROM proc_order_lines pl JOIN proc_orders po ON po.id = pl.order_id
-              WHERE pl.item_id = l.item_id AND po.vendor_id = o.vendor_id AND po.currency = o.currency AND po.approved_at IS NOT NULL AND po.approved_at < o.approved_at AND pl.id <> l.id
-              ORDER BY po.approved_at DESC LIMIT 1) AS last_price
+    `${lastPriceCte()}
+     SELECT vd.code AS vendor, o.number AS order_number, o.currency, l.line_no, i.item_number, l.quantity, l.unit_price_minor, l.contract_price_minor,
+            h.last_price
        FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id JOIN pdm_items i ON i.id = l.item_id
+       LEFT JOIN last_prices h ON h.order_id = o.id AND h.item_id = l.item_id
       WHERE ${scope.sql} AND substr(o.approved_at, 1, 10) BETWEEN ? AND ? ORDER BY o.approved_at, l.id`,
-    [...scope.params, p.from, p.to]
+    [tenant, ...scope.params, p.from, p.to]
   );
   const out = { vs_last: { saved_minor: 0, overspent_minor: 0, lines: 0 }, vs_contract: { saved_minor: 0, overspent_minor: 0, lines: 0 } };
   const lines = [];
@@ -255,6 +266,7 @@ export async function scorecards(db, tenantId, { from, to, vendor } = {}) {
   const scope = await orderScope(db, tenant);
   const only = vendor ? " AND vd.code = ?" : "";
   const onlyParams = vendor ? [String(vendor).trim().toUpperCase()] : [];
+  const vendorId = vendor ? (await queryOneAsync(db, "SELECT id FROM mes_vendors WHERE tenant_id = ? AND code = ?", [tenant, onlyParams[0]]))?.id ?? -1 : null;
   const byVendor = new Map();
   const slot = (code, name) => {
     if (!byVendor.has(code)) byVendor.set(code, { vendor: code, name, orders: 0, delivery: { on: 0, late: 0, daysLate: 0 }, received: 0, rejected: 0, returned: 0, acceptedLots: 0, decidedLots: 0, price: { paid: 0, ref: 0, lines: 0 }, invoices: { matched: 0, mismatch: 0, waived: 0, disputed: 0 }, ack: { sent: 0, quick: 0 } });
@@ -268,15 +280,15 @@ export async function scorecards(db, tenantId, { from, to, vendor } = {}) {
   }
   const lineRows = await queryAllAsync(
     db,
-    `SELECT vd.code, vd.name, l.id, l.quantity, l.received_quantity, l.unit_price_minor, l.contract_price_minor,
+    `${lastPriceCte(vendorId != null)}
+     SELECT vd.code, vd.name, l.id, l.quantity, l.received_quantity, l.unit_price_minor, l.contract_price_minor,
             (SELECT MAX(s.due_date) FROM proc_order_schedules s WHERE s.order_line_id = l.id) AS due,
             (SELECT MAX(substr(rc.received_at, 1, 10)) FROM mes_purchase_receipts rc WHERE rc.order_line_id = l.id) AS last_received,
-            (SELECT pl.unit_price_minor FROM proc_order_lines pl JOIN proc_orders po ON po.id = pl.order_id
-              WHERE pl.item_id = l.item_id AND po.vendor_id = o.vendor_id AND po.currency = o.currency AND po.approved_at IS NOT NULL AND po.approved_at < o.approved_at AND pl.id <> l.id
-              ORDER BY po.approved_at DESC LIMIT 1) AS last_price
+            h.last_price
        FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id
+       LEFT JOIN last_prices h ON h.order_id = o.id AND h.item_id = l.item_id
       WHERE ${scope.sql} AND l.item_id IS NOT NULL AND substr(o.approved_at, 1, 10) BETWEEN ? AND ?${only}`,
-    [...scope.params, p.from, p.to, ...onlyParams]
+    [tenant, ...(vendorId != null ? [vendorId] : []), ...scope.params, p.from, p.to, ...onlyParams]
   );
   for (const r of lineRows) {
     const s = slot(r.code, r.name);
