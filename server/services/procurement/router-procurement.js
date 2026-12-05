@@ -12,6 +12,7 @@ import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Orders from "./orders.js";
+import * as Outside from "./outside-processing.js";
 import * as Rates from "./rates.js";
 import * as Req from "./requisitions.js";
 import * as Master from "./master.js";
@@ -144,6 +145,10 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/orders", ...ord("create"), send((req, t) => Orders.createOrder(db, t, req.body || {}, req.actor, req.ip), 201));
   router.post("/orders/from-requisition", ...ord("create"), send((req, t) => Orders.createFromRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
   router.post("/orders/from-agreement", ...ord("create"), send((req, t) => Orders.createFromAgreement(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.post("/orders/from-operation", ...ord("create"), send((req, t) => Orders.createFromOperation(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.get("/outside", ...ord("read"), send((req, t) => Outside.listOutside(db, t, { workOrder: req.query.work_order, view: req.query.view })));
+  router.post("/orders/:ref/outside/send", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "update")], send((req, t) => Outside.sendMaterial(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.post("/orders/:ref/outside/return", ...[authAsync, scoped(R.receipts, ORDER_OBJECT, "update")], send((req, t) => Outside.returnParts(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
   router.post("/orders/import", ...ord("create"), send((req, t) => Orders.importOrder(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/orders/approvals", ...orderApproving, send((req, t) => Orders.approvalInbox(db, t, req.actor)));
   router.get("/orders/:ref", ...ord("read"), send((req, t) => Orders.getOrder(db, t, req.params.ref, req.actor)));

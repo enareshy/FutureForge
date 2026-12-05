@@ -38,6 +38,8 @@ export const PROCUREMENT_EVENT_TYPES = [
   { code: "ProcOrderReceived", description: "Goods were received against a purchase order line" },
   { code: "ProcOrderStepTaken", description: "A step of the customer's purchase order workflow was taken" },
   { code: "ProcOrderImported", description: "A purchase order issued by the ERP was imported or updated" },
+  { code: "ProcOutsideSent", description: "Material was sent to a vendor for an operation of a work order" },
+  { code: "ProcOutsideReturned", description: "Processed parts came back from a vendor for an operation of a work order" },
 ];
 
 export const REQUISITION_OBJECT = "proc_requisition";

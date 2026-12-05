@@ -5,7 +5,7 @@ import { EMPTY_ORDER_LINE, fromOrder, money, toLines, typedSubtotal } from "../p
 // Purchase orders: raise one (by hand, from an approved requisition, from an award or a contract), send it for approval, send it to the vendor,
 // record the vendor's confirmed dates, receive goods against its lines, amend it, and keep an eye on late and unacknowledged orders.
 // Statuses and steps are the customer's own (see "Approval setup"); limits only warn.
-const TABS = [["mine", "My orders"], ["all", "All"], ["waiting", "Waiting for me"], ["late", "Late"], ["due_week", "Due this week"], ["unacknowledged", "Not acknowledged"]];
+const TABS = [["mine", "My orders"], ["all", "All"], ["waiting", "Waiting for me"], ["late", "Late"], ["due_week", "Due this week"], ["unacknowledged", "Not acknowledged"], ["at_vendor", "At vendors"]];
 const DECISION_VERBS = ["approve", "reject", "return"];
 const RECEIVING_VERBS = ["receive_partial", "receive_all"];
 
@@ -21,12 +21,17 @@ export default function ProcurementOrdersPage() {
   const [receipt, setReceipt] = useState({ line: "1", quantity: "", lot_number: "", location: "" });
   const [amend, setAmend] = useState({ line_no: "1", quantity: "", price: "", reason: "" });
   const [printing, setPrinting] = useState(null);
+  const [atVendor, setAtVendor] = useState([]);
+  const [fromOp, setFromOp] = useState({ work_order: "", operation: "", vendor: "", item: "", price: "", due_date: "" });
+  const [sendOut, setSendOut] = useState({ line: "1", lot_number: "", quantity: "", location: "" });
+  const [backIn, setBackIn] = useState({ line: "1", accepted: "", rejected: "", reject_reason: "", lot_number: "", location: "", complete: false, short_close_reason: "" });
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const loadList = useCallback(async () => {
     try {
+      if (tab === "at_vendor") { setAtVendor((await procurement.outside("?view=at_vendor")).items || []); setItems([]); return; }
       if (tab === "waiting") setItems((await procurement.orderApprovals()).items || []);
       else setItems((await procurement.orders(tab === "mine" ? "?mine=1" : ["late", "due_week", "unacknowledged"].includes(tab) ? `?view=${tab}` : "")).items || []);
     } catch (err) {
@@ -95,6 +100,17 @@ export default function ProcurementOrdersPage() {
         <button className="btn" onClick={() => { setDetail(null); setForm({ vendor: "", incoterms: "", ship_to: "", notes: "", lines: [{ ...EMPTY_ORDER_LINE }] }); }}>New order</button>
       </div>
 
+      {tab === "at_vendor" ? (
+        <div className="panel">
+          <table aria-label="At vendors">
+            <thead><tr><th>Order</th><th>Vendor</th><th>Work order</th><th>Operation</th><th>Part</th><th>Sent</th><th>Back</th><th>Spoiled</th><th>At vendor</th><th>Due</th></tr></thead>
+            <tbody>
+              {atVendor.map((i) => <tr key={`${i.order}-${i.line_no}`}><td><button className="link" onClick={() => { setTab("all"); open(i.order); }}>{i.order}</button></td><td>{i.vendor}</td><td>{i.work_order}</td><td>{i.operation} {i.operation_name}</td><td>{i.item}</td><td>{i.sent}</td><td>{i.returned_good}</td><td>{i.returned_rejected}</td><td>{i.at_vendor}</td><td>{i.next_due || ""}{i.late ? " (late)" : ""}</td></tr>)}
+              {!atVendor.length ? <tr><td colSpan="10">Nothing is out at a vendor.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="panel">
         <table>
           <thead><tr><th>Number</th><th>Vendor</th><th>Status</th><th>Total</th><th>Next delivery</th><th>{tab === "waiting" ? "Waiting stage" : "Notes"}</th></tr></thead>
@@ -110,6 +126,7 @@ export default function ProcurementOrdersPage() {
           </tbody>
         </table>
       </div>
+      )}
 
       <div className="panel">
         <h3>From a source</h3>
@@ -129,6 +146,22 @@ export default function ProcurementOrdersPage() {
           <label className="field"><span>Release lines (item, quantity, due date), for a contract</span><textarea rows="3" value={source.releaseLines} onChange={(e) => setSource({ ...source, releaseLines: e.target.value })} /></label>
         </div>
         <button className="btn ghost" disabled={busy || !source.agreement} onClick={async () => { const r = await run(() => procurement.orderFromAgreement({ agreement: source.agreement, ...(source.releaseLines.trim() ? { lines: parseRelease(source.releaseLines) } : {}) }), "Order made from the agreement"); if (r) { setSource({ ...source, agreement: "", releaseLines: "" }); showResult(r); } }}>Order from agreement</button>
+        <h4>For a vendor to do an operation</h4>
+        <div className="grid">
+          <label className="field"><span>Work order</span><input value={fromOp.work_order} onChange={(e) => setFromOp({ ...fromOp, work_order: e.target.value })} /></label>
+          <label className="field"><span>Operation (code or number)</span><input value={fromOp.operation} onChange={(e) => setFromOp({ ...fromOp, operation: e.target.value })} /></label>
+          <label className="field">
+            <span>Processing vendor</span>
+            <select value={fromOp.vendor} onChange={(e) => setFromOp({ ...fromOp, vendor: e.target.value })}>
+              <option value="">Choose</option>
+              {vendors.map((v) => <option key={v.code} value={v.code}>{v.code} {v.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Part that is processed (if the work order names none)</span><input value={fromOp.item} onChange={(e) => setFromOp({ ...fromOp, item: e.target.value })} /></label>
+          <label className="field"><span>Processing price per part</span><input type="number" step="0.01" value={fromOp.price} onChange={(e) => setFromOp({ ...fromOp, price: e.target.value })} /></label>
+          <label className="field"><span>Back by</span><input type="date" value={fromOp.due_date} onChange={(e) => setFromOp({ ...fromOp, due_date: e.target.value })} /></label>
+        </div>
+        <button className="btn ghost" disabled={busy || !fromOp.work_order || !fromOp.operation || !fromOp.vendor} onClick={async () => { const r = await run(() => procurement.orderFromOperation({ work_order: fromOp.work_order, operation: fromOp.operation, vendor: fromOp.vendor, ...(fromOp.item ? { item: fromOp.item } : {}), ...(fromOp.price ? { unit_price_minor: Math.round(Number(fromOp.price) * 100) } : {}), ...(fromOp.due_date ? { due_date: fromOp.due_date } : {}) }), "Order made for the operation"); if (r) { setFromOp({ work_order: "", operation: "", vendor: "", item: "", price: "", due_date: "" }); showResult(r); } }}>Order the operation</button>
       </div>
 
       {form ? (
@@ -147,7 +180,7 @@ export default function ProcurementOrdersPage() {
             <label className="field"><span>Notes to the vendor</span><input value={form.notes} onChange={field("notes")} /></label>
           </div>
           <table>
-            <thead><tr><th>Kind</th><th>Item or description</th><th>Quantity</th><th>Unit</th><th>Unit price</th><th>Tax code</th><th>Delivery date</th><th></th></tr></thead>
+            <thead><tr><th>Kind</th><th>Item or description</th><th>Quantity</th><th>Unit</th><th>Unit price</th><th>Tax code</th><th>Delivery date</th><th>Outside: work order</th><th>Operation</th><th></th></tr></thead>
             <tbody>
               {form.lines.map((l, i) => (
                 <tr key={i}>
@@ -158,6 +191,8 @@ export default function ProcurementOrdersPage() {
                   <td><input aria-label={`Line ${i + 1} price`} type="number" step="0.01" value={l.price} onChange={line(i, "price")} /></td>
                   <td><input aria-label={`Line ${i + 1} tax code`} value={l.tax_code} onChange={line(i, "tax_code")} /></td>
                   <td><input aria-label={`Line ${i + 1} delivery date`} type="date" value={l.due_date} onChange={line(i, "due_date")} /></td>
+                  <td><input aria-label={`Line ${i + 1} work order`} value={l.wo} onChange={line(i, "wo")} /></td>
+                  <td><input aria-label={`Line ${i + 1} operation`} value={l.op} onChange={line(i, "op")} /></td>
                   <td><button className="btn ghost" onClick={() => setForm((f) => ({ ...f, lines: f.lines.filter((_, n) => n !== i) }))}>Remove</button></td>
                 </tr>
               ))}
@@ -184,7 +219,7 @@ export default function ProcurementOrdersPage() {
             <tbody>
               {detail.lines.map((l) => (
                 <tr key={l.id}>
-                  <td>{l.line_no}</td><td>{l.item_number || l.description}</td><td>{l.quantity} {l.uom}</td><td>{l.received_quantity}</td><td>{money(l.unit_price_minor, detail.currency)}</td><td>{money(l.tax_minor, detail.currency)}</td><td>{money(l.line_total_minor, detail.currency)}</td>
+                  <td>{l.line_no}</td><td>{l.item_number || l.description}{l.outside ? ` (outside: ${l.outside.work_order} ${l.outside.operation}, sent ${l.outside.sent}, at vendor ${l.outside.at_vendor})` : ""}</td><td>{l.quantity} {l.uom}</td><td>{l.received_quantity}</td><td>{money(l.unit_price_minor, detail.currency)}</td><td>{money(l.tax_minor, detail.currency)}</td><td>{money(l.line_total_minor, detail.currency)}</td>
                   <td>{l.schedules.map((s) => `${s.quantity} on ${s.due_date}${s.confirmed_date ? ` (confirmed ${s.confirmed_date})` : ""}`).join("; ")}</td>
                 </tr>
               ))}
@@ -242,6 +277,33 @@ export default function ProcurementOrdersPage() {
                 <label className="field"><span>Stock location</span><input value={receipt.location} onChange={(e) => setReceipt({ ...receipt, location: e.target.value })} /></label>
               </div>
               <button className="btn ghost" disabled={busy || !receipt.quantity || !receipt.lot_number} onClick={async () => { const r = await run(() => procurement.receiveOrder(detail.number, { line: Number(receipt.line), quantity: Number(receipt.quantity), lot_number: receipt.lot_number, ...(receipt.location ? { location: receipt.location } : {}) }), "Goods received"); if (r) { setDetail(r); setReceipt({ ...receipt, quantity: "", lot_number: "" }); if (r.receipt_warnings?.length) setMessage(`Received. Note: ${r.receipt_warnings.join("; ")}`); } }}>Receive</button>
+            </div>
+          ) : null}
+
+          {detail.lines.some((l) => l.outside) ? (
+            <div className="panel" aria-label="Outside processing">
+              <h4>Outside processing</h4>
+              <div className="grid">
+                <label className="field"><span>Send: line</span><input type="number" value={sendOut.line} onChange={(e) => setSendOut({ ...sendOut, line: e.target.value })} /></label>
+                <label className="field"><span>Send: lot</span><input value={sendOut.lot_number} onChange={(e) => setSendOut({ ...sendOut, lot_number: e.target.value })} /></label>
+                <label className="field"><span>Send: quantity</span><input type="number" value={sendOut.quantity} onChange={(e) => setSendOut({ ...sendOut, quantity: e.target.value })} /></label>
+                <label className="field"><span>Send: from location</span><input value={sendOut.location} onChange={(e) => setSendOut({ ...sendOut, location: e.target.value })} /></label>
+              </div>
+              <button className="btn ghost" disabled={busy || !sendOut.quantity || !sendOut.location} onClick={async () => { const r = await run(() => procurement.sendOutside(detail.number, { line: Number(sendOut.line), quantity: Number(sendOut.quantity), location: sendOut.location, ...(sendOut.lot_number ? { lot_number: sendOut.lot_number } : {}) }), "Material sent to the vendor"); if (r) { setDetail(r); setSendOut({ ...sendOut, quantity: "" }); if (r.outside_warnings?.length) setMessage(`Sent. Note: ${r.outside_warnings.join("; ")}`); } }}>Send material to the vendor</button>
+              <div className="grid">
+                <label className="field"><span>Back: line</span><input type="number" value={backIn.line} onChange={(e) => setBackIn({ ...backIn, line: e.target.value })} /></label>
+                <label className="field"><span>Back: good parts</span><input type="number" value={backIn.accepted} onChange={(e) => setBackIn({ ...backIn, accepted: e.target.value })} /></label>
+                <label className="field"><span>Back: spoiled parts</span><input type="number" value={backIn.rejected} onChange={(e) => setBackIn({ ...backIn, rejected: e.target.value })} /></label>
+                <label className="field"><span>Why they were spoiled</span><input value={backIn.reject_reason} onChange={(e) => setBackIn({ ...backIn, reject_reason: e.target.value })} /></label>
+                <label className="field"><span>Back: lot of the processed parts</span><input value={backIn.lot_number} onChange={(e) => setBackIn({ ...backIn, lot_number: e.target.value })} /></label>
+                <label className="field"><span>Back: to location</span><input value={backIn.location} onChange={(e) => setBackIn({ ...backIn, location: e.target.value })} /></label>
+                <label className="field"><span>Close the operation short</span><input type="checkbox" checked={backIn.complete} onChange={(e) => setBackIn({ ...backIn, complete: e.target.checked })} /></label>
+                <label className="field"><span>Why it is closed short</span><input value={backIn.short_close_reason} onChange={(e) => setBackIn({ ...backIn, short_close_reason: e.target.value })} /></label>
+              </div>
+              <button className="btn" disabled={busy || (!backIn.accepted && !backIn.rejected)} onClick={async () => {
+                const r = await run(() => procurement.returnOutside(detail.number, { line: Number(backIn.line), accepted: Number(backIn.accepted || 0), rejected: Number(backIn.rejected || 0), ...(backIn.reject_reason ? { reject_reason: backIn.reject_reason } : {}), ...(backIn.lot_number ? { lot_number: backIn.lot_number } : {}), ...(backIn.location ? { location: backIn.location } : {}), ...(backIn.complete ? { complete: true, short_close_reason: backIn.short_close_reason } : {}) }), "Parts received back");
+                if (r) { setDetail(r); setBackIn({ ...backIn, accepted: "", rejected: "", reject_reason: "", lot_number: "" }); setMessage(`Received back. ${r.operation.completed ? `Operation ${r.operation.code} of ${r.operation.work_order} is complete. ` : ""}${r.non_conformance_suggested ? "Parts were spoiled: raise a non-conformance. " : ""}${r.outside_warnings?.length ? `Note: ${r.outside_warnings.join("; ")}` : ""}`); }
+              }}>Receive parts back</button>
             </div>
           ) : null}
 
