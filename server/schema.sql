@@ -14556,3 +14556,4 @@ CREATE TABLE IF NOT EXISTS mes_planning_settings (
   updated_at TEXT NOT NULL DEFAULT (to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
 );
 ALTER TABLE mes_work_order_operations ADD COLUMN IF NOT EXISTS locked boolean NOT NULL DEFAULT false;
+ALTER TABLE mes_planning_settings ADD COLUMN IF NOT EXISTS starters_created boolean NOT NULL DEFAULT false;
