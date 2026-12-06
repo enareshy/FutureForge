@@ -41,6 +41,9 @@ export default function ProcurementSettingsPage() {
       setBusy(false);
     }
   }
+  const [numbers, setNumbers] = useState(null);
+  useEffect(() => { procurement.numbering().then((r) => setNumbers(r.items)).catch(() => setNumbers(null)); }, []);
+  const saveNumbers = () => run(async () => { const r = await procurement.updateNumbering(numbers.map(({ key, prefix, digits }) => ({ key, prefix, digits: Number(digits) }))); setNumbers(r.items); });
   const field = (setter) => (name) => (e) => setter((f) => ({ ...f, [name]: e.target.value }));
 
   if (!settings) return <section><h2>Procurement settings</h2>{error ? <p className="error" role="alert">{error}</p> : <p>Loading...</p>}</section>;
@@ -127,6 +130,26 @@ export default function ProcurementSettingsPage() {
           <button className="btn" disabled={busy || !taxCode.profile || !taxCode.code || !taxCode.name} onClick={() => run(async () => { await procurement.createTaxCode(taxCode.profile, { ...taxCode, rate_percent: Number(taxCode.rate_percent) }); setTaxCode({ ...taxCode, code: "", name: "", hsn_sac: "" }); })}>Add tax code</button>
         ) : null}
       </div>
+      {numbers ? (
+        <div className="panel">
+          <h3>Document numbers</h3>
+          <p className="muted">Choose how your requisitions, orders and invoices are numbered. A change applies to new documents; numbers already issued stay as they are.</p>
+          <table aria-label="Document numbers">
+            <thead><tr><th>Document</th><th>Prefix</th><th>Digits</th><th>Example</th></tr></thead>
+            <tbody>
+              {numbers.map((n, i) => (
+                <tr key={n.key}>
+                  <td>{n.label}</td>
+                  <td><input aria-label={`${n.label} prefix`} value={n.prefix} onChange={(e) => setNumbers(numbers.map((x, j) => (j === i ? { ...x, prefix: e.target.value.toUpperCase() } : x)))} /></td>
+                  <td><input aria-label={`${n.label} digits`} type="number" min="3" max="10" value={n.digits} onChange={(e) => setNumbers(numbers.map((x, j) => (j === i ? { ...x, digits: e.target.value } : x)))} /></td>
+                  <td>{`${n.prefix}-${"1".padStart(Number(n.digits) || 6, "0")}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button className="btn" disabled={busy} onClick={saveNumbers}>Save document numbers</button>
+        </div>
+      ) : null}
       <div className="panel">
         <h3>Starter template</h3>
         <p>The generic template adds payment terms (net 30, 45, 60 and 2% in 10 days), purchase categories, and a two-band approval path for requisitions and orders. It only adds what is missing; edit everything afterwards.</p>

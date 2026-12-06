@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api.js", () => ({
   procurement: {
     settings: vi.fn(), updateSettings: vi.fn(), categories: vi.fn(), createCategory: vi.fn(), paymentTerms: vi.fn(), createPaymentTerms: vi.fn(),
-    taxProfiles: vi.fn(), createTaxProfile: vi.fn(), createTaxCode: vi.fn(), applyTemplate: vi.fn(),
+    taxProfiles: vi.fn(), createTaxProfile: vi.fn(), createTaxCode: vi.fn(), applyTemplate: vi.fn(), numbering: vi.fn(), updateNumbering: vi.fn(),
   },
 }));
 
@@ -19,6 +19,8 @@ beforeEach(() => {
   procurement.categories.mockResolvedValue({ items: [] });
   procurement.paymentTerms.mockResolvedValue({ items: [{ id: 1, code: "N30", name: "Net 30", net_days: 30 }] });
   procurement.taxProfiles.mockResolvedValue({ items: [{ id: 3, code: "GST", name: "India GST", country: "IN", codes: [{ id: 1, code: "GST18", name: "GST 18%", rate_percent: 18, split: "CGST_SGST", hsn_sac: "8482" }] }] });
+  procurement.numbering.mockResolvedValue({ items: [{ key: "PO", label: "Purchase order", prefix: "PO", digits: 6, example: "PO-000001", shipped: true }, { key: "INV", label: "Invoice", prefix: "INV", digits: 6, example: "INV-000001", shipped: true }] });
+  procurement.updateNumbering.mockResolvedValue({ items: [{ key: "PO", label: "Purchase order", prefix: "PUR", digits: 5, example: "PUR-00001", shipped: false }, { key: "INV", label: "Invoice", prefix: "INV", digits: 6, example: "INV-000001", shipped: true }] });
   procurement.updateSettings.mockResolvedValue({});
   procurement.createCategory.mockResolvedValue({});
   procurement.createTaxCode.mockResolvedValue({});
@@ -61,5 +63,17 @@ describe("ProcurementSettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Apply the generic template" }));
     await waitFor(() => expect(procurement.applyTemplate).toHaveBeenCalledWith("GENERIC", { roles: { first_approver: "buyer", second_approver: "director" } }));
     expect(await screen.findByText(/Added 1 payment terms, 2 categories and 4 approval rules/)).toBeInTheDocument();
+  });
+
+  it("changes the document number format and shows the example", async () => {
+    render(<ProcurementSettingsPage />);
+    const prefix = await screen.findByLabelText("Purchase order prefix");
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, "pur");
+    await userEvent.clear(screen.getByLabelText("Purchase order digits"));
+    await userEvent.type(screen.getByLabelText("Purchase order digits"), "5");
+    expect(screen.getByText("PUR-00001")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save document numbers" }));
+    await waitFor(() => expect(procurement.updateNumbering).toHaveBeenCalledWith([{ key: "PO", prefix: "PUR", digits: 5 }, { key: "INV", prefix: "INV", digits: 6 }]));
   });
 });

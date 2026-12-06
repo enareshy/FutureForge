@@ -526,19 +526,25 @@ export async function testProviderAsync(db, idOrCode, { recipient } = {}) {
   }
   if (row.type === "fcm" && !secrets.api_key && !secrets.token) problems.push("api_key or token is required");
   if (recipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(recipient))) problems.push("recipient is not a valid email");
+  let sent = null;
+  // With a recipient, an SMTP provider is tested for real: one message goes out, so a wrong password, a blocked port or a refused sender shows now and not on the first order.
+  if (problems.length === 0 && row.type === "smtp" && recipient) {
+    const { resolveTransport } = await import("../delivery/transports.js");
+    const { handler } = resolveTransport({ type: "smtp" }, "email");
+    const result = handler({ provider: { code: row.code, row }, request: { channel: "email", recipient_address: String(recipient), subject: "Test message from your platform", body: "This is a test message sent from the delivery provider settings. If you can read it, e-mail delivery works." } });
+    sent = { ok: result.ok, error: result.error || "", code: result.error_code || "" };
+    if (!result.ok) problems.push(result.error || "The test message could not be sent");
+  }
   const ok = problems.length === 0;
   const ts = nowIso();
-  await runAsync(db, "UPDATE notification_providers SET last_tested_at = ?, last_test_status = ?, last_test_message = ? WHERE id = ?", [
-    ts,
-    ok ? "ok" : "failed",
-    ok ? "Configuration looks valid" : problems.join("; "),
-    row.id,
-  ]);
+  const message = ok ? (sent ? `A test message was sent to ${recipient}` : "Configuration looks valid") : problems.join("; ");
+  await runAsync(db, "UPDATE notification_providers SET last_tested_at = ?, last_test_status = ?, last_test_message = ? WHERE id = ?", [ts, ok ? "ok" : "failed", message, row.id]);
   return {
     provider: publicProvider(await getProviderRowAsync(db, row.id)),
     ok,
     problems,
-    message: ok ? "Configuration looks valid" : "Configuration is incomplete",
+    message: ok ? message : sent ? "The test message could not be sent" : "Configuration is incomplete",
+    sent,
     tested_at: ts,
   };
 }
