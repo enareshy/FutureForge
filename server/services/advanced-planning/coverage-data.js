@@ -1,9 +1,9 @@
 // The database side of coverage: reads the open demand and, per item, stock, the open work orders of its make route, and the purchase supply, then asks the engine.
 // Nothing is copied or stored: supply is read from MES and Procurement as it is now.
-import { queryAllAsync, queryOneAsync } from "../../db-async.js";
+import { queryAllAsync } from "../../db-async.js";
 import { listFilter } from "../access-control/engine.js";
 import { moduleLicenseDecision } from "../deployment/module-licenses.js";
-import { onHandOf, purchaseSupply, requisitionSupply } from "../mes-core/planner/material.js";
+import { purchaseSupply, requisitionSupply } from "../mes-core/planner/material.js";
 import { getPlanningSettings } from "../mes-core/planner/settings.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { coverage } from "./coverage.js";
@@ -42,15 +42,27 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
   const settings = await getSettings(db, tenant);
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
   const supply = {};
-  for (const item of [...new Set(rows.map((r) => r.item_number))]) {
-    const itemId = rows.find((r) => r.item_number === item).item_id;
-    const params_ = await queryOneAsync(db, "SELECT make_plan_code FROM ap_item_params WHERE tenant_id = ? AND item_id = ?", [tenant, itemId]);
+  const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
+  const ids = [...new Set(itemIds.values())];
+  // Stock and parameters for every item in one query each, and the work orders once per route, not once per item.
+  const stock = new Map();
+  const planCodes = new Map();
+  if (ids.length) {
+    const marks = ids.map(() => "?").join(",");
+    for (const r of await queryAllAsync(db, `SELECT item_id, COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id IN (${marks}) AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE')) GROUP BY item_id`, [tenant, ...ids])) stock.set(Number(r.item_id), Math.max(0, num(r.q)));
+    for (const r of await queryAllAsync(db, `SELECT item_id, make_plan_code FROM ap_item_params WHERE tenant_id = ? AND item_id IN (${marks})`, [tenant, ...ids])) planCodes.set(Number(r.item_id), r.make_plan_code);
+  }
+  const routes = new Map();
+  for (const [item, itemId] of itemIds) {
+    const configured = planCodes.has(itemId);
+    const code = planCodes.get(itemId);
+    if (code && !routes.has(code)) routes.set(code, await openWorkOrders(db, tenant, code));
     const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
     supply[item] = {
-      stock: await onHandOf(db, tenant, itemId),
-      workOrders: params_?.make_plan_code ? await openWorkOrders(db, tenant, params_.make_plan_code) : [],
+      stock: stock.get(itemId) || 0,
+      workOrders: code ? routes.get(code) : [],
       purchase: purchase.map((p) => ({ uid: p.uid, ref: p.ref, quantity: p.quantity, date: p.expectedDate, risks: p.risks })),
-      notes: params_ ? [] : ["no planning parameters"],
+      notes: configured ? [] : ["no planning parameters"],
     };
   }
   const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority) }));

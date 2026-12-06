@@ -73,6 +73,18 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = 
     }
   }
 
+  // Bucket the operations once, rather than scanning all of them for every centre and bucket.
+  const scheduledBy = new Map();
+  const unscheduledBy = new Map();
+  for (const o of ops) {
+    const placed = o.planned_start ? [scheduledBy, o.planned_start] : o.due_date ? [unscheduledBy, o.due_date] : null;
+    if (!placed) continue;
+    const i = indexOf(buckets, placed[1]);
+    if (i < 0) continue;
+    const key = `${Number(o.node_id)}:${i}`;
+    placed[0].set(key, (placed[0].get(key) || 0) + Number(o.planned_minutes));
+  }
+
   const centres = [];
   for (const node of nodes) {
     const sub = new Set(await subtreeIds(db, tenant, node.id));
@@ -87,8 +99,8 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = 
       let blocked = 0;
       for (const w of windows) for (const [s, e] of down) blocked += Math.max(0, Math.min(w.end.getTime(), e) - Math.max(w.start.getTime(), s)) / 60000;
       const available = Math.max(0, working * mine.length - blocked);
-      const scheduled = ops.filter((o) => Number(o.node_id) === Number(node.id) && o.planned_start && indexOf(buckets, o.planned_start) === i).reduce((t, o) => t + Number(o.planned_minutes), 0);
-      const unscheduled = ops.filter((o) => Number(o.node_id) === Number(node.id) && !o.planned_start && o.due_date && indexOf(buckets, o.due_date) === i).reduce((t, o) => t + Number(o.planned_minutes), 0);
+      const scheduled = scheduledBy.get(`${Number(node.id)}:${i}`) || 0;
+      const unscheduled = unscheduledBy.get(`${Number(node.id)}:${i}`) || 0;
       const demand = Math.round((demandMinutes.get(`${node.id}:${i}`) || 0) * 100) / 100;
       const load = Math.round((scheduled + unscheduled + demand) * 100) / 100;
       const notes = [];
