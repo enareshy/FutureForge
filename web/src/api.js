@@ -3845,3 +3845,24 @@ export const procurement = {
   saveWorkflow: (kind, body) => api(`${PROC}/workflows/${encodeURIComponent(kind)}`, { method: "PUT", body }),
   publishWorkflow: (kind) => api(`${PROC}/workflows/${encodeURIComponent(kind)}/publish`, { method: "POST", body: {} }),
 };
+
+const AP = "/api/v1/advanced-planning";
+export const advancedPlanning = {
+  demandList: (qs) => api(`${AP}/demand${qs || ""}`),
+  createDemand: (body) => api(`${AP}/demand`, { method: "POST", body }),
+  updateDemand: (ref, body) => api(`${AP}/demand/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
+  cancelDemand: (ref) => api(`${AP}/demand/${encodeURIComponent(ref)}/cancel`, { method: "POST", body: {} }),
+  importDemand: (body) => api(`${AP}/demand/import`, { method: "POST", body }),
+  params: (qs) => api(`${AP}/item-params${qs || ""}`),
+  paramsFor: (item) => api(`${AP}/item-params/${encodeURIComponent(item)}`),
+  saveParams: (item, body) => api(`${AP}/item-params/${encodeURIComponent(item)}`, { method: "PUT", body }),
+  coverage: (qs) => api(`${AP}/coverage${qs || ""}`),
+  capacity: (qs) => api(`${AP}/capacity${qs || ""}`),
+  settings: () => api(`${AP}/settings`),
+  saveSettings: (body) => api(`${AP}/settings`, { method: "PUT", body }),
+  createRun: (body) => api(`${AP}/runs`, { method: "POST", body }),
+  runs: (qs) => api(`${AP}/runs${qs || ""}`),
+  getRun: (id) => api(`${AP}/runs/${id}`),
+  compareRuns: (ids) => api(`${AP}/runs/compare?ids=${ids.join(",")}`),
+  discardRun: (id) => api(`${AP}/runs/${id}/discard`, { method: "POST", body: {} }),
+};

@@ -57,6 +57,9 @@ const ProcurementContractsPage = React.lazy(() => import("./pages/ProcurementCon
 const ProcurementRequisitionsPage = React.lazy(() => import("./pages/ProcurementRequisitionsPage.jsx"));
 const ProcurementApprovalSetupPage = React.lazy(() => import("./pages/ProcurementApprovalSetupPage.jsx"));
 const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPage.jsx"));
+const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
+const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
+const AdvancedPlanningSettingsPage = React.lazy(() => import("./pages/AdvancedPlanningSettingsPage.jsx"));
 const ProcurementSettingsPage = React.lazy(() => import("./pages/ProcurementSettingsPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
@@ -233,6 +236,15 @@ const NAV_SECTIONS = [
       { to: "/procurement/setup", label: "Setup guide", feature: "procurement" },
       { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement" },
       { to: "/procurement/settings", label: "Settings", feature: "procurement" },
+    ],
+  },
+  {
+    key: "advanced_planning",
+    label: "Advanced planning",
+    items: [
+      { to: "/planning/workbench", label: "Planning workbench", feature: "advanced_planning" },
+      { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning" },
+      { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning" },
     ],
   },
   {
@@ -687,6 +699,9 @@ export default function App() {
         <Route path="/procurement/approval-setup" element={<ProcurementApprovalSetupPage />} />
         <Route path="/procurement/setup" element={<ProcurementSetupPage />} />
         <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
+        <Route path="/planning/workbench" element={<AdvancedPlanningWorkbenchPage />} />
+        <Route path="/planning/demand" element={<AdvancedPlanningDemandPage />} />
+        <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />
