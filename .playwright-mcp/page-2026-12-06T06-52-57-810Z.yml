@@ -1,0 +1,225 @@
+- generic [ref=f15e2]:
+  - generic [ref=f15e4]:
+    - complementary [ref=f15e5]:
+      - generic [ref=f15e6]: Helix IAM
+      - generic [ref=f15e7]:
+        - generic [ref=f15e8]: Tenant context
+        - combobox "Tenant context" [ref=f15e9]:
+          - option "Helix" [selected]
+      - generic [ref=f15e10]:
+        - generic [ref=f15e11]:
+          - button "▾ My workspace" [ref=f15e12] [cursor=pointer]:
+            - generic [ref=f15e13]: ▾
+            - text: My workspace
+          - generic [ref=f15e14]:
+            - link "Overview" [ref=f15e15] [cursor=pointer]:
+              - /url: /
+            - link "My work" [ref=f15e16] [cursor=pointer]:
+              - /url: /my-work
+            - link "Data explorer" [ref=f15e17] [cursor=pointer]:
+              - /url: /explorer
+            - link "Business objects" [ref=f15e18] [cursor=pointer]:
+              - /url: /objects
+            - link "My tasks & approvals" [ref=f15e19] [cursor=pointer]:
+              - /url: /workflows
+            - link "Inbox" [ref=f15e20] [cursor=pointer]:
+              - /url: /notifications
+            - link "Edition & features" [ref=f15e21] [cursor=pointer]:
+              - /url: /edition
+        - generic [ref=f15e22]:
+          - button "▾ Engineering" [ref=f15e23] [cursor=pointer]:
+            - generic [ref=f15e24]: ▾
+            - text: Engineering
+          - generic [ref=f15e25]:
+            - link "Product data (PDM)" [ref=f15e26] [cursor=pointer]:
+              - /url: /pdm
+            - link "Requirements manager" [ref=f15e27] [cursor=pointer]:
+              - /url: /requirements
+            - link "Requirement / PDM" [ref=f15e28] [cursor=pointer]:
+              - /url: /requirement-pdm
+            - link "Requirement / Manufacturing" [ref=f15e29] [cursor=pointer]:
+              - /url: /requirement-manufacturing
+            - link "Verification & validation" [ref=f15e30] [cursor=pointer]:
+              - /url: /verification-validation
+            - link "Manufacturing & quality" [ref=f15e31] [cursor=pointer]:
+              - /url: /manufacturing-quality
+            - link "Predictive intelligence" [ref=f15e32] [cursor=pointer]:
+              - /url: /predictive-intelligence
+            - link "Bill of materials" [ref=f15e33] [cursor=pointer]:
+              - /url: /bom
+            - link "Change management (ECR/ECO/ECN)" [ref=f15e34] [cursor=pointer]:
+              - /url: /change
+            - link "Classification" [ref=f15e35] [cursor=pointer]:
+              - /url: /classification
+            - link "Digital thread" [ref=f15e36] [cursor=pointer]:
+              - /url: /digital-thread
+            - link "Traceability engine" [ref=f15e37] [cursor=pointer]:
+              - /url: /traceability
+            - link "Standards & exchange" [ref=f15e38] [cursor=pointer]:
+              - /url: /standards-exchange
+        - button "▸ Production" [ref=f15e40] [cursor=pointer]:
+          - generic [ref=f15e41]: ▸
+          - text: Production
+        - generic [ref=f15e42]:
+          - button "▾ Procurement" [ref=f15e43] [cursor=pointer]:
+            - generic [ref=f15e44]: ▾
+            - text: Procurement
+          - generic [ref=f15e45]:
+            - link "Sourcing & agreements" [ref=f15e46] [cursor=pointer]:
+              - /url: /procurement
+            - link "Requisitions" [ref=f15e47] [cursor=pointer]:
+              - /url: /procurement/requisitions
+            - link "Reorders & changes" [ref=f15e48] [cursor=pointer]:
+              - /url: /procurement/proposals
+            - link "Purchase orders" [ref=f15e49] [cursor=pointer]:
+              - /url: /procurement/orders
+            - link "Receiving & inspection" [ref=f15e50] [cursor=pointer]:
+              - /url: /procurement/receiving
+            - link "Invoices" [ref=f15e51] [cursor=pointer]:
+              - /url: /procurement/invoices
+            - link "Analytics & scorecards" [ref=f15e52] [cursor=pointer]:
+              - /url: /procurement/analytics
+            - link "Contracts & catalogue" [ref=f15e53] [cursor=pointer]:
+              - /url: /procurement/contracts
+            - link "Vendors" [ref=f15e54] [cursor=pointer]:
+              - /url: /procurement/vendors
+            - link "Supplier portal" [ref=f15e55] [cursor=pointer]:
+              - /url: /procurement/portal
+            - link "Setup guide" [ref=f15e56] [cursor=pointer]:
+              - /url: /procurement/setup
+            - link "Approval setup" [ref=f15e57] [cursor=pointer]:
+              - /url: /procurement/approval-setup
+            - link "Settings" [ref=f15e58] [cursor=pointer]:
+              - /url: /procurement/settings
+        - button "▸ Analytics & search" [ref=f15e60] [cursor=pointer]:
+          - generic [ref=f15e61]: ▸
+          - text: Analytics & search
+        - button "▸ AI Platform" [ref=f15e63] [cursor=pointer]:
+          - generic [ref=f15e64]: ▸
+          - text: AI Platform
+        - button "▸ Documents" [ref=f15e66] [cursor=pointer]:
+          - generic [ref=f15e67]: ▸
+          - text: Documents
+        - button "▸ Jobs & operations" [ref=f15e69] [cursor=pointer]:
+          - generic [ref=f15e70]: ▸
+          - text: Jobs & operations
+      - generic [ref=f15e71]: QA Buyer
+      - button "Sign out" [ref=f15e72] [cursor=pointer]
+    - main [ref=f15e73]:
+      - generic [ref=f15e74]:
+        - heading "Procurement settings" [level=2] [ref=f15e75]
+        - generic [ref=f15e76]:
+          - heading "Orders and invoices" [level=3] [ref=f15e77]
+          - generic [ref=f15e78]:
+            - generic [ref=f15e79]:
+              - generic [ref=f15e80]: Who issues purchase orders
+              - combobox "Who issues purchase orders" [ref=f15e81]:
+                - option "This platform issues them" [selected]
+                - option "The ERP issues them, this platform receives them"
+            - generic [ref=f15e82]:
+              - generic [ref=f15e83]: The plant sees invoice amounts
+              - checkbox "The plant sees invoice amounts" [checked] [ref=f15e84]
+            - generic [ref=f15e85]:
+              - generic [ref=f15e86]: Default currency
+              - textbox "Default currency" [ref=f15e87]: INR
+        - generic [ref=f15e88]:
+          - heading "Categories" [level=3] [ref=f15e89]
+          - list
+          - generic [ref=f15e90]:
+            - generic [ref=f15e91]:
+              - generic [ref=f15e92]: Category code
+              - textbox "Category code" [ref=f15e93]
+            - generic [ref=f15e94]:
+              - generic [ref=f15e95]: Category name
+              - textbox "Category name" [ref=f15e96]
+          - button "Add category" [disabled] [ref=f15e97]
+        - generic [ref=f15e98]:
+          - heading "Payment terms" [level=3] [ref=f15e99]
+          - list
+          - generic [ref=f15e100]:
+            - generic [ref=f15e101]:
+              - generic [ref=f15e102]: Terms code
+              - textbox "Terms code" [ref=f15e103]
+            - generic [ref=f15e104]:
+              - generic [ref=f15e105]: Terms name
+              - textbox "Terms name" [ref=f15e106]
+            - generic [ref=f15e107]:
+              - generic [ref=f15e108]: Days to pay
+              - spinbutton "Days to pay" [ref=f15e109]: "30"
+          - button "Add terms" [disabled] [ref=f15e110]
+        - generic [ref=f15e111]:
+          - heading "Tax profiles and codes" [level=3] [ref=f15e112]
+          - generic [ref=f15e113]:
+            - generic [ref=f15e114]:
+              - generic [ref=f15e115]: Profile code
+              - textbox "Profile code" [ref=f15e116]
+            - generic [ref=f15e117]:
+              - generic [ref=f15e118]: Profile name
+              - textbox "Profile name" [ref=f15e119]
+          - button "Add tax profile" [disabled] [ref=f15e120]
+        - generic [ref=f15e121]:
+          - heading "Document numbers" [level=3] [ref=f15e122]
+          - paragraph [ref=f15e123]: Choose how your requisitions, orders and invoices are numbered. A change applies to new documents; numbers already issued stay as they are.
+          - table "Document numbers" [ref=f15e124]:
+            - rowgroup [ref=f15e125]:
+              - row [ref=f15e126]:
+                - columnheader "Document" [ref=f15e127]
+                - columnheader "Prefix" [ref=f15e128]
+                - columnheader "Digits" [ref=f15e129]
+                - columnheader "Example" [ref=f15e130]
+            - rowgroup [ref=f15e131]:
+              - row [ref=f15e132]:
+                - cell "Requisition" [ref=f15e133]
+                - cell [ref=f15e134]:
+                  - textbox "Requisition prefix" [ref=f15e135]: REQ
+                - cell [ref=f15e136]:
+                  - spinbutton "Requisition digits" [ref=f15e137]: "6"
+                - cell "REQ-000001" [ref=f15e138]
+              - row [ref=f15e139]:
+                - cell "Requisition template" [ref=f15e140]
+                - cell [ref=f15e141]:
+                  - textbox "Requisition template prefix" [ref=f15e142]: RQT
+                - cell [ref=f15e143]:
+                  - spinbutton "Requisition template digits" [ref=f15e144]: "6"
+                - cell "RQT-000001" [ref=f15e145]
+              - row [ref=f15e146]:
+                - cell "Purchase order" [ref=f15e147]
+                - cell [ref=f15e148]:
+                  - textbox "Purchase order prefix" [ref=f15e149]: PUR
+                - cell [ref=f15e150]:
+                  - spinbutton "Purchase order digits" [ref=f15e151]: "5"
+                - cell "PUR-00001" [ref=f15e152]
+              - row [ref=f15e153]:
+                - cell "Invoice" [ref=f15e154]
+                - cell [ref=f15e155]:
+                  - textbox "Invoice prefix" [ref=f15e156]: INV
+                - cell [ref=f15e157]:
+                  - spinbutton "Invoice digits" [ref=f15e158]: "6"
+                - cell "INV-000001" [ref=f15e159]
+              - row [ref=f15e160]:
+                - cell "Payment proposal" [ref=f15e161]
+                - cell [ref=f15e162]:
+                  - textbox "Payment proposal prefix" [ref=f15e163]: PAY
+                - cell [ref=f15e164]:
+                  - spinbutton "Payment proposal digits" [ref=f15e165]: "6"
+                - cell "PAY-000001" [ref=f15e166]
+              - row [ref=f15e167]:
+                - cell "Return to vendor" [ref=f15e168]
+                - cell [ref=f15e169]:
+                  - textbox "Return to vendor prefix" [ref=f15e170]: RTV
+                - cell [ref=f15e171]:
+                  - spinbutton "Return to vendor digits" [ref=f15e172]: "6"
+                - cell "RTV-000001" [ref=f15e173]
+          - button "Save document numbers" [ref=f15e174] [cursor=pointer]
+        - generic [ref=f15e175]:
+          - heading "Starter template" [level=3] [ref=f15e176]
+          - paragraph [ref=f15e177]: The generic template adds payment terms (net 30, 45, 60 and 2% in 10 days), purchase categories, and a two-band approval path for requisitions and orders. It only adds what is missing; edit everything afterwards.
+          - generic [ref=f15e178]:
+            - generic [ref=f15e179]:
+              - generic [ref=f15e180]: First approver role
+              - textbox "First approver role" [ref=f15e181]
+            - generic [ref=f15e182]:
+              - generic [ref=f15e183]: Second approver role
+              - textbox "Second approver role" [ref=f15e184]
+          - button "Apply the generic template" [ref=f15e185] [cursor=pointer]
+  - region "Notifications"

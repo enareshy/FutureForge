@@ -1,0 +1,99 @@
+- generic [ref=f13e2]:
+  - generic [ref=f13e19]:
+    - complementary [ref=f13e20]:
+      - generic [ref=f13e21]: Helix IAM
+      - generic [ref=f13e22]:
+        - generic [ref=f13e23]: Tenant context
+        - combobox "Tenant context" [ref=f13e24]:
+          - option "Helix" [selected]
+      - generic [ref=f13e25]:
+        - generic [ref=f13e26]:
+          - button "▾ My workspace" [ref=f13e27] [cursor=pointer]:
+            - generic [ref=f13e28]: ▾
+            - text: My workspace
+          - generic [ref=f13e29]:
+            - link "Overview" [ref=f13e30] [cursor=pointer]:
+              - /url: /
+            - link "My work" [ref=f13e31] [cursor=pointer]:
+              - /url: /my-work
+            - link "Data explorer" [ref=f13e32] [cursor=pointer]:
+              - /url: /explorer
+            - link "Business objects" [ref=f13e33] [cursor=pointer]:
+              - /url: /objects
+            - link "My tasks & approvals" [ref=f13e34] [cursor=pointer]:
+              - /url: /workflows
+            - link "Inbox" [ref=f13e35] [cursor=pointer]:
+              - /url: /notifications
+            - link "Edition & features" [ref=f13e36] [cursor=pointer]:
+              - /url: /edition
+        - generic [ref=f13e37]:
+          - button "▾ Engineering" [ref=f13e38] [cursor=pointer]:
+            - generic [ref=f13e39]: ▾
+            - text: Engineering
+          - generic [ref=f13e40]:
+            - link "Product data (PDM)" [ref=f13e41] [cursor=pointer]:
+              - /url: /pdm
+            - link "Requirements manager" [ref=f13e42] [cursor=pointer]:
+              - /url: /requirements
+            - link "Requirement / PDM" [ref=f13e43] [cursor=pointer]:
+              - /url: /requirement-pdm
+            - link "Requirement / Manufacturing" [ref=f13e44] [cursor=pointer]:
+              - /url: /requirement-manufacturing
+            - link "Verification & validation" [ref=f13e45] [cursor=pointer]:
+              - /url: /verification-validation
+            - link "Manufacturing & quality" [ref=f13e46] [cursor=pointer]:
+              - /url: /manufacturing-quality
+            - link "Predictive intelligence" [ref=f13e47] [cursor=pointer]:
+              - /url: /predictive-intelligence
+            - link "Bill of materials" [ref=f13e48] [cursor=pointer]:
+              - /url: /bom
+            - link "Change management (ECR/ECO/ECN)" [ref=f13e49] [cursor=pointer]:
+              - /url: /change
+            - link "Classification" [ref=f13e50] [cursor=pointer]:
+              - /url: /classification
+            - link "Digital thread" [ref=f13e51] [cursor=pointer]:
+              - /url: /digital-thread
+            - link "Traceability engine" [ref=f13e52] [cursor=pointer]:
+              - /url: /traceability
+            - link "Standards & exchange" [ref=f13e53] [cursor=pointer]:
+              - /url: /standards-exchange
+        - button "▸ Production" [ref=f13e55] [cursor=pointer]:
+          - generic [ref=f13e56]: ▸
+          - text: Production
+        - button "▸ Procurement" [ref=f13e58] [cursor=pointer]:
+          - generic [ref=f13e59]: ▸
+          - text: Procurement
+        - button "▸ Analytics & search" [ref=f13e61] [cursor=pointer]:
+          - generic [ref=f13e62]: ▸
+          - text: Analytics & search
+        - button "▸ AI Platform" [ref=f13e64] [cursor=pointer]:
+          - generic [ref=f13e65]: ▸
+          - text: AI Platform
+        - button "▸ Documents" [ref=f13e67] [cursor=pointer]:
+          - generic [ref=f13e68]: ▸
+          - text: Documents
+        - button "▸ Jobs & operations" [ref=f13e70] [cursor=pointer]:
+          - generic [ref=f13e71]: ▸
+          - text: Jobs & operations
+      - generic [ref=f13e72]: QA Buyer
+      - button "Sign out" [ref=f13e73] [cursor=pointer]
+    - main [ref=f13e74]:
+      - generic [ref=f13e76]:
+        - generic [ref=f13e77]: Helix
+        - heading "My workspace" [level=1] [ref=f13e78]
+        - paragraph [ref=f13e79]: Good afternoon, QA. Your tasks, notifications and the records you can see.
+        - list "Your workspaces" [ref=f13e80]:
+          - listitem [ref=f13e81]: My workspace
+      - region "AI capabilities" [ref=f13e83]:
+        - heading "AI capabilities" [level=3] [ref=f13e85]
+        - alert [ref=f13e86]:
+          - generic [ref=f13e87]:
+            - strong [ref=f13e88]: Not found
+            - paragraph [ref=f13e89]: We couldn't find what you asked for.
+            - paragraph [ref=f13e90]: It may have been deleted, or you may not have access to it. Go back and try again.
+            - paragraph [ref=f13e91]:
+              - text: "Reference: d2a9f8f8-d1e2-4366-9e4d-7735458b7311"
+              - button "Copy reference" [ref=f13e92] [cursor=pointer]
+            - group [ref=f13e93]:
+              - generic "Technical details" [ref=f13e94]
+  - region "Notifications"

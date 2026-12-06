@@ -1,0 +1,17 @@
+- generic [ref=f13e2]:
+  - generic [ref=f13e4]:
+    - generic [ref=f13e5]: Helix Identity Fabric
+    - heading "IAM Console" [level=1] [ref=f13e6]
+    - paragraph [ref=f13e7]: Central authentication for the enterprise platform.
+    - generic [ref=f13e8]:
+      - generic [ref=f13e9]: Username
+      - textbox "Username" [active] [ref=f13e10]
+    - generic [ref=f13e11]:
+      - generic [ref=f13e12]: Password
+      - textbox "Password" [ref=f13e13]
+    - generic [ref=f13e14]:
+      - checkbox "Show password" [ref=f13e15]
+      - generic [ref=f13e16]: Show password
+    - button "Sign in" [ref=f13e17] [cursor=pointer]
+    - button "Forgot password" [ref=f13e18] [cursor=pointer]
+  - region "Notifications"
