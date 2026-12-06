@@ -4,9 +4,9 @@
 import { queryAllAsync } from "../../db-async.js";
 import { getSettings } from "./master.js";
 import { rateFor } from "./rates.js";
+import { roundMajor } from "./currency.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
-const money = (n) => Math.round(Number(n) * 100) / 100;
 
 export async function rankBids(db, tenantId, eventId, { rateDate = today() } = {}) {
   const tenant = Number(tenantId);
@@ -16,8 +16,8 @@ export async function rankBids(db, tenantId, eventId, { rateDate = today() } = {
   for (const b of bids) {
     const found = await rateFor(db, tenant, b.currency, base, rateDate);
     rows.push({
-      vendor: b.code, bid_id: Number(b.id), currency: b.currency, total: money(b.total), lead_time_days: b.lead_time_days == null ? null : Number(b.lead_time_days),
-      technically_acceptable: b.technically_acceptable, rate: found ? found.rate : null, rate_effective_on: found ? found.effective_on : null, converted_total: found ? money(Number(b.total) * found.rate) : null,
+      vendor: b.code, bid_id: Number(b.id), currency: b.currency, total: roundMajor(b.total, b.currency), lead_time_days: b.lead_time_days == null ? null : Number(b.lead_time_days),
+      technically_acceptable: b.technically_acceptable, rate: found ? found.rate : null, rate_effective_on: found ? found.effective_on : null, converted_total: found ? roundMajor(Number(b.total) * found.rate, base) : null,
     });
   }
   const ranked = rows.filter((r) => r.converted_total != null).sort((a, b) => a.converted_total - b.converted_total);

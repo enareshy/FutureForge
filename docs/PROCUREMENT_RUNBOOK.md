@@ -65,3 +65,9 @@ it for every vendor user, tick it in the portal settings: users without it can t
 Vendors' files are listed under Supplier portal → Vendor files with a download button (always downloaded, never opened in the browser). An invoice a vendor entered shows "entered through the portal"
 and goes through the normal match and hold; the TDS and the hold are yours. A file the virus scan refuses is never stored.
 
+
+## Summaries, vendor prices and EDI (remaining round)
+- **Spend summaries.** For a customer with more than `PROC_SUMMARY_MIN_ORDERS` orders (default 100000) spend answers come from stored monthly summaries for months older than 45 days. After a late change to an old record, rebuild the month: `POST /api/v1/procurement/analytics/summaries/rebuild` with `{"months":["2026-03"]}`. `GET .../analytics/summaries` shows what is built and when. If a figure looks wrong, ask with `?source=live` to compare.
+- **Vendors behind one address.** The API allows 300 requests a minute and the sign-in 10 attempts a minute per address. If a customer's vendors reach the portal through one proxy, set `HELIX_API_RATE_PER_IP_PER_MINUTE` higher and make the proxy pass the real address.
+- **EDI key lost or leaked.** Supplier portal, tab EDI, "Make a new key" (or `POST /vendors/:code/edi/key`): the old key stops at once and the new one is shown once. To stop an exchange, set the partner's status to disabled.
+- **An EDI document was refused.** The EDI tab lists it with the reason (and the 997 the vendor's system received). Fix the cause with the vendor and have them send it again; a refused document changes nothing.

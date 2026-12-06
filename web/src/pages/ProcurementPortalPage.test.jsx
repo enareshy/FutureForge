@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  procurement: { portalUsers: vi.fn(), portalInvite: vi.fn(), portalUserAction: vi.fn(), portalActivity: vi.fn(), portalRequests: vi.fn(), portalDecide: vi.fn(), portalSettings: vi.fn(), updatePortalSettings: vi.fn(), portalMail: vi.fn(), portalVendorFiles: vi.fn(), portalFileDownload: vi.fn() },
+  procurement: { portalUsers: vi.fn(), portalInvite: vi.fn(), portalUserAction: vi.fn(), portalActivity: vi.fn(), portalRequests: vi.fn(), portalDecide: vi.fn(), portalSettings: vi.fn(), updatePortalSettings: vi.fn(), portalMail: vi.fn(), portalVendorFiles: vi.fn(), portalFileDownload: vi.fn(), catalogueVendorLists: vi.fn(), ediPartners: vi.fn(), ediSave: vi.fn(), ediRotateKey: vi.fn(), ediDocuments: vi.fn(), ediDocument: vi.fn() },
 }));
 
 import { procurement } from "../api.js";
@@ -93,5 +93,33 @@ describe("ProcurementPortalPage", () => {
     await waitFor(() => expect(procurement.portalUserAction).toHaveBeenCalledWith("V1", 1, "reset-two-factor"));
     await userEvent.click(screen.getByRole("button", { name: "Password reset link for ana@v.example" }));
     await waitFor(() => expect(procurement.portalUserAction).toHaveBeenCalledWith("V1", 1, "reinvite"));
+  });
+
+  it("lists the prices vendors keep, for one vendor or all", async () => {
+    procurement.catalogueVendorLists.mockResolvedValue({ items: [{ vendor: "V1", item: "PT-A", vendor_part_number: "X-1", unit_price: 12.5, currency: "INR", uom: "EA", min_order_quantity: 10, lead_time_days: 14, valid_to: "2027-12-31" }] });
+    render(<ProcurementPortalPage />);
+    await userEvent.click(screen.getByRole("tab", { name: "Vendor prices" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(procurement.catalogueVendorLists).toHaveBeenCalledWith(""));
+    expect(await screen.findByText("12.5 INR")).toBeInTheDocument();
+    expect(screen.getByText("14 days")).toBeInTheDocument();
+  });
+
+  it("sets up an EDI partner, shows the key once, and opens a document", async () => {
+    procurement.ediPartners.mockResolvedValue({ items: [{ vendor: "V1", format: "X12", our_id: "US", their_id: "V1", status: "ACTIVE", key_prefix: "edi_1a2b…", last_used_at: null }] });
+    procurement.ediDocuments.mockResolvedValue({ items: [{ id: 5, created_at: "2027-03-01 10:00:00", vendor: "V1", direction: "IN", type: "810", record: "", status: "REJECTED", error: "line 2 is wrong" }] });
+    procurement.ediSave.mockResolvedValue({ vendor: "V1", key: "edi_secretkey" });
+    procurement.ediDocument.mockResolvedValue({ id: 5, content: "ISA*00*" });
+    render(<ProcurementPortalPage />);
+    await userEvent.click(screen.getByRole("tab", { name: "EDI" }));
+    expect(await screen.findByText("edi_1a2b…")).toBeInTheDocument();
+    expect(screen.getByText("line 2 is wrong")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Vendor code"), "v1");
+    await userEvent.type(screen.getByLabelText("Their id"), "V1");
+    await userEvent.click(screen.getByRole("button", { name: "Save EDI partner" }));
+    await waitFor(() => expect(procurement.ediSave).toHaveBeenCalledWith("V1", { format: "X12", our_id: "", their_id: "V1" }));
+    expect(await screen.findByText("edi_secretkey")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open 5" }));
+    expect(await screen.findByLabelText("EDI document")).toHaveTextContent("ISA*00*");
   });
 });

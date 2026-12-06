@@ -19,6 +19,7 @@ import { scopeDecision } from "../access-control/scope.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { PROCUREMENT_RESOURCES as PR } from "../procurement/constants.js";
 import { vendorHolds } from "../procurement/eligibility.js";
+import { roundMajor } from "../procurement/currency.js";
 import { rankBids } from "../procurement/ranking.js";
 import { invalidProcurement, procurementConflict, procurementNotFound } from "./errors.js";
 import { publishMesEvent } from "./events.js";
@@ -189,7 +190,7 @@ async function eventOut(db, id) {
     bidders: bidders.map((b) => ({ id: Number(b.id), vendor_id: Number(b.vendor_id), code: b.code, name: b.name, vendor_status: b.vendor_status, status: b.status, invited_at: b.invited_at })),
     bids: bids.map((b) => ({
       id: Number(b.id), vendor: { id: Number(b.vendor_id), code: b.vendor_code, name: b.vendor_name }, currency: b.currency, lead_time_days: b.lead_time_days == null ? null : Number(b.lead_time_days),
-      total: round(Number(b.total), 2), notes: b.notes || null,
+      total: roundMajor(b.total, b.currency), notes: b.notes || null,
       prices: prices.filter((p) => Number(p.bid_id) === Number(b.id)).map((p) => ({ line_id: Number(p.line_id), unit_price: Number(p.unit_price) })),
       technical: { acceptable: b.technically_acceptable, score: b.technical_score == null ? null : Number(b.technical_score), note: b.technical_note || null },
       commercial: { reviewed: b.commercial_reviewed === true, note: b.commercial_note || null, rank: sameCurrency ? rankOf.get(Number(b.id)) ?? null : null },
@@ -453,7 +454,7 @@ export async function comparison(db, tenantId, ref) {
       line_id: l.id, item_number: l.item_number, quantity: l.quantity, uom: l.uom,
       prices: event.bids.map((b) => {
         const price = b.prices.find((p) => p.line_id === l.id)?.unit_price ?? null;
-        return { vendor: b.vendor.code, currency: b.currency, unit_price: price, amount: price == null ? null : round(price * l.quantity, 2), lowest: price != null && price === lowest.get(`${b.currency}:${l.id}`) };
+        return { vendor: b.vendor.code, currency: b.currency, unit_price: price, amount: price == null ? null : roundMajor(price * l.quantity, b.currency), lowest: price != null && price === lowest.get(`${b.currency}:${l.id}`) };
       }),
     })),
     vendors: event.bids.map((b) => ({
@@ -596,12 +597,12 @@ export async function agreementOut(db, id) {
   const left = daysLeft(a.valid_to);
   return {
     id: Number(a.id), number: a.number, kind: a.kind, title: a.title || null, status: a.status, event: a.event_number ? { number: a.event_number, title: a.event_title } : null, vendor: { code: a.vendor_code, name: a.vendor_name },
-    total: round(Number(a.total), 2), currency: a.currency, terms: a.terms || null, erp_reference: a.erp_reference || null,
+    total: roundMajor(a.total, a.currency), currency: a.currency, terms: a.terms || null, erp_reference: a.erp_reference || null,
     valid_from: a.valid_from || null, valid_to: a.valid_to || null, days_left: left, expired: left != null && left < 0,
     sent_at: a.sent_at || null, executed_at: a.executed_at || null, cancel_reason: a.cancel_reason || null,
     lines: lines.map((l) => ({
       id: Number(l.id), item_number: l.item_number, item_name: l.item_name, quantity: l.quantity == null ? null : Number(l.quantity), min_quantity: l.min_quantity == null ? null : Number(l.min_quantity), uom: l.uom, unit_price: Number(l.unit_price),
-      amount: l.quantity == null ? null : round(Number(l.quantity) * Number(l.unit_price), 2),
+      amount: l.quantity == null ? null : roundMajor(Number(l.quantity) * Number(l.unit_price), a.currency),
       breaks: breaks.filter((b) => Number(b.agreement_line_id) === Number(l.id)).map((b) => ({ from_quantity: Number(b.from_quantity), unit_price: Number(b.unit_price) })),
     })),
     organization_id: a.organization_id == null ? null : Number(a.organization_id), created_at: a.created_at, updated_at: a.updated_at, source_module: SOURCE_MODULE,
@@ -764,7 +765,7 @@ export async function listAgreements(db, tenantId, { status, q, kind, expiringWi
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c ${from} WHERE ${clauses.join(" AND ")}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT a.id, a.number, a.kind, a.title, a.valid_from, a.valid_to, a.status, a.total, a.currency, a.erp_reference, v.code AS vendor_code, v.name AS vendor_name, e.number AS event_number ${from} WHERE ${clauses.join(" AND ")} ORDER BY a.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
   return {
-    items: rows.map((r) => ({ id: Number(r.id), number: r.number, status: r.status, total: round(Number(r.total), 2), currency: r.currency, erp_reference: r.erp_reference || null, vendor: { code: r.vendor_code, name: r.vendor_name }, event: r.event_number || null, kind: r.kind, title: r.title || null, valid_from: r.valid_from || null, valid_to: r.valid_to || null, days_left: daysLeft(r.valid_to), expired: r.valid_to ? daysLeft(r.valid_to) < 0 : false })),
+    items: rows.map((r) => ({ id: Number(r.id), number: r.number, status: r.status, total: roundMajor(r.total, r.currency), currency: r.currency, erp_reference: r.erp_reference || null, vendor: { code: r.vendor_code, name: r.vendor_name }, event: r.event_number || null, kind: r.kind, title: r.title || null, valid_from: r.valid_from || null, valid_to: r.valid_to || null, days_left: daysLeft(r.valid_to), expired: r.valid_to ? daysLeft(r.valid_to) < 0 : false })),
     total, page: Math.floor(offset / limit) + 1, page_size: limit, source_module: SOURCE_MODULE,
   };
 }

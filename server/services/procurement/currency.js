@@ -18,3 +18,6 @@ export const toMajor = (minor, currency) => Number(minor) / 10 ** exponent(curre
 
 /** Minor units of `from` converted at `rate` (units of `to` per unit of `from`) into minor units of `to`. */
 export const scaleMinor = (amountMinor, rate, from, to) => Math.round(Number(amountMinor) * Number(rate) * 10 ** (exponent(to) - exponent(from)));
+
+/** An amount in major units rounded to the currency's own decimals (0 for yen, 3 for dinars, otherwise 2). */
+export const roundMajor = (major, currency) => Math.round(Number(major) * 10 ** exponent(currency)) / 10 ** exponent(currency);

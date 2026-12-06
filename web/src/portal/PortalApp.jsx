@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { portalApi, portalToken, setPortalToken } from "./portalApi.js";
 
 // The supplier portal: what a vendor sees. It is a separate sign-in from the staff application and shows only the vendor's own records, in vendor terms.
-const TABS = [["rfqs", "Requests for quotation"], ["orders", "Purchase orders"], ["invoices", "Invoices and payments"], ["company", "Company"], ["users", "Users"], ["security", "Security"]];
+const TABS = [["rfqs", "Requests for quotation"], ["orders", "Purchase orders"], ["invoices", "Invoices and payments"], ["catalogue", "Price list"], ["company", "Company"], ["users", "Users"], ["security", "Security"]];
 import { formatMoney } from "../procurement/currency.js";
 
 const money = formatMoney;
@@ -341,6 +341,53 @@ function Company({ me }) {
   );
 }
 
+/** The vendor's own list prices. A change is a request; it shows below as waiting until the buyer decides. */
+function Catalogue({ me }) {
+  const blank = { item: "", unit_price: "", currency: "INR", vendor_part_number: "", lead_time_days: "", min_order_quantity: "", valid_to: "" };
+  const [data, setData] = useState({ items: [], requests: [] });
+  const [form, setForm] = useState(blank);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const load = useCallback(async () => { try { setData(await portalApi.catalogue()); } catch (e) { setError(e.message); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const ask = async (body, done) => {
+    setError(""); setMessage("");
+    try { await portalApi.requestCatalogue(body); setMessage(done); setForm(blank); await load(); } catch (e) { setError(e.message); }
+  };
+  const entry = () => Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
+  const admin = me.user.role === "ADMIN";
+  return (
+    <div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {message ? <p className="notice">{message}</p> : null}
+      <p className="muted">These are the prices you list for your customer. Each change is sent to your customer to approve; nothing changes until they do.</p>
+      <table aria-label="Price list">
+        <thead><tr><th>Item</th><th>Your part number</th><th>Price</th><th>Unit</th><th>Minimum</th><th>Lead time</th><th>Valid until</th><th /></tr></thead>
+        <tbody>{data.items.map((p) => <tr key={p.item}><td>{p.item}</td><td>{p.vendor_part_number || "-"}</td><td>{p.unit_price} {p.currency}</td><td>{p.uom}</td><td>{p.min_order_quantity ?? "-"}</td><td>{p.lead_time_days == null ? "-" : `${p.lead_time_days} days`}</td><td>{p.valid_to || "-"}</td>
+          <td>{admin ? <button className="btn ghost" onClick={() => ask({ action: "REMOVE", item: p.item }, `Removal of ${p.item} sent for approval.`)}>Remove {p.item}</button> : null}</td></tr>)}</tbody>
+      </table>
+      {data.requests.length ? (
+        <table aria-label="Price requests">
+          <thead><tr><th>Item</th><th>Change</th><th>Status</th><th>Note</th></tr></thead>
+          <tbody>{data.requests.map((r) => <tr key={r.id}><td>{r.payload.item}</td><td>{r.payload.action === "REMOVE" ? "remove" : `${r.payload.unit_price} ${r.payload.currency}`}</td><td>{words(r.status)}</td><td>{r.decision_note || r.apply_error}</td></tr>)}</tbody>
+        </table>
+      ) : null}
+      {admin ? (
+        <div className="row">
+          <label><span>Item number</span><input value={form.item} onChange={set("item")} /></label>
+          <label><span>Price</span><input value={form.unit_price} onChange={set("unit_price")} inputMode="decimal" /></label>
+          <label><span>Currency</span><input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} /></label>
+          <label><span>Your part number</span><input value={form.vendor_part_number} onChange={set("vendor_part_number")} /></label>
+          <label><span>Lead time (days)</span><input value={form.lead_time_days} onChange={set("lead_time_days")} inputMode="numeric" /></label>
+          <label><span>Valid until</span><input type="date" value={form.valid_to} onChange={set("valid_to")} /></label>
+          <button className="btn" onClick={() => ask(entry(), "Price sent for approval.")}>Send price for approval</button>
+        </div>
+      ) : <p className="muted">Only a portal administrator of your company can change the price list.</p>}
+    </div>
+  );
+}
+
 function Users() {
   const [items, setItems] = useState([]);
   const [form, setForm] = useState({ email: "", display_name: "", role: "USER" });
@@ -398,6 +445,7 @@ export default function PortalApp() {
       {shown === "rfqs" ? <Rfqs /> : null}
       {shown === "orders" ? <Orders /> : null}
       {shown === "invoices" ? <Invoices /> : null}
+      {shown === "catalogue" ? <Catalogue me={me} /> : null}
       {shown === "company" ? <Company me={me} /> : null}
       {shown === "users" ? <Users /> : null}
       {shown === "security" ? <Security me={me} onChanged={refresh} /> : null}

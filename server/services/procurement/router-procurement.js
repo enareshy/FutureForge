@@ -12,6 +12,8 @@ import * as Centres from "./cost-centres.js";
 import * as Contracts from "./contracts.js";
 import * as Extras from "./sourcing-extras.js";
 import * as Analytics from "./analytics.js";
+import * as VendorCatalogue from "./vendor-catalogue.js";
+import * as Edi from "./edi.js";
 import * as Portal from "./portal.js";
 import * as Mail from "./mail.js";
 import * as PortalFiles from "./portal-files.js";
@@ -56,6 +58,15 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.get("/portal/vendors/:ref/files", ...portal("read"), send((req, t) => PortalFiles.listVendorFiles(db, t, req.params.ref)));
   router.get("/portal/files/:id/download", authAsync, scoped(R.vendorPortal, undefined, "read"), wrap(async (req, res) => PortalFiles.sendDownload(res, await PortalFiles.downloadForBuyer(db, tenantOf(req), req.params.id))));
   router.get("/portal/mail", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Mail.mailLog(db, t, { limit: req.query.limit })));
+  router.get("/catalogue/vendor-lists", authAsync, scoped(R.agreements, undefined, "read"), send((req, t) => VendorCatalogue.listCatalogue(db, t, { vendor: req.query.vendor, q: req.query.q })));
+  router.put("/vendors/:code/catalogue", authAsync, scoped(R.agreements, undefined, "update"), send((req, t) => VendorCatalogue.applyEntry(db, t, req.params.code, req.body || {}, req.actor, req.ip)));
+  router.get("/edi/partners", authAsync, scoped(R.vendorPortal, undefined, "read"), send((_req, t) => Edi.listPartners(db, t)));
+  router.get("/vendors/:code/edi", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Edi.getPartner(db, t, req.params.code)));
+  router.put("/vendors/:code/edi", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Edi.savePartner(db, t, req.params.code, req.body || {}, req.actor, req.ip)));
+  router.post("/vendors/:code/edi/key", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Edi.rotateKey(db, t, req.params.code, req.actor, req.ip)));
+  router.get("/edi/documents", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Edi.listDocuments(db, t, { vendor: req.query.vendor, direction: req.query.direction, status: req.query.status })));
+  router.get("/edi/documents/:id", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Edi.getDocument(db, t, req.params.id)));
+  router.post("/edi/orders/:ref/generate", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Edi.generateForOrder(db, t, req.params.ref, req.actor, req.ip), 201));
   router.get("/portal/requests", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Portal.listChangeRequests(db, t, { status: req.query.status })));
   router.post("/portal/requests/:id/decide", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Portal.decideChangeRequest(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
 
@@ -264,7 +275,9 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
     return res.send(`﻿${toCsv(header, rows)}
 `);
   });
-  router.get("/analytics/spend", ...an, answer("spend", (req, t) => Analytics.spend(db, t, { from: req.query.from, to: req.query.to, group: req.query.group, vendor: req.query.vendor })));
+  router.get("/analytics/spend", ...an, answer("spend", (req, t) => Analytics.spend(db, t, { from: req.query.from, to: req.query.to, group: req.query.group, vendor: req.query.vendor, source: req.query.source })));
+  router.get("/analytics/summaries", ...an, send((_req, t) => Analytics.summaryStatus(db, t)));
+  router.post("/analytics/summaries/rebuild", authAsync, scoped(R.admin, undefined, "update"), send((req, t) => Analytics.rebuildSummaries(db, t, { months: req.body?.months })));
   router.get("/analytics/commitments", ...an, answer("commitments", (req, t) => Analytics.commitments(db, t, { vendor: req.query.vendor })));
   router.get("/analytics/savings", ...an, answer("savings", (req, t) => Analytics.savings(db, t, { from: req.query.from, to: req.query.to })));
   router.get("/analytics/cycle-times", ...an, answer("cycle-times", (req, t) => Analytics.cycleTimes(db, t, { from: req.query.from, to: req.query.to })));

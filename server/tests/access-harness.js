@@ -31,7 +31,8 @@ function listen(app) {
 
 function request(port, method, path, { token, body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const payload = body ? JSON.stringify(body) : null;
+    // A string body is sent as it is (plain text, for example an X12 document); anything else as JSON.
+    const payload = body ? (typeof body === "string" ? body : JSON.stringify(body)) : null;
     const req = http.request(
       {
         hostname: "127.0.0.1",
@@ -39,7 +40,7 @@ function request(port, method, path, { token, body, headers = {} } = {}) {
         path,
         method,
         headers: {
-          ...(payload !== null ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
+          ...(payload !== null ? { "Content-Type": typeof body === "string" ? "text/plain" : "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...headers,
         },

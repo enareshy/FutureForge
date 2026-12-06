@@ -28,6 +28,7 @@ import { toMajor, toMinor } from "./currency.js";
 import { markOrdered, nextNumber, requireRow as requisitionRow, roleHolders } from "./requisitions.js";
 import { afterReceipt } from "./receiving.js";
 import { mailVendor } from "./mail.js";
+import { queueOrder } from "./edi-out.js";
 import { resolveOutside } from "./outside-link.js";
 import "./order-workflow.js";
 
@@ -502,6 +503,7 @@ const spec = {
     if (step.verb === "send") {
       const vendor = await queryOneAsync(db, "SELECT code FROM mes_vendors WHERE id = ?", [row.vendor_id]);
       await runAsync(db, "INSERT INTO proc_order_events (tenant_id, order_id, kind, details_json, actor_user_id) VALUES (?, ?, 'DISPATCHED', ?, ?)", [row.tenant_id, row.id, JSON.stringify({ revision: Number(row.revision), vendor: vendor.code }), ctx.actor?.id ?? null]);
+      await queueOrder(db, row.tenant_id, row.id).catch((error) => console.error(`EDI: could not queue order ${row.number}: ${error.message}`)); // the order is sent whatever happens to the EDI copy
       await mailVendor(db, row.tenant_id, row.vendor_id, { kind: "order-sent", subject: `Purchase order ${row.number} (revision ${Number(row.revision)})`, lines: [`Purchase order ${row.number} has been sent to you. Please acknowledge it with the dates you can deliver.`], objectType: ORDER_OBJECT, objectId: row.number, key: `order:${row.number}:${Number(row.revision)}` });
     }
   },
