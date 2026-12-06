@@ -20,6 +20,7 @@ import { requireResource } from "./resources.js";
 import { publicWorkOrderOperation, requireWorkOrder } from "./work-orders.js";
 import { addWorkingMinutes, fromStore, insideWindows, parseInstant, toIso, toStore } from "./time.js";
 import { materialReadiness } from "./inventory.js";
+import { materialOutlook } from "./planner/material.js";
 import * as v from "./validation.js";
 
 const bad = (message, details) => invalidSchedule(message, details);
@@ -159,6 +160,7 @@ export async function readinessOf(db, tenantId, workOrder, op) {
   if (!op.planned_start) blockers.push("operation is not scheduled");
   for (const c of checks) if (!c.ready) blockers.push(`${c.type.toLowerCase()}${c.resource_code ? ` ${c.resource_code}` : ""}${c.skill ? ` (${c.skill})` : ""}: ${c.assigned} of ${c.required} assigned`);
   const material = await materialReadiness(db, tenantId, workOrder, op);
+  material.outlook = await materialOutlook(db, tenantId, workOrder, op); // what purchasing has on the way; the blockers below stay about issued material (Start enforcement)
   for (const m of material.lines.filter((l) => !l.ok)) blockers.push(`material ${m.item}: ${m.issued} of ${m.required} issued to the work order`);
   const group = (types) => {
     const rows = checks.filter((c) => types.includes(c.type));
