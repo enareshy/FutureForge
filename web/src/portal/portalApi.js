@@ -44,6 +44,8 @@ export const portalApi = {
   requestProfile: (body) => call("/profile/requests", { method: "POST", body }),
   requestDocument: (body) => call("/documents/requests", { method: "POST", body }),
   withdraw: (id) => call(`/requests/${id}/withdraw`, { method: "POST" }),
+  catalogue: () => call("/catalogue"),
+  requestCatalogue: (body) => call("/catalogue/requests", { method: "POST", body }),
   upload: async (file, purpose = "OTHER", ref = "") => {
     const headers = { Accept: "application/json", "Content-Type": "application/octet-stream" };
     const token = portalToken();

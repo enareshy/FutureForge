@@ -67,6 +67,8 @@ export function createPortalRouter({ express, db, wrap, gates = [] }) {
   router.get("/profile", ...door, send((c) => Portal.myProfile(db, c)));
   router.post("/profile/requests", ...door, admin, send((c, req) => Portal.requestProfileChange(db, c, req.body || {}, ip(req)), 201));
   router.post("/documents/requests", ...door, send((c, req) => Portal.requestDocument(db, c, req.body || {}, ip(req)), 201));
+  router.get("/catalogue", ...door, send((c) => Portal.myCatalogue(db, c)));
+  router.post("/catalogue/requests", ...door, admin, send((c, req) => Portal.requestCatalogue(db, c, req.body || {}, ip(req)), 201));
   router.post("/requests/:id/withdraw", ...door, send((c, req) => Portal.withdrawRequest(db, c, req.params.id)));
 
   return router;

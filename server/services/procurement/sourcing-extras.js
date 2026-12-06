@@ -9,6 +9,7 @@ import { eventRow, must, step, vendorRow } from "../mes-core/procurement.js";
 import { OBJECT_TYPES } from "../mes-core/constants.js";
 import { fromStore, parseInstant, toIso, toStore } from "../mes-core/time.js";
 import * as v from "../mes-core/validation.js";
+import { roundMajor } from "./currency.js";
 import { rankBids } from "./ranking.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
@@ -151,10 +152,9 @@ export async function listRounds(db, tenantId, ref) {
   const rounds = await queryAllAsync(db, "SELECT * FROM proc_sourcing_rounds WHERE event_id = ? ORDER BY round", [row.id]);
   const history = await queryAllAsync(db, "SELECT h.*, vd.code AS vendor_code FROM proc_bid_history h JOIN mes_vendors vd ON vd.id = h.vendor_id WHERE h.event_id = ? ORDER BY h.round, vd.code", [row.id]);
   const current = await queryAllAsync(db, "SELECT b.currency, b.total, b.lead_time_days, vd.code AS vendor_code FROM mes_sourcing_bids b JOIN mes_vendors vd ON vd.id = b.vendor_id WHERE b.event_id = ? ORDER BY vd.code", [row.id]);
-  const money = (n) => Math.round(Number(n) * 100) / 100;
   const byVendor = new Map();
-  for (const h of history) byVendor.set(h.vendor_code, [...(byVendor.get(h.vendor_code) || []), { round: Number(h.round), currency: h.currency, total: money(h.total), lead_time_days: h.lead_time_days == null ? null : Number(h.lead_time_days) }]);
-  for (const c of current) byVendor.set(c.vendor_code, [...(byVendor.get(c.vendor_code) || []), { round: Number(row.round), currency: c.currency, total: money(c.total), lead_time_days: c.lead_time_days == null ? null : Number(c.lead_time_days), current: true }]);
+  for (const h of history) byVendor.set(h.vendor_code, [...(byVendor.get(h.vendor_code) || []), { round: Number(h.round), currency: h.currency, total: roundMajor(h.total, h.currency), lead_time_days: h.lead_time_days == null ? null : Number(h.lead_time_days) }]);
+  for (const c of current) byVendor.set(c.vendor_code, [...(byVendor.get(c.vendor_code) || []), { round: Number(row.round), currency: c.currency, total: roundMajor(c.total, c.currency), lead_time_days: c.lead_time_days == null ? null : Number(c.lead_time_days), current: true }]);
   return {
     current_round: Number(row.round),
     rounds: rounds.map((r) => ({ round: Number(r.round), note: r.note, started_at: r.started_at })),

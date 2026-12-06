@@ -5,7 +5,7 @@
 // the vendor user's name ("vendor:CODE/Name"), and `proc_portal_log` keeps one row per action.
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
-import { decryptSecret, encryptSecret, generateTotpSecret, hashPassword, otpauthUri, randomToken, sha256, totpCode, verifyPassword } from "../../crypto.js";
+import { decryptSecret, encryptSecret, generateTotpSecret, hashPassword, hashPasswordAsync, otpauthUri, randomToken, sha256, totpCode, verifyPasswordAsync } from "../../crypto.js";
 import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
 import { loadWorkflowAsync, statusKind } from "../change/process.js";
@@ -21,6 +21,7 @@ import { ask } from "./sourcing-extras.js";
 import { assertRateLimitAsync } from "../ratelimit.js";
 import { publishProcurementEvent } from "./events.js";
 import { getPortalSettings, mailLink } from "./mail.js";
+import { MAX_PENDING_CATALOGUE, applyEntry, checkEntry, listCatalogue } from "./vendor-catalogue.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
 const conflict = (message, details) => procurementConflict(message, details);
@@ -133,7 +134,7 @@ export async function acceptInvite(db, body = {}, ip = null) {
   if (!user || !["INVITED", "ACTIVE"].includes(user.status) || !user.invite_expires_at || user.invite_expires_at < nowIso()) throw new HttpError(400, "The invitation is not valid or has expired; ask your buyer for a new one");
   const problem = passwordProblem(body.password, user.email);
   if (problem) throw bad(problem);
-  const { hash, salt } = hashPassword(String(body.password));
+  const { hash, salt } = await hashPasswordAsync(String(body.password));
   const name = body.display_name === undefined || body.display_name === "" ? user.display_name : v.text(body.display_name, { max: 120, label: "display_name", fail: bad });
   await runAsync(db, "UPDATE proc_vendor_users SET password_hash = ?, password_salt = ?, display_name = ?, status = 'ACTIVE', invite_hash = '', invite_expires_at = NULL, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?", [hash, salt, name, nowIso(), user.id]);
   await runAsync(db, "DELETE FROM proc_vendor_sessions WHERE vendor_user_id = ?", [user.id]); // a new password ends every older session
@@ -149,12 +150,12 @@ export async function login(db, body = {}, ip = null) {
   const user = email ? await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE email = ?", [email]) : null;
   const fail = () => new HttpError(401, "The email or password is not correct");
   if (!user || !user.password_hash) {
-    verifyPassword(password, DUMMY.hash, DUMMY.salt); // the same work whether or not the account exists
+    await verifyPasswordAsync(password, DUMMY.hash, DUMMY.salt); // the same work whether or not the account exists
     throw fail();
   }
   if (user.status !== "ACTIVE") throw fail();
   if (user.locked_until && user.locked_until > nowIso()) throw new HttpError(429, `This account is locked for ${LOCK_MINUTES} minutes after repeated wrong passwords`);
-  const wrongPassword = !verifyPassword(password, user.password_hash, user.password_salt);
+  const wrongPassword = !(await verifyPasswordAsync(password, user.password_hash, user.password_salt));
   let secondFactorFailed = false;
   if (!wrongPassword && user.totp_enabled === true) {
     if (!String(body.code ?? "").trim()) throw new HttpError(401, "Enter the verification code from your authenticator app, or a recovery code", { two_factor_required: true });
@@ -243,7 +244,7 @@ export async function disableTwoFactor(db, ctx, body = {}, ip = null) {
   const user = await queryOneAsync(db, "SELECT * FROM proc_vendor_users WHERE id = ?", [ctx.user.id]);
   if (user.totp_enabled !== true) return { enabled: false };
   if ((await getPortalSettings(db, ctx.tenantId)).require_two_factor) throw conflict("Your customer requires two-factor sign-in; it cannot be turned off");
-  if (!verifyPassword(String(body.password ?? ""), user.password_hash, user.password_salt)) throw bad("The password is not correct");
+  if (!(await verifyPasswordAsync(String(body.password ?? ""), user.password_hash, user.password_salt))) throw bad("The password is not correct");
   if (!(await checkSecondFactor(db, user, String(body.code ?? "")))) throw bad("The verification code is not right");
   await runAsync(db, "UPDATE proc_vendor_users SET totp_secret_enc = '', totp_pending_enc = '', totp_enabled = false, recovery_hashes_json = '[]' WHERE id = ?", [user.id]);
   await logAction(db, ctx, "TWO_FACTOR_OFF", "vendor_user", ctx.user.email, {}, ip);
@@ -477,6 +478,34 @@ export async function requestDocument(db, ctx, body = {}, ip = null) {
   return raiseRequest(db, ctx, "DOCUMENT", payload, ip);
 }
 
+/** The vendor's own list prices and the catalogue requests still waiting for the buyer. */
+export async function myCatalogue(db, ctx) {
+  const pending = await queryAllAsync(db, "SELECT * FROM proc_vendor_change_requests WHERE tenant_id = ? AND vendor_id = ? AND kind = 'CATALOGUE' ORDER BY id DESC LIMIT 100", [ctx.tenantId, ctx.vendorId]);
+  return { ...(await listCatalogue(db, ctx.tenantId, { vendor: ctx.vendorCode })), requests: pending.map(requestOut) };
+}
+
+/** Asks to set or remove list prices: one request per entry (up to 50 at a time), each checked now so the vendor learns of a mistake at once. */
+export async function requestCatalogue(db, ctx, body = {}, ip = null) {
+  const entries = Array.isArray(body.entries) ? body.entries : [body];
+  if (!entries.length || entries.length > 50) throw bad("Send between 1 and 50 entries at a time");
+  const waiting = Number((await queryOneAsync(db, "SELECT COUNT(*) AS c FROM proc_vendor_change_requests WHERE tenant_id = ? AND vendor_id = ? AND kind = 'CATALOGUE' AND status = 'PENDING'", [ctx.tenantId, ctx.vendorId])).c);
+  if (waiting + entries.length > MAX_PENDING_CATALOGUE) throw conflict(`At most ${MAX_PENDING_CATALOGUE} catalogue changes can wait for the buyer; ${waiting} already do`);
+  const checked = [];
+  for (const [n, entry] of entries.entries()) {
+    try {
+      const e = await checkEntry(db, ctx.tenantId, entry);
+      if (e.action === "REMOVE" && !(await queryOneAsync(db, "SELECT id FROM proc_vendor_catalogue WHERE tenant_id = ? AND vendor_id = ? AND item_id = ?", [ctx.tenantId, ctx.vendorId, e.item.id]))) throw bad(`You have no list price for ${e.item.item_number}`);
+      const keep = ["action", "item", "unit_price", "currency", "uom", "vendor_part_number", "min_order_quantity", "lead_time_days", "valid_from", "valid_to"];
+      checked.push(Object.fromEntries(keep.filter((k) => entry[k] !== undefined && entry[k] !== null && entry[k] !== "").map((k) => [k, k === "unit_price" || k === "min_order_quantity" || k === "lead_time_days" ? Number(entry[k]) : String(entry[k]).slice(0, 200)])));
+    } catch (error) {
+      throw bad(entries.length > 1 ? `Entry ${n + 1}: ${error.message}` : error.message);
+    }
+  }
+  const made = [];
+  for (const payload of checked) made.push(await raiseRequest(db, ctx, "CATALOGUE", payload, ip));
+  return { items: made };
+}
+
 export async function withdrawRequest(db, ctx, id) {
   const r = await queryOneAsync(db, "SELECT * FROM proc_vendor_change_requests WHERE id = ? AND tenant_id = ? AND vendor_id = ?", [Number(id), ctx.tenantId, ctx.vendorId]);
   if (!r) throw procurementNotFound("Request", id);
@@ -505,6 +534,7 @@ export async function decideChangeRequest(db, tenantId, id, body = {}, actor = n
     // A change that does not pass the vendor rules (a malformed GSTIN, say) stays pending with the reason, so the buyer can reject it or correct it with the vendor.
     try {
       if (r.kind === "PROFILE") await updateVendorProfile(db, tenant, r.vendor_code, payload, actor, ip);
+      else if (r.kind === "CATALOGUE") await applyEntry(db, tenant, r.vendor_code, payload, actor, ip);
       else await addDocument(db, tenant, r.vendor_code, payload, actor, ip);
     } catch (error) {
       await runAsync(db, "UPDATE proc_vendor_change_requests SET apply_error = ? WHERE id = ?", [String(error.message || error).slice(0, 500), r.id]);

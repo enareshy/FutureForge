@@ -8,7 +8,7 @@ vi.mock("./portalApi.js", () => {
   return {
     portalToken: () => token,
     setPortalToken: (t) => { token = t; },
-    portalApi: { login: vi.fn(), accept: vi.fn(), logout: vi.fn(), me: vi.fn(), rfqs: vi.fn(), rfq: vi.fn(), ask: vi.fn(), bid: vi.fn(), decline: vi.fn(), orders: vi.fn(), order: vi.fn(), acknowledge: vi.fn(), shippingNotice: vi.fn(), invoices: vi.fn(), profile: vi.fn(), requestProfile: vi.fn(), requestDocument: vi.fn(), withdraw: vi.fn(), users: vi.fn(), inviteUser: vi.fn(), reinvite: vi.fn(), setUser: vi.fn(), upload: vi.fn(), files: vi.fn(), enterInvoice: vi.fn(), startTwoFactor: vi.fn(), confirmTwoFactor: vi.fn(), disableTwoFactor: vi.fn(), resetTwoFactor: vi.fn() },
+    portalApi: { catalogue: vi.fn(), requestCatalogue: vi.fn(), login: vi.fn(), accept: vi.fn(), logout: vi.fn(), me: vi.fn(), rfqs: vi.fn(), rfq: vi.fn(), ask: vi.fn(), bid: vi.fn(), decline: vi.fn(), orders: vi.fn(), order: vi.fn(), acknowledge: vi.fn(), shippingNotice: vi.fn(), invoices: vi.fn(), profile: vi.fn(), requestProfile: vi.fn(), requestDocument: vi.fn(), withdraw: vi.fn(), users: vi.fn(), inviteUser: vi.fn(), reinvite: vi.fn(), setUser: vi.fn(), upload: vi.fn(), files: vi.fn(), enterInvoice: vi.fn(), startTwoFactor: vi.fn(), confirmTwoFactor: vi.fn(), disableTwoFactor: vi.fn(), resetTwoFactor: vi.fn() },
   };
 });
 
@@ -138,5 +138,23 @@ describe("PortalApp", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send the invoice" }));
     await waitFor(() => expect(portalApi.enterInvoice).toHaveBeenCalledWith({ vendor_invoice_number: "A-77", file: 9, lines: [{ order: "PO-000001", line: 1, quantity: 10, unit_price: 12.5 }] }));
     expect(await screen.findByText(/Invoice INV-000001 was received and is under review by the buyer/)).toBeInTheDocument();
+  });
+
+  it("shows the price list, sends a price for approval and shows the request as waiting", async () => {
+    portalApi.catalogue.mockResolvedValue({ items: [{ item: "PT-A", vendor_part_number: "X-1", unit_price: 12.5, currency: "INR", uom: "EA", min_order_quantity: null, lead_time_days: 14, valid_to: null }], requests: [{ id: 3, status: "PENDING", payload: { item: "PT-B", unit_price: 9, currency: "INR" }, decision_note: "", apply_error: "" }] });
+    portalApi.requestCatalogue.mockResolvedValue({ items: [{ id: 4 }] });
+    setPortalToken("tok");
+    render(<PortalApp />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Price list" }));
+    expect(await screen.findByText("X-1")).toBeInTheDocument();
+    expect(screen.getByText("14 days")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Price requests" })).toHaveTextContent("9 INR");
+    await userEvent.type(screen.getByLabelText("Item number"), "PT-C");
+    await userEvent.type(screen.getByLabelText("Price"), "7.25");
+    await userEvent.click(screen.getByRole("button", { name: "Send price for approval" }));
+    await waitFor(() => expect(portalApi.requestCatalogue).toHaveBeenCalledWith({ item: "PT-C", unit_price: "7.25", currency: "INR" }));
+    expect(await screen.findByText("Price sent for approval.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove PT-A" }));
+    await waitFor(() => expect(portalApi.requestCatalogue).toHaveBeenCalledWith({ action: "REMOVE", item: "PT-A" }));
   });
 });

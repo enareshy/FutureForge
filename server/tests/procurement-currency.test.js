@@ -3,7 +3,7 @@ process.env.FILE_STORAGE_PROVIDER = "memory";
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "../db.js";
-import { exponent, scaleMinor, toMajor, toMinor } from "../services/procurement/currency.js";
+import { exponent, roundMajor, scaleMinor, toMajor, toMinor } from "../services/procurement/currency.js";
 import { analyticsTable, csvCell, toCsv } from "../services/procurement/csv.js";
 import { startAccessHarness } from "./access-harness.js";
 
@@ -23,6 +23,13 @@ describe("Procurement pending round: currencies with their own decimals, and exp
     // 100.00 rupees at 0.0018 dinar a rupee is 0.18 dinar = 180 fils
     assert.equal(scaleMinor(10000, 0.0018, "INR", "KWD"), 180);
     assert.equal(scaleMinor(10000, 2, "INR", "USD"), 20000, "equal decimals are unchanged");
+  });
+
+  test("bid totals keep the decimals of their own currency", () => {
+    assert.equal(roundMajor(1.2346, "KWD"), 1.235);
+    assert.equal(roundMajor(1234.5, "JPY"), 1235);
+    assert.equal(roundMajor(10.005, "INR"), 10.01);
+    assert.equal(roundMajor(10.0049, "USD"), 10);
   });
 
   test("a CSV cell that starts like a formula is neutralised, and numbers stay numbers", () => {

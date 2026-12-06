@@ -12,7 +12,9 @@ import { PROCUREMENT_RESOURCES as PR, INVOICE_OBJECT, ORDER_OBJECT } from "./con
 import { vendorHolds } from "./eligibility.js";
 import { getSettings } from "./master.js";
 import { rateFor } from "./rates.js";
+import { currentListPrice } from "./vendor-catalogue.js";
 import { scaleMinor, toMinor } from "./currency.js";
+import { bigEnough, builtMonths, ensureMonths, lastSettledMonth, nextMonth, splitPeriod } from "./summary.js";
 
 const bad = (message, details) => invalidProcurement(message, details);
 const EPS = 1e-6;
@@ -29,17 +31,25 @@ function period({ from, to } = {}) {
   return { from: start, to: end };
 }
 
+/** True when the caller sees only some orders: anything but "everywhere" with no order hidden from them (a hidden order would be in the summary). */
+async function limited(db, tenant, access) {
+  if (!access) return false;
+  if (!access.sql.startsWith("(1 = 1) AND ") || access.sql.includes("IS NULL OR NOT")) return true;
+  const denied = await queryOneAsync(db, "SELECT 1 AS x FROM access_record_shares WHERE tenant_id = ? AND object_type = ? AND effect = 'deny' LIMIT 1", [tenant, ORDER_OBJECT]);
+  return Boolean(denied);
+}
+
 /** Orders that count: approved (or from the ERP) and not cancelled or rejected, inside the caller's departments. */
-async function orderScope(db, tenant, alias = "o", { live = true } = {}) {
+async function orderScope(db, tenant, alias = "o", { live = true, unrestricted = false } = {}) {
   if (!live) {
     const clauses = [`${alias}.tenant_id = ?`];
     const params = [tenant];
-    const access = await listFilter(db, { tenantId: tenant, resource: PR.analytics, objectType: ORDER_OBJECT, orgColumn: `${alias}.organization_id`, idColumn: `${alias}.id` });
+    const access = unrestricted ? null : await listFilter(db, { tenantId: tenant, resource: PR.analytics, objectType: ORDER_OBJECT, orgColumn: `${alias}.organization_id`, idColumn: `${alias}.id` });
     if (access) {
       clauses.push(access.sql);
       params.push(...access.params);
     }
-    return { sql: clauses.join(" AND "), params };
+    return { sql: clauses.join(" AND "), params, restricted: await limited(db, tenant, access) };
   }
   const pairs = await queryAllAsync(db, "SELECT DISTINCT workflow_id, status FROM proc_orders WHERE tenant_id = ?", [tenant]);
   const dead = [];
@@ -56,12 +66,12 @@ async function orderScope(db, tenant, alias = "o", { live = true } = {}) {
     clauses.push(`(${alias}.workflow_id, ${alias}.status) NOT IN (${dead.map(() => "(?, ?)").join(", ")})`);
     for (const d of dead) params.push(Number(d.workflow_id), d.status);
   }
-  const access = await listFilter(db, { tenantId: tenant, resource: PR.analytics, objectType: ORDER_OBJECT, orgColumn: `${alias}.organization_id`, idColumn: `${alias}.id` });
+  const access = unrestricted ? null : await listFilter(db, { tenantId: tenant, resource: PR.analytics, objectType: ORDER_OBJECT, orgColumn: `${alias}.organization_id`, idColumn: `${alias}.id` });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);
   }
-  return { sql: clauses.join(" AND "), params };
+  return { sql: clauses.join(" AND "), params, restricted: await limited(db, tenant, access) };
 }
 
 /** Converts into the default currency with the newest rate on or before the date; remembers what could not be converted. */
@@ -96,8 +106,17 @@ const GROUPS = {
   month: { key: "substr(o.approved_at, 1, 7)", label: "substr(o.approved_at, 1, 7)", joins: "" },
 };
 
+// The same groups over the stored summary rows (alias s); the category is the vendor's.
+const SUMMARY_GROUPS = {
+  vendor: { key: "vd.code", label: "vd.name", joins: "" },
+  category: { key: "COALESCE(pc.name, '(no category)')", label: "COALESCE(pc.name, '(no category)')", joins: "LEFT JOIN proc_categories pc ON pc.id = vd.category_id" },
+  item: { key: "s.item_key", label: "s.item_label", joins: "" },
+  department: { key: "COALESCE(og.name, '(none)')", label: "COALESCE(og.name, '(none)')", joins: "LEFT JOIN organizations og ON og.id = s.org_id" },
+  month: { key: "s.order_month", label: "s.order_month", joins: "" },
+};
+
 /** What was ordered, received and invoiced in the period, grouped by vendor, category, item, department or month. */
-export async function spend(db, tenantId, { from, to, group = "vendor", vendor } = {}) {
+export async function spend(db, tenantId, { from, to, group = "vendor", vendor, source } = {}) {
   const tenant = Number(tenantId);
   const p = period({ from, to });
   const g = GROUPS[group];
@@ -109,24 +128,55 @@ export async function spend(db, tenantId, { from, to, group = "vendor", vendor }
   const vendorParams = vendor ? [String(vendor).trim().toUpperCase()] : [];
   const need = (joins) => `FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id ${g.joins} ${joins}`;
   const keyed = `${g.key} AS k, ${g.label} AS label, o.currency AS currency`;
-  const ordered = await queryAllAsync(db, `SELECT ${keyed}, SUM(l.line_total_minor) AS amount, COUNT(DISTINCT o.id) AS orders ${need("")} WHERE ${scope.sql} AND substr(o.approved_at, 1, 10) BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, p.from, p.to, ...vendorParams]);
-  const received = await queryAllAsync(db, `SELECT ${keyed}, SUM(ROUND(rc.quantity * l.unit_price_minor)) AS amount ${need("JOIN mes_purchase_receipts rc ON rc.order_line_id = l.id")} WHERE ${scope.sql} AND substr(rc.received_at, 1, 10) BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, p.from, p.to, ...vendorParams]);
-  const invoiced = await queryAllAsync(db, `SELECT ${keyed}, SUM(il.line_total_minor) AS amount ${need("JOIN proc_invoice_lines il ON il.order_line_id = l.id JOIN proc_invoices inv ON inv.id = il.invoice_id")} WHERE ${scope.sql} AND inv.status <> 'CANCELLED' AND inv.invoice_date BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, p.from, p.to, ...vendorParams]);
+  const live = async (a, b) => {
+    const ordered = await queryAllAsync(db, `SELECT ${keyed}, SUM(l.line_total_minor) AS amount, COUNT(DISTINCT o.id) AS orders ${need("")} WHERE ${scope.sql} AND substr(o.approved_at, 1, 10) BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, a, b, ...vendorParams]);
+    const received = await queryAllAsync(db, `SELECT ${keyed}, SUM(ROUND(rc.quantity * l.unit_price_minor)) AS amount ${need("JOIN mes_purchase_receipts rc ON rc.order_line_id = l.id")} WHERE ${scope.sql} AND substr(rc.received_at, 1, 10) BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, a, b, ...vendorParams]);
+    const invoiced = await queryAllAsync(db, `SELECT ${keyed}, SUM(il.line_total_minor) AS amount ${need("JOIN proc_invoice_lines il ON il.order_line_id = l.id JOIN proc_invoices inv ON inv.id = il.invoice_id")} WHERE ${scope.sql} AND inv.status <> 'CANCELLED' AND inv.invoice_date BETWEEN ? AND ?${vendorFilter} GROUP BY 1, 2, 3`, [...scope.params, a, b, ...vendorParams]);
+    return { ordered, received, invoiced };
+  };
   const rows = new Map();
-  const add = async (list, field) => {
+  const rowFor = (r) => rows.get(r.k) || { key: r.k, label: r.label, ordered_minor: 0, received_minor: 0, invoiced_minor: 0, orders: 0 };
+  // `countHere` is false for summary rows grouped other than by item: their order counts come from the separate "orders" rows.
+  const add = async (list, field, countHere = true) => {
     for (const r of list) {
-      const row = rows.get(r.k) || { key: r.k, label: r.label, ordered_minor: 0, received_minor: 0, invoiced_minor: 0, orders: 0 };
+      const row = rowFor(r);
       row[field] += await conv.to(r.amount, r.currency, p.to);
-      if (field === "ordered_minor") row.orders += Number(r.orders);
+      if (field === "ordered_minor" && countHere) row.orders += Number(r.orders);
       rows.set(r.k, row);
     }
   };
-  await add(ordered, "ordered_minor");
-  await add(received, "received_minor");
-  await add(invoiced, "invoiced_minor");
+  const countOrders = async (list) => { for (const r of list) { const row = rowFor(r); row.orders += Number(r.orders); rows.set(r.k, row); } };
+  // Whole months that ended long ago may come from the stored summary (see summary.js); the rest is read live.
+  const mode = String(source || "auto").toLowerCase();
+  const unrestricted = await orderScope(db, tenant, "o", { unrestricted: true });
+  let ranges = [[p.from, p.to]];
+  let summarised = [];
+  if (!scope.restricted && (mode === "summary" || (mode === "auto" && await bigEnough(db, tenant)))) {
+    const split = splitPeriod(p.from, p.to);
+    if (split.months.length) {
+      await ensureMonths(db, tenant, split.months, unrestricted);
+      ranges = split.live;
+      summarised = split.months;
+    }
+  }
+  for (const [a, b] of ranges) {
+    const got = await live(a, b);
+    await add(got.ordered, "ordered_minor");
+    await add(got.received, "received_minor");
+    await add(got.invoiced, "invoiced_minor");
+  }
+  if (summarised.length) {
+    const sg = SUMMARY_GROUPS[group];
+    const vend = vendor ? " AND vd.code = ?" : "";
+    const sq = (metric, extra = "") => queryAllAsync(db, `SELECT ${sg.key} AS k, ${sg.label} AS label, s.currency AS currency, SUM(s.amount_minor) AS amount, SUM(s.orders) AS orders FROM proc_spend_summary s JOIN mes_vendors vd ON vd.id = s.vendor_id ${sg.joins} WHERE s.tenant_id = ? AND s.metric = ? AND s.month IN (${summarised.map(() => "?").join(", ")})${vend} GROUP BY 1, 2, 3`, [tenant, metric, ...summarised, ...vendorParams]);
+    await add(await sq("ordered"), "ordered_minor", group === "item");
+    if (group !== "item") await countOrders(await sq("orders"));
+    await add(await sq("received"), "received_minor");
+    await add(await sq("invoiced"), "invoiced_minor");
+  }
   const items = [...rows.values()].sort((a, b) => b.ordered_minor - a.ordered_minor || String(a.key).localeCompare(String(b.key)));
   const total = items.reduce((t, r) => ({ ordered_minor: t.ordered_minor + r.ordered_minor, received_minor: t.received_minor + r.received_minor, invoiced_minor: t.invoiced_minor + r.invoiced_minor }), { ordered_minor: 0, received_minor: 0, invoiced_minor: 0 });
-  return { ...p, group, ...note(conv, base), items: items.map((r) => ({ ...r, share_percent: total.ordered_minor ? round1((r.ordered_minor / total.ordered_minor) * 100) : 0 })), total };
+  return { ...p, group, source: summarised.length ? "summary" : "live", summary_months: summarised.length, ...note(conv, base), items: items.map((r) => ({ ...r, share_percent: total.ordered_minor ? round1((r.ordered_minor / total.ordered_minor) * 100) : 0 })), total };
 }
 
 /** What is committed and not yet received: the value of the quantity still to come on orders that have been sent, by vendor and by month due. */
@@ -424,9 +474,10 @@ export async function cheapestVendors(db, tenantId, itemRef) {
     db,
     `SELECT DISTINCT vd.id, vd.code, vd.name, vd.status FROM mes_vendors vd WHERE vd.tenant_id = ? AND (
        vd.id IN (SELECT vendor_id FROM proc_vendor_items WHERE item_id = ? AND tenant_id = ?)
+       OR vd.id IN (SELECT vendor_id FROM proc_vendor_catalogue WHERE item_id = ? AND tenant_id = ?)
        OR vd.id IN (SELECT a.vendor_id FROM mes_purchase_agreements a JOIN proc_agreement_lines al ON al.agreement_id = a.id WHERE al.item_id = ? AND a.status = 'EXECUTED')
        OR vd.id IN (SELECT o.vendor_id FROM proc_orders o JOIN proc_order_lines l ON l.order_id = o.id WHERE l.item_id = ? AND o.tenant_id = ?))`,
-    [tenant, item.id, tenant, item.id, item.id, tenant]
+    [tenant, item.id, tenant, item.id, tenant, item.id, item.id, tenant]
   );
   const out = [];
   for (const vd of vendors) {
@@ -434,7 +485,8 @@ export async function cheapestVendors(db, tenantId, itemRef) {
     const contract = await queryOneAsync(db, "SELECT al.unit_price, a.currency, a.number FROM proc_agreement_lines al JOIN mes_purchase_agreements a ON a.id = al.agreement_id WHERE a.vendor_id = ? AND al.item_id = ? AND a.status = 'EXECUTED' AND (a.valid_to IS NULL OR a.valid_to >= ?) AND (a.valid_from IS NULL OR a.valid_from <= ?) ORDER BY a.id DESC LIMIT 1", [vd.id, item.id, today(), today()]);
     const last = await queryOneAsync(db, `SELECT l.unit_price_minor, o.currency, o.number FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id WHERE ${scope.sql} AND o.vendor_id = ? AND l.item_id = ? ORDER BY o.approved_at DESC LIMIT 1`, [...scope.params, vd.id, item.id]);
     const holds = await vendorHolds(db, tenant, vd.id, { itemIds: [item.id] });
-    const source = contract ? { kind: "contract", ref: contract.number, currency: contract.currency, minor: toMinor(contract.unit_price, contract.currency) } : last ? { kind: "last order", ref: last.number, currency: last.currency, minor: Number(last.unit_price_minor) } : null;
+    const listPrice = contract ? null : await currentListPrice(db, tenant, vd.id, item.id);
+    const source = contract ? { kind: "contract", ref: contract.number, currency: contract.currency, minor: toMinor(contract.unit_price, contract.currency) } : listPrice ? { kind: "vendor catalogue", ref: listPrice.vendor_part_number || null, currency: listPrice.currency, minor: Number(listPrice.unit_price_minor) } : last ? { kind: "last order", ref: last.number, currency: last.currency, minor: Number(last.unit_price_minor) } : null;
     const usable = vd.status === "QUALIFIED" && listed?.status !== "BLOCKED" && !holds.length;
     out.push({ vendor: vd.code, name: vd.name, status: vd.status, approved_list: listed?.status || null, usable, holds, price_source: source ? source.kind : null, price_ref: source?.ref || null, currency: source?.currency || null, unit_price_minor: source?.minor ?? null, unit_price_default_minor: source ? await conv.to(source.minor, source.currency, today()) : null });
   }
@@ -483,4 +535,29 @@ export async function traceOrder(db, tenantId, orderRef) {
   for (const r of await queryAllAsync(db, "SELECT number, status FROM proc_returns WHERE order_id = ? ORDER BY id", [order.id])) { nodes.push({ type: "return", ref: r.number, status: r.status }); link(self, { type: "return", ref: r.number }, "partly returned in"); }
   for (const i of await queryAllAsync(db, "SELECT DISTINCT inv.number, inv.status, inv.payment_reference FROM proc_invoices inv JOIN proc_invoice_lines il ON il.invoice_id = inv.id WHERE il.order_id = ? AND inv.status <> 'CANCELLED' ORDER BY inv.number", [order.id])) { nodes.push({ type: "invoice", ref: i.number, status: i.status, payment_reference: i.payment_reference || null }); link(self, { type: "invoice", ref: i.number }, "invoiced in"); }
   return { order: order.number, nodes, links };
+}
+
+// ── Stored summaries ──────────────────────────────────────────────────────────
+
+/** Which months are summarised, when, and whether the summary answers by default for this customer. */
+export async function summaryStatus(db, tenantId) {
+  const tenant = Number(tenantId);
+  return { months: await builtMonths(db, tenant), used_by_default: await bigEnough(db, tenant), default_from_orders: Number(process.env.PROC_SUMMARY_MIN_ORDERS || 100000) };
+}
+
+/** Rebuilds the summary for every settled month (or just `months` when given): use after a late change to an old order, receipt or invoice. */
+export async function rebuildSummaries(db, tenantId, { months } = {}) {
+  const tenant = Number(tenantId);
+  const scope = await orderScope(db, tenant, "o", { unrestricted: true });
+  let list = Array.isArray(months) ? months.map((m) => String(m)) : [];
+  for (const m of list) if (!/^\d{4}-\d{2}$/.test(m)) throw bad("months must be like 2026-03");
+  if (!list.length) {
+    const first = (await queryOneAsync(db, "SELECT MIN(substr(approved_at, 1, 7)) AS m FROM proc_orders WHERE tenant_id = ? AND approved_at IS NOT NULL", [tenant]))?.m;
+    if (first) {
+      const last = lastSettledMonth();
+      for (let m = first; m <= last; m = nextMonth(m)) list.push(m);
+    }
+  }
+  const built = await ensureMonths(db, tenant, list, scope, { force: true });
+  return { rebuilt: built, months: built.length };
 }
