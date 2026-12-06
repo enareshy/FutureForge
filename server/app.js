@@ -105,6 +105,7 @@ import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
 import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
+import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
@@ -508,6 +509,7 @@ export function createApp(db) {
   }
   try {
     ensureProcurementEventTypes(db);
+    ensureAdvancedPlanningEventTypes(db);
     ensureProcurementThreadTypes(db);
   } catch {
     /* Event type and thread type registration is idempotent and must never block application boot */

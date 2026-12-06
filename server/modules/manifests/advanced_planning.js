@@ -11,5 +11,5 @@ export default {
   navigation: [],
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
   eventTypes: ADVANCED_PLANNING_EVENT_TYPES.map((t) => t.code),
-  accessObjectTypes: [],
+  accessObjectTypes: ["ap_demand"],
 };
