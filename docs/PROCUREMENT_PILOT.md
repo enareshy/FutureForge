@@ -33,4 +33,22 @@ For each step: worked, worked with a workaround, or failed; what was confusing; 
 The pilot is done when steps 1 to 8 pass without help, the mail arrives, and the findings list has no open item that blocks a first customer.
 
 ## Findings
-(to be filled during the pilot)
+Run 1 (2026-12-06, API-driven by the assistant on the dev stack, no e-mail): the whole walk-through from requisition to payment proposal, spend and the numbering change.
+
+| Step | Result | Note |
+|---|---|---|
+| Setup guide | worked | 5 of 5 required items after adding the tax code; the guide pointed to the right screens. |
+| 1 Requisition, submit, approve (two people) | worked | |
+| 3 Order from requisition, submit, approve, send | worked | |
+| 2 Vendor portal invitation and acceptance (link shown, no mail) | worked | |
+| 4 Vendor acknowledges with a date | **failed, fixed** | An order made from a requisition has no delivery date, so the vendor had nothing to confirm ("no open delivery to confirm") and the order never reached "Acknowledged". Now the date the vendor confirms becomes the delivery date. Test added. |
+| 4 Shipping notice | worked | |
+| 5 Receiving | worked | |
+| 6 Vendor enters invoice; buyer sees match; hand-off; payment proposal | worked | The portal invoice arrives as "received" and must be routed by the buyer. |
+| 7 Spend and scorecard | worked | Ordered, received and invoiced all show 250.00. |
+| 8 Change the number format | worked | The next number followed the new format; restored afterwards. |
+| E-mail | not tested | Gmail refused the login (bad credentials): needs a correct Google app password. The platform reached Google and reported its answer. |
+
+Observations for the next run (people, in the browser):
+- The buyer role has no right to create items in Product data; the administrator made the pilot item. Decide who maintains items in a customer's setup.
+- Real mail, vendor-side screens in the browser, and an approver working in My tasks and approvals have not been walked through by a person yet.
