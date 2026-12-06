@@ -5,6 +5,8 @@ import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import Gantt from "../schedule/Gantt.jsx";
 import ScheduleEditor from "../schedule/ScheduleEditor.jsx";
+import AutoSchedulePanel from "./schedule/AutoSchedulePanel.jsx";
+import MaterialBadge, { useMaterialOutlooks } from "./schedule/MaterialBadge.jsx";
 import { VIEWS, conflictText, rangeFor, rangeQuery, shiftAnchor } from "../schedule/model.js";
 
 // The planner's schedule: the operations booked on each resource over a day or a week, the queue of operations still to place, and the means
@@ -35,6 +37,7 @@ export default function SchedulePage() {
   const [type, setType] = useState("");
   const [target, setTarget] = useState(null);
   const [moveError, setMoveError] = useState(null);
+  const [proposal, setProposal] = useState(null); // the placements of a run that has not been applied: drawn on the chart, nothing saved
   const range = rangeFor(view, anchor);
   const query = rangeQuery(range);
 
@@ -43,6 +46,12 @@ export default function SchedulePage() {
   const queue = useAsync(() => mes.scheduleQueue(), "queue");
   const items = dispatch.data?.items || [];
   const queued = queue.data?.items || [];
+  const outlooks = useMaterialOutlooks(queued.map((q) => q.operation_id));
+  const resourceList = resources.data?.items || [];
+  const proposed = (proposal?.placements || []).map((p) => ({
+    operation_id: p.operationId, work_order: p.workOrder, operation: p.operation, operation_name: "proposed", status: "PROPOSED", start: p.start, end: p.end,
+    resources: p.resourceIds.map((id) => ({ id, code: resourceList.find((r) => Number(r.id) === Number(id))?.code })),
+  }));
   const reloadAll = () => {
     dispatch.reload();
     queue.reload();
@@ -109,7 +118,7 @@ export default function SchedulePage() {
       <ErrorNotice error={moveError} ctx={{ method: "POST" }} onDismiss={() => setMoveError(null)} />
       {moveError && conflictText(moveError) ? <p className="sf-errors">{conflictText(moveError)}</p> : null}
       <DataState loading={dispatch.status === "loading" || resources.status === "loading"} error={dispatch.error || resources.error} hasData={Boolean(resources.data && dispatch.data)} noun="the schedule" onRetry={reloadAll}>
-        <Gantt items={items} resources={resources.data?.items || []} range={range} view={view} type={type} selectedId={selectedId} onSelect={(item) => setTarget({ kind: "scheduled", item })} onMove={move} />
+        <Gantt items={[...items, ...proposed]} resources={resources.data?.items || []} range={range} view={view} type={type} selectedId={selectedId} onSelect={(item) => setTarget({ kind: "scheduled", item })} onMove={move} />
       </DataState>
       {target ? (
         <ScheduleEditor
@@ -123,13 +132,14 @@ export default function SchedulePage() {
           }}
         />
       ) : null}
+      <AutoSchedulePanel onProposal={setProposal} onApplied={() => { setProposal(null); reloadAll(); }} />
       <section className="panel" aria-label="To schedule">
         <div className="panel-head">
           <h3>To schedule</h3>
           <span className="muted">{queue.data ? `${queue.data.total} operation${queue.data.total === 1 ? "" : "s"}` : ""}</span>
         </div>
         <DataState loading={queue.status === "loading"} error={queue.error} hasData={queued.length > 0} noun="operations to schedule" emptyTitle="Everything is scheduled" emptyMessage="Operations of released work orders that have no start yet appear here, most urgent first." onRetry={queue.reload}>
-          <table>
+          <table aria-label="To schedule operations">
             <thead>
               <tr>
                 <th>Work order</th>
@@ -137,6 +147,7 @@ export default function SchedulePage() {
                 <th>Work centre</th>
                 <th>Planned</th>
                 <th>Due</th>
+                <th>Material</th>
                 <th />
               </tr>
             </thead>
@@ -152,6 +163,7 @@ export default function SchedulePage() {
                   <td>{q.work_centre}</td>
                   <td>{Math.round(q.planned_minutes)} min</td>
                   <td>{q.due_date || ""}</td>
+                  <td><MaterialBadge outlook={outlooks[q.operation_id]} /></td>
                   <td>
                     <button type="button" className="btn secondary" aria-label={`Schedule ${q.work_order} ${q.operation}`} onClick={() => setTarget({ kind: "queue", item: q })}>
                       Schedule

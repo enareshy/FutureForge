@@ -4,6 +4,7 @@ import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { useDebouncedValue } from "../hooks.js";
+import MaterialBadge, { useMaterialOutlooks } from "./schedule/MaterialBadge.jsx";
 import WorkOrderDetail from "../production/WorkOrderDetail.jsx";
 import { STATUS_TONE, buildWorkOrderBody, dispatchRange, dueLabel, groupByDay, minutesLabel, statusLabel, stepState, whenLabel, wipQuery } from "../production/model.js";
 
@@ -124,6 +125,7 @@ function Dispatch({ onOpen }) {
   const query = dispatchRange(mode);
   const { status, data, error, reload } = useLoad(() => mes.dispatch(query), query);
   const days = groupByDay(data?.items);
+  const outlooks = useMaterialOutlooks((data?.items || []).map((r) => r.operation_id));
   return (
     <>
       <div className="row">
@@ -151,6 +153,7 @@ function Dispatch({ onOpen }) {
                   <th>Work centre</th>
                   <th>Resources</th>
                   <th>Time</th>
+                  <th>Material</th>
                 </tr>
               </thead>
               <tbody>
@@ -169,6 +172,7 @@ function Dispatch({ onOpen }) {
                     <td>{r.work_centre}</td>
                     <td>{r.resources.map((x) => x.code).join(", ")}</td>
                     <td>{minutesLabel(r.planned_minutes)}</td>
+                    <td><MaterialBadge outlook={outlooks[r.operation_id]} /></td>
                   </tr>
                 ))}
               </tbody>
