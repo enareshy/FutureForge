@@ -244,6 +244,18 @@ describe("Procurement phase 9: the supplier portal", () => {
     assert.equal((await portal(T1, "POST", `/orders/${ord.number}/shipping-notices`, { asn_number: "SHIP-3", lines: [{ line_no: 1, quantity: 1 }] })).status, 409);
   });
 
+  test("an order delivered without ever being acknowledged reads as delivered, not as awaiting acknowledgement", async () => {
+    const o = await sentOrder("PT-V2", "PT-B", { quantity: 10, price: 1000 });
+    const stateOf = async () => (await portal(T2, "GET", `/orders/${o.number}`)).body.state;
+    assert.equal(await stateOf(), "AWAITING_ACKNOWLEDGEMENT");
+    run(h.db, "UPDATE proc_order_lines SET received_quantity = 4 WHERE order_id = ?", [o.id]);
+    assert.equal(await stateOf(), "PARTLY_DELIVERED");
+    run(h.db, "UPDATE proc_order_lines SET received_quantity = 10 WHERE order_id = ?", [o.id]);
+    assert.equal(await stateOf(), "DELIVERED");
+    run(h.db, "UPDATE proc_orders SET status = 'CANCELLED' WHERE id = ?", [o.id]);
+    assert.equal(await stateOf(), "CANCELLED", "a cancelled order still reads as cancelled");
+  });
+
   test("a vendor sees its invoices and payments, a held one only as under review", async () => {
     const o = await sentOrder("PT-V1", "PT-A", { quantity: 10, price: 500 });
     assert.equal((await api("englead", "POST", `/orders/${o.number}/receipts`, { line: 1, quantity: 10, lot_number: "PT-L1", location: "PT-STORES" })).status, 201);
