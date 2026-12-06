@@ -113,7 +113,9 @@ export function listSolver(problem, profile = problem.profile) {
     }
     return t;
   };
-  const blockedBy = (o) => byWo.get(o.workOrderId).some((p) => p.sequence < o.sequence && movableIds.has(p.id) && !endsByOp.has(p.id));
+  const lockedBehind = (o) => !prof.allowOverlap && byWo.get(o.workOrderId).some((p) => p.sequence < o.sequence && p.frozen && p.status === "PENDING" && p.plannedEnd == null);
+  const blockedBy = (o) => lockedBehind(o) || byWo.get(o.workOrderId).some((p) => p.sequence < o.sequence && movableIds.has(p.id) && !endsByOp.has(p.id));
+  const blockReason = (o) => (lockedBehind(o) ? "an earlier operation of this work order is locked and not scheduled" : "an earlier operation of this work order could not be placed");
 
   const tryAssign = (o, s, e) => {
     const used = new Set();
@@ -147,7 +149,19 @@ export function listSolver(problem, profile = problem.profile) {
     return null;
   };
 
-  const materialReasons = (o) => (prof.material === "WARN" && ["short", "at_risk", "expected"].includes(o.materialStatus) && o.materialNote ? [o.materialNote] : []);
+  const materialReasons = (o, waited = false) => {
+    if (!o.materialNote || !["short", "at_risk", "expected"].includes(o.materialStatus)) return [];
+    if (prof.material === "WARN") return [o.materialNote];
+    // WAIT can only wait for a date: with none (short, or undated supply) the operation is placed, and the planner is told.
+    if (prof.material === "WAIT" && !waited) return [`${o.materialNote}; placed without waiting (no date to wait for)`];
+    return [];
+  };
+  const successorStart = (o) => {
+    if (prof.allowOverlap) return null;
+    let s = null;
+    for (const x of byWo.get(o.workOrderId)) if (x.sequence > o.sequence && !movableIds.has(x.id) && startsByOp.has(x.id)) s = s == null ? { t: startsByOp.get(x.id), code: x.code } : s.t <= startsByOp.get(x.id) ? s : { t: startsByOp.get(x.id), code: x.code };
+    return s;
+  };
 
   // Forward: the earliest time all needs are met.
   function placeForward(o, extraReasons = []) {
@@ -169,6 +183,8 @@ export function listSolver(problem, profile = problem.profile) {
       if (e == null) break;
       const { ids } = tryAssign(o, s, e);
       if (!ids) continue;
+      const next = successorStart(o);
+      if (next && e > next.t) return { ok: false, reason: `it would end after the already scheduled ${next.code} starts` };
       if (materialWait) reasons.push(`waited for material until ${o.materialReadyAt.slice(0, 10)}${o.materialNote ? ` (${o.materialNote})` : ""}`);
       if (t > earliest) {
         for (const id of ids) {
@@ -176,16 +192,19 @@ export function listSolver(problem, profile = problem.profile) {
           if (hit) { const r = resourceById.get(id); reasons.push(`waited for ${r.type} ${r.code} until ${hhmm(t)}`); break; }
         }
       }
-      reasons.push(...materialReasons(o));
+      reasons.push(...materialReasons(o, materialWait));
       return { ok: true, s, e, ids, reasons };
     }
     return { ok: false, reason: "no capacity inside the horizon" };
   }
 
+  const lockedBehindAny = (x) => lockedBehind(x);
   // Backward: the work order as a whole, from its due date; returns the placements to commit or null when it cannot be done.
   function planBackward(list) {
     const due = list[0].dueDate ? Date.parse(list[0].dueDate) : null;
     if (due == null) return { fail: "no due date" };
+    if (due > horizonEnd) return { fail: "the due date is beyond the horizon" };
+    if (list.some((x) => lockedBehindAny(x))) return { fail: "an earlier operation of this work order is locked and not scheduled" };
     const plan = [];
     let limit = due;
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -256,16 +275,15 @@ export function listSolver(problem, profile = problem.profile) {
       const mine = list.filter((o) => movableIds.has(o.id) && !endsByOp.has(o.id));
       const result = planBackward(list);
       if (result.plan) {
-        for (const p of result.plan) if (movableIds.has(p.o.id)) commit(p.o, p.s, p.e, p.ids, [`placed backward from the due date ${list[0].dueDate.slice(0, 10)}`, ...materialReasons(p.o)]);
-      } else if (prof.direction === "BACKWARD_THEN_FORWARD" || result.fail === "no due date") {
-        const why = result.fail === "no due date" ? "no due date: placed forward" : `backward plan was not possible (${result.fail}); placed forward`;
+        for (const p of result.plan) if (movableIds.has(p.o.id)) commit(p.o, p.s, p.e, p.ids, [`placed backward from the due date ${list[0].dueDate.slice(0, 10)}`, ...materialReasons(p.o, prof.material === "WAIT" && Boolean(p.o.materialReadyAt))]);
+      } else {
+        // Backward could not be done (due date passed or beyond the horizon, no room, ...): the work order is pulled forward and placed as early as it can go.
+        const why = result.fail === "no due date" ? "no due date: placed forward" : prof.direction === "BACKWARD" ? `${result.fail}: pulled forward and placed as early as possible` : `backward plan was not possible (${result.fail}); placed forward`;
         for (const o of mine) {
-          if (blockedBy(o)) { failOp(o, "an earlier operation of this work order could not be placed"); continue; }
+          if (blockedBy(o)) { failOp(o, blockReason(o)); continue; }
           const r = placeForward(o, [why]);
           if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons); else { failOp(o, r.reason); failRest(list, o); break; }
         }
-      } else {
-        for (const o of mine) failOp(o, result.fail);
       }
     }
   } else {
@@ -275,7 +293,7 @@ export function listSolver(problem, profile = problem.profile) {
       lists.sort(compare);
       const list = lists[0];
       const o = woKey(list).head;
-      if (blockedBy(o)) { failOp(o, "an earlier operation of this work order could not be placed"); endsByOp.set(o.id, Infinity); continue; }
+      if (blockedBy(o)) { failOp(o, blockReason(o)); endsByOp.set(o.id, Infinity); continue; }
       const r = placeForward(o);
       if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons);
       else { failOp(o, r.reason); endsByOp.set(o.id, Infinity); failRest(list, o); for (const x of list) if (x.sequence > o.sequence && movableIds.has(x.id)) endsByOp.set(x.id, Infinity); }

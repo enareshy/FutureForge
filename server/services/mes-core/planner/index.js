@@ -9,6 +9,8 @@ export function registerSolver(name, fn) {
   solvers.set(String(name), fn);
 }
 
+export const hasSolver = (name) => solvers.has(String(name));
+
 export function solve(problem, profile = problem.profile) {
   const name = (profile && profile.solver) || "list";
   const fn = solvers.get(name);

@@ -132,4 +132,12 @@ describe("MES planning: problem builder", () => {
     assert.notEqual(fingerprintOf(await build()), a);
     run(h.db, "UPDATE mes_work_order_operations SET planned_start = NULL, planned_end = NULL WHERE id = ?", [opRow(woA, "OP20").id]);
   });
+
+  test("bookings are carried well past the horizon, so work that runs past it still avoids them", async () => {
+    const b = await api("POST", `/resources/${cnc2.id}/bookings`, { kind: "MAINTENANCE", start: `${day(60)}T09:00:00Z`, end: `${day(60)}T10:00:00Z` });
+    assert.equal(b.status, 201, JSON.stringify(b.body));
+    const p = await build({ profile: { rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "WARN", horizon_days: 30 } });
+    assert.ok(p.bookings.some((x) => x.id === b.body.id), "a booking 60 days out is loaded for a 30 day horizon");
+    run(h.db, "DELETE FROM mes_resource_bookings WHERE id = ?", [b.body.id]);
+  });
 });

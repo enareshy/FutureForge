@@ -16,9 +16,13 @@ const DEAD_STATUSES = new Set(["CANCELLED", "REJECTED"]);
 /** Stock allocated to work orders in the order the caller asks (earliest need first); calculated for one run, never stored. */
 export function createAllocationLedger() {
   const used = new Map();
+  const promised = new Map(); // incoming supply already promised to an earlier work order in this run, by supply id
   const cache = new Map(); // facts that do not change inside one run (stock, supply, settings), kept so 200 operations do not ask 200 times
   return {
     cache,
+    /** How much of a supply line is still free after what earlier requests in this run were promised. */
+    supplyLeft(uid, quantity) { return Math.max(0, num(quantity) - (promised.get(uid) || 0)); },
+    promise(uid, quantity) { promised.set(uid, (promised.get(uid) || 0) + num(quantity)); },
     /** How much of `onHand` this request gets after what was already given to earlier requests for the same item. */
     take(itemId, onHand, wanted) {
       const key = Number(itemId);
@@ -83,7 +87,7 @@ async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
       if (expectedDate && expectedDate < today) risks.push("late");
       if (!s.confirmed) risks.push("unconfirmed");
       if (hold) risks.push("vendor on hold");
-      out.push({ source, ref: r.number, quantity: s.open, expectedDate, dateBasis, risks });
+      out.push({ uid: `${source}:${r.number}:${r.line_id}:${out.length}`, source, ref: r.number, quantity: s.open, expectedDate, dateBasis, risks });
     }
   }
   return out;
@@ -97,7 +101,7 @@ async function requisitionSupply(db, tenant, itemId) {
         AND NOT EXISTS (SELECT 1 FROM proc_order_lines ol WHERE ol.requisition_line_id = l.id) ORDER BY r.id`,
     [tenant, Number(itemId)]
   );
-  return rows.map((r) => ({ source: "REQUISITION", ref: r.number, quantity: num(r.quantity), expectedDate: null, dateBasis: "none", risks: ["requisition not ordered"] }));
+  return rows.map((r, i) => ({ uid: `REQUISITION:${r.number}:${i}`, source: "REQUISITION", ref: r.number, quantity: num(r.quantity), expectedDate: null, dateBasis: "none", risks: ["requisition not ordered"] }));
 }
 
 /**
@@ -139,8 +143,12 @@ export async function materialOutlook(db, tenantId, workOrder, op, { asOf = new 
     let covered = remaining <= EPS;
     for (const s of ordered) {
       if (covered) break;
+      const free = ledger ? ledger.supplyLeft(s.uid, s.quantity) : s.quantity; // a purchase order is promised once within a run
+      if (free <= EPS) continue;
+      const take = Math.min(free, remaining);
+      if (ledger) ledger.promise(s.uid, take);
       used.push(s);
-      remaining -= s.quantity;
+      remaining -= take;
       if (remaining <= EPS) { covered = true; availableBy = s.expectedDate; }
     }
     const shortfall = covered ? 0 : Math.max(0, remaining);

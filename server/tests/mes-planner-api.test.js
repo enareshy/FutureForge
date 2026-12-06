@@ -129,4 +129,39 @@ describe("MES planning: API", () => {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual([r.body.proposal.placements.length, r.body.proposal.unplaced.length], [0, 0]);
   });
+
+  test("an inline profile is validated like a saved one: no huge horizon, no unknown rule, no junk scope", async () => {
+    const post = (profile, scope) => api("designer", "POST", "/runs", { profile: { name: "x", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30, ...profile }, ...(scope ? { scope } : {}) });
+    for (const bad of [{ horizon_days: 100000 }, { horizon_days: -5 }, { horizon_days: "x" }, { rule: "RANDOM" }, { direction: "SIDEWAYS" }, { mode: "ALL" }, { material: "MAYBE" }, { solver: "nope" }]) assert.equal((await post(bad)).status, 422, JSON.stringify(bad));
+    for (const scope of [{ priorities: ["a"] }, { priorities: [9] }, { nodeId: "x" }, { workOrders: "WO-1" }, { status: ["DRAFT"] }]) assert.equal((await post({}, scope)).status, 422, JSON.stringify(scope));
+    assert.equal((await post({ horizon_days: 30 }, { priorities: [1, 2], workOrders: ["WO-000001"] })).status, 201);
+  });
+
+  test("another department's planner sees a run only for the work orders they may read, and cannot apply it", async () => {
+    clean();
+    const r = await api("designer", "POST", "/runs", { profile: { name: "A", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30 } });
+    assert.equal(r.status, 201);
+    const seen = await api("mfg", "GET", `/runs/${r.body.id}`);
+    assert.equal(seen.status, 200);
+    assert.deepEqual([seen.body.proposal.placements.length, seen.body.proposal.unplaced.length, seen.body.proposal.workOrders.length], [0, 0, 0], "no work order of the other department is shown");
+    const refused = await api("mfg", "POST", `/runs/${r.body.id}/apply`);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal((await api("designer", "GET", `/runs/${r.body.id}`)).body.status, "PROPOSED", "the run is untouched");
+    assert.equal((await api("designer", "POST", `/runs/${r.body.id}/apply`)).status, 200);
+  });
+
+  test("a machine the planner may not read is never proposed, even when it is the only one free", async () => {
+    clean();
+    const eng = Number(run(h.db, "INSERT INTO mes_resources (tenant_id, organization_id, node_id, code, name, resource_type, status) VALUES (?, ?, ?, 'PA-ENG', 'Engineering machine', 'MACHINE', 'ACTIVE')", [h.tenant, h.ENG, cell.id]).lastInsertId);
+    run(h.db, "UPDATE mes_resources SET status = 'MAINTENANCE' WHERE tenant_id = ? AND code IN ('PA-M1', 'PA-M2')", [h.tenant]);
+    try {
+      const r = await api("designer", "POST", "/runs", { profile: { name: "B", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30 } });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal(r.body.proposal.placements.length, 0, "the only free machine is not theirs to book");
+      assert.match(r.body.proposal.unplaced[0].reason, /no eligible machine/);
+    } finally {
+      run(h.db, "UPDATE mes_resources SET status = 'ACTIVE' WHERE tenant_id = ? AND code IN ('PA-M1', 'PA-M2')", [h.tenant]);
+      run(h.db, "DELETE FROM mes_resources WHERE id = ?", [eng]);
+    }
+  });
 });

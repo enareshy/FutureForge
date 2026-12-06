@@ -214,4 +214,16 @@ describe("MES planning: material outlook", () => {
     assert.deepEqual(saved, { no_date_buffer_days: 5, count_requisitions: true });
     assert.ok(queryAll(h.db, "SELECT action FROM audit_logs WHERE action = 'mes.planning.settings'").length >= 1);
   });
+
+  test("incoming supply is promised once: two work orders cannot both be told the same purchase order covers them", async () => {
+    po({ quantity: 10, due: day(5), confirmed: day(9) });
+    const ledger = createAllocationLedger();
+    const first = await line(wo.id, { ledger });
+    assert.deepEqual([first.status, first.availableBy], ["expected", day(9)]);
+    const second = await line(wo2.id, { ledger });
+    assert.equal(second.status, "short", "the 10 on order went to the first work order");
+    assert.equal(second.shortfall, 10);
+    const alone = await line(wo2.id);
+    assert.equal(alone.status, "expected", "asked on its own, with no other order in the question, it is covered");
+  });
 });

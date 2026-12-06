@@ -32,11 +32,13 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
   const prof = normalizeProfile(profile);
   const horizon = { from: now.toISOString(), to: new Date(now.getTime() + prof.horizonDays * 86400000).toISOString() };
 
-  const clauses = ["w.tenant_id = ?", "w.status IN ('RELEASED', 'IN_PROGRESS')"];
-  const params = [tenant];
+  const statuses = Array.isArray(scope.status) && scope.status.length ? scope.status.filter((s) => ["RELEASED", "IN_PROGRESS"].includes(s)) : ["RELEASED", "IN_PROGRESS"];
+  const clauses = ["w.tenant_id = ?", `w.status IN (${statuses.map(() => "?").join(", ")})`];
+  const params = [tenant, ...statuses];
   if (Array.isArray(scope.workOrders) && scope.workOrders.length) { clauses.push(`w.number IN (${scope.workOrders.map(() => "?").join(",")})`); params.push(...scope.workOrders.map((n) => String(n).trim().toUpperCase())); }
   if (Array.isArray(scope.priorities) && scope.priorities.length) { clauses.push(`w.priority IN (${scope.priorities.map(() => "?").join(",")})`); params.push(...scope.priorities.map(Number)); }
-  const access = await listFilter(db, { tenantId: tenant, resource: MES_CORE_RESOURCES.workOrders, objectType: OBJECT_TYPES.workOrder, orgColumn: "w.organization_id", idColumn: "w.id" });
+  // A run is applied through scheduling, which needs the right to update the work order: only those are planned.
+  const access = await listFilter(db, { tenantId: tenant, resource: MES_CORE_RESOURCES.workOrders, objectType: OBJECT_TYPES.workOrder, action: "update", orgColumn: "w.organization_id", idColumn: "w.id" });
   if (access) { clauses.push(access.sql); params.push(...access.params); }
   let inScopeNodes = null;
   if (scope.nodeId != null) inScopeNodes = new Set(await subtreeIds(db, tenant, Number(scope.nodeId)));
@@ -62,6 +64,9 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     return subtreeCache.get(nodeId);
   };
   const active = await queryAllAsync(db, "SELECT id, code, resource_type, node_id, skills_json FROM mes_resources WHERE tenant_id = ? AND status = 'ACTIVE'", [tenant]);
+  // Scheduling reads each resource it books, so a resource the caller may not read is never proposed (its bookings still count as busy time).
+  const raccess = await listFilter(db, { tenantId: tenant, resource: MES_CORE_RESOURCES.resources, objectType: OBJECT_TYPES.resource, orgColumn: "organization_id", idColumn: "id" });
+  const readable = raccess ? new Set((await queryAllAsync(db, `SELECT id FROM mes_resources WHERE tenant_id = ? AND ${raccess.sql}`, [tenant, ...raccess.params])).map((r) => Number(r.id))) : null;
   const resources = new Map();
   const operations = [];
   const ledger = createAllocationLedger();
@@ -73,6 +78,8 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     const outlook = await materialOutlook(db, tenant, wo, r, { asOf: now, ledger });
     material.set(Number(r.id), outlook);
   }
+  const allCandidates = new Set(); // every resource that could meet a need, readable or not: all of their bookings are busy time
+  const candidatesOf = (n, skill, scopeNodes) => (n.resource_id != null ? active.filter((a) => Number(a.id) === Number(n.resource_id)) : active.filter((a) => a.resource_type === n.resource_type && (!skill || parsedSkills.get(Number(a.id)).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id)))));
   const needCache = new Map(); // routings repeat: the needs of a plan operation, and who can meet them, are worked out once
   const parsedSkills = new Map(active.map((a) => [Number(a.id), v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase())]));
   for (const r of kept) {
@@ -82,9 +89,10 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
       const scopeNodes = await subtree(r.node_id == null ? null : Number(r.node_id));
       needCache.set(cacheKey, needs.map((n) => {
         const skill = String(n.skill || "").toLowerCase();
-        const eligible = n.resource_id != null
+        const eligible = (n.resource_id != null
           ? active.filter((a) => Number(a.id) === Number(n.resource_id))
-          : active.filter((a) => a.resource_type === n.resource_type && (!skill || parsedSkills.get(Number(a.id)).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id))));
+          : active.filter((a) => a.resource_type === n.resource_type && (!skill || parsedSkills.get(Number(a.id)).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id))))).filter((a) => readable == null || readable.has(Number(a.id)));
+        for (const a of candidatesOf(n, skill, scopeNodes)) allCandidates.add(Number(a.id));
         for (const a of eligible) resources.set(Number(a.id), { id: Number(a.id), code: a.code, type: a.resource_type, skills: parsedSkills.get(Number(a.id)), nodeId: a.node_id == null ? null : Number(a.node_id) });
         return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: Number(n.quantity), eligibleIds: eligible.map((a) => Number(a.id)) };
       }));
@@ -110,26 +118,40 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     const c = await effectiveCalendar(db, tenant, o.nodeId);
     calendars[o.nodeId] = { shifts: c.shifts, zone: c.zone, closed: [...c.closed] };
   }
-  const resourceIds = [...resources.keys()];
+  const resourceIds = [...new Set([...resources.keys(), ...allCandidates])];
   const opIds = operations.map((o) => o.id);
   const bookingClauses = [];
-  const bookingParams = [tenant, horizon.to, horizon.from.slice(0, 19).replace("T", " ")];
+  // Bookings are loaded well past the horizon: an operation that starts inside it can run on beyond it.
+  const bookingsTo = new Date(Date.parse(horizon.to) + 120 * 86400000).toISOString();
+  const bookingParams = [tenant, bookingsTo, horizon.from.slice(0, 19).replace("T", " ")];
   if (resourceIds.length) { bookingClauses.push(`resource_id IN (${resourceIds.map(() => "?").join(",")})`); bookingParams.push(...resourceIds); }
   if (opIds.length) { bookingClauses.push(`work_order_operation_id IN (${opIds.map(() => "?").join(",")})`); bookingParams.push(...opIds); }
   const bookings = bookingClauses.length
-    ? (await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND (${bookingClauses.join(" OR ")}) ORDER BY start_at, id`, [tenant, horizon.to.slice(0, 19).replace("T", " "), bookingParams[2], ...bookingParams.slice(3)]))
+    ? (await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND (${bookingClauses.join(" OR ")}) ORDER BY start_at, id`, [tenant, bookingsTo.slice(0, 19).replace("T", " "), bookingParams[2], ...bookingParams.slice(3)]))
         .map((b) => ({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) }))
     : [];
-  return { now: now.toISOString(), horizon, profile: prof, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings };
+  return { now: now.toISOString(), horizon, profile: prof, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings, bookingResourceIds: resourceIds.sort((a, b) => a - b), bookingsTo };
 }
 
-/** The same facts in parts: one hash for the bookings and one per work order, so a change to one work order skips only that order when a run is applied. */
-export function fingerprintParts(problem) {
+/** Hash of the bookings of the given resources from `from` to `to`: the same answer for any caller, whatever they may read. */
+export async function bookingsHash(db, tenantId, resourceIds, from, to) {
+  const ids = [...new Set(resourceIds.map(Number))].sort((a, b) => a - b);
+  const rows = ids.length
+    ? await queryAllAsync(db, `SELECT id, resource_id, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND resource_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`, [Number(tenantId), String(to).slice(0, 19).replace("T", " "), String(from).slice(0, 19).replace("T", " "), ...ids])
+    : [];
+  return createHash("sha256").update(JSON.stringify(rows.map((r) => [Number(r.id), Number(r.resource_id), r.start_at, r.end_at]))).digest("hex");
+}
+
+/** What a run was based on, in parts: the bookings of the resources it considered, and one hash per work order, so a changed work order skips only itself on apply. */
+export async function fingerprintParts(db, tenantId, problem) {
   const h = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-  const bookings = problem.bookings.map((b) => [b.id, b.resourceId, b.start, b.end]).sort((a, b) => a[0] - b[0]);
   const byWo = {};
   for (const o of problem.operations) (byWo[o.workOrderNumber] ||= []).push([o.id, o.status, o.plannedStart, o.plannedEnd, o.frozen]);
-  return { bookings: h(bookings), workOrders: Object.fromEntries(Object.entries(byWo).map(([n, ops]) => [n, h(ops.sort((a, b) => a[0] - b[0]))])) };
+  return {
+    resources: problem.bookingResourceIds, from: problem.horizon.from, to: problem.bookingsTo,
+    bookings: await bookingsHash(db, tenantId, problem.bookingResourceIds, problem.horizon.from, problem.bookingsTo),
+    workOrders: Object.fromEntries(Object.entries(byWo).map(([n, ops]) => [n, h(ops.sort((a, b) => a[0] - b[0]))])),
+  };
 }
 
 /** A hash of what a run was based on: the operations' status and times and the bookings. A different hash means the schedule changed since. */

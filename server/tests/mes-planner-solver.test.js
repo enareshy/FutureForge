@@ -92,8 +92,8 @@ describe("MES planning: list solver", () => {
     assert.deepEqual([forward.placements[0].start, forward.placements[0].late], [at(MON, "08:00"), true]);
     assert.ok(forward.placements[0].reasons.some((r) => /placed forward/.test(r)));
     const strict = solve(problem([op(1, 1, 120, [need([1])], { dueDate: at(MON, "07:00") })], { profile: { direction: "BACKWARD" } }));
-    assert.deepEqual(strict.placements, []);
-    assert.match(strict.unplaced[0].reason, /due date/);
+    assert.deepEqual([strict.placements[0].start, strict.placements[0].late], [at(MON, "08:00"), true], "pure BACKWARD also pulls an impossible order forward, as early as it can go");
+    assert.ok(strict.placements[0].reasons.some((r) => /pulled forward/.test(r)));
   });
 
   test("backward placement keeps the routing order and works around bookings", () => {
@@ -160,5 +160,32 @@ describe("MES planning: list solver", () => {
     registerSolver("fixed", () => ({ placements: [], unplaced: [], workOrders: [], kpis: { ordersOnTime: 0, ordersLate: 0, totalLatenessMinutes: 0, maxLatenessMinutes: 0, moved: 0, utilisation: [] }, kept: [], note: "custom" }));
     assert.equal(solve(problem([op(1, 1, 60, [need([1])])], { profile: { solver: "fixed" } })).note, "custom");
     assert.throws(() => solve(problem([], { profile: { solver: "nope" } })), /solver/i);
+  });
+
+  test("an operation is not placed after its own already scheduled successor, and a locked unscheduled predecessor blocks", () => {
+    const keptNext = op(1, 2, 60, [need([1])], { id: 7001, plannedStart: at(MON, "09:00"), plannedEnd: at(MON, "10:00") });
+    const first = op(1, 1, 60, [need([1])], { id: 7000 });
+    const book = [{ id: 910, resourceId: 1, start: at(MON, "08:00"), end: at(MON, "12:00"), kind: "MAINTENANCE", operationId: null }, { id: 911, resourceId: 1, start: at(MON, "09:00"), end: at(MON, "10:00"), kind: "JOB", operationId: 7001 }];
+    const out = solve(problem([first, keptNext], { resources: [res(1)], bookings: book }));
+    assert.deepEqual(out.placements, [], "OP10 would end after OP20 starts");
+    assert.match(out.unplaced[0].reason, /already scheduled/);
+    const locked = op(2, 1, 60, [need([1])], { id: 7100, frozen: true, locked: true });
+    const behind = op(2, 2, 60, [need([1])], { id: 7101 });
+    const blocked = solve(problem([locked, behind], { resources: [res(1)] }));
+    assert.deepEqual(blocked.placements, []);
+    assert.match(blocked.unplaced[0].reason, /locked/);
+  });
+
+  test("a due date beyond the horizon is placed forward inside it, with a reason", () => {
+    const out = solve(problem([op(1, 1, 60, [need([1])], { dueDate: "2027-09-01T23:59:59Z" })], { days: 5, profile: { direction: "BACKWARD" } }));
+    assert.equal(out.placements[0].start, at(MON, "08:00"));
+    assert.ok(out.placements[0].reasons.some((r) => /beyond the horizon/.test(r)));
+  });
+
+  test("with material WAIT, short or undated material is placed with a warning, not silently", () => {
+    const o = op(1, 1, 60, [need([1])], { materialStatus: "short", materialReadyAt: null, materialNote: "material NUT: short by 4, nothing on order" });
+    const out = solve(problem([o], { profile: { material: "WAIT" } }));
+    assert.equal(out.placements[0].start, at(MON, "08:00"));
+    assert.ok(out.placements[0].reasons.some((r) => /nothing on order/.test(r) && /without waiting/.test(r)), out.placements[0].reasons.join("|"));
   });
 });

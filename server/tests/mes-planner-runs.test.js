@@ -142,4 +142,56 @@ describe("MES planning: runs", () => {
     assert.deepEqual([r.profile.name, r.profile.rule, r.profile.horizonDays], ["Saved", "PRIORITY", 14]);
     await assert.rejects(() => createRun(h.db, h.tenant, { profileId: 987654 }, actor(), null), (e) => e.status === 404);
   });
+
+  test("a replan that swaps two orders applies cleanly: the urgent one takes the slot the other still holds", async () => {
+    clean();
+    run(h.db, "UPDATE mes_work_orders SET due_date = ? WHERE id = ?", [day(10), wos[1].id]);
+    run(h.db, "UPDATE mes_work_orders SET due_date = ? WHERE id = ?", [day(30), wos[2].id]);
+    const first = await createRun(h.db, h.tenant, { profile: profile({ mode: "KEEP" }) }, actor(), null);
+    assert.deepEqual((await applyRun(h.db, h.tenant, first.id, actor(), null)).skipped, []);
+    run(h.db, "UPDATE mes_work_orders SET due_date = ? WHERE id = ?", [day(1), wos[2].id]); // the least urgent order is suddenly the most urgent
+    const swap = await createRun(h.db, h.tenant, { profile: profile({ mode: "REPLAN" }) }, actor(), null);
+    assert.ok(swap.kpis.moved >= 1, "the replan moves something");
+    const applied = await applyRun(h.db, h.tenant, swap.id, actor(), null);
+    assert.deepEqual(applied.skipped, [], JSON.stringify(applied));
+    assert.equal(applied.applied.length, 3);
+    const clash = queryAll(h.db, "SELECT 1 FROM mes_resource_bookings a JOIN mes_resource_bookings b ON a.resource_id = b.resource_id AND a.id < b.id AND a.start_at < b.end_at AND b.start_at < a.end_at WHERE a.tenant_id = ?", [h.tenant]);
+    assert.equal(clash.length, 0, "no resource is booked twice");
+    for (const p of swap.proposal.placements) assert.equal(queryOne(h.db, "SELECT o.planned_start FROM mes_work_order_operations o JOIN mes_work_orders w ON w.id = o.work_order_id WHERE w.number = ? AND o.code = ?", [p.workOrder, p.operation]).planned_start.replace(" ", "T") + "Z", p.start);
+  });
+
+  test("if a scheduling rule refuses part of an apply, nothing is applied and the run says why", async () => {
+    clean();
+    const r = await createRun(h.db, h.tenant, { profile: profile() }, actor(), null);
+    run(h.db, "UPDATE mes_resources SET status = 'OUT_OF_SERVICE' WHERE id IN (?, ?)", [cnc1.id, cnc2.id]);
+    try {
+      await assert.rejects(() => applyRun(h.db, h.tenant, r.id, actor(), null), (e) => e.status === 409 && /nothing was changed/i.test(e.message));
+      assert.equal(queryOne(h.db, "SELECT COUNT(*) AS c FROM mes_work_order_operations WHERE tenant_id = ? AND planned_start IS NOT NULL", [h.tenant]).c, 0);
+      assert.equal((await getRun(h.db, h.tenant, r.id)).status, "PROPOSED", "still a proposal; the planner can discard or rerun it");
+    } finally {
+      run(h.db, "UPDATE mes_resources SET status = 'ACTIVE' WHERE tenant_id = ?", [h.tenant]);
+    }
+  });
+
+  test("a run that has aged is refused as stale: its placements would start in the past", async () => {
+    clean();
+    const r = await createRun(h.db, h.tenant, { profile: profile() }, actor(), null);
+    const row = queryOne(h.db, "SELECT proposal_json FROM mes_schedule_runs WHERE id = ?", [r.id]);
+    const proposal = JSON.parse(row.proposal_json);
+    proposal.placements[0].start = new Date(Date.now() - 3 * 3600000).toISOString();
+    run(h.db, "UPDATE mes_schedule_runs SET proposal_json = ? WHERE id = ?", [JSON.stringify(proposal), r.id]);
+    await assert.rejects(() => applyRun(h.db, h.tenant, r.id, actor(), null), (e) => e.status === 409 && /out of date/i.test(e.message));
+    assert.equal((await getRun(h.db, h.tenant, r.id)).status, "STALE");
+  });
+
+  test("a saved profile's scope applies to its runs, and the request's scope overrides it", async () => {
+    clean();
+    const id = Number(run(h.db, "INSERT INTO mes_schedule_profiles (tenant_id, name, rule, direction, horizon_days, mode, material, scope_json) VALUES (?, 'Rush only', 'EDD', 'FORWARD', 30, 'KEEP', 'IGNORE', ?)", [h.tenant, JSON.stringify({ priorities: [1] })]).lastInsertId);
+    const rush = await createRun(h.db, h.tenant, { profileId: id }, actor(), null);
+    assert.deepEqual([...new Set(rush.proposal.placements.map((p) => p.workOrder))], [wos[1].number], "only the priority 1 order");
+    const all = await createRun(h.db, h.tenant, { profileId: id, scope: { priorities: [1, 3, 5] } }, actor(), null);
+    assert.equal(new Set(all.proposal.placements.map((p) => p.workOrder)).size, 3);
+    const byStatus = await createRun(h.db, h.tenant, { profile: profile(), scope: { status: ["IN_PROGRESS"] } }, actor(), null);
+    assert.equal(byStatus.proposal.placements.length, 0, "no order is in progress");
+  });
 });
