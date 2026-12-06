@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { dispatch: vi.fn(), resources: vi.fn(), scheduleQueue: vi.fn(), schedule: vi.fn(), unschedule: vi.fn() },
+  mes: { dispatch: vi.fn(), resources: vi.fn(), scheduleQueue: vi.fn(), schedule: vi.fn(), unschedule: vi.fn(), planningMaterial: vi.fn(), planningProfiles: vi.fn(), planningRuns: vi.fn(), planningRun: vi.fn(), planningApply: vi.fn(), planningDiscard: vi.fn(), planningRunGet: vi.fn(), planningCompare: vi.fn(), planningSettings: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -36,6 +36,9 @@ beforeEach(() => {
   mes.scheduleQueue.mockResolvedValue({ items: [queueItem()], total: 1 });
   mes.schedule.mockResolvedValue({ warnings: [] });
   mes.unschedule.mockResolvedValue({});
+  mes.planningMaterial.mockResolvedValue({ status: "not_checked", lines: [] });
+  mes.planningProfiles.mockResolvedValue({ items: [{ id: 1, name: "Due date, forward", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "WARN", horizonDays: 60 }] });
+  mes.planningRuns.mockResolvedValue({ items: [] });
 });
 
 const chart = async () => screen.findByRole("region", { name: "Schedule" });
@@ -189,4 +192,32 @@ describe("SchedulePage: the queue", () => {
     render(<SchedulePage />);
     expect(await screen.findByText("Everything is scheduled")).toBeInTheDocument();
   });
+
+describe("SchedulePage: automatic scheduling", () => {
+  it("draws a run's proposed operations on the chart in their own style, and removes them when the run is applied", async () => {
+    const user = userEvent.setup();
+    const proposal = { placements: [{ operationId: 77, workOrder: "WO-000005", operation: "OP10", start: todayAt(11), end: todayAt(12), resourceIds: [2], reasons: [], late: false }], unplaced: [], workOrders: [], kpis: { ordersOnTime: 1, ordersLate: 0, totalLatenessMinutes: 0, maxLatenessMinutes: 0, moved: 0, utilisation: [] } };
+    mes.planningRun.mockResolvedValue({ id: 8, name: "Run 8", status: "PROPOSED", kpis: proposal.kpis, proposal });
+    mes.planningApply.mockResolvedValue({ status: "APPLIED", applied: ["WO-000005"], skipped: [] });
+    render(<SchedulePage />);
+    const gantt = await chart();
+    await user.click(await screen.findByRole("button", { name: "Run" }));
+    const lane = within(gantt).getByRole("group", { name: "Lane CNC-2" });
+    const proposed = await within(lane).findByRole("button", { name: "WO-000005 OP10" });
+    expect(proposed).toHaveClass("proposed");
+    expect(proposed).not.toHaveClass("movable");
+    const before = mes.dispatch.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(within(lane).queryByRole("button", { name: "WO-000005 OP10" })).not.toBeInTheDocument());
+    await waitFor(() => expect(mes.dispatch.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("shows what purchasing says about each operation still to schedule", async () => {
+    mes.planningMaterial.mockImplementation(async (id) => (id === 21 ? { status: "expected", availableBy: "2027-01-12", purchasingAvailable: true, lines: [{ item: "NUT", status: "expected", shortfall: 0, risks: [], supply: [{ ref: "PO-000123" }] }] } : { status: "not_checked", lines: [] }));
+    render(<SchedulePage />);
+    const table = await screen.findByRole("table", { name: "To schedule operations" });
+    expect(await within(table).findByText("Expected 2027-01-12 (PO-000123)")).toBeInTheDocument();
+    expect(mes.planningMaterial).toHaveBeenCalledWith(21);
+  });
+});
 });

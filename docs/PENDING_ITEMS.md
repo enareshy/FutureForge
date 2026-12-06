@@ -45,6 +45,9 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
 - **Not built yet:** reorder-point and change-driven requisitions (the source kinds are reserved; both need the owner's rules for when to propose), per-currency decimals (all currencies are treated as two decimals),
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 
+## MES planning
+- **Detailed planning built** (`docs/MES_PLANNING.md`): automatic scheduling (propose, review, apply; what-if runs; profiles) and a purchasing-aware material outlook. **Still open:** an optimising solver for bottleneck machines (the interface is ready), sequence-dependent setup (changeover), the **Advanced Planning module** (planner workbench, customer demand and planned orders, forecast and multi-level MRP, owner decision 2026-12-06: build A+B+C in stages after this), and a browser check of the new panel by a person.
+
 ## Platform
 - **The generic business-objects API** (`/api/objects`) has no department rules of its own (owner organization on create, list filter, record guard). The digital thread and trace links already apply them to what they show.
 - **Billing and invoicing** on top of the usage figures.

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), createWorkOrder: vi.fn(), workOrderStep: vi.fn(), plans: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
+  mes: { planningMaterial: vi.fn(), wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), createWorkOrder: vi.fn(), workOrderStep: vi.fn(), plans: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -17,6 +17,7 @@ const board = (items, summary) => mes.wip.mockResolvedValue({ items, total: item
 beforeEach(() => {
   vi.clearAllMocks();
   mes.dispatch.mockResolvedValue({ items: [], total: 0 });
+  mes.planningMaterial.mockResolvedValue({ status: "not_checked", lines: [] });
   mes.workOrder.mockResolvedValue({ number: "WO-000001", name: "Late shafts", quantity: 10, uom: "EA", status: "IN_PROGRESS", due_date: "2020-01-01", plan: { code: "PP-1", revision: 1 }, operations: [{ code: "OP10", name: "Turn", status: "IN_PROGRESS", planned_start: "2031-03-15T05:00:00Z", planned_end: "2031-03-15T06:00:00Z", planned_minutes: 60 }] });
   mes.executions.mockResolvedValue({ items: [{ id: 5, operation: "OP10", operator: { name: "Asha" }, started_at: "2031-03-15T05:00:00Z", duration: "1h 05m", status: "OPEN", qty_accepted: null, qty_rejected: null, time_source: "SERVER" }, { id: 4, operation: "OP10", operator: { name: "Bob" }, started_at: "2031-03-14T05:00:00Z", duration: "2h 00m", status: "ENDED", qty_accepted: 6, qty_rejected: 1, time_source: "MANUAL" }], total: 2 });
   mes.identities.mockResolvedValue({ serials: [{ serial_number: "SHAFT-0001", status: "FINISHED" }], lots: [{ lot_number: "LOT-WO-000001", quantity_remaining: 4, quantity_initial: 4 }] });
@@ -264,6 +265,16 @@ describe("ProductionBoardPage: dispatch", () => {
     await waitFor(() => expect(mes.dispatch).toHaveBeenCalledTimes(2));
     await user.click(within(first).getByRole("button", { name: "WO-000001" }));
     expect(await screen.findByRole("complementary", { name: "Work order WO-000001" })).toBeInTheDocument();
+  });
+
+  it("shows what purchasing says about the material of each dispatched operation", async () => {
+    const user = userEvent.setup();
+    mes.dispatch.mockResolvedValue({ items: [{ operation_id: 31, work_order: "WO-000007", work_order_name: "Gears", operation: "OP10", operation_name: "Cut", work_centre: "C1", start: new Date().toISOString(), end: new Date(Date.now() + 3600000).toISOString(), planned_minutes: 60, resources: [{ id: 1, code: "CNC-1" }] }], total: 1 });
+    mes.planningMaterial.mockResolvedValue({ status: "short", purchasingAvailable: true, lines: [{ item: "NUT", status: "short", shortfall: 4, risks: ["nothing on order"], supply: [] }] });
+    render(<ProductionBoardPage />);
+    await user.click(await screen.findByRole("tab", { name: "Dispatch" }));
+    expect(await screen.findByText("Short: nothing on order")).toBeInTheDocument();
+    expect(mes.planningMaterial).toHaveBeenCalledWith(31);
   });
 
   it("says so when nothing is dispatched", async () => {

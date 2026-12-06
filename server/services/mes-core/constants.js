@@ -23,6 +23,7 @@ export const MES_CORE_RESOURCES = Object.freeze({
   procurement: "iam.mes-core.procurement",
   procurementApproval: "iam.mes-core.procurement-approval",
   dispatch: "iam.mes-core.dispatch",
+  planning: "iam.mes-core.planning",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -120,6 +121,7 @@ export const EVENT_CODES = Object.freeze({
   RESOURCE_BOOKING_REMOVED: "MesResourceBookingRemoved",
   OPERATION_SCHEDULED: "MesOperationScheduled",
   OPERATION_UNSCHEDULED: "MesOperationUnscheduled",
+  SCHEDULE_RUN_APPLIED: "MesScheduleRunApplied",
   EXECUTION_STARTED: "MesExecutionStarted",
   EXECUTION_ENDED: "MesExecutionEnded",
   OPERATION_COMPLETED: "MesOperationCompleted",
@@ -182,6 +184,7 @@ export const MES_CORE_EVENT_TYPES = [
   { code: EVENT_CODES.RESOURCE_BOOKING_REMOVED, description: "A maintenance or unavailability booking was removed." },
   { code: EVENT_CODES.OPERATION_SCHEDULED, description: "A work order operation was scheduled or moved." },
   { code: EVENT_CODES.OPERATION_UNSCHEDULED, description: "A work order operation was unscheduled." },
+  { code: EVENT_CODES.SCHEDULE_RUN_APPLIED, description: "A planner applied an automatic schedule run." },
   { code: EVENT_CODES.EXECUTION_STARTED, description: "An operator started an operation." },
   { code: EVENT_CODES.EXECUTION_ENDED, description: "An operator ended an operation execution, with the quantities made and rejected." },
   { code: EVENT_CODES.OPERATION_COMPLETED, description: "All the quantity of a work order operation is accounted for." },

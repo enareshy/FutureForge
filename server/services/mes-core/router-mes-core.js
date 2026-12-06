@@ -48,6 +48,10 @@
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Bookings from "./bookings.js";
+import * as PlanProfiles from "./planner/profiles.js";
+import * as PlanRuns from "./planner/runs.js";
+import * as PlanOps from "./planner/operations.js";
+import { getPlanningSettings, updatePlanningSettings } from "./planner/settings.js";
 import * as Calendar from "./calendar.js";
 import * as Execution from "./execution.js";
 import * as Factory from "./factory.js";
@@ -232,6 +236,23 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
   router.get("/schedule/queue", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.unscheduledQueue(...A(req), { limit: req.query.limit }))));
   router.get("/dispatch", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.dispatchList(...A(req), { from: req.query.from, to: req.query.to, nodeId: req.query.node_id, resourceId: req.query.resource_id }))));
+
+  // ── Planning (automatic scheduling): profiles, settings, runs, an operation's material outlook and lock ──
+  const planning = (action) => [authAsync, scoped(R.planning, undefined, action)];
+  router.get("/planning/profiles", ...planning("read"), wrap(async (req, res) => res.json(await PlanProfiles.listProfiles(...A(req)))));
+  router.post("/planning/profiles", ...planning("create"), wrap(async (req, res) => res.status(201).json(await PlanProfiles.createProfile(...A(req), req.body || {}, req.actor, req.ip))));
+  router.put("/planning/profiles/:id", ...planning("update"), wrap(async (req, res) => res.json(await PlanProfiles.updateProfile(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.delete("/planning/profiles/:id", ...planning("delete"), wrap(async (req, res) => res.json(await PlanProfiles.deleteProfile(...A(req), req.params.id, req.actor, req.ip))));
+  router.get("/planning/settings", ...planning("read"), wrap(async (req, res) => res.json(await getPlanningSettings(...A(req)))));
+  router.put("/planning/settings", ...planning("update"), wrap(async (req, res) => res.json(await updatePlanningSettings(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/planning/runs", ...planning("create"), wrap(async (req, res) => res.status(201).json(await PlanRuns.createRun(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/planning/runs", ...planning("read"), wrap(async (req, res) => res.json(await PlanRuns.listRuns(...A(req), { status: req.query.status, limit: req.query.limit }))));
+  router.get("/planning/runs/compare", ...planning("read"), wrap(async (req, res) => res.json(await PlanRuns.compareRuns(...A(req), String(req.query.ids || "").split(",")))));
+  router.get("/planning/runs/:id", ...planning("read"), wrap(async (req, res) => res.json(await PlanRuns.getRun(...A(req), req.params.id))));
+  router.post("/planning/runs/:id/apply", ...planning("execute"), wrap(async (req, res) => res.json(await PlanRuns.applyRun(...A(req), req.params.id, req.actor, req.ip))));
+  router.post("/planning/runs/:id/discard", ...planning("update"), wrap(async (req, res) => res.json(await PlanRuns.discardRun(...A(req), req.params.id, req.actor, req.ip))));
+  router.get("/planning/operations/:id/material", ...planning("read"), wrap(async (req, res) => res.json(await PlanOps.operationMaterial(...A(req), req.params.id))));
+  router.patch("/planning/operations/:id/lock", ...planning("update"), wrap(async (req, res) => res.json(await PlanOps.setOperationLock(...A(req), req.params.id, req.body ? req.body.locked : undefined, req.actor, req.ip))));
 
   // ── Execution ──────────────────────────────────────────────────────────────
   router.get("/my-work", ...exec("read"), wrap(async (req, res) => res.json(await Execution.myWork(...A(req), req.actor))));
