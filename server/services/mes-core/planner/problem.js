@@ -90,7 +90,8 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
       id: Number(r.id), workOrderId: Number(r.wo_id), workOrderNumber: r.wo_number, sequence: Number(r.sequence), code: r.code,
       plannedMinutes: Number(r.planned_minutes), nodeId: r.node_id == null ? null : Number(r.node_id), needs: outNeeds,
       dueDate: r.due_date ? `${r.due_date}T23:59:59Z` : null, priority: Number(r.priority), releaseAt: iso(r.released_at),
-      frozen: FROZEN_STATUSES.has(r.status) || r.locked === true, status: r.status,
+      frozen: FROZEN_STATUSES.has(r.status) || r.locked === true || r.wo_status === 'IN_PROGRESS', status: r.status, // the existing scheduling rules only allow released work orders to be (re)scheduled
+     
       plannedStart: iso(r.planned_start), plannedEnd: iso(r.planned_end),
       materialReadyAt: dates.length ? `${dates.at(-1)}T00:00:00Z` : null, materialStatus: outlook ? outlook.status : "not_checked",
       materialNote: outlook && outlook.notes.length ? outlook.notes.join("; ") : "",
@@ -114,6 +115,15 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
         .map((b) => ({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) }))
     : [];
   return { now: now.toISOString(), horizon, profile: prof, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings };
+}
+
+/** The same facts in parts: one hash for the bookings and one per work order, so a change to one work order skips only that order when a run is applied. */
+export function fingerprintParts(problem) {
+  const h = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const bookings = problem.bookings.map((b) => [b.id, b.resourceId, b.start, b.end]).sort((a, b) => a[0] - b[0]);
+  const byWo = {};
+  for (const o of problem.operations) (byWo[o.workOrderNumber] ||= []).push([o.id, o.status, o.plannedStart, o.plannedEnd, o.frozen]);
+  return { bookings: h(bookings), workOrders: Object.fromEntries(Object.entries(byWo).map(([n, ops]) => [n, h(ops.sort((a, b) => a[0] - b[0]))])) };
 }
 
 /** A hash of what a run was based on: the operations' status and times and the bookings. A different hash means the schedule changed since. */

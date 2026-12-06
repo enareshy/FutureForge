@@ -119,3 +119,5 @@ export const qualityNotFound = (what, ref) => failure(404, `${what} not found`, 
 export const qualityConflict = (message, details) => failure(409, message, MES_CORE_ERROR_CODES.QUALITY_CONFLICT, details);
 export const invalidQuality = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_QUALITY, details);
 export const invalidIntake = (message, details) => failure(422, message, MES_CORE_ERROR_CODES.INVALID_INTAKE, details);
+
+export const scheduleRunNotFound = (ref) => failure(404, "Schedule run not found", "MES_SCHEDULE_RUN_NOT_FOUND", { ref: String(ref) });
