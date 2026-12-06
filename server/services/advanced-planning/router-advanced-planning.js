@@ -1,19 +1,58 @@
-// Advanced Planning API. Mounted by app.js behind the standard chain: authentication, usage metering, the customer's module
-// licence and the installation entitlement. Inside the router, use the scoped guard so department users reach their own
-// records, and follow the record recipe in docs/ACCESS_MANAGEMENT.md for every record type you add.
+// Advanced Planning API. Mounted by app.js behind the standard chain: authentication, usage metering, the customer's module licence and the installation entitlement.
+// Each route is gated by its own permission resource; the services make the precise per-record decision (department rules on demand).
 import { createScopedGuard } from "../access-control/guard.js";
 import { ADVANCED_PLANNING_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
+import { capacityView } from "./capacity.js";
+import { runCoverage } from "./coverage-data.js";
+import { cancelDemand, createDemand, getDemand, listDemand, updateDemand } from "./demand.js";
+import { importDemand } from "./import.js";
+import { getParams, listParams, saveParams } from "./params.js";
+import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
+import { getSettings, updateSettings } from "./settings.js";
+import { HttpError } from "../../validation.js";
 
 export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   const router = express.Router();
   const scoped = createScopedGuard(db);
+  const gate = (resource, action) => [authAsync, scoped(resource, undefined, action)];
+  const tenantOf = (req) => Number(req.tenantId);
+  const A = (req) => [db, tenantOf(req)];
 
-  router.get(
-    "/health",
-    authAsync,
-    scoped(R.overview, undefined, "read"),
-    wrap(async (_req, res) => res.json({ status: "ok", source_module: SOURCE_MODULE }))
-  );
+  router.get("/health", authAsync, scoped(R.overview, undefined, "read"), wrap(async (_req, res) => res.json({ status: "ok", source_module: SOURCE_MODULE })));
+
+  // Demand
+  router.get("/demand", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await listDemand(...A(req), { status: req.query.status, item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to, q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.post("/demand", ...gate(R.demand, "create"), wrap(async (req, res) => res.status(201).json(await createDemand(...A(req), req.body || {}, req.actor, req.ip))));
+  // The import is the one call the customer's ERP makes; `source` says which it was ("IMPORT" for a file chosen on screen, the default, or "API").
+  router.post("/demand/import", ...gate(R.demand, "create"), wrap(async (req, res) => {
+    const b = req.body || {};
+    const source = b.source === undefined ? "IMPORT" : String(b.source).toUpperCase();
+    if (!["IMPORT", "API"].includes(source)) throw new HttpError(422, "source must be IMPORT or API");
+    res.json(await importDemand(...A(req), { format: b.format, text: b.text, rows: b.rows, mapping: b.mapping, dryRun: b.dry_run === true || b.dryRun === true }, req.actor, req.ip, { source }));
+  }));
+  router.get("/demand/:ref", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await getDemand(...A(req), req.params.ref))));
+  router.patch("/demand/:ref", ...gate(R.demand, "update"), wrap(async (req, res) => res.json(await updateDemand(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/demand/:ref/cancel", ...gate(R.demand, "update"), wrap(async (req, res) => res.json(await cancelDemand(...A(req), req.params.ref, req.actor, req.ip))));
+
+  // Item planning parameters
+  router.get("/item-params", ...gate(R.parameters, "read"), wrap(async (req, res) => res.json(await listParams(...A(req), { q: req.query.q, supply: req.query.supply, missing: req.query.missing, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.get("/item-params/:item", ...gate(R.parameters, "read"), wrap(async (req, res) => res.json(await getParams(...A(req), req.params.item))));
+  router.put("/item-params/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveParams(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
+
+  // The workbench: coverage and capacity are computed from the records as they are now.
+  router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })))));
+  router.get("/capacity", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await capacityView(...A(req), { from: req.query.from, to: req.query.to, bucket: req.query.bucket, nodeId: req.query.node_id ? Number(req.query.node_id) : undefined }))));
+
+  // Settings
+  router.get("/settings", ...gate(R.settings, "read"), wrap(async (req, res) => res.json(await getSettings(...A(req)))));
+  router.put("/settings", ...gate(R.settings, "update"), wrap(async (req, res) => res.json(await updateSettings(...A(req), req.body || {}, req.actor, req.ip))));
+
+  // Saved runs
+  router.post("/runs", ...gate(R.runs, "create"), wrap(async (req, res) => res.status(201).json(await createRun(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/runs", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await listRuns(...A(req), { status: req.query.status, limit: req.query.limit }))));
+  router.get("/runs/compare", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await compareRuns(...A(req), String(req.query.ids || "").split(",")))));
+  router.get("/runs/:id", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await getRun(...A(req), req.params.id))));
+  router.post("/runs/:id/discard", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await discardRun(...A(req), req.params.id, req.actor, req.ip))));
 
   return router;
 }
