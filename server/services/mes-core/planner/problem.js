@@ -21,6 +21,7 @@ export const normalizeProfile = (p = {}) => ({
   material: p.material || "WARN",
   horizonDays: Number(p.horizon_days ?? p.horizonDays ?? 60),
   solver: p.solver || "list",
+  allowOverlap: (p.options && p.options.allow_overlap === true) || p.allowOverlap === true,
 });
 
 /**
