@@ -76,3 +76,4 @@ Screen layout and wording; the CSV column names and mapping UI; exact bucket lab
 5. Shortages, lateness and overload are warnings, never blocks.
 6. Delivery: each stage is built, tested, browser-checked and merged on its own; stage 1 first.
 7. Stage 1 computes coverage live; runs are saved only when the planner asks (stage 2 and 3 runs are always saved).
+8. The demand import API is called with the platform's existing service-account or API-token access (the same sign-in any system integration uses); this module adds no new key scheme.
