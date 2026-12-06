@@ -73,17 +73,23 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     const outlook = await materialOutlook(db, tenant, wo, r, { asOf: now, ledger });
     material.set(Number(r.id), outlook);
   }
+  const needCache = new Map(); // routings repeat: the needs of a plan operation, and who can meet them, are worked out once
+  const parsedSkills = new Map(active.map((a) => [Number(a.id), v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase())]));
   for (const r of kept) {
-    const needs = await queryAllAsync(db, "SELECT resource_id, resource_type, skill, quantity FROM mes_operation_resources WHERE operation_id = ? ORDER BY id", [r.plan_operation_id]);
-    const scopeNodes = await subtree(r.node_id == null ? null : Number(r.node_id));
-    const outNeeds = needs.map((n) => {
-      const skill = String(n.skill || "").toLowerCase();
-      const eligible = n.resource_id != null
-        ? active.filter((a) => Number(a.id) === Number(n.resource_id))
-        : active.filter((a) => a.resource_type === n.resource_type && (!skill || v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase()).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id))));
-      for (const a of eligible) resources.set(Number(a.id), { id: Number(a.id), code: a.code, type: a.resource_type, skills: v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase()), nodeId: a.node_id == null ? null : Number(a.node_id) });
-      return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: Number(n.quantity), eligibleIds: eligible.map((a) => Number(a.id)) };
-    });
+    const cacheKey = `${r.plan_operation_id}:${r.node_id}`;
+    if (!needCache.has(cacheKey)) {
+      const needs = await queryAllAsync(db, "SELECT resource_id, resource_type, skill, quantity FROM mes_operation_resources WHERE operation_id = ? ORDER BY id", [r.plan_operation_id]);
+      const scopeNodes = await subtree(r.node_id == null ? null : Number(r.node_id));
+      needCache.set(cacheKey, needs.map((n) => {
+        const skill = String(n.skill || "").toLowerCase();
+        const eligible = n.resource_id != null
+          ? active.filter((a) => Number(a.id) === Number(n.resource_id))
+          : active.filter((a) => a.resource_type === n.resource_type && (!skill || parsedSkills.get(Number(a.id)).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id))));
+        for (const a of eligible) resources.set(Number(a.id), { id: Number(a.id), code: a.code, type: a.resource_type, skills: parsedSkills.get(Number(a.id)), nodeId: a.node_id == null ? null : Number(a.node_id) });
+        return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: Number(n.quantity), eligibleIds: eligible.map((a) => Number(a.id)) };
+      }));
+    }
+    const outNeeds = needCache.get(cacheKey).map((n) => ({ ...n, eligibleIds: [...n.eligibleIds] }));
     const outlook = material.get(Number(r.id));
     const dates = outlook ? outlook.lines.filter((l) => l.availableBy).map((l) => l.availableBy).sort() : [];
     operations.push({

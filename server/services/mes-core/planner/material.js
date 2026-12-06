@@ -16,7 +16,9 @@ const DEAD_STATUSES = new Set(["CANCELLED", "REJECTED"]);
 /** Stock allocated to work orders in the order the caller asks (earliest need first); calculated for one run, never stored. */
 export function createAllocationLedger() {
   const used = new Map();
+  const cache = new Map(); // facts that do not change inside one run (stock, supply, settings), kept so 200 operations do not ask 200 times
   return {
+    cache,
     /** How much of `onHand` this request gets after what was already given to earlier requests for the same item. */
     take(itemId, onHand, wanted) {
       const key = Number(itemId);
@@ -27,6 +29,12 @@ export function createAllocationLedger() {
     },
   };
 }
+
+const cached = async (ledger, key, load) => {
+  if (!ledger) return load();
+  if (!ledger.cache.has(key)) ledger.cache.set(key, await load());
+  return ledger.cache.get(key);
+};
 
 async function isLive(db, tenant, order, cache) {
   if (!order.sent_at || order.closed_at) return false;
@@ -47,16 +55,25 @@ async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
     [tenant, Number(itemId)]
   );
   const cache = new Map();
-  const out = [];
+  const live = [];
   for (const r of rows) {
     if (!(await isLive(db, tenant, r, cache))) continue;
+    if (num(r.quantity) - num(r.received_quantity) > EPS) live.push(r);
+  }
+  const schedules = new Map();
+  if (live.length) {
+    for (const s of await queryAllAsync(db, `SELECT order_line_id, due_date, confirmed_date, quantity, received_quantity FROM proc_order_schedules WHERE order_line_id IN (${live.map(() => "?").join(",")}) ORDER BY due_date, id`, live.map((r) => r.line_id))) {
+      if (!schedules.has(Number(s.order_line_id))) schedules.set(Number(s.order_line_id), []);
+      schedules.get(Number(s.order_line_id)).push({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity) });
+    }
+  }
+  const out = [];
+  for (const r of live) {
     const open = num(r.quantity) - num(r.received_quantity);
-    if (open <= EPS) continue;
-    const schedules = (await queryAllAsync(db, "SELECT due_date, confirmed_date, quantity, received_quantity FROM proc_order_schedules WHERE order_line_id = ? ORDER BY due_date, id", [r.line_id]))
-      .map((s) => ({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity) })).filter((s) => s.open > EPS);
+    const mine = (schedules.get(Number(r.line_id)) || []).filter((s) => s.open > EPS);
     const source = r.operation_ref ? "OUTSIDE_PROCESSING" : "PURCHASE_ORDER";
     const hold = r.vendor_status !== "QUALIFIED";
-    const parts = schedules.length ? schedules : [{ due: null, confirmed: null, open }];
+    const parts = mine.length ? mine : [{ due: null, confirmed: null, open }];
     for (const s of parts) {
       let expectedDate = null;
       let dateBasis = "none";
@@ -89,7 +106,7 @@ async function requisitionSupply(db, tenant, itemId) {
  */
 export async function materialOutlook(db, tenantId, workOrder, op, { asOf = new Date(), ledger = null } = {}) {
   const tenant = Number(tenantId);
-  const lines = await queryAllAsync(
+  const lines = await cached(ledger, `lines:${op.plan_operation_id}`, () => queryAllAsync(
     db,
     `SELECT l.child_object_id, l.quantity, i.id AS item_id
        FROM mes_operation_materials m JOIN bom_lines l ON l.id = m.bom_line_id
@@ -97,23 +114,23 @@ export async function materialOutlook(db, tenantId, workOrder, op, { asOf = new 
        JOIN mes_item_tracking t ON t.item_id = i.id AND t.stock_controlled = true
       WHERE m.operation_id = ?`,
     [op.plan_operation_id]
-  );
-  const purchasing = (await moduleLicenseDecision(db, tenant, "procurement")).allowed;
-  const settings = await getPlanningSettings(db, tenant);
+  ));
+  if (!lines.length) return { status: "not_checked", availableBy: null, purchasingAvailable: false, notes: [], lines: [] };
+  const purchasing = await cached(ledger, "purchasing", async () => (await moduleLicenseDecision(db, tenant, "procurement")).allowed);
+  const settings = await cached(ledger, "settings", () => getPlanningSettings(db, tenant));
   const today = dateOf(asOf);
   const out = [];
   for (const l of lines) {
     const required = num(l.quantity) * num(workOrder.quantity);
     const issued = num((await queryOneAsync(db, "SELECT COALESCE(-SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND work_order_id = ? AND item_id = ? AND kind IN ('ISSUE', 'RETURN')", [tenant, workOrder.id, l.item_id])).q);
-    const onHand = Math.max(0, num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE'))", [tenant, l.item_id])).q));
-    const held = num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND lot_id IN (SELECT id FROM mes_lots WHERE status = 'QUARANTINED')", [tenant, l.item_id])).q);
+    const onHand = await cached(ledger, `onhand:${l.item_id}`, async () => Math.max(0, num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE'))", [tenant, l.item_id])).q)));
+    const held = await cached(ledger, `held:${l.item_id}`, async () => num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND lot_id IN (SELECT id FROM mes_lots WHERE status = 'QUARANTINED')", [tenant, l.item_id])).q));
     const need = Math.max(0, required - issued);
     const allocated = need <= EPS ? 0 : ledger ? ledger.take(l.item_id, onHand, need) : Math.min(onHand, need);
     let remaining = Math.max(0, need - allocated);
     const supply = [];
     if (remaining > EPS && purchasing) {
-      supply.push(...(await purchaseSupply(db, tenant, l.item_id, { today, buffer: settings.no_date_buffer_days })));
-      if (settings.count_requisitions) supply.push(...(await requisitionSupply(db, tenant, l.item_id)));
+      supply.push(...(await cached(ledger, `supply:${l.item_id}`, async () => [...(await purchaseSupply(db, tenant, l.item_id, { today, buffer: settings.no_date_buffer_days })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, l.item_id) : [])])));
     }
     // Dated supply first (earliest date first), then supply with no date.
     const ordered = [...supply].sort((a, b) => (a.expectedDate && b.expectedDate ? a.expectedDate.localeCompare(b.expectedDate) : a.expectedDate ? -1 : b.expectedDate ? 1 : 0));

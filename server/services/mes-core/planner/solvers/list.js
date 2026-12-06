@@ -1,46 +1,71 @@
 // The rule-based finite-capacity list solver (docs/superpowers/specs/2026-12-06-mes-detailed-planning-design.md). Pure: it reads a problem and returns a proposal.
 // Forward: operations are placed one at a time, always the most urgent of the next operations of each work order (by the profile's rule), at the earliest time all
 // its needs can be met through the work centre's shift calendar. Backward: a work order is placed as a whole from its due date back. Nothing here touches a database.
-import { addWorkingMinutes, windowsBetween } from "../../time.js";
+import { windowsBetween } from "../../time.js";
 
 const MIN = 60000;
 const DAY = 86400000;
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const hhmm = (ms) => iso(ms).slice(11, 16);
-const ALWAYS = Object.freeze({ shifts: [], zone: "UTC", closed: new Set() });
+const ALWAYS = Object.freeze({ shifts: [], zone: "UTC", closed: new Set(), windows: null });
 
+// A calendar's working windows over the whole planning span, computed once and searched by bisection: placing 500 operations asks "when is the next working time" and
+// "when are N minutes used up" tens of thousands of times, so each question must not rebuild the shifts.
 function calendarOf(problem, nodeId) {
   const c = nodeId == null ? null : problem.calendars[nodeId];
-  return c ? { shifts: c.shifts || [], zone: c.zone || "UTC", closed: new Set(c.closed || []) } : ALWAYS;
+  if (!c) return ALWAYS;
+  if (c.__built) return c.__built;
+  const cal = { shifts: c.shifts || [], zone: c.zone || "UTC", closed: new Set(c.closed || []), windows: null };
+  if (cal.shifts.length) {
+    const from = Date.parse(problem.now) - 2 * DAY;
+    const to = Date.parse(problem.horizon.to) + 120 * DAY;
+    cal.windows = windowsBetween(new Date(from), new Date(to), cal.shifts, cal.zone, cal.closed).map((w) => [w.start.getTime(), w.end.getTime()]).sort((a, b) => a[0] - b[0]);
+  }
+  Object.defineProperty(c, "__built", { value: cal, enumerable: false });
+  return cal;
 }
 
-/** The first working instant at or after t (t itself when it is inside a window); null when there is none within 60 days. */
+/** Index of the first window that ends after t (windows are sorted and do not overlap). */
+function firstEndingAfter(windows, t) {
+  let lo = 0; let hi = windows.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (windows[mid][1] > t) hi = mid; else lo = mid + 1; }
+  return lo;
+}
+
+/** The first working instant at or after t (t itself when it is inside a window); null when the calendar has none left. */
 function alignStart(t, cal) {
-  if (!cal.shifts.length) return t;
-  const w = windowsBetween(new Date(t), new Date(t + 60 * DAY), cal.shifts, cal.zone, cal.closed)[0];
-  return w ? w.start.getTime() : null;
+  if (!cal.windows) return t;
+  const i = firstEndingAfter(cal.windows, t);
+  return i < cal.windows.length ? Math.max(cal.windows[i][0], t) : null;
 }
 
-const endOf = (s, minutes, cal) => {
-  const e = addWorkingMinutes(new Date(s), Math.max(minutes, 1), cal.shifts, cal.zone, cal.closed);
-  return e ? e.getTime() : null;
-};
+/** The instant at which `minutes` of working time, started at s, are used up; null when the calendar runs out. */
+function endOf(s, minutes, cal) {
+  const need = Math.max(minutes, 1);
+  if (!cal.windows) return s + need * MIN;
+  let remaining = need;
+  for (let i = firstEndingAfter(cal.windows, s); i < cal.windows.length; i += 1) {
+    const from = Math.max(cal.windows[i][0], s);
+    const avail = (cal.windows[i][1] - from) / MIN;
+    if (avail >= remaining) return from + remaining * MIN;
+    remaining -= avail;
+  }
+  return null;
+}
 
-/** The latest start at which `minutes` of working time still end by `deadline`; null when the calendar has none in 120 days back. */
+/** The latest start at which `minutes` of working time still end by `deadline`; null when there is not enough working time before it. */
 function latestStart(deadline, minutes, cal) {
   const need = Math.max(minutes, 1);
-  if (!cal.shifts.length) return deadline - need * MIN;
+  if (!cal.windows) return deadline - need * MIN;
   let remaining = need;
-  let to = deadline;
-  for (let i = 0; i < 12 && remaining > 0; i += 1) {
-    const from = to - 14 * DAY;
-    const windows = windowsBetween(new Date(from), new Date(to), cal.shifts, cal.zone, cal.closed).sort((a, b) => b.end - a.end);
-    for (const w of windows) {
-      const avail = (w.end - w.start) / MIN;
-      if (avail >= remaining) return w.end.getTime() - remaining * MIN;
-      remaining -= avail;
-    }
-    to = from;
+  let i = firstEndingAfter(cal.windows, deadline) ; // the window containing the deadline, or the one after it
+  if (i >= cal.windows.length || cal.windows[i][0] >= deadline) i -= 1;
+  for (; i >= 0; i -= 1) {
+    const to = Math.min(cal.windows[i][1], deadline);
+    const avail = (to - cal.windows[i][0]) / MIN;
+    if (avail <= 0) continue;
+    if (avail >= remaining) return to - remaining * MIN;
+    remaining -= avail;
   }
   return null;
 }
