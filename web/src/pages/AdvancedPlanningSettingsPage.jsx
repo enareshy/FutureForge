@@ -1,0 +1,108 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { advancedPlanning } from "../api.js";
+
+const BLANK = { item: "", supply: "BUY", make_plan_code: "", preferred_vendor: "", lead_time_days: "", min_lot: "", lot_multiple: "", safety_stock: "", yield_percent: "" };
+const NUMBERS = ["lead_time_days", "min_lot", "lot_multiple", "safety_stock", "yield_percent"];
+
+// Item planning parameters (how each item is supplied) and the planning settings.
+export default function AdvancedPlanningSettingsPage() {
+  const [missing, setMissing] = useState(false);
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback((m) => advancedPlanning.params(m ? "?missing=true" : "").then((d) => setItems(d.items || [])).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(false); advancedPlanning.settings().then(setSettings).catch((e) => setError(e.message)); }, [load]);
+
+  const show = (m) => { setMissing(m); load(m); };
+  const edit = (row) => {
+    setError(""); setMessage("");
+    setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null).map((k) => [k, String(row[k])])), supply: row.supply || "BUY" });
+  };
+  const setF = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function saveParams(e) {
+    e.preventDefault();
+    setError(""); setMessage("");
+    const body = { supply: form.supply };
+    if (form.supply === "MAKE" && form.make_plan_code.trim()) body.make_plan_code = form.make_plan_code.trim();
+    if (form.preferred_vendor.trim()) body.preferred_vendor = form.preferred_vendor.trim();
+    for (const k of NUMBERS) if (form[k] !== "") body[k] = Number(form[k]);
+    try {
+      await advancedPlanning.saveParams(form.item.trim(), body);
+      setMessage(`Parameters for ${form.item.trim()} saved.`);
+      setForm(null);
+      await load(missing);
+    } catch (err) { setError(err.message); }
+  }
+
+  async function saveSettings(e) {
+    e.preventDefault();
+    setError(""); setMessage("");
+    try {
+      const body = { horizon_days: Number(settings.horizon_days), bucket: settings.bucket, number_prefix: settings.number_prefix, number_digits: Number(settings.number_digits), count_requisitions: !!settings.count_requisitions };
+      setSettings(await advancedPlanning.saveSettings(body));
+      setMessage("Planning settings saved.");
+    } catch (err) { setError(err.message); }
+  }
+  const setS = (key) => (e) => setSettings((s) => ({ ...s, [key]: e.target.value }));
+
+  return (
+    <section>
+      <h2>Planning settings</h2>
+      {error && <p className="error" role="alert">{error}</p>}
+      {message && <p className="notice" role="status">{message}</p>}
+
+      <div className="panel">
+        <h3>Item parameters</h3>
+        <button className="btn ghost" type="button" onClick={() => show(false)}>Configured items</button>{" "}
+        <button className="btn ghost" type="button" onClick={() => show(true)}>Items missing parameters</button>{" "}
+        <button className="btn" type="button" onClick={() => { setError(""); setMessage(""); setForm({ ...BLANK }); }}>Add parameters</button>
+        <table aria-label="Item parameters">
+          <thead><tr><th>Item</th><th>Name</th><th>Supply</th><th>Lead time</th><th>Note</th><th /></tr></thead>
+          <tbody>
+            {items.map((r) => (
+              <tr key={r.item}>
+                <td>{r.item}</td><td>{r.item_name}</td><td>{r.configured ? r.supply : ""}</td><td>{r.configured ? r.lead_time_days : ""}</td>
+                <td>{r.open_demand != null ? `${r.open_demand} on order from customers` : ""}</td>
+                <td><button className="btn ghost" type="button" aria-label={`Edit ${r.item}`} onClick={() => edit(r)}>Edit</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {form && (
+          <form onSubmit={saveParams}>
+            <label>Item <input value={form.item} readOnly={items.some((r) => r.item === form.item)} onChange={setF("item")} /></label>
+            <label>Supply
+              <select value={form.supply} onChange={setF("supply")}><option value="BUY">Buy</option><option value="MAKE">Make</option></select>
+            </label>
+            <label>Make route (plan code) <input value={form.make_plan_code} onChange={setF("make_plan_code")} /></label>
+            <label>Preferred vendor <input value={form.preferred_vendor} onChange={setF("preferred_vendor")} /></label>
+            <label>Lead time (days) <input type="number" value={form.lead_time_days} onChange={setF("lead_time_days")} /></label>
+            <label>Min lot <input type="number" value={form.min_lot} onChange={setF("min_lot")} /></label>
+            <label>Lot multiple <input type="number" value={form.lot_multiple} onChange={setF("lot_multiple")} /></label>
+            <label>Safety stock <input type="number" value={form.safety_stock} onChange={setF("safety_stock")} /></label>
+            <label>Yield (%) <input type="number" value={form.yield_percent} onChange={setF("yield_percent")} /></label>
+            <button className="btn" type="submit">Save parameters</button>
+          </form>
+        )}
+      </div>
+
+      {settings && (
+        <form className="panel" onSubmit={saveSettings}>
+          <h3>Planning settings</h3>
+          <label>Horizon (days) <input type="number" value={settings.horizon_days} onChange={setS("horizon_days")} /></label>
+          <label>Time bucket
+            <select value={settings.bucket} onChange={setS("bucket")}><option value="day">Day</option><option value="week">Week</option></select>
+          </label>
+          <label>Demand number prefix <input value={settings.number_prefix} onChange={setS("number_prefix")} /></label>
+          <label>Number digits <input type="number" value={settings.number_digits} onChange={setS("number_digits")} /></label>
+          <label><input type="checkbox" checked={!!settings.count_requisitions} onChange={(e) => setSettings((s) => ({ ...s, count_requisitions: e.target.checked }))} /> Count approved requisitions as supply</label>
+          <button className="btn" type="submit">Save settings</button>
+        </form>
+      )}
+    </section>
+  );
+}

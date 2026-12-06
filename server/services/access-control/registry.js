@@ -60,6 +60,7 @@ registerObjectType("proc_requisition", { table: "proc_requisitions", resource: "
 registerObjectType("proc_order", { table: "proc_orders", resource: "iam.procurement.orders", label: "Purchase order" });
 registerObjectType("proc_invoice", { table: "proc_invoices", resource: "iam.procurement.invoices", label: "Vendor invoice" });
 registerObjectType("mes_dispatch_list", { table: "mes_dispatch_lists", resource: "iam.mes-core.dispatch", label: "Dispatch list" });
+registerObjectType("ap_demand", { table: "ap_demand", resource: "iam.advanced-planning.demand", label: "Demand line" });
 registerObjectType("mes_resource", { table: "mes_resources", resource: "iam.mes-core.resources", label: "MES resource" });
 registerObjectType("requirement", { table: "requirements", resource: "iam.requirements.items", label: "Requirement" });
 

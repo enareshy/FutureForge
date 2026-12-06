@@ -40,6 +40,11 @@ const cached = async (ledger, key, load) => {
   return ledger.cache.get(key);
 };
 
+/** Stock of an item that can be used: not in quarantine, never below zero. */
+export async function onHandOf(db, tenant, itemId) {
+  return Math.max(0, num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE'))", [Number(tenant), Number(itemId)])).q));
+}
+
 async function isLive(db, tenant, order, cache) {
   if (!order.sent_at || order.closed_at) return false;
   if (order.workflow_id != null) {
@@ -50,7 +55,7 @@ async function isLive(db, tenant, order, cache) {
   return !DEAD_STATUSES.has(String(order.status).toUpperCase());
 }
 
-async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
+export async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
   const rows = await queryAllAsync(
     db,
     `SELECT o.id AS order_id, o.number, o.sent_at, o.closed_at, o.status, o.workflow_id, vd.status AS vendor_status, l.id AS line_id, l.quantity, l.received_quantity, l.operation_ref
@@ -93,7 +98,7 @@ async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
   return out;
 }
 
-async function requisitionSupply(db, tenant, itemId) {
+export async function requisitionSupply(db, tenant, itemId) {
   const rows = await queryAllAsync(
     db,
     `SELECT r.number, l.quantity FROM proc_requisition_lines l JOIN proc_requisitions r ON r.id = l.requisition_id
@@ -127,7 +132,7 @@ export async function materialOutlook(db, tenantId, workOrder, op, { asOf = new 
   for (const l of lines) {
     const required = num(l.quantity) * num(workOrder.quantity);
     const issued = num((await queryOneAsync(db, "SELECT COALESCE(-SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND work_order_id = ? AND item_id = ? AND kind IN ('ISSUE', 'RETURN')", [tenant, workOrder.id, l.item_id])).q);
-    const onHand = await cached(ledger, `onhand:${l.item_id}`, async () => Math.max(0, num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE'))", [tenant, l.item_id])).q)));
+    const onHand = await cached(ledger, `onhand:${l.item_id}`, () => onHandOf(db, tenant, l.item_id));
     const held = await cached(ledger, `held:${l.item_id}`, async () => num((await queryOneAsync(db, "SELECT COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id = ? AND lot_id IN (SELECT id FROM mes_lots WHERE status = 'QUARANTINED')", [tenant, l.item_id])).q));
     const need = Math.max(0, required - issued);
     const allocated = need <= EPS ? 0 : ledger ? ledger.take(l.item_id, onHand, need) : Math.min(onHand, need);
