@@ -154,7 +154,7 @@ function Orders() {
   useEffect(() => { load(); }, [load]);
   const guard = async (fn, done) => { setError(""); setMessage(""); try { const r = await fn(); if (done) setMessage(done); return r; } catch (e) { setError(e.message); return null; } };
   const open = async (ref) => { const r = await guard(() => portalApi.order(ref)); if (r) { setOrder(r); setDates(Object.fromEntries(r.lines.map((l) => [l.line_no, l.schedules.find((s) => s.received_quantity < s.quantity)?.confirmed_date || l.schedules[0]?.due_date || ""]))); } };
-  const live = order && order.state !== "CANCELLED" && order.state !== "COMPLETE";
+  const live = order && !["CANCELLED", "COMPLETE", "DELIVERED"].includes(order.state); // nothing left to acknowledge or ship once it is delivered
   return (
     <div>
       {error ? <p className="error" role="alert">{error}</p> : null}
@@ -167,7 +167,7 @@ function Orders() {
         <div className="panel">
           <h3>{order.number} — {words(order.state)}</h3>
           {order.revision_in_review ? <p className="notice">A change to this order is being reviewed by the buyer.</p> : null}
-          <p>Ship to {order.ship_to || "-"}. {order.payment_terms ? `Payment ${order.payment_terms.name} (${order.payment_terms.net_days} days).` : ""}</p>
+          <p>{[order.ship_to ? `Ship to ${order.ship_to}.` : "", order.payment_terms ? `Payment ${order.payment_terms.name} (${order.payment_terms.net_days} days).` : ""].filter(Boolean).join(" ")}</p>
           <table aria-label="Order lines">
             <thead><tr><th>Line</th><th>Item</th><th>Quantity</th><th>Price</th><th>Due</th><th>Your date</th></tr></thead>
             <tbody>{order.lines.map((l) => <tr key={l.line_no}><td>{l.line_no}</td><td>{l.item || l.description}</td><td>{l.quantity} {l.uom} (received {l.received_quantity})</td><td>{money(l.unit_price_minor, order.currency)}</td><td>{l.schedules.map((s) => s.due_date).join(", ")}</td>
@@ -362,19 +362,24 @@ function Catalogue({ me }) {
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="notice">{message}</p> : null}
       <p className="muted">These are the prices you list for your customer. Each change is sent to your customer to approve; nothing changes until they do.</p>
+      <h3>Your prices</h3>
+      {!data.items.length ? <p className="muted">No prices listed yet.</p> : null}
       <table aria-label="Price list">
         <thead><tr><th>Item</th><th>Your part number</th><th>Price</th><th>Unit</th><th>Minimum</th><th>Lead time</th><th>Valid until</th><th /></tr></thead>
         <tbody>{data.items.map((p) => <tr key={p.item}><td>{p.item}</td><td>{p.vendor_part_number || "-"}</td><td>{p.unit_price} {p.currency}</td><td>{p.uom}</td><td>{p.min_order_quantity ?? "-"}</td><td>{p.lead_time_days == null ? "-" : `${p.lead_time_days} days`}</td><td>{p.valid_to || "-"}</td>
           <td>{admin ? <button className="btn ghost" onClick={() => ask({ action: "REMOVE", item: p.item }, `Removal of ${p.item} sent for approval.`)}>Remove {p.item}</button> : null}</td></tr>)}</tbody>
       </table>
       {data.requests.length ? (
+        <>
+        <h3 style={{ marginTop: 24 }}>Changes waiting for your customer</h3>
         <table aria-label="Price requests">
           <thead><tr><th>Item</th><th>Change</th><th>Status</th><th>Note</th></tr></thead>
           <tbody>{data.requests.map((r) => <tr key={r.id}><td>{r.payload.item}</td><td>{r.payload.action === "REMOVE" ? "remove" : `${r.payload.unit_price} ${r.payload.currency}`}</td><td>{words(r.status)}</td><td>{r.decision_note || r.apply_error}</td></tr>)}</tbody>
         </table>
+        </>
       ) : null}
       {admin ? (
-        <div className="row">
+        <div className="row" style={{ marginTop: 24 }}>
           <label><span>Item number</span><input value={form.item} onChange={set("item")} /></label>
           <label><span>Price</span><input value={form.unit_price} onChange={set("unit_price")} inputMode="decimal" /></label>
           <label><span>Currency</span><input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} /></label>

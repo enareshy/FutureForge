@@ -52,3 +52,10 @@ Run 1 (2026-12-06, API-driven by the assistant on the dev stack, no e-mail): the
 Observations for the next run (people, in the browser):
 - The buyer role has no right to create items in Product data; the administrator made the pilot item. Decide who maintains items in a customer's setup.
 - Real mail, vendor-side screens in the browser, and an approver working in My tasks and approvals have not been walked through by a person yet.
+
+Run 2 (2026-12-06, vendor portal in a browser, as the pilot vendor user):
+- **Fixed:** a delivered but never acknowledged order read "awaiting acknowledgement" (and still offered the acknowledge and shipping forms). It now reads "delivered" or "partly delivered" and the forms are hidden once delivered.
+- **Fixed:** the order page showed "Ship to -." when no address was set; the sentence is left out now.
+- **Fixed:** the vendor price list showed two stacked tables with no headings or empty-state text; it now has headings and "No prices listed yet."
+- **Noted:** the invoice "Due" column shows "-" when the order has no payment terms. Give orders payment terms (the starter template adds net 30 and others) or set a default.
+- **Not checked in a browser:** the buyer and approver screens (vendor prices and EDI tabs, My tasks and approvals). The assistant was not allowed to read the pilot sign-in passwords, so a person should walk those.

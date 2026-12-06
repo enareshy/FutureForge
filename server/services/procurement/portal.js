@@ -344,7 +344,11 @@ async function vendorState(db, ctx, row, cache) {
   const kind = cache.get(row.workflow_id) ? statusKind(cache.get(row.workflow_id), row.status) : "";
   if (kind === "closed-negative") return "CANCELLED";
   if (row.closed_at || kind === "done") return "COMPLETE";
-  return row.acknowledged_at ? "ACKNOWLEDGED" : "AWAITING_ACKNOWLEDGEMENT";
+  if (row.acknowledged_at) return "ACKNOWLEDGED";
+  // Goods already received on an order the vendor never acknowledged (it was delivered anyway) must not read "awaiting acknowledgement".
+  const got = await queryOneAsync(db, "SELECT COALESCE(SUM(received_quantity), 0) AS got, COALESCE(SUM(quantity), 0) AS wanted FROM proc_order_lines WHERE order_id = ?", [row.id]);
+  if (Number(got.got) > 0) return Number(got.got) >= Number(got.wanted) ? "DELIVERED" : "PARTLY_DELIVERED";
+  return "AWAITING_ACKNOWLEDGEMENT";
 }
 
 const orderRow = (r, state) => ({ number: r.number, revision: Number(r.revision), state, currency: r.currency, total_minor: Number(r.total_minor), sent_at: r.sent_at, acknowledged_at: r.acknowledged_at || null });
