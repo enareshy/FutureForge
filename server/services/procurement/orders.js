@@ -757,6 +757,12 @@ export async function acknowledge(db, tenantId, ref, body = {}, actor = null, ip
       const date = v.dateText(c.confirmed_date, { label: "confirmed_date", fail: bad });
       if (!date) throw bad(`Line ${c.line_no}: confirmed_date is required`);
       const target = c.due_date ? line.schedules.find((s) => s.due_date === c.due_date) : line.schedules.find((s) => s.received_quantity < s.quantity);
+      if (!target && !line.schedules.length) {
+        // The order asked for no delivery date (an order made from a requisition has none), so the date the vendor confirms becomes the delivery date.
+        await runAsync(db, "INSERT INTO proc_order_schedules (tenant_id, order_line_id, due_date, quantity, confirmed_date, received_quantity) VALUES (?, ?, ?, ?, ?, 0)", [tenant, line.id, date, line.quantity, date]);
+        applied.push({ line_no: line.line_no, due_date: date, confirmed_date: date, late: false, created: true });
+        continue;
+      }
       if (!target) throw bad(`Line ${c.line_no}: there is no open delivery to confirm`);
       await runAsync(db, "UPDATE proc_order_schedules SET confirmed_date = ? WHERE id = ?", [date, target.id]);
       applied.push({ line_no: line.line_no, due_date: target.due_date, confirmed_date: date, late: date > target.due_date });

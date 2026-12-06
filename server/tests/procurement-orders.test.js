@@ -209,6 +209,17 @@ describe("Procurement phase 4: purchase orders", () => {
     assert.equal((await recv("englead", { line: 1, lot_number: "L-3", quantity: 1 })).status, 409, "a closed order takes nothing");
   });
 
+  test("an order with no delivery date (made from a requisition) takes the date the vendor confirms as its delivery date", async () => {
+    const o = await sent({ lines: [{ item: "PO-A", quantity: 10, unit_price_minor: 10000 }] });
+    assert.deepEqual(o.lines[0].schedules, [], "no date was asked for");
+    const ack = await api("designer", "POST", `/orders/${o.number}/acknowledge`, { confirmations: [{ line_no: 1, confirmed_date: "2999-03-03" }] });
+    assert.equal(ack.status, 200, JSON.stringify(ack.body));
+    assert.equal(ack.body.status, "ACKNOWLEDGED");
+    assert.deepEqual(ack.body.lines[0].schedules.map((s) => [s.due_date, s.confirmed_date, s.quantity]), [["2999-03-03", "2999-03-03", 10]]);
+    assert.equal(ack.body.events[1].details.confirmations[0].late, false);
+    assert.equal((await api("designer", "POST", `/orders/${o.number}/acknowledge`, { confirmations: [{ line_no: 9, confirmed_date: "2999-03-03" }] })).status, 422, "an unknown line is still refused");
+  });
+
   test("late, due this week, unacknowledged and open orders each have a view; a reminder is recorded", async () => {
     const lateOne = await sent({ lines: [line({ due_date: "2020-01-01" })] });
     const week = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
