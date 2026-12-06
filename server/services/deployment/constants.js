@@ -140,6 +140,7 @@ export const FEATURE_CATALOG = Object.freeze([
   { feature_code: "manufacturing_quality", name: "Manufacturing quality", category: "modules", min_edition: "enterprise", sort_order: 550, description: "Quality issues, inspections, corrective actions and readiness." },
   { feature_code: "predictive_intelligence", name: "Predictive intelligence", category: "modules", min_edition: "enterprise", sort_order: 560, description: "Predictions, recommendations, explanations and monitoring." },
   { feature_code: "procurement", name: "Procurement", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Requisitions, sourcing, purchase orders, receiving and invoices" },
+  { feature_code: "advanced_planning", name: "Advanced Planning", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Demand, planning workbench, planned orders and MRP" },
   // scaffold:feature
 
   // Topology-specific entitlements
@@ -153,7 +154,7 @@ export const FEATURE_CODES = Object.freeze(FEATURE_CATALOG.map((f) => f.feature_
 // Modules whose API routes enforce the edition entitlement on the server, strictly:
 // a missing or unreadable entitlement denies. The workspace endpoint reads this same
 // list, so what the home page offers always matches what the API will allow.
-export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core", "requirements", "requirement_pdm", "requirement_manufacturing", "verification_validation", "manufacturing_quality", "predictive_intelligence", "digital_thread", "standards_exchange", "procurement" /* scaffold:enforced */]);
+export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core", "requirements", "requirement_pdm", "requirement_manufacturing", "verification_validation", "manufacturing_quality", "predictive_intelligence", "digital_thread", "standards_exchange", "procurement", "advanced_planning" /* scaffold:enforced */]);
 
 // ── Validation bounds ────────────────────────────────────────────────────────
 

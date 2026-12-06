@@ -1,0 +1,22 @@
+// Advanced Planning: resources, events and search types. Keep this file free of imports so manifests and tests can read it.
+export const SOURCE_MODULE = "advanced_planning";
+
+export const ADVANCED_PLANNING_RESOURCES = Object.freeze({
+  module: "iam.advanced-planning",
+  overview: "iam.advanced-planning.overview",
+  admin: "iam.advanced-planning.admin",
+  demand: "iam.advanced-planning.demand",
+  parameters: "iam.advanced-planning.parameters",
+  runs: "iam.advanced-planning.runs",
+  release: "iam.advanced-planning.release",
+  settings: "iam.advanced-planning.settings",
+});
+
+// { code, description } each. Register them with the event framework when the module publishes events.
+export const ADVANCED_PLANNING_EVENT_TYPES = [
+  { code: "ApDemandChanged", description: "A demand line was created, changed, cancelled or imported." },
+  { code: "ApRunCreated", description: "A planning run was saved." },
+];
+
+// { code, name, description } each. Also register the search type in access-control/registry.js for protected records.
+export const SEARCH_OBJECT_TYPES = [];
