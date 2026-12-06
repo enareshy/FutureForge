@@ -1,0 +1,123 @@
+// The scheduling problem, read from the database into plain JSON (docs/superpowers/specs/2026-12-06-mes-detailed-planning-design.md). A solver is given only this
+// and the profile, so a different solver can replace the first one without touching the database code. Instants are ISO strings; calendars stay as shift definitions.
+import { createHash } from "node:crypto";
+import { queryAllAsync } from "../../../db-async.js";
+import { listFilter } from "../../access-control/engine.js";
+import { MES_CORE_RESOURCES, OBJECT_TYPES } from "../constants.js";
+import { effectiveCalendar } from "../calendar.js";
+import { subtreeIds } from "../factory.js";
+import { fromStore, toIso } from "../time.js";
+import * as v from "../validation.js";
+import { createAllocationLedger, materialOutlook } from "./material.js";
+
+const iso = (text) => (text ? toIso(fromStore(text)) : null);
+const FROZEN_STATUSES = new Set(["IN_PROGRESS", "COMPLETED", "SKIPPED"]);
+
+export const normalizeProfile = (p = {}) => ({
+  name: p.name || "",
+  rule: p.rule || "EDD",
+  direction: p.direction || "FORWARD",
+  mode: p.mode || "KEEP",
+  material: p.material || "WARN",
+  horizonDays: Number(p.horizon_days ?? p.horizonDays ?? 60),
+  solver: p.solver || "list",
+});
+
+/**
+ * @param scope { workOrders?: string[], priorities?: number[], nodeId?: number } narrows the operations; a caller sees only work orders they may read.
+ */
+export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now = new Date() } = {}) {
+  const tenant = Number(tenantId);
+  const prof = normalizeProfile(profile);
+  const horizon = { from: now.toISOString(), to: new Date(now.getTime() + prof.horizonDays * 86400000).toISOString() };
+
+  const clauses = ["w.tenant_id = ?", "w.status IN ('RELEASED', 'IN_PROGRESS')"];
+  const params = [tenant];
+  if (Array.isArray(scope.workOrders) && scope.workOrders.length) { clauses.push(`w.number IN (${scope.workOrders.map(() => "?").join(",")})`); params.push(...scope.workOrders.map((n) => String(n).trim().toUpperCase())); }
+  if (Array.isArray(scope.priorities) && scope.priorities.length) { clauses.push(`w.priority IN (${scope.priorities.map(() => "?").join(",")})`); params.push(...scope.priorities.map(Number)); }
+  const access = await listFilter(db, { tenantId: tenant, resource: MES_CORE_RESOURCES.workOrders, objectType: OBJECT_TYPES.workOrder, orgColumn: "w.organization_id", idColumn: "w.id" });
+  if (access) { clauses.push(access.sql); params.push(...access.params); }
+  let inScopeNodes = null;
+  if (scope.nodeId != null) inScopeNodes = new Set(await subtreeIds(db, tenant, Number(scope.nodeId)));
+
+  const rows = await queryAllAsync(
+    db,
+    `SELECT o.*, w.number AS wo_number, w.priority, w.due_date, w.released_at, w.quantity AS wo_quantity, w.status AS wo_status, w.id AS wo_id
+       FROM mes_work_order_operations o JOIN mes_work_orders w ON w.id = o.work_order_id
+      WHERE ${clauses.join(" AND ")} ORDER BY w.number, o.sequence`,
+    params
+  );
+  let kept = rows;
+  if (inScopeNodes) {
+    const woInScope = new Set(rows.filter((r) => r.node_id != null && inScopeNodes.has(Number(r.node_id))).map((r) => Number(r.wo_id)));
+    kept = rows.filter((r) => woInScope.has(Number(r.wo_id)));
+  }
+
+  // Needs, and who can meet them.
+  const subtreeCache = new Map();
+  const subtree = async (nodeId) => {
+    if (nodeId == null) return null;
+    if (!subtreeCache.has(nodeId)) subtreeCache.set(nodeId, new Set(await subtreeIds(db, tenant, nodeId)));
+    return subtreeCache.get(nodeId);
+  };
+  const active = await queryAllAsync(db, "SELECT id, code, resource_type, node_id, skills_json FROM mes_resources WHERE tenant_id = ? AND status = 'ACTIVE'", [tenant]);
+  const resources = new Map();
+  const operations = [];
+  const ledger = createAllocationLedger();
+  const order = [...kept].sort((a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999") || Number(a.priority) - Number(b.priority) || a.wo_number.localeCompare(b.wo_number) || Number(a.sequence) - Number(b.sequence));
+  const material = new Map();
+  for (const r of order) {
+    if (r.status !== "PENDING" || r.locked === true) continue;
+    const wo = { id: r.wo_id, quantity: r.wo_quantity };
+    const outlook = await materialOutlook(db, tenant, wo, r, { asOf: now, ledger });
+    material.set(Number(r.id), outlook);
+  }
+  for (const r of kept) {
+    const needs = await queryAllAsync(db, "SELECT resource_id, resource_type, skill, quantity FROM mes_operation_resources WHERE operation_id = ? ORDER BY id", [r.plan_operation_id]);
+    const scopeNodes = await subtree(r.node_id == null ? null : Number(r.node_id));
+    const outNeeds = needs.map((n) => {
+      const skill = String(n.skill || "").toLowerCase();
+      const eligible = n.resource_id != null
+        ? active.filter((a) => Number(a.id) === Number(n.resource_id))
+        : active.filter((a) => a.resource_type === n.resource_type && (!skill || v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase()).includes(skill)) && (scopeNodes == null || a.node_id == null || scopeNodes.has(Number(a.node_id))));
+      for (const a of eligible) resources.set(Number(a.id), { id: Number(a.id), code: a.code, type: a.resource_type, skills: v.parseJson(a.skills_json, []).map((s) => String(s).toLowerCase()), nodeId: a.node_id == null ? null : Number(a.node_id) });
+      return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: Number(n.quantity), eligibleIds: eligible.map((a) => Number(a.id)) };
+    });
+    const outlook = material.get(Number(r.id));
+    const dates = outlook ? outlook.lines.filter((l) => l.availableBy).map((l) => l.availableBy).sort() : [];
+    operations.push({
+      id: Number(r.id), workOrderId: Number(r.wo_id), workOrderNumber: r.wo_number, sequence: Number(r.sequence), code: r.code,
+      plannedMinutes: Number(r.planned_minutes), nodeId: r.node_id == null ? null : Number(r.node_id), needs: outNeeds,
+      dueDate: r.due_date ? `${r.due_date}T23:59:59Z` : null, priority: Number(r.priority), releaseAt: iso(r.released_at),
+      frozen: FROZEN_STATUSES.has(r.status) || r.locked === true, status: r.status,
+      plannedStart: iso(r.planned_start), plannedEnd: iso(r.planned_end),
+      materialReadyAt: dates.length ? `${dates.at(-1)}T00:00:00Z` : null, materialStatus: outlook ? outlook.status : "not_checked",
+      materialNote: outlook && outlook.notes.length ? outlook.notes.join("; ") : "",
+    });
+  }
+
+  const calendars = {};
+  for (const o of operations) {
+    if (o.nodeId == null || calendars[o.nodeId]) continue;
+    const c = await effectiveCalendar(db, tenant, o.nodeId);
+    calendars[o.nodeId] = { shifts: c.shifts, zone: c.zone, closed: [...c.closed] };
+  }
+  const resourceIds = [...resources.keys()];
+  const opIds = operations.map((o) => o.id);
+  const bookingClauses = [];
+  const bookingParams = [tenant, horizon.to, horizon.from.slice(0, 19).replace("T", " ")];
+  if (resourceIds.length) { bookingClauses.push(`resource_id IN (${resourceIds.map(() => "?").join(",")})`); bookingParams.push(...resourceIds); }
+  if (opIds.length) { bookingClauses.push(`work_order_operation_id IN (${opIds.map(() => "?").join(",")})`); bookingParams.push(...opIds); }
+  const bookings = bookingClauses.length
+    ? (await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND (${bookingClauses.join(" OR ")}) ORDER BY start_at, id`, [tenant, horizon.to.slice(0, 19).replace("T", " "), bookingParams[2], ...bookingParams.slice(3)]))
+        .map((b) => ({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) }))
+    : [];
+  return { now: now.toISOString(), horizon, profile: prof, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings };
+}
+
+/** A hash of what a run was based on: the operations' status and times and the bookings. A different hash means the schedule changed since. */
+export function fingerprintOf(problem) {
+  const ops = problem.operations.map((o) => [o.id, o.status, o.plannedStart, o.plannedEnd, o.frozen]).sort((a, b) => a[0] - b[0]);
+  const bookings = problem.bookings.map((b) => [b.id, b.resourceId, b.start, b.end]).sort((a, b) => a[0] - b[0]);
+  return createHash("sha256").update(JSON.stringify({ ops, bookings })).digest("hex");
+}
