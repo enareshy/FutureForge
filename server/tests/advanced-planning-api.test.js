@@ -113,4 +113,21 @@ describe("Advanced Planning: API", () => {
     assert.equal((await api("mfg", "GET", "/coverage")).body.lines.length, 0);
     assert.equal((await api("mfg", "PATCH", "/demand/DM-000002", { quantity: 1 })).status, 404);
   });
+
+  test("a saved run shows another department only the lines it may see", async () => {
+    const made = await api("designer", "POST", "/runs", { name: "Everything" });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.ok((await api("designer", "GET", `/runs/${made.body.id}`)).body.results.lines.length > 0);
+    const theirs = await api("mfg", "GET", `/runs/${made.body.id}`);
+    assert.equal(theirs.status, 200);
+    assert.deepEqual([theirs.body.results.lines.length, theirs.body.results.kpis.lines], [0, 0]);
+  });
+
+  test("a JSON file can be sent as text", async () => {
+    const text = JSON.stringify([{ item: "AA-GEAR", quantity: 3, due_date: day(30), external_ref: "SO-J", line_ref: "1" }]);
+    const r = await api("designer", "POST", "/demand/import", { format: "json", text });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.created, 1);
+    assert.equal((await api("designer", "POST", "/demand/import", { format: "json", text: "{not json" })).status, 422);
+  });
 });

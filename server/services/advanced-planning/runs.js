@@ -4,7 +4,7 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
-import { runCoverage } from "./coverage-data.js";
+import { onlyLines, runCoverage, visibleDemandIds } from "./coverage-data.js";
 import { publishApEvent } from "./events.js";
 import { getSettings } from "./settings.js";
 
@@ -56,8 +56,17 @@ export async function listRuns(db, tenantId, { status, limit = 50 } = {}) {
   return { items: rows.map(summary) };
 }
 
+// A saved run keeps every line it saw; a reader gets only the lines the department rules let them see now.
+async function redacted(db, tenant, run) {
+  const results = run.results;
+  if (!results?.lines) return run;
+  const visible = await visibleDemandIds(db, tenant, {});
+  const { lines, kpis } = onlyLines(results, visible);
+  return { ...run, results: { ...results, lines, kpis } };
+}
+
 export async function getRun(db, tenantId, id) {
-  return full(await load(db, Number(tenantId), id));
+  return redacted(db, Number(tenantId), full(await load(db, Number(tenantId), id)));
 }
 
 export async function discardRun(db, tenantId, id, actor = null, ip = null) {
@@ -65,7 +74,7 @@ export async function discardRun(db, tenantId, id, actor = null, ip = null) {
   if (row.status !== "SAVED") throw new HttpError(409, `The run is ${row.status.toLowerCase()} and cannot be discarded`);
   await runAsync(db, "UPDATE ap_runs SET status = 'DISCARDED' WHERE id = ?", [row.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.run.discard", resourceType: "ap_run", resourceId: row.id, ip, details: { name: row.name } });
-  return full(await load(db, Number(tenantId), id));
+  return redacted(db, Number(tenantId), full(await load(db, Number(tenantId), id)));
 }
 
 export async function compareRuns(db, tenantId, ids = []) {

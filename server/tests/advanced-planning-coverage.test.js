@@ -120,6 +120,18 @@ describe("Advanced Planning: coverage over records", () => {
     assert.equal((await cov()).lines.length, 2, "the cancelled line is not planned");
   });
 
+  test("filtering the view never changes who gets the supply: stock goes to the earlier line first", async () => {
+    const a = await demand({ customer: "Acme", quantity: 10, due_date: day(5) });
+    const b = await demand({ customer: "Beta", quantity: 10, due_date: day(10) });
+    stock(fg, 10);
+    for (const scope of [{ customer: "beta" }, { from: day(8) }]) {
+      const r = await cov(scope);
+      assert.deepEqual(r.lines.map((l) => [l.number, l.status]), [[b.number, "SHORT"]], JSON.stringify(scope));
+      assert.deepEqual(r.kpis, { lines: 1, covered: 0, at_risk: 0, short: 1 });
+    }
+    assert.equal(lineOf(await cov(), a.number).status, "COVERED");
+  });
+
   test("the result carries the kpis and the line's demand details", async () => {
     const d = await demand({ quantity: 10, customer: "Acme", external_ref: "SO-5", line_ref: "2" });
     stock(fg, 10);

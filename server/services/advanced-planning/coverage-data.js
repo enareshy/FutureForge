@@ -25,19 +25,38 @@ async function openWorkOrders(db, tenant, planCode) {
   return rows.map((w) => ({ ref: w.number, quantity: num(w.quantity) - num(w.made), date: dateOf(w.planned_end) || dateOf(w.due_date), risks: [] })).filter((w) => w.quantity > 1e-9);
 }
 
-/** The problem for the engine, with the demand lines' details kept alongside. */
-export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new Date() } = {}) {
+/** The ids of the open demand lines the caller may see within the scope's customer and date filters (department rules apply). */
+export async function visibleDemandIds(db, tenantId, scope = {}) {
   const tenant = Number(tenantId);
-  const today = now.toISOString().slice(0, 10);
   const clauses = ["d.tenant_id = ?", "d.status IN ('OPEN', 'PLANNED')"];
   const params = [tenant];
-  if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
   if (scope.customer) { clauses.push("d.customer ILIKE ?"); params.push(`%${String(scope.customer).trim()}%`); }
   if (scope.from) { clauses.push("d.due_date >= ?"); params.push(String(scope.from)); }
   if (scope.to) { clauses.push("d.due_date <= ?"); params.push(String(scope.to)); }
   const access = await listFilter(db, { tenantId: tenant, resource: R.demand, objectType: DEMAND_OBJECT, orgColumn: "d.organization_id", idColumn: "d.id" });
   if (access) { clauses.push(access.sql); params.push(...access.params); }
+  return (await queryAllAsync(db, `SELECT d.id FROM ap_demand d WHERE ${clauses.join(" AND ")}`, params)).map((r) => Number(r.id));
+}
+
+/** Keeps the lines whose demand id is in `ids` and counts them afresh. */
+export function onlyLines(result, ids) {
+  const keep = ids instanceof Set ? ids : new Set(ids);
+  const lines = result.lines.filter((l) => keep.has(Number(l.demandId)));
+  const count = (s) => lines.filter((l) => l.status === s).length;
+  return { ...result, lines, kpis: { lines: lines.length, covered: count("COVERED"), at_risk: count("AT_RISK"), short: count("SHORT") } };
+}
+
+/** The problem for the engine, with the demand lines' details kept alongside. */
+export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new Date() } = {}) {
+  const tenant = Number(tenantId);
+  const today = now.toISOString().slice(0, 10);
+  // The netting runs over every open line (only the item filter is safe, supply being per item): a filtered or department-limited view must show the answer the
+  // whole plan gives, not supply that lines hidden from it have already taken.
+  const clauses = ["d.tenant_id = ?", "d.status IN ('OPEN', 'PLANNED')"];
+  const params = [tenant];
+  if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
   const rows = await queryAllAsync(db, `SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id WHERE ${clauses.join(" AND ")} ORDER BY d.due_date, d.priority, d.id`, params);
+  const shown = new Set(await visibleDemandIds(db, tenant, scope));
   const purchasing = (await moduleLicenseDecision(db, tenant, "procurement")).allowed;
   const settings = await getSettings(db, tenant);
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
@@ -66,13 +85,13 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
     };
   }
   const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority) }));
-  return { problem: { today, demand, supply }, purchasing, details: new Map(rows.map((r) => [Number(r.id), r])) };
+  return { problem: { today, demand, supply }, purchasing, shown, details: new Map(rows.map((r) => [Number(r.id), r])) };
 }
 
 /** Coverage for the open demand in scope: { lines, kpis, purchasing_available, as_of }. */
 export async function runCoverage(db, tenantId, scope = {}, options = {}) {
-  const { problem, purchasing, details } = await buildCoverageProblem(db, tenantId, scope, options);
-  const result = coverage(problem);
+  const { problem, purchasing, shown, details } = await buildCoverageProblem(db, tenantId, scope, options);
+  const result = onlyLines(coverage(problem), shown);
   return {
     as_of: problem.today, purchasing_available: purchasing, kpis: result.kpis,
     lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, demand_status: d.status }; }),

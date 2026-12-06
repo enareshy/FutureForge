@@ -49,9 +49,14 @@ export async function importDemand(db, tenantId, input = {}, actor = null, ip = 
     if (typeof input.text !== "string" || !input.text.trim()) throw bad("The file is empty");
     rows = bodiesFromCsv(input.text, input.mapping || {});
   } else if (input.format === "json") {
-    if (!Array.isArray(input.rows) || !input.rows.length) throw bad("rows must be a non-empty list of demand lines");
-    if (input.rows.length > 20000) throw bad("A call may carry at most 20,000 rows");
-    rows = input.rows.map((b, i) => ({ row: i + 1, body: b && typeof b === "object" && !Array.isArray(b) ? b : {} }));
+    let list = input.rows;
+    if (list === undefined && typeof input.text === "string") {
+      try { list = JSON.parse(input.text); } catch { throw bad("The file is not valid JSON"); }
+      if (list && !Array.isArray(list) && Array.isArray(list.rows)) list = list.rows;
+    }
+    if (!Array.isArray(list) || !list.length) throw bad("rows must be a non-empty list of demand lines");
+    if (list.length > 20000) throw bad("A call may carry at most 20,000 rows");
+    rows = list.map((b, i) => ({ row: i + 1, body: b && typeof b === "object" && !Array.isArray(b) ? b : {} }));
   } else throw bad("format must be csv or json");
 
   const seen = new Map();
