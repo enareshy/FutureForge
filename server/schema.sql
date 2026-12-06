@@ -14508,3 +14508,6 @@ CREATE TABLE IF NOT EXISTS proc_edi_documents (
   created_at TEXT NOT NULL DEFAULT (to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
 );
 CREATE INDEX IF NOT EXISTS idx_proc_edi_documents ON proc_edi_documents (tenant_id, vendor_id, direction, status, id);
+
+-- Customer-chosen number formats (prefix and digits per document kind) and the customer's first-run checklist state.
+ALTER TABLE proc_settings ADD COLUMN IF NOT EXISTS number_formats_json TEXT NOT NULL DEFAULT '{}';

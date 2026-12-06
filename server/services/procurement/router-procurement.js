@@ -14,6 +14,8 @@ import * as Extras from "./sourcing-extras.js";
 import * as Analytics from "./analytics.js";
 import * as VendorCatalogue from "./vendor-catalogue.js";
 import * as Edi from "./edi.js";
+import * as Numbering from "./numbering.js";
+import { setupStatus } from "./setup.js";
 import * as Portal from "./portal.js";
 import * as Mail from "./mail.js";
 import * as PortalFiles from "./portal-files.js";
@@ -60,6 +62,9 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.get("/portal/mail", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Mail.mailLog(db, t, { limit: req.query.limit })));
   router.get("/catalogue/vendor-lists", authAsync, scoped(R.agreements, undefined, "read"), send((req, t) => VendorCatalogue.listCatalogue(db, t, { vendor: req.query.vendor, q: req.query.q })));
   router.put("/vendors/:code/catalogue", authAsync, scoped(R.agreements, undefined, "update"), send((req, t) => VendorCatalogue.applyEntry(db, t, req.params.code, req.body || {}, req.actor, req.ip)));
+  router.get("/setup", authAsync, scoped(R.admin, undefined, "read"), send((_req, t) => setupStatus(db, t)));
+  router.get("/numbering", authAsync, scoped(R.admin, undefined, "read"), send((_req, t) => Numbering.getNumbering(db, t)));
+  router.put("/numbering", authAsync, scoped(R.admin, undefined, "update"), send((req, t) => Numbering.updateNumbering(db, t, req.body || {}, req.actor, req.ip)));
   router.get("/edi/partners", authAsync, scoped(R.vendorPortal, undefined, "read"), send((_req, t) => Edi.listPartners(db, t)));
   router.get("/vendors/:code/edi", authAsync, scoped(R.vendorPortal, undefined, "read"), send((req, t) => Edi.getPartner(db, t, req.params.code)));
   router.put("/vendors/:code/edi", authAsync, scoped(R.vendorPortal, undefined, "update"), send((req, t) => Edi.savePartner(db, t, req.params.code, req.body || {}, req.actor, req.ip)));

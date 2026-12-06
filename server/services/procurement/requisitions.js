@@ -283,9 +283,11 @@ async function refreshTotals(db, tenant, id, settings = null) {
 
 // ── Numbers and history ───────────────────────────────────────────────────────
 
+import { numberFormat } from "./numbering.js";
 export async function nextNumber(db, tenant, kind, prefix) {
   const row = await queryOneAsync(db, "INSERT INTO proc_counters (tenant_id, kind, value) VALUES (?, ?, 1) ON CONFLICT (tenant_id, kind) DO UPDATE SET value = proc_counters.value + 1 RETURNING value", [tenant, kind]);
-  return `${prefix}-${String(Number(row.value)).padStart(6, "0")}`;
+  const format = await numberFormat(db, tenant, prefix); // the customer's own prefix and digits (numbering.js)
+  return `${format.prefix}-${String(Number(row.value)).padStart(format.digits, "0")}`;
 }
 
 async function recordHistory(db, input) {

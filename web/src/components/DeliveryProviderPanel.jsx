@@ -28,6 +28,8 @@ const CONFIG_FIELDS = [
   ["from_name", "From name"],
   ["from_email", "From email"],
   ["username", "Username"],
+  ["secure", "Secure from the start (true for port 465)"],
+  ["allow_plaintext", "Allow an unencrypted connection (true only on a trusted network)"],
   ["reply_to", "Reply-to"],
   ["region", "Region"],
   ["endpoint", "Endpoint"],
@@ -295,6 +297,7 @@ export default function DeliveryProviderPanel({ meta, scope }) {
             {testResult ? (
               <div style={{ marginTop: 8 }}>
                 <span className={`badge ${testResult.ok ? "active" : "inactive"}`}>{testResult.ok ? "ok" : "problems"}</span>
+                {testResult.message ? <span className="muted"> {testResult.message}</span> : null}
                 {testResult.problems?.length ? (
                   <ul className="errors">
                     {testResult.problems.map((problem) => <li key={problem}>{problem}</li>)}

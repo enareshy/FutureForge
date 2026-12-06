@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { providerConfig, providerSecrets } from "../notifications/providers.js";
 
 // Provider transport abstraction. Each transport receives the decoded request
@@ -75,15 +77,23 @@ registerTransport("email", ({ provider, request }) => {
   });
 });
 
+// Real SMTP. The delivery worker is synchronous, so the connection is made by a child process (smtp-send.js) that is given the settings and credentials on stdin and
+// stopped after 45 seconds. A customer administrator sets the provider up under Delivery (host, port, secure, username, from address; the password is a secret).
 registerTransport("smtp", ({ provider, request }) => {
-  const { config, to } = providerPayload(provider, request);
-  const missing = requireConfig(config.host, "provider_not_configured", "SMTP host is not configured");
+  const { config, secrets, to, subject, body } = providerPayload(provider, request);
+  const missing = requireConfig(config.host, "provider_not_configured", "SMTP host is not configured") || requireConfig(config.from_email, "provider_not_configured", "The sender address (from_email) is not configured");
   if (missing) return missing;
-  return outcome(true, {
-    response: { channel: "email", transport: "smtp", to, host: config.host, port: config.port || 587, secure: Boolean(config.secure), queued: true },
-    delivered: false,
-    provider: provider?.code || "smtp",
+  if (!to) return outcome(false, { error: "recipient address is required", errorCode: "invalid_recipient", permanent: true });
+  if (process.env.DELIVERY_SMTP_DRY_RUN === "1") return outcome(true, { response: { channel: "email", transport: "smtp", to, host: config.host, dry_run: true }, delivered: false, provider: provider?.code || "smtp" });
+  const child = spawnSync(process.execPath, [fileURLToPath(new URL("./smtp-send.js", import.meta.url))], {
+    input: JSON.stringify({ config, secrets, mail: { to, subject, text: body }, allowPrivate: process.env.DELIVERY_SMTP_ALLOW_PRIVATE === "1" }),
+    encoding: "utf8", timeout: 45000, maxBuffer: 1024 * 1024,
   });
+  let result = null;
+  try { result = JSON.parse(String(child.stdout || "").trim().split(String.fromCharCode(10)).pop() || "null"); } catch { result = null; }
+  if (!result) return outcome(false, { error: child.error ? `The mail sender could not run: ${child.error.message}` : "The mail sender gave no answer", errorCode: "connection_failed", retryable: true });
+  if (!result.ok) return outcome(false, { error: result.error, errorCode: result.code || "delivery_failed", permanent: result.permanent === true, retryable: result.permanent !== true });
+  return outcome(true, { response: { channel: "email", transport: "smtp", to, host: config.host, port: config.port || 587, message_id: result.messageId, server: result.response }, delivered: false, provider: provider?.code || "smtp" });
 });
 
 function apiTransport(label, requiredKey, requiredLabel) {
