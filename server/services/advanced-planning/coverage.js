@@ -17,8 +17,8 @@ export function coverage(problem) {
       const s = supply[item] || { stock: 0, workOrders: [], purchase: [] };
       pools.set(item, {
         stock: num(s.stock), notes: s.notes || [], any: num(s.stock) > EPS || (s.workOrders || []).length > 0 || (s.purchase || []).length > 0,
-        workOrders: [...(s.workOrders || [])].sort(byDate).map((w, i) => ({ key: `W${i}`, source: w.source || "WORK_ORDER", ref: w.ref, date: w.date || null, risks: w.risks || [], left: num(w.quantity) })),
-        purchase: [...(s.purchase || [])].sort(byDate).map((p) => ({ key: p.uid, source: p.source || "PURCHASE_ORDER", ref: p.ref, date: p.date || null, risks: p.risks || [], left: num(p.quantity) })),
+        workOrders: [...(s.workOrders || [])].sort(byDate).map((w, i) => ({ key: `W${i}`, variant: w.variant || "", source: w.source || "WORK_ORDER", ref: w.ref, date: w.date || null, risks: w.risks || [], left: num(w.quantity) })),
+        purchase: [...(s.purchase || [])].sort(byDate).map((p) => ({ key: p.uid, variant: p.variant || "", source: p.source || "PURCHASE_ORDER", ref: p.ref, date: p.date || null, risks: p.risks || [], left: num(p.quantity) })),
       });
     }
     return pools.get(item);
@@ -36,7 +36,7 @@ export function coverage(problem) {
       return got;
     };
     pool.stock -= take("STOCK", null, null, [], pool.stock);
-    for (const s of [...pool.workOrders, ...pool.purchase]) { if (need <= EPS) break; s.left -= take(s.source, s.ref, s.date, s.risks, s.left); }
+    for (const s of [...pool.workOrders, ...pool.purchase]) { if (need <= EPS) break; if (s.variant && String(s.variant).toLowerCase() !== String(d.variant || "").toLowerCase()) continue; /* a firm order of one variant covers only that variant */ s.left -= take(s.source, s.ref, s.date, s.risks, s.left); }
     const quantity = num(d.quantity);
     const coveredQty = quantity - Math.max(0, need);
     const shortfall = need > EPS ? Math.round(need * 1e6) / 1e6 : 0;

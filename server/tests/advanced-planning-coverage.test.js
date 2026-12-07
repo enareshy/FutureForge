@@ -142,6 +142,27 @@ describe("Advanced Planning: coverage over records", () => {
     assert.equal(lineOf(await cov(), d.number).status, "COVERED");
   });
 
+  test("an approved requisition counts as supply when the customer says so, but not one for outside processing", async () => {
+    run(h.db, "DELETE FROM ap_settings WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "INSERT INTO ap_settings (tenant_id, count_requisitions) VALUES (?, true)", [h.tenant]);
+    const d = await demand({ quantity: 4, due_date: day(30) });
+    const req = (operationRef) => {
+      n += 1;
+      const id = Number(run(h.db, "INSERT INTO proc_requisitions (tenant_id, number, status, approved_at) VALUES (?, ?, 'APPROVED', ?)", [h.tenant, `REQ-CV${n}`, "2026-12-01 00:00:00"]).lastInsertId);
+      run(h.db, "INSERT INTO proc_requisition_lines (tenant_id, requisition_id, line_no, kind, item_id, quantity, operation_ref) VALUES (?, ?, 1, 'ITEM', ?, 4, ?)", [h.tenant, id, fg, operationRef]);
+      return id;
+    };
+    const outside = req("OP20");
+    assert.equal(lineOf(await cov(), d.number).status, "SHORT", "parts sent out for an operation are not supply");
+    req("");
+    const l = lineOf(await cov(), d.number);
+    assert.deepEqual([l.covered.map((c) => c.source), l.status], [["REQUISITION"], "AT_RISK"], "an ordinary approved requisition counts, at risk because it is not ordered");
+    run(h.db, "DELETE FROM proc_requisition_lines WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "DELETE FROM proc_requisitions WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "DELETE FROM ap_settings WHERE tenant_id = ?", [h.tenant]);
+    assert.ok(outside > 0);
+  });
+
   test("two items that share one make route: its work orders count for the first item by number only, and the other says so", async () => {
     const twin = Number(run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, 'CV-FG2', 'Twin', 'PART', 'RELEASED')", [h.tenant, h.DESIGN]).lastInsertId);
     await saveParams(h.db, h.tenant, "CV-FG2", { supply: "MAKE", make_plan_code: "PP-CV" }, actor(), null);

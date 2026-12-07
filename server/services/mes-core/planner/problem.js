@@ -133,8 +133,13 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     ? (await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND (${bookingClauses.join(" OR ")}) ORDER BY start_at, id`, [tenant, bookingsTo.slice(0, 19).replace("T", " "), bookingParams[2], ...bookingParams.slice(3)]))
         .map((b) => ({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) }))
     : [];
+  // The setup group of every operation booked on these machines, whether or not it is part of this problem: the previous group matters even when that work order is not being planned.
+  const known = new Set(operations.map((o) => o.id));
+  const outside = [...new Set(bookings.map((b) => b.operationId).filter((id) => id != null && !known.has(id)))];
+  const bookedGroups = {};
+  if (outside.length) for (const r of await queryAllAsync(db, `SELECT o.id, (SELECT po.setup_group FROM mes_operations po WHERE po.id = o.plan_operation_id) AS setup_group FROM mes_work_order_operations o WHERE o.tenant_id = ? AND o.id IN (${outside.map(() => "?").join(",")})`, [tenant, ...outside])) if (r.setup_group) bookedGroups[Number(r.id)] = r.setup_group;
   const changeovers = (await queryAllAsync(db, "SELECT node_id, from_group, to_group, minutes FROM mes_changeovers WHERE tenant_id = ?", [tenant])).map((c) => ({ nodeId: c.node_id == null ? null : Number(c.node_id), from: c.from_group, to: c.to_group, minutes: Number(c.minutes) }));
-  return { now: now.toISOString(), horizon, profile: prof, changeovers, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings, bookingResourceIds: resourceIds.sort((a, b) => a - b), bookingsTo };
+  return { now: now.toISOString(), horizon, profile: prof, changeovers, bookedGroups, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings, bookingResourceIds: resourceIds.sort((a, b) => a - b), bookingsTo };
 }
 
 /** Hash of the bookings of the given resources from `from` to `to`: the same answer for any caller, whatever they may read. */

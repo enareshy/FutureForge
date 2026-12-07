@@ -217,6 +217,29 @@ describe("MES planning: list solver", () => {
       assert.deepEqual([out.placements[0].start, out.placements[0].end, out.placements[0].changeoverMinutes], [at(MON, "09:00"), at(MON, "10:20"), 20]);
     });
 
+    test("only the machine changes over: an operator who last worked another group does not add time", () => {
+      nextId = 1;
+      const kept = op(9, 1, 60, [need([1])], { setupGroup: "A", plannedStart: at(MON, "08:00"), plannedEnd: at(MON, "09:00") });
+      const other = op(8, 1, 60, [need([2], "OPERATOR")], { setupGroup: "B", plannedStart: at(MON, "08:00"), plannedEnd: at(MON, "09:00") });
+      const p = { ...problem([kept, other, op(2, 1, 60, [need([1]), need([2], "OPERATOR")], { setupGroup: "A" })], { resources: [res(1), res(2, "OPERATOR")] }), changeovers: [co(null, "B", "A", 25), co(null, "A", "B", 25)],
+        bookings: [{ id: 1, resourceId: 1, start: at(MON, "08:00"), end: at(MON, "09:00"), kind: "OPERATION", operationId: kept.id }, { id: 2, resourceId: 2, start: at(MON, "08:00"), end: at(MON, "09:00"), kind: "OPERATION", operationId: other.id }] };
+      const out = solve(p);
+      assert.equal(out.placements.find((x) => x.workOrder === "WO-2").changeoverMinutes, 0, "the machine ran A and the new operation is A");
+    });
+
+    test("a booking of an operation that is not in the problem still counts as the previous setup group", () => {
+      nextId = 1;
+      const p = { ...withCo([op(2, 1, 60, [need([1])], { setupGroup: "A" })], [co(null, "B", "A", 40)]), bookedGroups: { 777: "B" }, bookings: [{ id: 3, resourceId: 1, start: at(MON, "08:00"), end: at(MON, "09:00"), kind: "OPERATION", operationId: 777 }] };
+      const out = solve(p);
+      assert.deepEqual([out.placements[0].start, out.placements[0].changeoverMinutes], [at(MON, "09:00"), 40]);
+    });
+
+    test("setup groups and the matrix match without regard to case", () => {
+      nextId = 1;
+      const out = solve(withCo([op(1, 1, 60, [need([1])], { setupGroup: "Paint", dueDate: at(WED, "12:00") }), op(2, 1, 60, [need([1])], { setupGroup: "STEEL", dueDate: at(WED, "13:00") })], [co(null, "paint", "steel", 15)]));
+      assert.equal(out.placements[1].changeoverMinutes, 15);
+    });
+
     test("backward placement from the due date leaves room for the changeover", () => {
       const out = solve(withCo([op(1, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(MON, "11:00") }), op(2, 1, 60, [need([1])], { setupGroup: "B", dueDate: at(MON, "16:00") })], [co(null, "A", "B", 30)], { profile: { direction: "BACKWARD" } }));
       const second = out.placements.find((p) => p.workOrder === "WO-2");

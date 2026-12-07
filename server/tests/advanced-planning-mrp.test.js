@@ -42,9 +42,10 @@ describe("Advanced Planning: multi-level planning run", () => {
     route("PP-TOP", [["MR-SUB", 2], ["mr-ph", 1], ["MR-GHOST", 1], ["MR-ALT", 1, { substitute: true }], ["MR-SCREW", 1, { optional: true }], ["MR-SCREW", 1, { status: "INACTIVE" }]]);
     route("PP-SUB", [["MR-PART", 3]]);
     route("PP-PH", [["MR-SCREW", 4]]);
-    route("PP-CHG", [["MR-PART", 1, { effectivity: { change_number: "ECO-D" } }], ["MR-SCREW", 1, { effectivity: { change_number: "ECO-U" } }], ["MR-ALT", 1, { effectivity: { serial_from: "100" } }]]);
+    route("PP-CHG", [["MR-PART", 1, { effectivity: { change_number: "ECO-D" } }], ["MR-SCREW", 1, { effectivity: { change_number: "ECO-U" } }], ["MR-ALT", 1, { effectivity: { serial_from: "100" } }], ["MR-EFF", 1, { effectivity: { change_number: "ECO-W" } }]]);
     run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy, effective_context_json, released_at) VALUES (?, ?, 'ECO-D', 'In force on a date', 'RELEASED', 'DATE', ?, '2026-12-01 00:00:00')", [h.tenant, h.DESIGN, JSON.stringify({ date: day(20) })]);
     run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy) VALUES (?, ?, 'ECO-U', 'Not released', 'DRAFT', 'IMMEDIATE')", [h.tenant, h.DESIGN]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy, effective_context_json) VALUES (?, ?, 'ECO-W', 'Dated but still a draft', 'DRAFT', 'DATE', ?)", [h.tenant, h.DESIGN, JSON.stringify({ date: day(1) })]);
     route("PP-EFF", [["MR-PART", 1, { effectivity: { end: day(30) } }], ["MR-SCREW", 1, { effectivity: { start: day(31) } }], ["MR-ALT", 1, { variant: "X" }]]);
     run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-LEAF', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]);
     await saveParams(h.db, h.tenant, "MR-TOP", { supply: "MAKE", make_plan_code: "PP-TOP", lead_time_days: 2 }, actor(), null);
@@ -218,6 +219,8 @@ describe("Advanced Planning: multi-level planning run", () => {
     assert.ok(w.includes("change ECO-U is not in force: line MR-SCREW not used"), JSON.stringify(w));
     assert.ok(w.includes("line MR-ALT has serial or lot effectivity, which planning does not use"), JSON.stringify(w));
     assert.equal(of(before, "MR-ALT").length, 1, "the serial-effective line is planned");
+    assert.equal(of(before, "MR-EFF").length, 0, "a change that has a date but was never released is not in force");
+    assert.ok(w.includes("change ECO-W is not in force: line MR-EFF not used"), JSON.stringify(w));
     await reset();
     await demand("MR-CHG", 10, day(40));
     assert.equal(of(await plan({ name: "After the change" }), "MR-PART").length, 1, "an order starting after the change date needs the new part");

@@ -92,10 +92,11 @@ export function listSolver(problem, profile = problem.profile) {
   let changeoverTotal = 0;
 
   // Changeover (sequence-dependent setup): moving a machine from one setup group to another takes the time of the work centre's matrix, else of the default one.
-  const groupByOp = new Map(ops.map((o) => [o.id, o.setupGroup || ""]));
+  const groupByOp = new Map([...Object.entries(problem.bookedGroups || {}).map(([id, g]) => [Number(id), g || ""]), ...ops.map((o) => [o.id, o.setupGroup || ""])]); // operations booked on the machines but outside this problem are known too
+  const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
   const matrix = problem.changeovers || [];
   const pairMinutes = (nodeId, from, to) => {
-    const find = (n) => matrix.find((c) => (c.nodeId ?? null) === n && c.from === from && c.to === to);
+    const find = (n) => matrix.find((c) => (c.nodeId ?? null) === n && same(c.from, from) && same(c.to, to));
     return Number((find(nodeId ?? null) ?? find(null))?.minutes ?? 0);
   };
   const previousGroup = (rid, s) => { // the setup group of the latest operation booked on the machine before s (maintenance and the like have none)
@@ -105,7 +106,8 @@ export function listSolver(problem, profile = problem.profile) {
   };
   const changeoverFor = (o, ids, s) => {
     if (!o.setupGroup || !matrix.length) return 0;
-    return ids.reduce((m, id) => Math.max(m, pairMinutes(o.nodeId, previousGroup(id, s), o.setupGroup)), 0);
+    // only the machines change over: an operator or a tool does not carry a setup group
+    return ids.reduce((m, id) => (resourceById.get(id)?.type === "MACHINE" ? Math.max(m, same(previousGroup(id, s), o.setupGroup) ? 0 : pairMinutes(o.nodeId, previousGroup(id, s), o.setupGroup)) : m), 0);
   };
 
   // What ends when, per work order, for operations that stay.
@@ -250,17 +252,23 @@ export function listSolver(problem, profile = problem.profile) {
         const e = endOf(s, o.plannedMinutes, cal);
         const { ids, conflicts } = tryAssign(o, s, e);
         if (ids) {
-          const co = changeoverFor(o, ids, s);
+          let co = changeoverFor(o, ids, s);
           if (co === 0) placed = { o, s, e, ids, co: 0 };
           else {
-            // leave room for the changeover before the operation
-            const s2 = latestStart(end, o.plannedMinutes + co, cal);
-            if (s2 == null || s2 < floor) return { fail: "the due date cannot be met going backward from it" };
-            const e2 = endOf(s2, o.plannedMinutes + co, cal);
-            const again = tryAssign(o, s2, e2);
-            if (again.ids) placed = { o, s: s2, e: e2, ids: again.ids, co };
-            else if (again.conflicts.length) end = Math.min(end, Math.max(...again.conflicts.map((c) => c.start).filter((v) => v < e2)));
-            else return { fail: "the due date cannot be met going backward from it" };
+            // leave room for the changeover before the operation; the changeover depends on where it starts and on which machines, so settle it in a few rounds
+            for (let round = 0; round < 3 && !placed; round += 1) {
+              const s2 = latestStart(end, o.plannedMinutes + co, cal);
+              if (s2 == null || s2 < floor) return { fail: "the due date cannot be met going backward from it" };
+              const e2 = endOf(s2, o.plannedMinutes + co, cal);
+              const again = tryAssign(o, s2, e2);
+              if (!again.ids) {
+                if (again.conflicts.length) { end = Math.min(end, Math.max(...again.conflicts.map((c) => c.start).filter((v) => v < e2))); break; }
+                return { fail: "the due date cannot be met going backward from it" };
+              }
+              const settled = changeoverFor(o, again.ids, s2);
+              if (settled === co || round === 2) placed = { o, s: s2, e: e2, ids: again.ids, co: settled === co ? co : Math.min(co, settled) };
+              else co = settled;
+            }
           }
         } else if (conflicts.length) end = Math.min(end, Math.max(...conflicts.map((c) => c.start).filter((v) => v < e)));
         else return { fail: "the due date cannot be met going backward from it" };

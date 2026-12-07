@@ -46,7 +46,7 @@ export default function PlanningSettings() {
         {select("solver", SOLVERS, "Solver")}
         {draft.solver === "optimise" ? <label className="field"><span>Optimiser time limit (seconds)</span><input type="number" min="1" max="30" value={draft.timeLimit} onChange={set("timeLimit")} /></label> : null}
         <label className="field"><span>Horizon (days)</span><input type="number" min="1" max="365" value={draft.horizonDays} onChange={set("horizonDays")} /></label>
-        <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningProfile(draft.id, { name: draft.name, rule: draft.rule, direction: draft.direction, mode: draft.mode, material: draft.material, horizon_days: Number(draft.horizonDays), ...(Object.keys(optionsOf(draft)).length ? { options: optionsOf(draft) } : {}) }).then(() => setDraft(blank)), "Profile saved.")}>Save profile</button>
+        <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningProfile(draft.id, { name: draft.name, rule: draft.rule, direction: draft.direction, mode: draft.mode, material: draft.material, horizon_days: Number(draft.horizonDays), ...(draft.id || Object.keys(optionsOf(draft)).length ? { options: optionsOf(draft) } : {}) }).then(() => setDraft(blank)), "Profile saved.")}>Save profile</button>
       </div>
       {settings ? (
         <div className="row">

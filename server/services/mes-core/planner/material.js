@@ -98,12 +98,12 @@ export async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
   return out;
 }
 
-export async function requisitionSupply(db, tenant, itemId) {
+export async function requisitionSupply(db, tenant, itemId, { excludeOutside = false } = {}) {
   const rows = await queryAllAsync(
     db,
     `SELECT r.number, l.quantity FROM proc_requisition_lines l JOIN proc_requisitions r ON r.id = l.requisition_id
       WHERE r.tenant_id = ? AND r.is_template = false AND r.approved_at IS NOT NULL AND r.status NOT IN ('CANCELLED', 'REJECTED') AND l.item_id = ?
-        AND NOT EXISTS (SELECT 1 FROM proc_order_lines ol WHERE ol.requisition_line_id = l.id) ORDER BY r.id`,
+        AND NOT EXISTS (SELECT 1 FROM proc_order_lines ol WHERE ol.requisition_line_id = l.id)${excludeOutside ? " AND l.operation_ref = ''" : ""} ORDER BY r.id`,
     [tenant, Number(itemId)]
   );
   return rows.map((r, i) => ({ uid: `REQUISITION:${r.number}:${i}`, source: "REQUISITION", ref: r.number, quantity: num(r.quantity), expectedDate: null, dateBasis: "none", risks: ["requisition not ordered"] }));

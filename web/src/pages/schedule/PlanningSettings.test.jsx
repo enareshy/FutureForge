@@ -65,4 +65,14 @@ describe("PlanningSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() => expect(mes.savePlanningProfile).toHaveBeenCalledWith(4, expect.objectContaining({ options: { allow_overlap: true, solver: "optimise", time_limit_seconds: 8 } })));
   });
+
+  it("can switch a profile back from the optimiser to the rule-based solver", async () => {
+    mes.planningProfiles.mockResolvedValue({ items: [{ ...profile, options: { solver: "optimise", time_limit_seconds: 8, allow_overlap: true } }] });
+    render(<PlanningSettings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Priority first" }));
+    expect(screen.getByLabelText("Solver")).toHaveValue("optimise");
+    await userEvent.selectOptions(screen.getByLabelText("Solver"), "list");
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(mes.savePlanningProfile).toHaveBeenCalledWith(4, expect.objectContaining({ options: { allow_overlap: true } })));
+  });
 });

@@ -163,7 +163,7 @@ export function mrp(problem) {
     if (!here.length) continue;
     const cov = coverage({
       today,
-      demand: here.map((l) => ({ id: l.uid, number: l.number, item: l.item, quantity: l.quantity, due_date: l.due_date, priority: l.priority })),
+      demand: here.map((l) => ({ id: l.uid, number: l.number, item: l.item, quantity: l.quantity, due_date: l.due_date, priority: l.priority, variant: l.variant || "" })),
       supply: Object.fromEntries(items.map((i) => [i, supply[i] || { stock: 0, workOrders: [], purchase: [] }])),
     });
     const stockUsed = {};
