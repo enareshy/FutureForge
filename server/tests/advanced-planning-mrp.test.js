@@ -30,22 +30,24 @@ describe("Advanced Planning: multi-level planning run", () => {
     seq += 1;
     const bom = Number(run(h.db, "INSERT INTO bom_headers (tenant_id, organization_id, bom_number, name, bom_type, status) VALUES (?, ?, ?, ?, 'MBOM', 'RELEASED')", [h.tenant, h.DESIGN, `MB-${code}-${seq}`, code]).lastInsertId);
     const rev = Number(run(h.db, "INSERT INTO bom_revisions (tenant_id, organization_id, bom_id, revision_number, status) VALUES (?, ?, ?, 'A', 'RELEASED')", [h.tenant, h.DESIGN, bom]).lastInsertId);
-    components.forEach(([child, quantity, extra = {}], i) => run(h.db, "INSERT INTO bom_lines (tenant_id, bom_revision_id, child_object_id, quantity, sequence, line_status, optional, substitute) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [h.tenant, rev, child, quantity, i, extra.status || "ACTIVE", extra.optional ? 1 : 0, extra.substitute ? 1 : 0]));
+    components.forEach(([child, quantity, extra = {}], i) => run(h.db, "INSERT INTO bom_lines (tenant_id, bom_revision_id, child_object_id, quantity, sequence, line_status, optional, substitute, effectivity_json, variant_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [h.tenant, rev, child, quantity, i, extra.status || "ACTIVE", extra.optional ? 1 : 0, extra.substitute ? 1 : 0, JSON.stringify(extra.effectivity || {}), extra.variant || ""]));
     const plan_ = Number(run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status, mbom_revision_id) VALUES (?, ?, ?, 1, 'Route', 'RELEASED', ?)", [h.tenant, h.DESIGN, code, rev]).lastInsertId);
     run(h.db, "INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, setup_minutes, run_minutes_per_unit) VALUES (?, ?, 10, 'OP10', 'Cut', 10, 1)", [h.tenant, plan_]);
   };
   before(async () => {
     h = await startAccessHarness({ prefix: "apmr", grants: GRANTS });
     for (const m of ["mes_core", "procurement", "advanced_planning"]) assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/${m}`, { enabled: true, source: "contract" })).status, 200);
-    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
+    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT", "MR-EFF"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
     run(h.db, "INSERT INTO mes_stock_locations (tenant_id, code, name) VALUES (?, 'MR-ST', 'Stores')", [h.tenant]);
     route("PP-TOP", [["MR-SUB", 2], ["mr-ph", 1], ["MR-GHOST", 1], ["MR-ALT", 1, { substitute: true }], ["MR-SCREW", 1, { optional: true }], ["MR-SCREW", 1, { status: "INACTIVE" }]]);
     route("PP-SUB", [["MR-PART", 3]]);
     route("PP-PH", [["MR-SCREW", 4]]);
+    route("PP-EFF", [["MR-PART", 1, { effectivity: { end: day(30) } }], ["MR-SCREW", 1, { effectivity: { start: day(31) } }], ["MR-ALT", 1, { variant: "X" }]]);
     run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-LEAF', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]);
     await saveParams(h.db, h.tenant, "MR-TOP", { supply: "MAKE", make_plan_code: "PP-TOP", lead_time_days: 2 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SUB", { supply: "MAKE", make_plan_code: "PP-SUB", lead_time_days: 3 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PH", { supply: "MAKE", make_plan_code: "PP-PH", phantom: true }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-EFF", { supply: "MAKE", make_plan_code: "PP-EFF" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-LEAF", { supply: "MAKE", make_plan_code: "PP-LEAF" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PART", { supply: "BUY", lead_time_days: 5 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SCREW", { supply: "BUY" }, actor(), null);
@@ -173,5 +175,17 @@ describe("Advanced Planning: multi-level planning run", () => {
     assert.ok((await peggingForOrder(h.db, h.tenant, second.number)).children.some((c) => c.number === one.number), "the sibling's parent now lists the survivor as its component");
     const { created } = await splitPlannedOrder(h.db, h.tenant, one.number, { quantity: 10 }, actor(), null);
     assert.deepEqual([created.level, created.parents.sort()], [2, one.parents.sort()]);
+  });
+
+  test("a component's effectivity dates choose between the old and the new part by the order's start, and a variant line is warned, not planned", async () => {
+    await demand("MR-EFF", 10, day(10));
+    const early = await plan({ name: "Early" });
+    assert.deepEqual([of(early, "MR-PART").length, of(early, "MR-SCREW").length], [1, 0], "an order starting before the change needs the old part");
+    assert.ok(of(early, "MR-EFF")[0].warnings.includes("variant line MR-ALT is not planned"), JSON.stringify(of(early, "MR-EFF")[0].warnings));
+    assert.equal(of(early, "MR-ALT").length, 0);
+    await reset();
+    await demand("MR-EFF", 10, day(60));
+    const late = await plan({ name: "Late" });
+    assert.deepEqual([of(late, "MR-PART").length, of(late, "MR-SCREW").length], [0, 1], "an order starting after it needs the new part");
   });
 });

@@ -170,6 +170,23 @@ describe("Advanced Planning: multi-level planning engine", () => {
     assert.ok(loop.warnings.some((w) => /loop/.test(w)), JSON.stringify(loop.warnings));
   });
 
+  test("a component with an effectivity window is asked for only by orders that start inside it; windows of old and new lines choose between them", () => {
+    const params = { A: MK({ lead_time_days: 2 }), C: P(), D: P() };
+    const bom = { A: [{ child: "C", quantity: 1, from: null, to: "2027-05-31" }, { child: "D", quantity: 1, from: "2027-06-01", to: null }] };
+    const early = go({ demand: [D(1, "A", 10, "2027-05-20")], params, bom });
+    assert.deepEqual([of(early, "C").length, of(early, "D").length], [1, 0], "an order starting in May needs the old part");
+    const late = go({ demand: [D(1, "A", 10, "2027-06-20")], params, bom });
+    assert.deepEqual([of(late, "C").length, of(late, "D").length], [0, 1], "an order starting in June needs the new part");
+  });
+
+  test("a phantom's parts keep the narrower of its window and their own", () => {
+    const params = { A: MK(), P: MK({ phantom: true }), C: P() };
+    const bom = { A: [{ child: "P", quantity: 1, from: null, to: "2027-05-31" }], P: [{ child: "C", quantity: 2, from: "2027-05-01", to: null }] };
+    assert.equal(of(go({ demand: [D(1, "A", 10, "2027-05-20")], params, bom }), "C")[0].quantity, 20);
+    assert.equal(of(go({ demand: [D(1, "A", 10, "2027-04-20")], params, bom }), "C").length, 0, "before the part's own window");
+    assert.equal(of(go({ demand: [D(1, "A", 10, "2027-06-20")], params, bom }), "C").length, 0, "after the phantom's window");
+  });
+
   test("empty input, and lines that are not a positive number, give nothing", () => {
     assert.deepEqual(go({}).kpis, { orders: 0, make: 0, buy: 0, late_starts: 0, warnings: 0, unplanned: 0, levels: 0 });
     assert.equal(go({ demand: [D(1, "A", 0, "2027-05-01"), D(2, "A", -2, "2027-05-01"), D(3, "A", NaN, "2027-05-01")] }).orders.length, 0);

@@ -7,6 +7,7 @@ import { coverage } from "./coverage.js";
 import { plan } from "./planning.js";
 
 const EPS = 1e-9;
+const activeOn = (k, date) => (!k.from || !date || k.from <= date) && (!k.to || !date || date <= k.to); // a component's effectivity window
 const DAY = 86400000;
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 const round4 = (x) => Math.round(x * 1e4) / 1e4;
@@ -64,16 +65,21 @@ export function mrp(problem) {
     expanding.add(item);
     kidsMemo.set(item, []);
     const merged = new Map();
-    const add = (child, q) => merged.set(child, (merged.get(child) || 0) + q);
+    const add = (child, q, from, to) => { const k = `${child}|${from || ""}|${to || ""}`; merged.set(k, { child, quantity: (merged.get(k)?.quantity || 0) + q, from: from || null, to: to || null }); };
     for (const c of bom[item] || []) {
       const q = num(c.quantity);
       if (q <= EPS) continue;
       if (isPhantom(c.child)) {
         if (c.child === item) { warnings.add(`bill of materials loop at ${item}`); continue; }
-        for (const k of childrenOf(c.child)) add(k.child, q * k.quantity);
-      } else add(c.child, q);
+        for (const k of childrenOf(c.child)) {
+          const from = [c.from, k.from].filter(Boolean).sort().at(-1) || null; // the narrower of the two windows
+          const to = [c.to, k.to].filter(Boolean).sort()[0] || null;
+          if (from && to && from > to) continue;
+          add(k.child, q * k.quantity, from, to);
+        }
+      } else add(c.child, q, c.from, c.to);
     }
-    const list = [...merged].map(([child, quantity]) => ({ child, quantity }));
+    const list = [...merged.values()];
     expanding.delete(item);
     kidsMemo.set(item, list);
     return list;
@@ -97,7 +103,7 @@ export function mrp(problem) {
     const root = { demandId: d.forecastId != null ? null : d.id, forecastId: d.forecastId ?? null, number: d.number, quantity, kind: d.kind || (d.forecastId != null ? "FORECAST" : "DEMAND") };
     if (isPhantom(d.item)) {
       if (!childrenOf(d.item).length) warnings.add(`phantom assembly ${d.item} has no bill of materials: its demand is not planned`);
-      for (const k of childrenOf(d.item)) { addLine(k.child, { number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
+      for (const k of childrenOf(d.item).filter((x) => activeOn(x, d.due_date))) { addLine(k.child, { number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
     } else { addLine(d.item, { number: d.number, quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [root], parentKey: null, skip: d.plan === false }); roots.push(d.item); }
   }
 
@@ -125,7 +131,7 @@ export function mrp(problem) {
   for (const f of firm) {
     if (!isMake(f.item) || isPhantom(f.item) || num(f.quantity) <= EPS) continue;
     const net = (f.roots || []).reduce((t, r) => t + num(r.quantity), 0);
-    for (const k of kids(f.item)) {
+    for (const k of kids(f.item).filter((x) => activeOn(x, f.start_date))) {
       const quantity = f.quantity * k.quantity;
       addLine(k.child, { number: f.key, quantity, due_date: f.start_date, priority: f.priority ?? 3, root: net > EPS ? f.roots.map((r) => ({ ...r, quantity: r.quantity * quantity / net })) : [], parentKey: `#${f.key}`, skip: f.plan === false });
     }
@@ -167,7 +173,7 @@ export function mrp(problem) {
       orders.push(order);
       if (order.kind === "MAKE") {
         const net = exact.reduce((t, r) => t + r.quantity, 0);
-        for (const k of kids(order.item)) {
+        for (const k of kids(order.item).filter((x) => activeOn(x, order.start_date))) {
           const quantity = order.quantity * k.quantity;
           addLine(k.child, { number: key, quantity, due_date: order.start_date, priority: order.priority, root: net > EPS ? exact.map((r) => ({ ...r, quantity: r.quantity * quantity / net })) : [], parentKey: key });
         }
