@@ -39,7 +39,7 @@ describe("Advanced Planning: planning runs and planned orders", () => {
     const byItem = Object.fromEntries(r.orders.map((o) => [o.item, o]));
     assert.deepEqual([byItem["PL-A"].kind, byItem["PL-A"].quantity, byItem["PL-A"].status, byItem["PL-A"].due_date, byItem["PL-A"].start_date], ["BUY", 10, "PROPOSED", day(30), day(27)]);
     assert.deepEqual([byItem["PL-B"].kind, byItem["PL-B"].quantity, byItem["PL-B"].plan_code], ["MAKE", 25, "PP-PLB"]);
-    assert.deepEqual(byItem["PL-A"].pegging, [{ demand_id: a.id, number: a.number, quantity: 10 }]);
+    assert.deepEqual(byItem["PL-A"].pegging, [{ demand_id: a.id, forecast_id: null, number: a.number, quantity: 10, kind: "DEMAND" }]);
     assert.equal(byItem["PL-B"].pegging[0].number, b.number);
     assert.deepEqual(r.orders.map((o) => o.number).sort(), ["PL-000001", "PL-000002"]);
     assert.equal((await listPlannedOrders(h.db, h.tenant, {})).total, 2);

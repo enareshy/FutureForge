@@ -14677,6 +14677,7 @@ CREATE TABLE IF NOT EXISTS ap_forecast (
 );
 CREATE INDEX IF NOT EXISTS idx_ap_forecast_period ON ap_forecast (tenant_id, version, period_start);
 ALTER TABLE ap_planned_orders ADD COLUMN IF NOT EXISTS level bigint NOT NULL DEFAULT 0;
+ALTER TABLE ap_planned_orders ADD COLUMN IF NOT EXISTS parents_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE ap_item_params ADD COLUMN IF NOT EXISTS phantom boolean NOT NULL DEFAULT false;
 ALTER TABLE ap_settings ADD COLUMN IF NOT EXISTS forecast_version TEXT NOT NULL DEFAULT '';
 ALTER TABLE ap_settings ADD COLUMN IF NOT EXISTS forecast_fence_days bigint NOT NULL DEFAULT 14;

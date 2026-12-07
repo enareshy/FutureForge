@@ -138,6 +138,13 @@ describe("Advanced Planning: multi-level planning engine", () => {
     assert.deepEqual(of(r, "A")[0].pegging, [{ demandId: null, forecastId: 5, number: "Forecast 2027-06-07", quantity: 30, kind: "FORECAST" }]);
   });
 
+  test("a line flagged plan:false takes its share of supply but is not planned, and asks for no components", () => {
+    const params = { A: MK(), B: P() };
+    const bom = { A: [{ child: "B", quantity: 1 }] };
+    const r = go({ demand: [D(1, "A", 10, "2027-05-20", { plan: false }), D(2, "A", 10, "2027-05-21")], params, bom, supply: { A: { stock: 10, workOrders: [], purchase: [] } } });
+    assert.deepEqual(r.orders.map((o) => [o.item, o.quantity, o.pegging.map((p) => p.demandId)]), [["A", 10, [2]], ["B", 10, [2]]], "the earlier line (not planned) took the stock; only the later one is short");
+  });
+
   test("empty input, and lines that are not a positive number, give nothing", () => {
     assert.deepEqual(go({}).kpis, { orders: 0, make: 0, buy: 0, late_starts: 0, warnings: 0, unplanned: 0, levels: 0 });
     assert.equal(go({ demand: [D(1, "A", 0, "2027-05-01"), D(2, "A", -2, "2027-05-01"), D(3, "A", NaN, "2027-05-01")] }).orders.length, 0);

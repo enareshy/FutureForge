@@ -1,0 +1,129 @@
+process.env.FILE_STORAGE_PROVIDER = "memory";
+
+// The planning run over bills of materials and forecast, on the real records: sub-assemblies, components, phantom assemblies, forecast and release.
+import { describe, test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { queryOne, run } from "../db.js";
+import { createDemand } from "../services/advanced-planning/demand.js";
+import { periodStart, saveForecastLine } from "../services/advanced-planning/forecast.js";
+import { saveParams } from "../services/advanced-planning/params.js";
+import { createPlanRun, getPlannedOrder, listPlannedOrders, updatePlannedOrder } from "../services/advanced-planning/planned-orders.js";
+import { releasePlannedOrder } from "../services/advanced-planning/release.js";
+import { updateSettings } from "../services/advanced-planning/settings.js";
+import { startAccessHarness } from "./access-harness.js";
+
+const ALL = ["read", "create", "update", "delete"];
+const GRANTS = { "iam.advanced-planning.overview": ["read"], "iam.advanced-planning.demand": ALL, "iam.advanced-planning.parameters": ALL, "iam.advanced-planning.runs": ALL, "iam.mes-core.overview": ["read"], "iam.pdm.items": ["read"] };
+const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+describe("Advanced Planning: multi-level planning run", () => {
+  let h; let seq = 0;
+  const actor = () => ({ id: h.people.designer.id, username: "designer" });
+  const demand = (item, quantity, due, extra = {}) => createDemand(h.db, h.tenant, { item, quantity, due_date: due, ...extra }, actor(), null);
+  const plan = (body = {}) => createPlanRun(h.db, h.tenant, { name: "Plan", ...body }, actor(), null);
+  const of = (r, item) => r.orders.filter((o) => o.item === item);
+  const reset = async () => {
+    for (const t of ["ap_planned_orders", "ap_runs", "ap_demand", "ap_forecast", "ap_counters", "ap_settings", "mes_stock_movements", "mes_lots"]) run(h.db, `DELETE FROM ${t} WHERE tenant_id = ?`, [h.tenant]);
+  };
+  // A released process plan whose MBOM revision has the given components.
+  const route = (code, components) => {
+    seq += 1;
+    const bom = Number(run(h.db, "INSERT INTO bom_headers (tenant_id, organization_id, bom_number, name, bom_type, status) VALUES (?, ?, ?, ?, 'MBOM', 'RELEASED')", [h.tenant, h.DESIGN, `MB-${code}-${seq}`, code]).lastInsertId);
+    const rev = Number(run(h.db, "INSERT INTO bom_revisions (tenant_id, organization_id, bom_id, revision_number, status) VALUES (?, ?, ?, 'A', 'RELEASED')", [h.tenant, h.DESIGN, bom]).lastInsertId);
+    components.forEach(([child, quantity, extra = {}], i) => run(h.db, "INSERT INTO bom_lines (tenant_id, bom_revision_id, child_object_id, quantity, sequence, line_status, optional, substitute) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [h.tenant, rev, child, quantity, i, extra.status || "ACTIVE", extra.optional ? 1 : 0, extra.substitute ? 1 : 0]));
+    const plan_ = Number(run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status, mbom_revision_id) VALUES (?, ?, ?, 1, 'Route', 'RELEASED', ?)", [h.tenant, h.DESIGN, code, rev]).lastInsertId);
+    run(h.db, "INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, setup_minutes, run_minutes_per_unit) VALUES (?, ?, 10, 'OP10', 'Cut', 10, 1)", [h.tenant, plan_]);
+  };
+  before(async () => {
+    h = await startAccessHarness({ prefix: "apmr", grants: GRANTS });
+    for (const m of ["mes_core", "procurement", "advanced_planning"]) assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/${m}`, { enabled: true, source: "contract" })).status, 200);
+    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
+    run(h.db, "INSERT INTO mes_stock_locations (tenant_id, code, name) VALUES (?, 'MR-ST', 'Stores')", [h.tenant]);
+    route("PP-TOP", [["MR-SUB", 2], ["mr-ph", 1], ["MR-GHOST", 1], ["MR-ALT", 1, { substitute: true }], ["MR-SCREW", 1, { optional: true }], ["MR-SCREW", 1, { status: "INACTIVE" }]]);
+    route("PP-SUB", [["MR-PART", 3]]);
+    route("PP-PH", [["MR-SCREW", 4]]);
+    run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-LEAF', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]);
+    await saveParams(h.db, h.tenant, "MR-TOP", { supply: "MAKE", make_plan_code: "PP-TOP", lead_time_days: 2 }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-SUB", { supply: "MAKE", make_plan_code: "PP-SUB", lead_time_days: 3 }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-PH", { supply: "MAKE", make_plan_code: "PP-PH", phantom: true }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-LEAF", { supply: "MAKE", make_plan_code: "PP-LEAF" }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-PART", { supply: "BUY", lead_time_days: 5 }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-SCREW", { supply: "BUY" }, actor(), null);
+  });
+  after(() => h?.close());
+  beforeEach(() => reset());
+
+  test("one demand becomes orders at every level, with quantities, dates, levels and the root demand pegged; a phantom passes through", async () => {
+    const d = await demand("MR-TOP", 10, day(60));
+    const r = await plan();
+    const [top] = of(r, "MR-TOP"); const [sub] = of(r, "MR-SUB"); const [part] = of(r, "MR-PART"); const [screw] = of(r, "MR-SCREW");
+    assert.deepEqual([top.level, top.quantity, top.kind], [0, 10, "MAKE"]);
+    assert.deepEqual([sub.level, sub.quantity, sub.kind, sub.due_date, sub.start_date], [1, 20, "MAKE", top.start_date, day(60 - 2 - 3)]);
+    assert.deepEqual([part.level, part.quantity, part.kind], [2, 60, "BUY"]);
+    assert.deepEqual([screw.level, screw.quantity, screw.due_date], [1, 40, top.start_date], "the phantom's screws come at the parent's level, for 10 x 1 x 4");
+    assert.equal(of(r, "MR-PH").length, 0, "a phantom is never ordered");
+    assert.equal(of(r, "MR-ALT").length, 0, "a substitute line is not a component");
+    for (const o of [sub, part, screw]) assert.deepEqual(o.pegging.map((p) => [p.demand_id, p.number, p.quantity]), [[d.id, d.number, o.quantity]], o.item);
+    assert.deepEqual([r.run.kpis.orders, r.run.kpis.levels], [4, 3]);
+  });
+
+  test("with multi-level off only the demanded item is planned", async () => {
+    await updateSettings(h.db, h.tenant, { multi_level: false }, actor(), null);
+    await demand("MR-TOP", 10, day(60));
+    assert.deepEqual((await plan()).orders.map((o) => o.item), ["MR-TOP"]);
+  });
+
+  test("stock of a sub-assembly reduces its order and the parts below it", async () => {
+    const lot = Number(run(h.db, "INSERT INTO mes_lots (tenant_id, organization_id, item_id, lot_number, source, quantity_initial, quantity_remaining, status) VALUES (?, ?, (SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = 'MR-SUB'), 'MR-L1', 'RECEIVED', 15, 15, 'AVAILABLE')", [h.tenant, h.DESIGN, h.tenant]).lastInsertId);
+    run(h.db, "INSERT INTO mes_stock_movements (tenant_id, organization_id, item_id, lot_id, location_id, kind, quantity) VALUES (?, ?, (SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = 'MR-SUB'), ?, (SELECT id FROM mes_stock_locations WHERE tenant_id = ? LIMIT 1), 'RECEIPT', 15)", [h.tenant, h.DESIGN, h.tenant, lot, h.tenant]);
+    await demand("MR-TOP", 10, day(60));
+    const r = await plan();
+    assert.deepEqual([of(r, "MR-SUB")[0].quantity, of(r, "MR-PART")[0].quantity], [5, 15]);
+  });
+
+  test("a firm sub-assembly order counts as supply on the next run and is kept", async () => {
+    await demand("MR-TOP", 10, day(60));
+    const first = await plan({ name: "First" });
+    const sub = of(first, "MR-SUB")[0];
+    await updatePlannedOrder(h.db, h.tenant, sub.number, { status: "FIRM" }, actor(), null);
+    const second = await plan({ name: "Second" });
+    assert.deepEqual(second.orders.map((o) => o.item).sort(), ["MR-SCREW", "MR-TOP"], "the firm order covers the sub-assembly, so no sub-assembly order and no parts for it");
+    assert.equal((await getPlannedOrder(h.db, h.tenant, sub.number)).status, "FIRM");
+    assert.equal((await getPlannedOrder(h.db, h.tenant, of(first, "MR-PART")[0].number)).status, "CANCELLED", "the old part order was replanned away");
+  });
+
+  test("forecast in the active version is planned, reduced inside the fence by real orders, and its orders are pegged to the forecast", async () => {
+    const near = periodStart(day(8), "week"); const far = periodStart(day(70), "week");
+    await updateSettings(h.db, h.tenant, { forecast_version: "F1", forecast_fence_days: 14 }, actor(), null);
+    for (const [period, q] of [[near, 50], [far, 30]]) await saveForecastLine(h.db, h.tenant, { version: "F1", item: "MR-PART", period, quantity: q }, actor(), null);
+    await saveForecastLine(h.db, h.tenant, { version: "OTHER", item: "MR-PART", period: far, quantity: 999 }, actor(), null);
+    await demand("MR-PART", 20, near);
+    const r = await plan();
+    const parts = of(r, "MR-PART");
+    const total = parts.reduce((t, o) => t + o.quantity, 0);
+    assert.equal(total, 20 + 30 + 30, "20 real + (50 forecast - 20 consumed) inside the fence + 30 forecast beyond it; the other version is ignored");
+    const fc = parts.flatMap((o) => o.pegging).filter((p) => p.kind === "FORECAST");
+    assert.deepEqual(fc.map((p) => [p.demand_id, p.quantity]).sort((a, b) => a[1] - b[1]), [[null, 30], [null, 30]]);
+    await updateSettings(h.db, h.tenant, { include_forecast: false }, actor(), null);
+    assert.equal((await plan({ name: "No forecast" })).orders.reduce((t, o) => t + o.quantity, 0), 20);
+  });
+
+  test("a component that is not an item and a make item with no bill of materials are warnings, not errors", async () => {
+    await demand("MR-TOP", 10, day(60));
+    await demand("MR-LEAF", 3, day(60));
+    const r = await plan();
+    assert.ok(of(r, "MR-TOP")[0].warnings.includes("component MR-GHOST is not an item"), JSON.stringify(of(r, "MR-TOP")[0].warnings));
+    assert.ok(of(r, "MR-LEAF")[0].warnings.includes("no bill of materials"));
+  });
+
+  test("a sub-assembly order releases as its own work order and a part order as a requisition", async () => {
+    await demand("MR-TOP", 10, day(60));
+    const r = await plan();
+    const sub = await releasePlannedOrder(h.db, h.tenant, of(r, "MR-SUB")[0].number, actor(), null);
+    assert.equal(sub.created.kind, "WORK_ORDER");
+    assert.equal(Number(queryOne(h.db, "SELECT quantity FROM mes_work_orders WHERE tenant_id = ? AND number = ?", [h.tenant, sub.created.number]).quantity), 20);
+    const part = await releasePlannedOrder(h.db, h.tenant, of(r, "MR-PART")[0].number, actor(), null);
+    assert.equal(part.created.kind, "REQUISITION");
+    assert.equal((await listPlannedOrders(h.db, h.tenant, { status: "RELEASED" })).total, 2);
+  });
+});

@@ -90,8 +90,8 @@ export function mrp(problem) {
     if (quantity <= EPS) continue;
     const root = { demandId: d.forecastId != null ? null : d.id, forecastId: d.forecastId ?? null, number: d.number, quantity, kind: d.kind || (d.forecastId != null ? "FORECAST" : "DEMAND") };
     if (isPhantom(d.item)) {
-      for (const k of childrenOf(d.item)) { addLine(k.child, { number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null }); roots.push(k.child); }
-    } else { addLine(d.item, { number: d.number, quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [root], parentKey: null }); roots.push(d.item); }
+      for (const k of childrenOf(d.item)) { addLine(k.child, { number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
+    } else { addLine(d.item, { number: d.number, quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [root], parentKey: null, skip: d.plan === false }); roots.push(d.item); }
   }
 
   // Levels: the longest chain above each item; loops are cut with a warning.
@@ -128,7 +128,7 @@ export function mrp(problem) {
     });
     const stockUsed = {};
     for (const cl of cov.lines) for (const c of cl.covered) if (c.source === "STOCK") stockUsed[cl.item] = (stockUsed[cl.item] || 0) + num(c.quantity);
-    const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > EPS);
+    const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > EPS && !lines.get(l.demandId).skip); // lines flagged plan:false are netted but not planned
     const planParams = {};
     for (const i of items) if (params[i]) planParams[i] = { ...params[i], on_hand: Math.max(0, num(supply[i]?.stock) - (stockUsed[i] || 0)) };
     const planned = plan({ today, bucket, lines: shorts.map((s) => ({ demandId: s.demandId, number: lines.get(s.demandId).number, item: s.item, shortfall: s.shortfall, due_date: s.due_date, priority: lines.get(s.demandId).priority })), params: planParams });

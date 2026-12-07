@@ -1,0 +1,77 @@
+// What multi-level planning reads from the platform: each item's planning parameters, and the bill of materials of each made item. The bill of materials of an item
+// is the MBOM revision of the latest released process plan of its make route (the platform has no direct link from an item to its bill); lines that are active, not
+// optional and not substitutes count, with the child named by item number and the quantity per one parent. Effectivity and variants are not interpreted.
+import { queryAllAsync, queryOneAsync } from "../../db-async.js";
+import { loadSupply } from "./coverage-data.js";
+
+const num = (x) => Number(x ?? 0);
+
+/** Planning parameters of the items with ids `ids`, keyed by item number, in the shape the engines read; vendors maps item number to the preferred vendor id. */
+export async function loadParams(db, tenant, ids) {
+  const byItem = {};
+  const vendors = new Map();
+  if (!ids.length) return { byItem, vendors };
+  const rows = await queryAllAsync(db, `SELECT i.id AS item_id, i.item_number, p.supply, p.make_plan_code, p.lead_time_days, p.min_lot, p.lot_multiple, p.safety_stock, p.yield_percent, p.phantom, p.preferred_vendor_id, v.code AS vendor_code
+      FROM pdm_items i LEFT JOIN ap_item_params p ON p.item_id = i.id AND p.tenant_id = i.tenant_id LEFT JOIN mes_vendors v ON v.id = p.preferred_vendor_id WHERE i.tenant_id = ? AND i.id IN (${ids.map(() => "?").join(",")})`, [tenant, ...ids]);
+  for (const r of rows) {
+    if (r.supply == null) continue; // no parameters: the engines plan it with a warning
+    byItem[r.item_number] = { supply: r.supply, make_plan_code: r.make_plan_code, lead_time_days: num(r.lead_time_days), min_lot: num(r.min_lot), lot_multiple: num(r.lot_multiple), safety_stock: num(r.safety_stock), yield_percent: num(r.yield_percent), phantom: r.phantom === true, vendor: r.vendor_code || "" };
+    if (r.preferred_vendor_id != null) vendors.set(r.item_number, Number(r.preferred_vendor_id));
+  }
+  return { byItem, vendors };
+}
+
+/**
+ * Bills of materials for the made items given ([{ item_number, make_plan_code }]): { bom: { [item]: [{ child, quantity }] }, warnings: { [item]: string[] },
+ * children: Map(item number -> { id, name }) of the components that are items }.
+ */
+export async function loadBoms(db, tenant, made) {
+  const bom = {};
+  const warnings = {};
+  const children = new Map();
+  const warn = (item, text) => { (warnings[item] ||= []).push(text); };
+  for (const m of made) {
+    bom[m.item_number] = [];
+    if (!m.make_plan_code) continue;
+    const plan = await queryOneAsync(db, "SELECT id, mbom_revision_id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) = ? AND status = 'RELEASED' ORDER BY revision DESC LIMIT 1", [tenant, String(m.make_plan_code).toUpperCase()]);
+    if (!plan || plan.mbom_revision_id == null) continue;
+    const lines = await queryAllAsync(db, "SELECT child_object_id, quantity FROM bom_lines WHERE bom_revision_id = ? AND tenant_id = ? AND line_status = 'ACTIVE' AND optional = 0 AND substitute = 0 ORDER BY sequence, id", [plan.mbom_revision_id, tenant]);
+    const keys = [...new Set(lines.map((l) => String(l.child_object_id ?? "").trim().toLowerCase()).filter(Boolean))];
+    const found = keys.length ? await queryAllAsync(db, `SELECT id, item_number, name FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${keys.map(() => "?").join(",")})`, [tenant, ...keys]) : [];
+    const byKey = new Map(found.map((f) => [f.item_number.toLowerCase(), f]));
+    for (const l of lines) {
+      const raw = String(l.child_object_id ?? "").trim();
+      const item = byKey.get(raw.toLowerCase());
+      if (!item) { if (raw && !(warnings[m.item_number] || []).includes(`component ${raw} is not an item`)) warn(m.item_number, `component ${raw} is not an item`); continue; }
+      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity) });
+      children.set(item.item_number, { id: Number(item.id), name: item.name });
+    }
+  }
+  return { bom, warnings, children };
+}
+
+/**
+ * Everything the multi-level engine needs for the items in `seed` (Map of item number to id) and every component below them: supply, parameters, bills of
+ * materials and the warnings found on the way. Components are followed to the end (at most 25 levels deep, which also stops a loop).
+ */
+export async function loadModel(db, tenant, seed, ctx) {
+  const items = new Map(seed);
+  const params = {};
+  const vendors = new Map();
+  const bom = {};
+  const warnings = {};
+  let batch = new Map(seed);
+  for (let depth = 0; depth < 25 && batch.size; depth += 1) {
+    const { byItem, vendors: v } = await loadParams(db, tenant, [...batch.values()]);
+    Object.assign(params, byItem);
+    for (const [k, x] of v) vendors.set(k, x);
+    const made = [...batch.keys()].filter((i) => byItem[i]?.supply === "MAKE").map((i) => ({ item_number: i, make_plan_code: byItem[i].make_plan_code }));
+    const found = await loadBoms(db, tenant, made);
+    Object.assign(bom, found.bom);
+    for (const [k, w] of Object.entries(found.warnings)) warnings[k] = w;
+    batch = new Map();
+    for (const [number, c] of found.children) if (!items.has(number)) { items.set(number, c.id); batch.set(number, c.id); }
+  }
+  const supply = await loadSupply(db, tenant, items, ctx);
+  return { items, params, vendors, bom, warnings, supply };
+}
