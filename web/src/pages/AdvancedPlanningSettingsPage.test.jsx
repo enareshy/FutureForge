@@ -54,4 +54,15 @@ describe("AdvancedPlanningSettingsPage", () => {
     await waitFor(() => expect(advancedPlanning.saveSettings).toHaveBeenCalledWith({ horizon_days: 60, bucket: "day", number_prefix: "PLN", number_digits: 6, count_requisitions: true }));
     expect(await screen.findByText("Planning settings saved.")).toBeInTheDocument();
   });
+
+  it("offers Stock as a supply and can clear the vendor and the route", async () => {
+    advancedPlanning.params.mockResolvedValue({ items: [p({ supply: "STOCK", preferred_vendor: "V-1", make_plan_code: "PP-GEAR" })], total: 1 });
+    render(<AdvancedPlanningSettingsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit GEAR" }));
+    expect(screen.getByLabelText("Supply")).toHaveValue("STOCK");
+    await userEvent.clear(screen.getByLabelText("Preferred vendor"));
+    await userEvent.clear(screen.getByLabelText("Make route (plan code)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save parameters" }));
+    await waitFor(() => expect(advancedPlanning.saveParams).toHaveBeenCalledWith("GEAR", expect.objectContaining({ supply: "STOCK", preferred_vendor: "", make_plan_code: "" })));
+  });
 });

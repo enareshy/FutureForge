@@ -12,7 +12,7 @@ import { getSettings } from "./settings.js";
 
 const bad = (message) => new HttpError(422, message);
 const DAY = 86400000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+import { validDate } from "./dates.js";
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const ms = (date) => Date.parse(`${date}T00:00:00Z`);
 
@@ -38,11 +38,12 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = 
   const kind = bucket ?? settings.bucket;
   if (!["day", "week"].includes(kind)) throw bad("bucket must be day or week");
   const start = from ?? new Date().toISOString().slice(0, 10);
-  if (!DATE.test(String(start)) || Number.isNaN(ms(start))) throw bad("from must be a date like 2027-03-15");
+  if (!validDate(start)) throw bad("from must be a date like 2027-03-15");
   const end = to ?? iso(ms(start) + settings.horizon_days * DAY);
-  if (!DATE.test(String(end)) || Number.isNaN(ms(end))) throw bad("to must be a date like 2027-06-15");
+  if (!validDate(end)) throw bad("to must be a date like 2027-06-15");
   if (ms(end) <= ms(start)) throw bad("to must be after from");
   if (ms(end) - ms(start) > 400 * DAY) throw bad("The range may be at most 400 days");
+  if (nodeId != null && !Number.isInteger(Number(nodeId))) throw bad("node_id must be a number");
   const buckets = bucketsFor(start, end, kind);
   const rangeFrom = new Date(ms(buckets[0].start));
   const rangeTo = new Date(ms(buckets.at(-1).end));

@@ -76,4 +76,14 @@ describe("AdvancedPlanningDemandPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose a file first");
     expect(advancedPlanning.importDemand).not.toHaveBeenCalled();
   });
+
+  it("pages through a long list and filters by every status", async () => {
+    advancedPlanning.demandList.mockResolvedValue({ items: [row()], total: 120, page: 1, page_size: 50 });
+    render(<AdvancedPlanningDemandPage />);
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(advancedPlanning.demandList).toHaveBeenLastCalledWith(expect.stringContaining("page=2")));
+    expect(screen.getByRole("option", { name: "Planned" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Done" })).toBeInTheDocument();
+  });
 });
