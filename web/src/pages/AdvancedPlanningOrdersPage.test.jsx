@@ -175,4 +175,12 @@ describe("AdvancedPlanningOrdersPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel PL-000002" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Schedule check for PL-000001" })).not.toBeInTheDocument());
   });
+
+  it("shows the variant of an order", async () => {
+    advancedPlanning.plannedOrders.mockResolvedValue({ items: [order({ variant: "EU" })], total: 1, page: 1, page_size: 50 });
+    render(<AdvancedPlanningOrdersPage />);
+    const table = await screen.findByRole("table", { name: "Planned orders" });
+    expect(within(table).getByText("Variant")).toBeInTheDocument();
+    expect(within(table).getByText("EU")).toBeInTheDocument();
+  });
 });

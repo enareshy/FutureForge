@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { advancedPlanning } from "../api.js";
 
-const EMPTY = { item: "", quantity: "", due_date: "", customer: "", priority: "3", notes: "" };
+const EMPTY = { item: "", quantity: "", due_date: "", customer: "", priority: "3", notes: "", variant: "" };
 
 function readFile(file) {
   return new Promise((resolve, reject) => {
@@ -42,6 +42,7 @@ export default function AdvancedPlanningDemandPage() {
     const body = { item: form.item.trim(), quantity: Number(form.quantity), due_date: form.due_date, priority: Number(form.priority) };
     if (form.customer.trim()) body.customer = form.customer.trim();
     if (form.notes.trim()) body.notes = form.notes.trim();
+    if (form.variant.trim() || editing) body.variant = form.variant.trim();
     try {
       const saved = editing ? await advancedPlanning.updateDemand(editing, body) : await advancedPlanning.createDemand(body);
       setMessage(`Demand ${saved.number} saved.`);
@@ -52,7 +53,7 @@ export default function AdvancedPlanningDemandPage() {
 
   function edit(row) {
     setEditing(row.number); setError(""); setMessage("");
-    setForm({ item: row.item || "", quantity: String(row.quantity ?? ""), due_date: row.due_date || "", customer: row.customer || "", priority: String(row.priority ?? 3), notes: row.notes || "" });
+    setForm({ item: row.item || "", quantity: String(row.quantity ?? ""), due_date: row.due_date || "", customer: row.customer || "", priority: String(row.priority ?? 3), notes: row.notes || "", variant: row.variant || "" });
   }
 
   async function cancel(row) {
@@ -91,11 +92,11 @@ export default function AdvancedPlanningDemandPage() {
       </form>
 
       <table aria-label="Demand">
-        <thead><tr><th>Number</th><th>Item</th><th>Customer</th><th>Quantity</th><th>Due</th><th>Priority</th><th>Status</th><th>Source</th><th /></tr></thead>
+        <thead><tr><th>Number</th><th>Item</th><th>Customer</th><th>Variant</th><th>Quantity</th><th>Due</th><th>Priority</th><th>Status</th><th>Source</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{r.number}</td><td>{r.item}</td><td>{r.customer}</td><td>{r.quantity} {r.uom}</td><td>{r.due_date}</td><td>{r.priority}</td><td>{r.status}</td><td>{r.source}</td>
+              <td>{r.number}</td><td>{r.item}</td><td>{r.customer}</td><td>{r.variant}</td><td>{r.quantity} {r.uom}</td><td>{r.due_date}</td><td>{r.priority}</td><td>{r.status}</td><td>{r.source}</td>
               <td>{r.status === "OPEN" && (<>
                 <button className="btn ghost" type="button" onClick={() => edit(r)} aria-label={`Edit ${r.number}`}>Edit</button>{" "}
                 <button className="btn ghost" type="button" onClick={() => cancel(r)} aria-label={`Cancel ${r.number}`}>Cancel</button>
@@ -120,6 +121,7 @@ export default function AdvancedPlanningDemandPage() {
         <label>Due date <input type="date" value={form.due_date} onChange={set("due_date")} /></label>
         <label>Customer name <input value={form.customer} onChange={set("customer")} /></label>
         <label>Priority <input type="number" value={form.priority} onChange={set("priority")} /></label>
+        <label>Variant <input value={form.variant} onChange={set("variant")} /></label>
         <label>Notes <input value={form.notes} onChange={set("notes")} /></label>
         <button className="btn" type="submit">Save demand</button>
         {editing && <button className="btn ghost" type="button" onClick={() => { setEditing(null); setForm(EMPTY); }}>Stop editing</button>}

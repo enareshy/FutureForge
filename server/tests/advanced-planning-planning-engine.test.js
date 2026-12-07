@@ -79,4 +79,16 @@ describe("Advanced Planning: planning engine", () => {
     assert.deepEqual(run([]).kpis, { orders: 0, make: 0, buy: 0, late_starts: 0, warnings: 0 });
     assert.equal(run([line(1, "A", 0, "2027-04-05"), line(2, "A", -3, "2027-04-05"), line(3, "A", NaN, "2027-04-05")]).orders.length, 0);
   });
+
+  test("lines of different variants are planned apart: own orders, own lot surplus, and the safety stock only once", () => {
+    const params = { A: P({ min_lot: 100, safety_stock: 20, on_hand: 0 }) };
+    const v = (id, q, variant) => ({ ...line(id, "A", q, "2027-04-05"), variant });
+    const r = run([v(1, 30, "EU"), v(2, 30, "US"), v(3, 10, "")], params);
+    assert.equal(r.orders.length, 3, "one order per variant, though they fall in one bucket");
+    assert.deepEqual(r.orders.map((o) => o.variant).sort(), ["", "EU", "US"]);
+    assert.ok(r.orders.every((o) => o.quantity === 100), "each rounds up to its own lot: the surplus of one variant is not used for another");
+    const noVariants = run([line(1, "A", 30, "2027-04-05"), line(2, "A", 30, "2027-04-05")], params);
+    assert.equal(noVariants.orders.length, 1, "without variants the lines still share an order");
+    assert.equal(noVariants.orders[0].variant, "");
+  });
 });

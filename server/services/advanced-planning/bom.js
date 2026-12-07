@@ -58,11 +58,10 @@ export async function loadBoms(db, tenant, made) {
     if (revision == null) continue;
     for (const l of linesOf.get(revision) || []) {
       const raw = String(l.child_object_id ?? "").trim();
-      if (String(l.variant_code || "").trim()) { warn(m.item_number, `variant line ${raw} is not planned`); continue; } // the planning has no product variant to choose by
       const item = byKey.get(raw.toLowerCase());
       if (!item) { if (raw && !(warnings[m.item_number] || []).includes(`component ${raw} is not an item`)) warn(m.item_number, `component ${raw} is not an item`); continue; }
       const window = effectivityWindow(l.effectivity_json);
-      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to });
+      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to, variant: String(l.variant_code || "").trim() });
       children.set(item.item_number, { id: Number(item.id), name: item.name });
     }
   }

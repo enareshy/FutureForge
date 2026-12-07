@@ -26,7 +26,7 @@ const json = (text, fallback) => { try { return JSON.parse(text); } catch { retu
 const SELECT = "SELECT o.*, i.item_number, i.name AS item_name, v.code AS vendor_code FROM ap_planned_orders o JOIN pdm_items i ON i.id = o.item_id LEFT JOIN mes_vendors v ON v.id = o.vendor_id";
 export const publicPlanned = (r) => ({
   id: Number(r.id), number: r.number, run_id: r.run_id == null ? null : Number(r.run_id), kind: r.kind, item: r.item_number, item_name: r.item_name, quantity: num(r.quantity), uom: r.uom,
-  level: Number(r.level ?? 0), parents: json(r.parents_json, []), start_date: r.start_date, due_date: r.due_date, priority: Number(r.priority), status: r.status, vendor: r.vendor_code || "", plan_code: r.plan_code, notes: r.notes,
+  variant: r.variant || "", level: Number(r.level ?? 0), parents: json(r.parents_json, []), start_date: r.start_date, due_date: r.due_date, priority: Number(r.priority), status: r.status, vendor: r.vendor_code || "", plan_code: r.plan_code, notes: r.notes,
   pegging: json(r.pegging_json, []), warnings: json(r.warnings_json, []), released_ref: r.released_ref, released_at: r.released_at, created_at: r.created_at, updated_at: r.updated_at,
 });
 
@@ -100,27 +100,27 @@ async function computeMulti(db, tenant, scope, settings) {
       const clauses = ["f.tenant_id = ?", "f.version = ?"];
       const params = [tenant, settings.forecast_version];
       if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
-      const rows = await queryAllAsync(db, `SELECT f.id, f.item_id, f.period_start, f.quantity, f.organization_id, i.item_number FROM ap_forecast f JOIN pdm_items i ON i.id = f.item_id WHERE ${clauses.join(" AND ")} ORDER BY f.period_start, f.id`, params);
+      const rows = await queryAllAsync(db, `SELECT f.id, f.item_id, f.period_start, f.quantity, f.variant, f.organization_id, i.item_number FROM ap_forecast f JOIN pdm_items i ON i.id = f.item_id WHERE ${clauses.join(" AND ")} ORDER BY f.period_start, f.id`, params);
       const access = await listFilter(db, { tenantId: tenant, resource: R.demand, objectType: "ap_forecast", orgColumn: "f.organization_id", idColumn: "f.id" });
       const seeable = access ? new Set((await queryAllAsync(db, `SELECT f.id FROM ap_forecast f WHERE f.tenant_id = ? AND f.version = ? AND ${access.sql}`, [tenant, settings.forecast_version, ...access.params])).map((r) => Number(r.id))) : null;
       for (const r of rows) if (!seeable || seeable.has(Number(r.id))) forecastPlanned.add(Number(r.id));
-      const wanted = forecastDemand({ today, bucket: settings.bucket, fenceDays: settings.forecast_fence_days, forecast: rows.map((r) => ({ id: Number(r.id), item: r.item_number, period_start: r.period_start, quantity: num(r.quantity) })), actual: problem.demand });
+      const wanted = forecastDemand({ today, bucket: settings.bucket, fenceDays: settings.forecast_fence_days, forecast: rows.map((r) => ({ id: Number(r.id), item: r.item_number, variant: r.variant || "", period_start: r.period_start, quantity: num(r.quantity) })), actual: problem.demand });
       const idByForecast = new Map(rows.map((r) => [Number(r.id), Number(r.item_id)]));
       wanted.forEach((f, k) => {
         seed.set(f.item, idByForecast.get(f.forecastId));
-        demand.push({ id: -(k + 1), number: `Forecast ${f.period_start}`, item: f.item, quantity: f.quantity, due_date: f.due_date, priority: 3, kind: "FORECAST", forecastId: f.forecastId, plan: forecastPlanned.has(f.forecastId) });
+        demand.push({ id: -(k + 1), number: `Forecast ${f.period_start}`, item: f.item, quantity: f.quantity, due_date: f.due_date, priority: 3, kind: "FORECAST", variant: f.variant, forecastId: f.forecastId, plan: forecastPlanned.has(f.forecastId) });
       });
     }
   }
   // Firm make orders already decided still ask for their components.
   const plannedDemand = new Set(demand.filter((d) => d.plan && d.forecastId == null).map((d) => d.id));
-  const firmRows = await queryAllAsync(db, "SELECT o.number, o.quantity, o.start_date, o.priority, o.pegging_json, i.item_number FROM ap_planned_orders o JOIN pdm_items i ON i.id = o.item_id WHERE o.tenant_id = ? AND o.status = 'FIRM' AND o.kind = 'MAKE'", [tenant]);
+  const firmRows = await queryAllAsync(db, "SELECT o.number, o.quantity, o.start_date, o.priority, o.variant, o.pegging_json, i.item_number FROM ap_planned_orders o JOIN pdm_items i ON i.id = o.item_id WHERE o.tenant_id = ? AND o.status = 'FIRM' AND o.kind = 'MAKE'", [tenant]);
   const firmDemandIds = [...new Set(firmRows.flatMap((f) => json(f.pegging_json, []).map((p) => Number(p.demand_id)).filter(Boolean)))];
   const openFirm = new Set(firmDemandIds.length ? (await queryAllAsync(db, `SELECT id FROM ap_demand WHERE tenant_id = ? AND status IN ('OPEN', 'PLANNED') AND id IN (${firmDemandIds.map(() => "?").join(",")})`, [tenant, ...firmDemandIds])).map((r) => Number(r.id)) : []);
   const firm = firmRows.map((f) => {
     const roots = json(f.pegging_json, []).map((p) => ({ demandId: p.demand_id ?? null, forecastId: p.forecast_id ?? null, number: p.number, quantity: num(p.quantity), kind: p.kind || "DEMAND" }));
     const outside = roots.some((r) => (r.demandId != null && openFirm.has(r.demandId) && !plannedDemand.has(r.demandId)) || (r.forecastId != null && forecastLive?.has(r.forecastId) && !forecastPlanned.has(r.forecastId)));
-    return { key: f.number, item: f.item_number, quantity: num(f.quantity), start_date: f.start_date, priority: Number(f.priority), roots, plan: !outside };
+    return { key: f.number, item: f.item_number, variant: f.variant || "", quantity: num(f.quantity), start_date: f.start_date, priority: Number(f.priority), roots, plan: !outside };
   });
   for (const f of firm) if (!seed.has(f.item)) { const row = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ?", [tenant, f.item]); if (row) seed.set(f.item, Number(row.id)); }
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
@@ -183,12 +183,12 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
       const chunk = planned.orders.slice(at, at + 200);
       const params = [];
       const values = chunk.map((o) => {
-        params.push(tenant, owner, runId, numberOf.get(o.key), o.kind, idOf.get(o.item), o.quantity, o.start_date, o.due_date, o.priority, o.level,
+        params.push(tenant, owner, runId, numberOf.get(o.key), o.kind, idOf.get(o.item), o.quantity, o.start_date, o.due_date, o.priority, o.level, o.variant || "",
           JSON.stringify(o.pegging.map((p) => ({ demand_id: p.demandId ?? null, forecast_id: p.forecastId ?? null, number: p.number, quantity: p.quantity, kind: p.kind || "DEMAND" }))),
           JSON.stringify(o.parents.map((k) => (k.startsWith("#") ? k.slice(1) : numberOf.get(k))).filter(Boolean)), JSON.stringify(o.warnings), o.kind === "MAKE" ? o.plan_code : "", o.kind === "BUY" ? vendors.get(o.item) ?? null : null);
-        return "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        return "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
       });
-      const inserted = await queryAllAsync(db, `INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, start_date, due_date, priority, level, pegging_json, parents_json, warnings_json, plan_code, vendor_id) VALUES ${values.join(", ")} RETURNING id`, params);
+      const inserted = await queryAllAsync(db, `INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, start_date, due_date, priority, level, variant, pegging_json, parents_json, warnings_json, plan_code, vendor_id) VALUES ${values.join(", ")} RETURNING id`, params);
       ids.push(...inserted.map((r) => Number(r.id)));
     }
     return { runId, ids };
@@ -336,7 +336,7 @@ export async function mergePlannedOrders(db, tenantId, refs, actor = null, ip = 
   for (const ref of list) { const r = await requirePlanned(db, tenant, ref, "update"); if (!rows.some((x) => x.id === r.id)) rows.push(r); }
   if (rows.length < 2) throw bad("Give at least two different planned orders to merge");
   for (const r of rows) if (!["PROPOSED", "FIRM"].includes(r.status)) throw new HttpError(409, `${r.number} is ${r.status.toLowerCase()} and cannot be merged`);
-  if (new Set(rows.map((r) => `${r.item_id}:${r.kind}`)).size > 1) throw bad("Only orders for the same item and the same kind (make or buy) can be merged");
+  if (new Set(rows.map((r) => `${r.item_id}:${r.kind}:${String(r.variant || "").toLowerCase()}`)).size > 1) throw bad("Only orders for the same item, the same kind (make or buy) and the same variant can be merged");
   const [keep, ...others] = rows;
   const dates = (k) => rows.map((r) => r[k]).filter(Boolean).sort();
   const pegging = new Map();
@@ -380,8 +380,8 @@ export async function splitPlannedOrder(db, tenantId, ref, body = {}, actor = nu
   const toOld = pegging.map((p, i) => ({ ...p, quantity: round4(num(p.quantity) - toNew[i].quantity) }));
   const createdId = await transactionAsync(db, async () => {
     const number = await takeNumber(db, tenant);
-    const ins = await runAsync(db, "INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, uom, start_date, due_date, priority, status, level, pegging_json, parents_json, warnings_json, plan_code, vendor_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?, ?, ?, ?, ?)",
-      [tenant, row.organization_id, row.run_id, number, row.kind, row.item_id, moved, row.uom, row.start_date, row.due_date, row.priority, row.level, JSON.stringify(toNew), row.parents_json, row.warnings_json, row.plan_code, row.vendor_id, `split from ${row.number}`]);
+    const ins = await runAsync(db, "INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, uom, start_date, due_date, priority, status, level, variant, pegging_json, parents_json, warnings_json, plan_code, vendor_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?, ?, ?, ?, ?, ?)",
+      [tenant, row.organization_id, row.run_id, number, row.kind, row.item_id, moved, row.uom, row.start_date, row.due_date, row.priority, row.level, row.variant || "", JSON.stringify(toNew), row.parents_json, row.warnings_json, row.plan_code, row.vendor_id, `split from ${row.number}`]);
     const cut = await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, pegging_json = ?, status = 'PROPOSED', updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [round4(total - moved), JSON.stringify(toOld), nowIso(), row.id]);
     if (!cut.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
     return Number(ins.lastInsertId);

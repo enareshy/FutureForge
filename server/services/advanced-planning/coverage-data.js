@@ -123,7 +123,7 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
   const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
   const supply = await loadSupply(db, tenant, itemIds, { today, purchasing, settings, buffer });
-  const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority) }));
+  const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority), variant: r.variant || "" }));
   return { problem: { today, demand, supply }, purchasing, shown, details: new Map(rows.map((r) => [Number(r.id), r])) };
 }
 

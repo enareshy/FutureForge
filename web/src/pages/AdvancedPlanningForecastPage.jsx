@@ -16,7 +16,7 @@ export default function AdvancedPlanningForecastPage() {
   const [version, setVersion] = useState("");
   const [rows, setRows] = useState([]);
   const [shown, setShown] = useState({ total: 0, size: 50 });
-  const [form, setForm] = useState({ version: "", item: "", period: "", quantity: "" });
+  const [form, setForm] = useState({ version: "", item: "", period: "", quantity: "", variant: "" });
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -37,15 +37,15 @@ export default function AdvancedPlanningForecastPage() {
     e.preventDefault();
     setError(""); setMessage("");
     try {
-      await advancedPlanning.saveForecast({ version: form.version.trim(), item: form.item.trim(), period: form.period, quantity: Number(form.quantity) });
+      await advancedPlanning.saveForecast({ version: form.version.trim(), item: form.item.trim(), period: form.period, quantity: Number(form.quantity), ...(form.variant.trim() ? { variant: form.variant.trim() } : {}) });
       setMessage("Forecast line saved.");
-      setForm((f) => ({ ...f, item: "", period: "", quantity: "" }));
+      setForm((f) => ({ ...f, item: "", period: "", quantity: "", variant: "" }));
       await loadVersions();
       if (version) await loadLines(version);
       if (!version && form.version) setVersion(form.version.trim());
     } catch (err) { setError(err.message); }
   }
-  const edit = (r) => { setError(""); setMessage(""); setForm({ version: r.version, item: r.item, period: r.period_start, quantity: String(r.quantity) }); };
+  const edit = (r) => { setError(""); setMessage(""); setForm({ version: r.version, item: r.item, period: r.period_start, quantity: String(r.quantity), variant: r.variant || "" }); };
   async function remove(r) {
     setError(""); setMessage("");
     try { await advancedPlanning.deleteForecast(r.id); await loadVersions(); await loadLines(version); } catch (err) { setError(err.message); }
@@ -82,11 +82,11 @@ export default function AdvancedPlanningForecastPage() {
 
       {shown.total > shown.size && <p className="muted">{`Showing the first ${shown.size} of ${shown.total} lines. Filter by item to see the rest.`}</p>}
       <table aria-label="Forecast">
-        <thead><tr><th>Item</th><th>Name</th><th>Period</th><th>Quantity</th><th /></tr></thead>
+        <thead><tr><th>Item</th><th>Name</th><th>Period</th><th>Variant</th><th>Quantity</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{r.item}</td><td>{r.item_name}</td><td>{r.period_start}</td><td>{r.quantity}</td>
+              <td>{r.item}</td><td>{r.item_name}</td><td>{r.period_start}</td><td>{r.variant}</td><td>{r.quantity}</td>
               <td>
                 <button className="btn ghost" type="button" aria-label={`Edit ${r.item} ${r.period_start}`} onClick={() => edit(r)}>Edit</button>{" "}
                 <button className="btn ghost" type="button" aria-label={`Delete ${r.item} ${r.period_start}`} onClick={() => remove(r)}>Delete</button>
@@ -102,6 +102,7 @@ export default function AdvancedPlanningForecastPage() {
         <label>Item <input value={form.item} onChange={set("item")} /></label>
         <label>Period <input type="date" value={form.period} onChange={set("period")} /></label>
         <label>Quantity <input type="number" value={form.quantity} onChange={set("quantity")} /></label>
+        <label>Variant <input value={form.variant} onChange={set("variant")} /></label>
         <button className="btn" type="submit">Save forecast line</button>
       </form>
 

@@ -181,11 +181,27 @@ describe("Advanced Planning: multi-level planning run", () => {
     await demand("MR-EFF", 10, day(10));
     const early = await plan({ name: "Early" });
     assert.deepEqual([of(early, "MR-PART").length, of(early, "MR-SCREW").length], [1, 0], "an order starting before the change needs the old part");
-    assert.ok(of(early, "MR-EFF")[0].warnings.includes("variant line MR-ALT is not planned"), JSON.stringify(of(early, "MR-EFF")[0].warnings));
+    assert.ok(of(early, "MR-EFF")[0].warnings.includes("variant lines of MR-EFF are not used: the demand names no variant"), JSON.stringify(of(early, "MR-EFF")[0].warnings));
     assert.equal(of(early, "MR-ALT").length, 0);
     await reset();
     await demand("MR-EFF", 10, day(60));
     const late = await plan({ name: "Late" });
     assert.deepEqual([of(late, "MR-PART").length, of(late, "MR-SCREW").length], [0, 1], "an order starting after it needs the new part");
+  });
+
+  test("a demand that names a variant gets that variant's parts; variants are planned apart and cannot be merged; forecast follows its variant", async () => {
+    await demand("MR-EFF", 10, day(10), { variant: "X" });
+    await demand("MR-EFF", 5, day(10));
+    const r = await plan({ name: "Variants" });
+    const eff = of(r, "MR-EFF");
+    assert.deepEqual(eff.map((o) => [o.variant, o.quantity]).sort(), [["", 5], ["X", 10]]);
+    assert.deepEqual(of(r, "MR-ALT").map((o) => o.quantity), [10], "the variant's own part is asked for only by the variant's order");
+    await assert.rejects(() => mergePlannedOrders(h.db, h.tenant, eff.map((o) => o.number), actor(), null), (e) => e.status === 422 && /variant/.test(e.message));
+    const wo = await releasePlannedOrder(h.db, h.tenant, eff.find((o) => o.variant === "X").number, actor(), null);
+    assert.match(queryOne(h.db, "SELECT reference FROM mes_work_orders WHERE tenant_id = ? AND number = ?", [h.tenant, wo.created.number]).reference, /variant X/);
+    await updateSettings(h.db, h.tenant, { forecast_version: "FV" }, actor(), null);
+    await saveForecastLine(h.db, h.tenant, { version: "FV", item: "MR-EFF", period: periodStart(day(90), "week"), quantity: 7, variant: "X" }, actor(), null);
+    const f = of(await plan({ name: "With variant forecast" }), "MR-EFF").find((o) => o.pegging.some((p) => p.kind === "FORECAST"));
+    assert.equal(f.variant, "X");
   });
 });

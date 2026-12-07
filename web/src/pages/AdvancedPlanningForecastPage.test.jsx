@@ -80,4 +80,14 @@ describe("AdvancedPlanningForecastPage", () => {
     render(<AdvancedPlanningForecastPage />);
     expect(await screen.findByText("Showing the first 50 of 120 lines. Filter by item to see the rest.")).toBeInTheDocument();
   });
+
+  it("takes a variant with a forecast line", async () => {
+    render(<AdvancedPlanningForecastPage />);
+    await userEvent.type(await screen.findByLabelText("Item"), "FC-A");
+    await userEvent.type(screen.getByLabelText("Period"), "2027-03-15");
+    await userEvent.type(screen.getByLabelText("Quantity"), "25");
+    await userEvent.type(screen.getByLabelText("Variant"), "EU");
+    await userEvent.click(screen.getByRole("button", { name: "Save forecast line" }));
+    await waitFor(() => expect(advancedPlanning.saveForecast).toHaveBeenLastCalledWith({ version: "V1", item: "FC-A", period: "2027-03-15", quantity: 25, variant: "EU" }));
+  });
 });
