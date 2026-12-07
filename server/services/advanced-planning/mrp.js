@@ -50,10 +50,13 @@ const rounded = (entries) => entries.map((e) => ({ ...e, quantity: round4(e.quan
 /**
  * @param problem { today, bucket, demand: [{ id, number, item, quantity, due_date, priority, kind?, forecastId? }], supply: { [item]: { stock, workOrders, purchase, notes? } },
  *   params: { [item]: { supply, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, make_plan_code, vendor, phantom? } }, bom: { [item]: [{ child, quantity }] },
- *   firm?: [{ key, item, quantity, start_date, priority, roots, plan }] } firm make orders already decided: they are supply for their item (in `supply`) and still ask for their components
+ *   coproducts?: { [item]: [{ item, quantity }] }, firm?: [{ key, item, quantity, start_date, priority, roots, plan }] } firm make orders already decided: they are supply for their item (in `supply`) and still ask for their components
  */
 export function mrp(problem) {
-  const { today, bucket = "week", demand = [], supply = {}, params = {}, bom = {}, firm = [] } = problem;
+  const { today, bucket = "week", demand = [], supply: givenSupply = {}, params = {}, bom = {}, firm = [], coproducts = {} } = problem;
+  // Supply is copied for the items that gain co-product output, so the caller's problem is left as it was.
+  const supplyCopies = new Map();
+  const supplyOf = (item) => { if (!supplyCopies.has(item)) { const g = givenSupply[item] || { stock: 0, workOrders: [], purchase: [] }; supplyCopies.set(item, { ...g, workOrders: [...(g.workOrders || [])] }); } return supplyCopies.get(item); };
   const warnings = new Set();
   const isMake = (item) => params[item]?.supply === "MAKE";
   const isPhantom = (item) => isMake(item) && params[item]?.phantom === true;
@@ -130,9 +133,12 @@ export function mrp(problem) {
   const cut = new Set();
   const post = [];
   const kids = (item) => (isMake(item) && !isPhantom(item) ? childrenOf(item).filter((k) => !cut.has(`${item}>${k.child}`)) : []);
+  // A co-product item is planned after the item whose orders yield it: an edge for the levels, but not a demand.
+  const coKids = (item) => (isMake(item) && !isPhantom(item) ? (coproducts[item] || []).filter((c) => num(c.quantity) > EPS && c.item !== item && !cut.has(`${item}>${c.item}`)).map((c) => ({ child: c.item, quantity: num(c.quantity), co: true })) : []);
+  const edges = (item) => [...kids(item), ...coKids(item)];
   const visit = (item) => {
     state.set(item, 1);
-    for (const k of kids(item)) {
+    for (const k of edges(item)) {
       if (state.get(k.child) === 1) { warnings.add(`bill of materials loop at ${k.child}`); cut.add(`${item}>${k.child}`); continue; }
       if (!state.has(k.child)) visit(k.child);
     }
@@ -141,7 +147,7 @@ export function mrp(problem) {
   };
   for (const item of [...new Set(roots)]) if (!state.has(item)) visit(item);
   const level = new Map(post.map((i) => [i, 0]));
-  for (const item of [...post].reverse()) for (const k of kids(item)) if (!cut.has(`${item}>${k.child}`)) level.set(k.child, Math.max(level.get(k.child) || 0, (level.get(item) || 0) + 1));
+  for (const item of [...post].reverse()) for (const k of edges(item)) if (!cut.has(`${item}>${k.child}`)) level.set(k.child, Math.max(level.get(k.child) || 0, (level.get(item) || 0) + 1));
   const maxLevel = post.length ? Math.max(...level.values()) : -1;
 
   for (const f of firm) {
@@ -164,13 +170,13 @@ export function mrp(problem) {
     const cov = coverage({
       today,
       demand: here.map((l) => ({ id: l.uid, number: l.number, item: l.item, quantity: l.quantity, due_date: l.due_date, priority: l.priority, variant: l.variant || "" })),
-      supply: Object.fromEntries(items.map((i) => [i, supply[i] || { stock: 0, workOrders: [], purchase: [] }])),
+      supply: Object.fromEntries(items.map((i) => [i, supplyOf(i)])),
     });
     const stockUsed = {};
     for (const cl of cov.lines) for (const c of cl.covered) if (c.source === "STOCK") stockUsed[cl.item] = (stockUsed[cl.item] || 0) + num(c.quantity);
     const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > EPS && !lines.get(l.demandId).skip); // lines flagged plan:false are netted but not planned
     const planParams = {};
-    for (const i of items) if (params[i]) planParams[i] = { ...params[i], on_hand: Math.max(0, num(supply[i]?.stock) - (stockUsed[i] || 0)) };
+    for (const i of items) if (params[i]) planParams[i] = { ...params[i], on_hand: Math.max(0, num(supplyOf(i).stock) - (stockUsed[i] || 0)) };
     const planned = plan({ today, bucket, lines: shorts.map((s) => ({ demandId: s.demandId, number: lines.get(s.demandId).number, item: s.item, shortfall: s.shortfall, due_date: s.due_date, priority: lines.get(s.demandId).priority, variant: sensitive(s.item) ? lines.get(s.demandId).variant : "" })), params: planParams });
     for (const s of planned.skipped) { skipped.push(s); unplanned += shorts.filter((x) => x.item === s.item).length; }
     for (const o of planned.orders) {
@@ -188,6 +194,7 @@ export function mrp(problem) {
       if (order.kind === "MAKE" && !isPhantom(order.item) && !(bom[order.item] || []).length) order.warnings.push("no bill of materials");
       if (order.kind === "MAKE" && !order.variant && kids(order.item).some((k) => k.variant)) order.warnings.push(`variant lines of ${order.item} are not used: the demand names no variant`);
       orders.push(order);
+      if (order.kind === "MAKE") for (const c of coKids(order.item)) supplyOf(c.child).workOrders.push({ ref: key, source: "CO_PRODUCT", quantity: order.quantity * c.quantity, date: order.due_date, risks: [] }); // what the order yields besides its own item
       if (order.kind === "MAKE") {
         const net = exact.reduce((t, r) => t + r.quantity, 0);
         for (const k of kids(order.item).filter((x) => activeOn(x, order.start_date) && variantOk(x, order.variant))) {

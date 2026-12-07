@@ -128,7 +128,7 @@ async function computeMulti(db, tenant, scope, settings) {
   for (const f of firm) if (!seed.has(f.item)) { const row = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ?", [tenant, f.item]); if (row) seed.set(f.item, Number(row.id)); }
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
   const model = await loadModel(db, tenant, seed, { today, purchasing, settings, buffer });
-  const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, firm });
+  const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, coproducts: model.coproducts, firm });
   for (const o of result.orders) for (const w of model.warnings[o.item] || []) if (!o.warnings.includes(w)) o.warnings.push(w);
   result.kpis.warnings = result.orders.reduce((t, o) => t + o.warnings.length, 0);
   return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };

@@ -7,6 +7,7 @@ import { runCoverage } from "./coverage-data.js";
 import { cancelDemand, createDemand, getDemand, listDemand, updateDemand } from "./demand.js";
 import { importDemand } from "./import.js";
 import { deleteForecastLine, importForecast, listForecast, listForecastVersions, saveForecastLine } from "./forecast.js";
+import { listCoproducts, saveCoproducts } from "./coproducts.js";
 import { getParams, listParams, saveParams } from "./params.js";
 import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
 import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, peggingForDemand, peggingForOrder, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
@@ -42,6 +43,8 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.get("/item-params", ...gate(R.parameters, "read"), wrap(async (req, res) => res.json(await listParams(...A(req), { q: req.query.q, supply: req.query.supply, missing: req.query.missing, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
   router.get("/item-params/:item", ...gate(R.parameters, "read"), wrap(async (req, res) => res.json(await getParams(...A(req), req.params.item))));
   router.put("/item-params/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveParams(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
+  router.get("/item-params/:item/coproducts", ...gate(R.parameters, "read"), wrap(async (req, res) => res.json(await listCoproducts(...A(req), req.params.item))));
+  router.put("/item-params/:item/coproducts", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveCoproducts(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
 
   // The workbench: coverage and capacity are computed from the records as they are now.
   router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => { const { stock_used: _internal, ...result } = await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })); res.json(result); }));

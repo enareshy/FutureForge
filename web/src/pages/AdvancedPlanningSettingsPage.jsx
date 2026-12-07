@@ -17,12 +17,22 @@ export default function AdvancedPlanningSettingsPage() {
   useEffect(() => { load(false); advancedPlanning.settings().then(setSettings).catch((e) => setError(e.message)); }, [load]);
 
   const show = (m) => { setMissing(m); load(m); };
+  const [co, setCo] = useState([]);
   const edit = (row) => {
-    setError(""); setMessage("");
+    setError(""); setMessage(""); setCo([]);
+    if (row.supply === "MAKE" && row.configured !== false) advancedPlanning.coproducts(row.item).then((d) => setCo((d.items || []).map((c) => ({ item: c.item, quantity: String(c.quantity), kind: c.kind })))).catch(() => {});
     setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null && k !== "phantom").map((k) => [k, String(row[k])])), phantom: row.phantom === true, supply: row.supply || "BUY" });
   };
   const setF = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
+  const editingExisting = items.some((r) => r.item === form?.item);
+  async function saveCo() {
+    setError(""); setMessage("");
+    try {
+      await advancedPlanning.saveCoproducts(form.item.trim(), { items: co.map((c) => ({ item: c.item.trim(), quantity: Number(c.quantity), kind: c.kind })) });
+      setMessage(`Co-products of ${form.item.trim()} saved.`);
+    } catch (err) { setError(err.message); }
+  }
   async function saveParams(e) {
     e.preventDefault();
     setError(""); setMessage("");
@@ -88,6 +98,21 @@ export default function AdvancedPlanningSettingsPage() {
             <label>Safety stock <input type="number" value={form.safety_stock} onChange={setF("safety_stock")} /></label>
             <label>Yield (%) <input type="number" value={form.yield_percent} onChange={setF("yield_percent")} /></label>
             <button className="btn" type="submit">Save parameters</button>
+            {form.supply === "MAKE" && editingExisting ? (
+              <fieldset>
+                <legend>Co-products (what one unit made also yields; counted as supply of that item)</legend>
+                {co.map((c, i) => (
+                  <div className="row" key={i}>
+                    <label className="field"><span>{`Co-product ${i + 1} item`}</span><input value={c.item} onChange={(e) => setCo((l) => l.map((x, j) => (j === i ? { ...x, item: e.target.value } : x)))} /></label>
+                    <label className="field"><span>{`Co-product ${i + 1} quantity per unit`}</span><input type="number" step="any" value={c.quantity} onChange={(e) => setCo((l) => l.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></label>
+                    <label className="field"><span>{`Co-product ${i + 1} kind`}</span><select value={c.kind} onChange={(e) => setCo((l) => l.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)))}><option value="CO">Co-product</option><option value="BY">By-product</option></select></label>
+                    <button className="btn ghost" type="button" onClick={() => setCo((l) => l.filter((_, j) => j !== i))}>{`Remove co-product ${i + 1}`}</button>
+                  </div>
+                ))}
+                <button className="btn ghost" type="button" onClick={() => setCo((l) => [...l, { item: "", quantity: "", kind: "CO" }])}>Add a co-product</button>{" "}
+                <button className="btn" type="button" onClick={saveCo}>Save co-products</button>
+              </fieldset>
+            ) : null}
           </form>
         )}
       </div>

@@ -2,6 +2,7 @@
 // is the MBOM revision of the latest released process plan of its make route (the platform has no direct link from an item to its bill); lines that are active, not
 // optional and not substitutes count, with the child named by item number and the quantity per one parent. Effectivity and variants are not interpreted.
 import { queryAllAsync, queryOneAsync } from "../../db-async.js";
+import { loadCoproducts } from "./coproducts.js";
 import { loadSupply } from "./coverage-data.js";
 
 const num = (x) => Number(x ?? 0);
@@ -105,6 +106,7 @@ export async function loadModel(db, tenant, seed, ctx) {
   const vendors = new Map();
   const bom = {};
   const warnings = {};
+  const coproducts = {};
   let batch = new Map(seed);
   for (let depth = 0; depth < 25 && batch.size; depth += 1) {
     const { byItem, vendors: v } = await loadParams(db, tenant, [...batch.values()]);
@@ -112,11 +114,15 @@ export async function loadModel(db, tenant, seed, ctx) {
     for (const [k, x] of v) vendors.set(k, x);
     const made = [...batch.keys()].filter((i) => byItem[i]?.supply === "MAKE").map((i) => ({ item_number: i, make_plan_code: byItem[i].make_plan_code }));
     const found = await loadBoms(db, tenant, made);
+    const prevBatch = batch;
     Object.assign(bom, found.bom);
     for (const [k, w] of Object.entries(found.warnings)) warnings[k] = w;
     batch = new Map();
+    // what the made items also yield: those items are part of the picture too
+    const madeIds = made.map((m) => prevBatch.get(m.item_number));
+    for (const [main, list] of await loadCoproducts(db, tenant, madeIds)) { coproducts[main] = list.map((c) => ({ item: c.item, quantity: c.quantity })); for (const c of list) if (!items.has(c.item)) { items.set(c.item, c.itemId); batch.set(c.item, c.itemId); } }
     for (const [number, c] of found.children) if (!items.has(number)) { items.set(number, c.id); batch.set(number, c.id); }
   }
   const supply = await loadSupply(db, tenant, items, ctx);
-  return { items, params, vendors, bom, warnings, supply };
+  return { items, params, vendors, bom, warnings, supply, coproducts };
 }

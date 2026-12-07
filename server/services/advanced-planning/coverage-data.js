@@ -104,6 +104,24 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
       notes: [...(configured ? [] : ["no planning parameters"]), ...(shared ? [`${item} shares the route ${code} with ${shared}; its work orders count for ${shared}`] : [])],
     };
   }
+  // Co-products: what the open work orders and the firm orders of other items' routes also yield is supply of these items.
+  if (ids.length) {
+    const nameOf = new Map([...itemIds].map(([number, id]) => [id, number]));
+    const coRows = await queryAllAsync(db, `SELECT item_id AS main_id, co_item_id, quantity FROM ap_coproducts WHERE tenant_id = ? AND co_item_id IN (${ids.map(() => "?").join(",")})`, [tenant, ...ids]);
+    if (coRows.length) {
+      const mainIds = [...new Set(coRows.map((r) => Number(r.main_id)))];
+      const marks = mainIds.map(() => "?").join(",");
+      const mainCode = new Map((await queryAllAsync(db, `SELECT item_id, upper(make_plan_code) AS code FROM ap_item_params WHERE tenant_id = ? AND supply = 'MAKE' AND make_plan_code <> '' AND item_id IN (${marks})`, [tenant, ...mainIds])).map((r) => [Number(r.item_id), r.code]));
+      const mainWos = await openWorkOrdersByCode(db, tenant, [...new Set(mainCode.values())]);
+      const mainFirm = await queryAllAsync(db, `SELECT number, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...mainIds]);
+      for (const r of coRows) {
+        const target = supply[nameOf.get(Number(r.co_item_id))];
+        const per = num(r.quantity);
+        for (const w of mainWos.get(mainCode.get(Number(r.main_id))) || []) target.workOrders.push({ ref: w.ref, source: "CO_PRODUCT", quantity: w.quantity * per, date: w.date, risks: [] });
+        for (const f of mainFirm.filter((x) => Number(x.item_id) === Number(r.main_id))) target.workOrders.push({ ref: f.number, source: "CO_PRODUCT", quantity: num(f.quantity) * per, date: dateOf(f.due_date), risks: [] });
+      }
+    }
+  }
   return supply;
 }
 

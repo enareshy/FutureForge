@@ -220,6 +220,26 @@ describe("Advanced Planning: multi-level planning engine", () => {
     assert.deepEqual([of(r, "C")[0].quantity, of(r, "D")[0].quantity], [10, 10], "the firm order still asks for X's part, and Y's order for Y's");
   });
 
+  test("a co-product is supply of its own item: it covers demand for it, the rest is ordered, and it never causes the main item to be made", () => {
+    const params = { A: MK(), B: P() };
+    const coproducts = { A: [{ item: "B", quantity: 0.5 }] };
+    const covered = go({ demand: [D(1, "A", 10, "2027-05-20"), D(2, "B", 3, "2027-05-25")], params, coproducts });
+    assert.equal(of(covered, "B").length, 0, "10 of A yield 5 of B, which covers 3");
+    const more = go({ demand: [D(1, "A", 10, "2027-05-20"), D(2, "B", 8, "2027-05-25")], params, coproducts });
+    assert.equal(of(more, "B")[0].quantity, 3, "only the part the co-product does not cover is ordered");
+    const alone = go({ demand: [D(2, "B", 8, "2027-05-25")], params, coproducts });
+    assert.deepEqual([of(alone, "A").length, of(alone, "B")[0].quantity], [0, 8], "a need for B does not make A");
+    assert.ok(of(more, "B")[0].level > of(more, "A")[0].level, "B is planned after A, whose orders are what yield it");
+  });
+
+  test("a co-product that arrives after the demand is due covers it at risk, and a loop of co-products ends", () => {
+    const params = { A: MK({ lead_time_days: 0 }), B: P() };
+    const late = go({ demand: [D(1, "A", 10, "2027-06-20"), D(2, "B", 3, "2027-05-25")], params, coproducts: { A: [{ item: "B", quantity: 1 }] } });
+    assert.equal(of(late, "B").length, 0, "covered, though late: the line is at risk, not short");
+    const loop = go({ demand: [D(1, "A", 5, "2027-05-20")], params: { A: MK(), B: MK() }, coproducts: { A: [{ item: "B", quantity: 1 }], B: [{ item: "A", quantity: 1 }] } });
+    assert.ok(loop.warnings.some((w) => /loop/.test(w)), JSON.stringify(loop.warnings));
+  });
+
   test("effectivity dates are read in the formats the product data accepts", () => {
     assert.deepEqual(effectivityWindow('{"start":"2027-06-01","end":"2027-12-31T10:00:00Z"}'), { from: "2027-06-01", to: "2027-12-31" });
     assert.deepEqual(effectivityWindow('{"valid_from":"June 1, 2027 00:00:00 UTC"}'), { from: "2027-06-01", to: null });

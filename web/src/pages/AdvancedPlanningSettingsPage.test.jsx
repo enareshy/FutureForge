@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { params: vi.fn(), paramsFor: vi.fn(), saveParams: vi.fn(), settings: vi.fn(), saveSettings: vi.fn() } }));
+vi.mock("../api.js", () => ({ advancedPlanning: { params: vi.fn(), paramsFor: vi.fn(), saveParams: vi.fn(), coproducts: vi.fn(), saveCoproducts: vi.fn(), settings: vi.fn(), saveSettings: vi.fn() } }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningSettingsPage from "./AdvancedPlanningSettingsPage.jsx";
 
@@ -13,6 +13,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   advancedPlanning.params.mockImplementation(async (qs) => (String(qs).includes("missing=true") ? { items: [{ item: "NEW-1", item_name: "Brand new", configured: false, open_demand: 4 }], total: 1 } : { items: [p()], total: 1 }));
   advancedPlanning.saveParams.mockResolvedValue(p({ lead_time_days: 9 }));
+  advancedPlanning.coproducts.mockResolvedValue({ item: "GEAR", items: [{ item: "GEAR-B", item_name: "Offcut", quantity: 0.5, kind: "CO" }] });
+  advancedPlanning.saveCoproducts.mockResolvedValue({ item: "GEAR", items: [] });
   advancedPlanning.settings.mockResolvedValue({ horizon_days: 90, bucket: "week", number_prefix: "DM", number_digits: 6, count_requisitions: false, forecast_version: "", forecast_fence_days: 14, multi_level: true, include_forecast: true });
   advancedPlanning.saveSettings.mockResolvedValue({ horizon_days: 60, bucket: "day", number_prefix: "PLN", number_digits: 5, count_requisitions: true });
 });
@@ -83,5 +85,27 @@ describe("AdvancedPlanningSettingsPage", () => {
     await userEvent.click(screen.getByLabelText("Include forecast in planning runs"));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(advancedPlanning.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ forecast_version: "2027 plan", forecast_fence_days: 30, multi_level: false, include_forecast: false })));
+  });
+
+  it("shows and saves the co-products of a made item", async () => {
+    render(<AdvancedPlanningSettingsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit GEAR" }));
+    expect(await screen.findByDisplayValue("GEAR-B")).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Co-product 1 quantity per unit"));
+    await userEvent.type(screen.getByLabelText("Co-product 1 quantity per unit"), "0.75");
+    await userEvent.click(screen.getByRole("button", { name: "Add a co-product" }));
+    await userEvent.type(screen.getByLabelText("Co-product 2 item"), "GEAR-C");
+    await userEvent.type(screen.getByLabelText("Co-product 2 quantity per unit"), "2");
+    await userEvent.selectOptions(screen.getByLabelText("Co-product 2 kind"), "BY");
+    await userEvent.click(screen.getByRole("button", { name: "Save co-products" }));
+    await waitFor(() => expect(advancedPlanning.saveCoproducts).toHaveBeenCalledWith("GEAR", { items: [{ item: "GEAR-B", quantity: 0.75, kind: "CO" }, { item: "GEAR-C", quantity: 2, kind: "BY" }] }));
+    expect(await screen.findByText("Co-products of GEAR saved.")).toBeInTheDocument();
+  });
+
+  it("offers co-products only for an item that is made", async () => {
+    advancedPlanning.params.mockResolvedValue({ items: [p({ supply: "BUY", make_plan_code: "" })], total: 1 });
+    render(<AdvancedPlanningSettingsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit GEAR" }));
+    expect(screen.queryByRole("button", { name: "Add a co-product" })).not.toBeInTheDocument();
   });
 });
