@@ -15,6 +15,7 @@ export default function AdvancedPlanningOrdersPage() {
   const [splitting, setSplitting] = useState(null);
   const [splitQty, setSplitQty] = useState("");
   const [pegging, setPegging] = useState(null);
+  const [check, setCheck] = useState(null);
   const [runs, setRuns] = useState([]);
   const [pickedRuns, setPickedRuns] = useState([]);
   const [comparison, setComparison] = useState(null);
@@ -27,20 +28,26 @@ export default function AdvancedPlanningOrdersPage() {
     const text = qs.toString();
     return advancedPlanning.plannedOrders(text ? `?${text}` : "").then((d) => { setRows(d.items || []); setPaging({ page: d.page || page, total: d.total || 0, size: d.page_size || 50 }); setPicked([]); }).catch((e) => setError(e.message));
   }, [applied, paging.page]);
-  useEffect(() => { load(); advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {}); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { load(); loadRuns(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   async function showPegging(ref) {
     setError("");
     if (pegging?.order?.number === ref) { setPegging(null); return; }
     try { setPegging(await advancedPlanning.peggingForOrder(ref)); } catch (err) { setError(err.message); }
+  }
+  async function checkOrder(ref) {
+    setError(""); setCheck(null);
+    try { setCheck(await advancedPlanning.checkSchedule(ref)); } catch (err) { setError(err.message); }
   }
   async function compareRuns() {
     setError("");
     try { setComparison(await advancedPlanning.compareRuns(pickedRuns)); } catch (err) { setError(err.message); }
   }
 
+  const loadRuns = () => advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {});
   async function act(fn, done) {
     setError(""); setMessage("");
-    try { const r = await fn(); if (done) setMessage(done(r)); await load(); return true; } catch (err) { setError(err.message); return false; }
+    setCheck(null);
+    try { const r = await fn(); if (done) setMessage(done(r)); await load(); loadRuns(); return true; } catch (err) { setError(err.message); return false; }
   }
 
   const startEdit = (o) => { setError(""); setForm({ ref: o.number, quantity: String(o.quantity), start_date: o.start_date || "", due_date: o.due_date || "", priority: String(o.priority), notes: o.notes || "" }); };
@@ -99,6 +106,7 @@ export default function AdvancedPlanningOrdersPage() {
                 {OPEN.includes(o.status) && (<>
                   {" "}<button className="btn ghost" type="button" aria-label={`Edit ${o.number}`} onClick={() => startEdit(o)}>Edit</button>
                   {" "}<button className="btn ghost" type="button" aria-label={`${o.status === "FIRM" ? "Unfirm" : "Firm"} ${o.number}`} onClick={() => act(() => advancedPlanning.updatePlanned(o.number, { status: o.status === "FIRM" ? "PROPOSED" : "FIRM" }))}>{o.status === "FIRM" ? "Unfirm" : "Firm"}</button>
+                  {o.kind === "MAKE" && <>{" "}<button className="btn ghost" type="button" aria-label={`Check schedule ${o.number}`} onClick={() => checkOrder(o.number)}>Check schedule</button></>}
                   {" "}<button className="btn ghost" type="button" aria-label={`Split ${o.number}`} onClick={() => { setSplitting(o.number); setSplitQty(""); }}>Split</button>
                   {" "}<button className="btn ghost" type="button" aria-label={`Cancel ${o.number}`} onClick={() => act(() => advancedPlanning.cancelPlanned(o.number))}>Cancel</button>
                   {" "}<button className="btn" type="button" aria-label={`Release ${o.number}`} onClick={() => act(() => advancedPlanning.releasePlanned(o.number), (r) => `${o.number} released as ${r.created.number}.`)}>Release</button>
@@ -127,6 +135,23 @@ export default function AdvancedPlanningOrdersPage() {
           {pegging.parents.length ? <ul>{pegging.parents.map((p) => <li key={p.number}><span>{p.number}</span> {p.item} (level {p.level})</li>)}</ul> : <p className="muted">No order above it.</p>}
           <h4>Causes</h4>
           {pegging.children.length ? <ul>{pegging.children.map((c) => <li key={c.number}><span>{c.number}</span> {c.item} (level {c.level}, quantity {c.quantity})</li>)}</ul> : <p className="muted">No component orders.</p>}
+        </section>
+      )}
+
+      {check && (
+        <section className="panel" aria-label={`Schedule check for ${check.order.number}`}>
+          <h3>Schedule check for {check.order.number}</h3>
+          {check.fits && <p className="notice">{`Fits: it would finish ${check.finish.slice(0, 10)}${check.due_date ? `, before the due date ${check.due_date}` : ""}.`}</p>}
+          {!check.fits && check.finish && <p className="muted">{`Does not fit: it would finish ${check.finish.slice(0, 10)}, ${check.late_by_days} days after the due date ${check.due_date}.`}</p>}
+          {!check.fits && !check.finish && <p className="muted">Does not fit: it cannot be placed on the machines.</p>}
+          {check.notes.map((n) => <p key={n} className="muted">{n}</p>)}
+          {check.operations.length > 0 && (
+            <table>
+              <thead><tr><th>Operation</th><th>Start</th><th>End</th><th>Machine</th></tr></thead>
+              <tbody>{check.operations.map((op, i) => <tr key={`${op.code}-${i}`}><td>{op.code}</td><td>{op.start.slice(0, 16).replace("T", " ")}</td><td>{op.end.slice(0, 16).replace("T", " ")}</td><td>{op.resources.map((r) => <span key={r}>{r}</span>)}</td></tr>)}</tbody>
+            </table>
+          )}
+          <p className="muted">An advice only: nothing is booked, and the order is released as it is.</p>
         </section>
       )}
 

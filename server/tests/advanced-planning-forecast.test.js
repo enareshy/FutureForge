@@ -101,4 +101,20 @@ describe("Advanced Planning: forecast", () => {
     assert.equal((await api("mfg", "DELETE", `/forecast/${id}`)).status, 404);
     assert.equal((await api("designer", "GET", "/forecast")).body.total, 1);
   });
+
+  test("a file has a row limit, and a dry run reports what the real run would refuse for lack of rights", async () => {
+    const big = "item,period,qty\n" + Array.from({ length: 20001 }, (_, i) => `FC-A,2027-03-01,${i}`).join("\n");
+    const r = await api("designer", "POST", "/forecast/import", { format: "csv", text: big, version: "V1", dry_run: true });
+    assert.equal(r.status, 422, "more than 20,000 rows");
+    assert.match(JSON.stringify(r.body), /20,000/);
+    assert.equal((await api("designer", "PUT", "/forecast", { version: "VR", item: "FC-A", period: "2027-03-01", quantity: 1 })).status, 200);
+    const maker = roles.createRole(h.db, { code: "apfc.creator", name: "Forecast creator", description: "" }, null, null);
+    for (const row of queryAll(h.db, "SELECT p.id FROM permissions p JOIN resources r ON r.id = p.resource_id WHERE r.code IN ('iam.advanced-planning.overview', 'iam.advanced-planning.demand') AND p.action IN ('read', 'create')")) run(h.db, "INSERT INTO role_permissions (role_id, permission_id, effect, organization_id) VALUES (?, ?, 'allow', 0)", [maker.id, row.id]);
+    roles.assignUserRole(h.db, h.people.nobody.id, maker.id, 0, null, null);
+    const text = "item,period,qty\nFC-A,2027-03-01,99";
+    const dry = await api("nobody", "POST", "/forecast/import", { format: "csv", text, version: "VR", dry_run: true });
+    const real = await api("nobody", "POST", "/forecast/import", { format: "csv", text, version: "VR" });
+    assert.deepEqual([dry.body.rows[0].status, real.body.rows[0].status], ["failed", "failed"], "the dry run tells the truth");
+    assert.equal((await listForecast(h.db, h.tenant, { version: "VR" })).items[0].quantity, 1);
+  });
 });

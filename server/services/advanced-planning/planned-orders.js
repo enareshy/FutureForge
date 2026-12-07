@@ -220,6 +220,7 @@ export async function updatePlannedOrder(db, tenantId, ref, body = {}, actor = n
   const done = await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, notes = ?, status = ?, updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [quantity, next.start_date || null, next.due_date || null, priority, notes, next.status, nowIso(), row.id]);
   if (!done.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
   await applyCapacityWarnings(db, tenant, [row.id]);
+  await refreshNeighbourWarnings(db, tenant, [row.start_date, next.start_date], [Number(row.id)]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.update", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, status: next.status, quantity } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "updated" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id]));
@@ -231,6 +232,7 @@ export async function cancelPlannedOrder(db, tenantId, ref, actor = null, ip = n
   if (!["PROPOSED", "FIRM"].includes(row.status)) throw new HttpError(409, `A ${row.status.toLowerCase()} planned order cannot be cancelled`);
   const done = await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [nowIso(), row.id]);
   if (!done.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
+  await refreshNeighbourWarnings(db, tenant, [row.start_date], [Number(row.id)]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.cancel", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "cancelled" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id]));
@@ -259,38 +261,53 @@ async function routeMinutes(db, tenant, planCode, quantity, cache) {
 export async function capacityWarnings(db, tenantId, rows) {
   const tenant = Number(tenantId);
   const out = new Map();
-  const mine = rows.filter((r) => r.kind === "MAKE" && r.start_date && r.plan_code && ["PROPOSED", "FIRM"].includes(r.status));
-  if (!mine.length) return out;
-  const starts = mine.map((r) => r.start_date).sort();
-  const from = starts[0];
-  const to = iso(ms(starts.at(-1)) + 8 * DAY);
-  if (ms(to) - ms(from) > 400 * DAY) return out;
-  const view = await capacityView(db, tenant, { from, to, bucket: "week", includeDemand: false });
-  const indexOf = (date) => view.buckets.findIndex((b) => b.start <= date && date < b.end);
-  const cache = new Map();
-  const planned = new Map();
-  const everyOpen = await queryAllAsync(db, "SELECT id, quantity, start_date, plan_code FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status IN ('PROPOSED', 'FIRM') AND start_date IS NOT NULL AND plan_code <> ''", [tenant]);
-  for (const o of everyOpen) {
-    const i = indexOf(o.start_date);
-    if (i < 0) continue;
-    for (const [node, minutes] of await routeMinutes(db, tenant, o.plan_code, num(o.quantity), cache)) planned.set(`${node}:${i}`, (planned.get(`${node}:${i}`) || 0) + minutes);
-  }
+  const mine = rows.filter((r) => r.kind === "MAKE" && r.start_date && r.plan_code && ["PROPOSED", "FIRM"].includes(r.status)).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  // The capacity view covers at most 400 days; orders further apart are looked at in windows.
+  const windows = [];
   for (const r of mine) {
-    const i = indexOf(r.start_date);
-    const warnings = [];
-    if (i >= 0) {
-      for (const [node] of await routeMinutes(db, tenant, r.plan_code, num(r.quantity), cache)) {
-        const centre = view.centres.find((c) => c.node_id === node);
-        if (!centre) continue;
-        const cell = centre.buckets[i];
-        const load = Math.round(cell.load_minutes + (planned.get(`${node}:${i}`) || 0));
-        const available = Math.round(cell.available_minutes);
-        if (load > available) warnings.push(available === 0 ? `${centre.code} has no capacity in the week of ${view.buckets[i].start} (${load} minutes needed)` : `${centre.code} would be overloaded in the week of ${view.buckets[i].start} (${load} of ${available} minutes)`);
-      }
+    const last = windows.at(-1);
+    if (last && ms(r.start_date) - ms(last[0].start_date) <= 360 * DAY) last.push(r); else windows.push([r]);
+  }
+  const cache = new Map();
+  const everyOpen = windows.length ? await queryAllAsync(db, "SELECT id, quantity, start_date, plan_code FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status IN ('PROPOSED', 'FIRM') AND start_date IS NOT NULL AND plan_code <> ''", [tenant]) : [];
+  for (const group of windows) {
+    const from = group[0].start_date;
+    const to = iso(ms(group.at(-1).start_date) + 8 * DAY);
+    const view = await capacityView(db, tenant, { from, to, bucket: "week", includeDemand: false });
+    const indexOf = (date) => view.buckets.findIndex((b) => b.start <= date && date < b.end);
+    const planned = new Map();
+    for (const o of everyOpen) {
+      const i = indexOf(o.start_date);
+      if (i < 0) continue;
+      for (const [node, minutes] of await routeMinutes(db, tenant, o.plan_code, num(o.quantity), cache)) planned.set(`${node}:${i}`, (planned.get(`${node}:${i}`) || 0) + minutes);
     }
-    out.set(Number(r.id), [...new Set(warnings)]);
+    for (const r of group) {
+      const i = indexOf(r.start_date);
+      const warnings = [];
+      if (i >= 0) {
+        for (const [node] of await routeMinutes(db, tenant, r.plan_code, num(r.quantity), cache)) {
+          const centre = view.centres.find((c) => c.node_id === node);
+          if (!centre) continue;
+          const cell = centre.buckets[i];
+          const load = Math.round(cell.load_minutes + (planned.get(`${node}:${i}`) || 0));
+          const available = Math.round(cell.available_minutes);
+          if (load > available) warnings.push(available === 0 ? `${centre.code} has no capacity in the week of ${view.buckets[i].start} (${load} minutes needed)` : `${centre.code} would be overloaded in the week of ${view.buckets[i].start} (${load} of ${available} minutes)`);
+        }
+      }
+      out.set(Number(r.id), [...new Set(warnings)]);
+    }
   }
   return out;
+}
+
+/** After orders change: recomputes the capacity warnings of the other open make orders that start within a week of the given dates. */
+export async function refreshNeighbourWarnings(db, tenantId, dates, exceptIds = []) {
+  const tenant = Number(tenantId);
+  const days = dates.filter(Boolean).sort();
+  if (!days.length) return;
+  const rows = await queryAllAsync(db, "SELECT id FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status IN ('PROPOSED', 'FIRM') AND plan_code <> '' AND start_date >= ? AND start_date <= ?", [tenant, iso(ms(days[0]) - 7 * DAY), iso(ms(days.at(-1)) + 7 * DAY)]);
+  const ids = rows.map((r) => Number(r.id)).filter((id) => !exceptIds.includes(id));
+  if (ids.length) await applyCapacityWarnings(db, tenant, ids);
 }
 
 /** Recomputes the capacity warnings of the given orders and stores them with the order's other warnings. */
@@ -342,6 +359,7 @@ export async function mergePlannedOrders(db, tenantId, refs, actor = null, ip = 
     }
   });
   await applyCapacityWarnings(db, tenant, [keep.id]);
+  await refreshNeighbourWarnings(db, tenant, rows.map((r) => r.start_date), [Number(keep.id)]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.merge", resourceType: PLANNED_OBJECT, resourceId: keep.id, ip, details: { number: keep.number, merged: others.map((o) => o.number), quantity } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: keep.id, tenantId: tenant, organizationId: keep.organization_id, payload: { number: keep.number, change: "merged" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [keep.id]));
@@ -369,6 +387,7 @@ export async function splitPlannedOrder(db, tenantId, ref, body = {}, actor = nu
     return Number(ins.lastInsertId);
   });
   await applyCapacityWarnings(db, tenant, [row.id, createdId]);
+  await refreshNeighbourWarnings(db, tenant, [row.start_date], [Number(row.id), createdId]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.split", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, moved, created_id: createdId } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "split" } }, actor);
   return {

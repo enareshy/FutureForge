@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { advancedPlanning } from "../api.js";
 
 const STATUS = { COVERED: "Covered", AT_RISK: "At risk", SHORT: "Short" };
@@ -61,7 +62,7 @@ export default function AdvancedPlanningWorkbenchPage() {
       <h2>Planning workbench</h2>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
-      {planned != null && <p className="notice" role="status"><span>{`Planned: ${planned} orders.`}</span> <a href="/planning/orders">Review the planned orders</a></p>}
+      {planned != null && <p className="notice" role="status"><span>{`Planned: ${planned} orders.`}</span> <Link to="/planning/orders">Review the planned orders</Link></p>}
       {coverage && !coverage.purchasing_available && <p className="muted">Purchasing is not available for this customer; purchase orders are not counted as supply.</p>}
 
       <form className="panel" onSubmit={(e) => { e.preventDefault(); setError(""); load(filter); }}>

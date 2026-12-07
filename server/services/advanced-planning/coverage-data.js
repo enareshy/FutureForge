@@ -13,16 +13,23 @@ import { getSettings } from "./settings.js";
 const num = (x) => Number(x ?? 0);
 const dateOf = (text) => (text ? String(text).slice(0, 10) : null);
 
-async function openWorkOrders(db, tenant, planCode) {
+/** The open work orders (released or in progress, less what is already produced) of each make route in `codes`: Map of upper-case plan code to rows. */
+async function openWorkOrdersByCode(db, tenant, codes) {
+  const out = new Map(codes.map((c) => [c, []]));
+  if (!codes.length) return out;
   const rows = await queryAllAsync(
     db,
-    `SELECT w.id, w.number, w.quantity, w.due_date, (SELECT MAX(o.planned_end) FROM mes_work_order_operations o WHERE o.work_order_id = w.id AND o.planned_end IS NOT NULL) AS planned_end,
+    `SELECT upper(p.code) AS plan_code, w.id, w.number, w.quantity, w.due_date, (SELECT MAX(o.planned_end) FROM mes_work_order_operations o WHERE o.work_order_id = w.id AND o.planned_end IS NOT NULL) AS planned_end,
             COALESCE((SELECT SUM(l.quantity_initial) FROM mes_lots l WHERE l.work_order_id = w.id AND l.source = 'PRODUCED'), 0) AS made
        FROM mes_work_orders w JOIN mes_process_plans p ON p.id = w.plan_id
-      WHERE w.tenant_id = ? AND upper(p.code) = ? AND w.status IN ('RELEASED', 'IN_PROGRESS') ORDER BY w.number`,
-    [tenant, String(planCode).toUpperCase()]
+      WHERE w.tenant_id = ? AND upper(p.code) IN (${codes.map(() => "?").join(",")}) AND w.status IN ('RELEASED', 'IN_PROGRESS') ORDER BY w.number`,
+    [tenant, ...codes]
   );
-  return rows.map((w) => ({ ref: w.number, quantity: num(w.quantity) - num(w.made), date: dateOf(w.planned_end) || dateOf(w.due_date), risks: [] })).filter((w) => w.quantity > 1e-9);
+  for (const w of rows) {
+    const remaining = num(w.quantity) - num(w.made);
+    if (remaining > 1e-9) out.get(w.plan_code).push({ ref: w.number, quantity: remaining, date: dateOf(w.planned_end) || dateOf(w.due_date), risks: [] });
+  }
+  return out;
 }
 
 /** Free stock on hand per item id (available lots only), for the items given. */
@@ -75,17 +82,25 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
       firm.get(key).push(r);
     }
   }
-  const routes = new Map();
+  // A make route has one set of work orders; if several items name the same route they cannot all have them, so the first item by number does.
+  const routeOwner = new Map();
+  const wantedCodes = [...new Set([...itemIds.values()].map((id) => String(planCodes.get(id) || "").toUpperCase()).filter(Boolean))];
+  if (wantedCodes.length) {
+    // the owner is the first item by number among every item that names the route, whatever this call is looking at
+    for (const r of await queryAllAsync(db, `SELECT upper(p.make_plan_code) AS code, MIN(i.item_number) AS owner FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND p.supply = 'MAKE' AND upper(p.make_plan_code) IN (${wantedCodes.map(() => "?").join(",")}) GROUP BY upper(p.make_plan_code)`, [tenant, ...wantedCodes])) routeOwner.set(r.code, r.owner);
+  }
+  const routes = await openWorkOrdersByCode(db, tenant, [...new Set([...routeOwner.entries()].filter(([, owner]) => itemIds.has(owner)).map(([code]) => code))]);
   for (const [item, itemId] of itemIds) {
     const configured = planCodes.has(itemId);
-    const code = planCodes.get(itemId);
-    if (code && !routes.has(code)) routes.set(code, await openWorkOrders(db, tenant, code));
+    const raw = planCodes.get(itemId);
+    const code = raw ? String(raw).toUpperCase() : "";
+    const shared = code && routeOwner.get(code) !== item ? routeOwner.get(code) : null;
     const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
     supply[item] = {
       stock: stock.get(itemId) || 0,
-      workOrders: [...(code ? routes.get(code) : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
-      purchase: [...purchase.map((p) => ({ uid: p.uid, ref: p.ref, quantity: p.quantity, date: p.expectedDate, risks: p.risks })), ...(firm.get(itemId) || []).filter((f) => f.kind === "BUY").map((f) => ({ uid: `PL${f.id}`, ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
-      notes: configured ? [] : ["no planning parameters"],
+      workOrders: [...(code && !shared ? routes.get(code) || [] : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, source: "PLANNED_ORDER", quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
+      purchase: [...purchase.map((p) => ({ uid: p.uid, ref: p.ref, source: p.source, quantity: p.quantity, date: p.expectedDate, risks: p.risks })), ...(firm.get(itemId) || []).filter((f) => f.kind === "BUY").map((f) => ({ uid: `PL${f.id}`, ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
+      notes: [...(configured ? [] : ["no planning parameters"]), ...(shared ? [`${item} shares the route ${code} with ${shared}; its work orders count for ${shared}`] : [])],
     };
   }
   return supply;

@@ -1,4 +1,5 @@
 import React from "react";
+import { MemoryRouter } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +39,7 @@ beforeEach(() => {
 
 describe("AdvancedPlanningWorkbenchPage", () => {
   it("shows each demand line's coverage status and why, with the totals", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     const table = await screen.findByRole("table", { name: "Coverage" });
     expect(within(table).getByText("DM-000001")).toBeInTheDocument();
     expect(within(table).getByText("Covered")).toBeInTheDocument();
@@ -50,7 +51,7 @@ describe("AdvancedPlanningWorkbenchPage", () => {
   });
 
   it("opens a line to show every supply behind it, with dates and risks", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "Details DM-000002" }));
     const detail = await screen.findByRole("region", { name: "Supply for DM-000002" });
     expect(within(detail).getByText("PO-000007")).toBeInTheDocument();
@@ -59,14 +60,14 @@ describe("AdvancedPlanningWorkbenchPage", () => {
   });
 
   it("filters the coverage through the server", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     await userEvent.type(await screen.findByLabelText("Item"), "GEAR");
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(advancedPlanning.coverage).toHaveBeenLastCalledWith(expect.stringContaining("item=GEAR")));
   });
 
   it("flags an overloaded bucket in the capacity view and shows the utilisation", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     const table = await screen.findByRole("table", { name: "Capacity" });
     expect(within(table).getByText("CELL-1 Machining")).toBeInTheDocument();
     const over = within(table).getByText("112.5% overloaded");
@@ -75,7 +76,7 @@ describe("AdvancedPlanningWorkbenchPage", () => {
   });
 
   it("saves a run and compares two saved runs", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     await userEvent.type(await screen.findByLabelText("Run name"), "Monday plan");
     await userEvent.click(screen.getByRole("button", { name: "Save run" }));
     await waitFor(() => expect(advancedPlanning.createRun).toHaveBeenCalledWith({ name: "Monday plan", scope: {} }));
@@ -90,12 +91,12 @@ describe("AdvancedPlanningWorkbenchPage", () => {
 
   it("says when purchasing is not available", async () => {
     advancedPlanning.coverage.mockResolvedValue({ ...coverage, purchasing_available: false });
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     expect(await screen.findByText(/Purchasing is not available/)).toBeInTheDocument();
   });
 
   it("plans the shortages and points to the planned orders", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     await userEvent.type(await screen.findByLabelText("Item"), "GEAR");
     await userEvent.click(screen.getByRole("button", { name: "Plan shortages" }));
     await waitFor(() => expect(advancedPlanning.planRun).toHaveBeenCalledWith({ scope: { item: "GEAR" } }));
@@ -104,7 +105,7 @@ describe("AdvancedPlanningWorkbenchPage", () => {
   });
 
   it("lists the planned orders that serve a demand line, at every level", async () => {
-    render(<AdvancedPlanningWorkbenchPage />);
+    render(<MemoryRouter><AdvancedPlanningWorkbenchPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "Details DM-000002" }));
     const detail = await screen.findByRole("region", { name: "Supply for DM-000002" });
     await waitFor(() => expect(advancedPlanning.peggingForDemand).toHaveBeenCalledWith("DM-000002"));

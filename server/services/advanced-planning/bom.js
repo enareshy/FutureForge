@@ -5,6 +5,16 @@ import { queryAllAsync, queryOneAsync } from "../../db-async.js";
 import { loadSupply } from "./coverage-data.js";
 
 const num = (x) => Number(x ?? 0);
+const START_KEYS = ["start", "start_date", "valid_from", "effective_from"];
+const END_KEYS = ["end", "end_date", "valid_to", "effective_to"];
+
+/** The date window of a line's effectivity ({ from, to } as YYYY-MM-DD, either may be null). Serial, lot and change effectivity are not interpreted. */
+export function effectivityWindow(json) {
+  let o = {};
+  try { o = typeof json === "string" ? JSON.parse(json || "{}") : json || {}; } catch { o = {}; }
+  const pick = (keys) => { for (const k of keys) if (o[k]) { const t = Date.parse(String(o[k])); if (!Number.isNaN(t)) return new Date(t).toISOString().slice(0, 10); } return null; };
+  return { from: pick(START_KEYS), to: pick(END_KEYS) };
+}
 
 /** Planning parameters of the items with ids `ids`, keyed by item number, in the shape the engines read; vendors maps item number to the preferred vendor id. */
 export async function loadParams(db, tenant, ids) {
@@ -30,20 +40,29 @@ export async function loadBoms(db, tenant, made) {
   const warnings = {};
   const children = new Map();
   const warn = (item, text) => { (warnings[item] ||= []).push(text); };
+  const codes = [...new Set(made.map((m) => String(m.make_plan_code || "").toUpperCase()).filter(Boolean))];
+  for (const m of made) bom[m.item_number] = [];
+  if (!codes.length) return { bom, warnings, children };
+  // Three reads for all the made items: their plans, the lines of those plans' bills, and the items the lines name.
+  const plans = await queryAllAsync(db, `SELECT DISTINCT ON (upper(code)) upper(code) AS code, mbom_revision_id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) IN (${codes.map(() => "?").join(",")}) AND status = 'RELEASED' ORDER BY upper(code), revision DESC`, [tenant, ...codes]);
+  const revisionOf = new Map(plans.filter((p) => p.mbom_revision_id != null).map((p) => [p.code, Number(p.mbom_revision_id)]));
+  const revisions = [...new Set(revisionOf.values())];
+  const lines = revisions.length ? await queryAllAsync(db, `SELECT bom_revision_id, child_object_id, quantity, effectivity_json, variant_code FROM bom_lines WHERE tenant_id = ? AND bom_revision_id IN (${revisions.map(() => "?").join(",")}) AND line_status = 'ACTIVE' AND optional = 0 AND substitute = 0 ORDER BY bom_revision_id, sequence, id`, [tenant, ...revisions]) : [];
+  const keys = [...new Set(lines.map((l) => String(l.child_object_id ?? "").trim().toLowerCase()).filter(Boolean))];
+  const found = keys.length ? await queryAllAsync(db, `SELECT id, item_number, name FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${keys.map(() => "?").join(",")})`, [tenant, ...keys]) : [];
+  const byKey = new Map(found.map((f) => [f.item_number.toLowerCase(), f]));
+  const linesOf = new Map();
+  for (const l of lines) { const k = Number(l.bom_revision_id); if (!linesOf.has(k)) linesOf.set(k, []); linesOf.get(k).push(l); }
   for (const m of made) {
-    bom[m.item_number] = [];
-    if (!m.make_plan_code) continue;
-    const plan = await queryOneAsync(db, "SELECT id, mbom_revision_id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) = ? AND status = 'RELEASED' ORDER BY revision DESC LIMIT 1", [tenant, String(m.make_plan_code).toUpperCase()]);
-    if (!plan || plan.mbom_revision_id == null) continue;
-    const lines = await queryAllAsync(db, "SELECT child_object_id, quantity FROM bom_lines WHERE bom_revision_id = ? AND tenant_id = ? AND line_status = 'ACTIVE' AND optional = 0 AND substitute = 0 ORDER BY sequence, id", [plan.mbom_revision_id, tenant]);
-    const keys = [...new Set(lines.map((l) => String(l.child_object_id ?? "").trim().toLowerCase()).filter(Boolean))];
-    const found = keys.length ? await queryAllAsync(db, `SELECT id, item_number, name FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${keys.map(() => "?").join(",")})`, [tenant, ...keys]) : [];
-    const byKey = new Map(found.map((f) => [f.item_number.toLowerCase(), f]));
-    for (const l of lines) {
+    const revision = revisionOf.get(String(m.make_plan_code || "").toUpperCase());
+    if (revision == null) continue;
+    for (const l of linesOf.get(revision) || []) {
       const raw = String(l.child_object_id ?? "").trim();
+      if (String(l.variant_code || "").trim()) { warn(m.item_number, `variant line ${raw} is not planned`); continue; } // the planning has no product variant to choose by
       const item = byKey.get(raw.toLowerCase());
       if (!item) { if (raw && !(warnings[m.item_number] || []).includes(`component ${raw} is not an item`)) warn(m.item_number, `component ${raw} is not an item`); continue; }
-      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity) });
+      const window = effectivityWindow(l.effectivity_json);
+      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to });
       children.set(item.item_number, { id: Number(item.id), name: item.name });
     }
   }

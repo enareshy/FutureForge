@@ -56,14 +56,14 @@ async function upsert(db, tenant, values, actor, ip, dryRun = false) {
   if (existing) {
     const same = num(existing.quantity) === values.quantity && existing.notes === values.notes;
     if (same) return { id: Number(existing.id), change: "unchanged" };
+    await requireLine(db, tenant, existing.id, "update"); // a dry run checks the rights a real run needs
     if (dryRun) return { id: Number(existing.id), change: "updated" };
-    await requireLine(db, tenant, existing.id, "update");
     await runAsync(db, "UPDATE ap_forecast SET quantity = ?, notes = ?, updated_at = ? WHERE id = ?", [values.quantity, values.notes, nowIso(), existing.id]);
     return { id: Number(existing.id), change: "updated" };
   }
-  if (dryRun) return { id: null, change: "created" };
   const owner = defaultOwnerOrg(null);
   await guardCreate(db, { tenantId: tenant, resource: R.demand, ownerOrg: owner });
+  if (dryRun) return { id: null, change: "created" };
   const made = await runAsync(db, "INSERT INTO ap_forecast (tenant_id, organization_id, version, item_id, period_start, quantity, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     [tenant, owner, values.version, values.item_id, values.period_start, values.quantity, values.notes, actor?.id ?? null]);
   return { id: Number(made.lastInsertId), change: "created" };
@@ -139,6 +139,7 @@ function bodiesFromCsv(text, mapping = {}) {
   const { rows } = parseCsv(text);
   if (!rows.length) throw bad("The file is empty");
   if (rows.length < 2) throw bad("The file has no rows below the header");
+  if (rows.length - 1 > 20000) throw bad("A call may carry at most 20,000 rows");
   const header = rows[0].map(norm);
   const col = {};
   for (const field of Object.keys(SYNONYMS)) {

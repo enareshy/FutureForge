@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { plannedOrders: vi.fn(), updatePlanned: vi.fn(), cancelPlanned: vi.fn(), releasePlanned: vi.fn(), mergePlanned: vi.fn(), splitPlanned: vi.fn(), peggingForOrder: vi.fn(), mrpRuns: vi.fn(), compareRuns: vi.fn() } }));
+vi.mock("../api.js", () => ({ advancedPlanning: { plannedOrders: vi.fn(), updatePlanned: vi.fn(), cancelPlanned: vi.fn(), releasePlanned: vi.fn(), mergePlanned: vi.fn(), splitPlanned: vi.fn(), peggingForOrder: vi.fn(), mrpRuns: vi.fn(), compareRuns: vi.fn(), checkSchedule: vi.fn() } }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningOrdersPage from "./AdvancedPlanningOrdersPage.jsx";
 
@@ -19,6 +19,7 @@ beforeEach(() => {
   advancedPlanning.peggingForOrder.mockResolvedValue({ order: order(), roots: [{ demand_id: 7, forecast_id: null, number: "DM-000007", quantity: 60, kind: "DEMAND" }, { demand_id: null, forecast_id: 3, number: "Forecast 2027-05-03", quantity: 40, kind: "FORECAST" }], parents: [{ number: "PL-000010", item: "TOP", level: 0 }], children: [{ number: "PL-000011", item: "PART", level: 2, quantity: 60 }] });
   advancedPlanning.mrpRuns.mockResolvedValue({ items: [{ id: 4, name: "Monday", kpis: { orders: 12, make: 5, buy: 7, late_starts: 2, warnings: 3, unplanned: 1, levels: 3 } }, { id: 5, name: "Tuesday", kpis: { orders: 10, make: 4, buy: 6, late_starts: 0, warnings: 1, unplanned: 0, levels: 3 } }] });
   advancedPlanning.compareRuns.mockResolvedValue({ runs: [{ id: 4, name: "Monday", kpis: { orders: 12, make: 5, buy: 7, late_starts: 2, warnings: 3, unplanned: 1, levels: 3 } }, { id: 5, name: "Tuesday", kpis: { orders: 10, make: 4, buy: 6, late_starts: 0, warnings: 1, unplanned: 0, levels: 3 } }] });
+  advancedPlanning.checkSchedule.mockResolvedValue({ order: order(), fits: true, start: "2027-03-02T08:00:00.000Z", finish: "2027-03-04T12:00:00.000Z", due_date: "2027-03-08", late_by_days: 0, operations: [{ code: "OP10", start: "2027-03-02T08:00:00.000Z", end: "2027-03-04T12:00:00.000Z", resources: ["CNC-1"] }], notes: [] });
   advancedPlanning.splitPlanned.mockResolvedValue({ original: order({ quantity: 70 }), created: order({ id: 9, number: "PL-000009", quantity: 30 }) });
 });
 
@@ -137,5 +138,41 @@ describe("AdvancedPlanningOrdersPage", () => {
     const table = await screen.findByRole("table", { name: "Run comparison" });
     expect(within(table).getByText("Late starts")).toBeInTheDocument();
     expect(within(table).getByText("12")).toBeInTheDocument();
+  });
+
+  it("refreshes the list of planning runs after an action", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Firm PL-000001" }));
+    await waitFor(() => expect(advancedPlanning.mrpRuns.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("checks a make order against the machines and says whether it fits", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    expect(screen.queryByRole("button", { name: "Check schedule PL-000002" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Check schedule PL-000001" }));
+    const region = await screen.findByRole("region", { name: "Schedule check for PL-000001" });
+    expect(advancedPlanning.checkSchedule).toHaveBeenCalledWith("PL-000001");
+    expect(within(region).getByText(/Fits: it would finish 2027-03-04, before the due date 2027-03-08/)).toBeInTheDocument();
+    expect(within(region).getByText("CNC-1")).toBeInTheDocument();
+  });
+
+  it("says how late an order would be and why it cannot be placed", async () => {
+    advancedPlanning.checkSchedule.mockResolvedValueOnce({ order: order(), fits: false, start: "2027-04-20T08:00:00.000Z", finish: "2027-04-22T12:00:00.000Z", due_date: "2027-03-08", late_by_days: 45, operations: [], notes: [] });
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check schedule PL-000001" }));
+    expect(await screen.findByText(/Does not fit: it would finish 2027-04-22, 45 days after the due date 2027-03-08/)).toBeInTheDocument();
+    advancedPlanning.checkSchedule.mockResolvedValueOnce({ order: order(), fits: false, start: null, finish: null, due_date: "2027-03-08", late_by_days: 0, operations: [], notes: ["OP10: no machine can do this"] });
+    await userEvent.click(screen.getByRole("button", { name: "Check schedule PL-000001" }));
+    expect(await screen.findByText("OP10: no machine can do this")).toBeInTheDocument();
+  });
+
+  it("says plainly when an order could only be partly placed, and clears the check when the order changes", async () => {
+    advancedPlanning.checkSchedule.mockResolvedValueOnce({ order: order(), fits: false, start: "2027-04-20T08:00:00.000Z", finish: null, due_date: null, late_by_days: 0, operations: [], notes: ["OP20: no free time in the horizon"] });
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check schedule PL-000001" }));
+    expect(await screen.findByText("Does not fit: it cannot be placed on the machines.")).toBeInTheDocument();
+    expect(screen.getByText("OP20: no free time in the horizon")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel PL-000002" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Schedule check for PL-000001" })).not.toBeInTheDocument());
   });
 });
