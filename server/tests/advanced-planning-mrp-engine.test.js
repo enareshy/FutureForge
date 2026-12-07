@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { forecastDemand, mrp } from "../services/advanced-planning/mrp.js";
 import { plan } from "../services/advanced-planning/planning.js";
+import { effectivityWindow } from "../services/advanced-planning/bom.js";
 
 const TODAY = "2027-03-01";
 const P = (over = {}) => ({ supply: "BUY", lead_time_days: 0, min_lot: 0, lot_multiple: 0, safety_stock: 0, yield_percent: 100, make_plan_code: "", vendor: "V1", phantom: false, ...over });
@@ -190,5 +191,11 @@ describe("Advanced Planning: multi-level planning engine", () => {
   test("empty input, and lines that are not a positive number, give nothing", () => {
     assert.deepEqual(go({}).kpis, { orders: 0, make: 0, buy: 0, late_starts: 0, warnings: 0, unplanned: 0, levels: 0 });
     assert.equal(go({ demand: [D(1, "A", 0, "2027-05-01"), D(2, "A", -2, "2027-05-01"), D(3, "A", NaN, "2027-05-01")] }).orders.length, 0);
+  });
+
+  test("effectivity dates are read in the formats the product data accepts", () => {
+    assert.deepEqual(effectivityWindow('{"start":"2027-06-01","end":"2027-12-31T10:00:00Z"}'), { from: "2027-06-01", to: "2027-12-31" });
+    assert.deepEqual(effectivityWindow('{"valid_from":"June 1, 2027 00:00:00 UTC"}'), { from: "2027-06-01", to: null });
+    assert.deepEqual(effectivityWindow("not json"), { from: null, to: null });
   });
 });

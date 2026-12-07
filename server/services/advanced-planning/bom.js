@@ -12,7 +12,7 @@ const END_KEYS = ["end", "end_date", "valid_to", "effective_to"];
 export function effectivityWindow(json) {
   let o = {};
   try { o = typeof json === "string" ? JSON.parse(json || "{}") : json || {}; } catch { o = {}; }
-  const pick = (keys) => { for (const k of keys) if (o[k]) { const d = String(o[k]).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d; } return null; };
+  const pick = (keys) => { for (const k of keys) if (o[k]) { const t = Date.parse(String(o[k])); if (!Number.isNaN(t)) return new Date(t).toISOString().slice(0, 10); } return null; };
   return { from: pick(START_KEYS), to: pick(END_KEYS) };
 }
 

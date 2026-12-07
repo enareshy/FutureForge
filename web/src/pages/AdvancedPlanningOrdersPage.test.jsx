@@ -165,4 +165,14 @@ describe("AdvancedPlanningOrdersPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check schedule PL-000001" }));
     expect(await screen.findByText("OP10: no machine can do this")).toBeInTheDocument();
   });
+
+  it("says plainly when an order could only be partly placed, and clears the check when the order changes", async () => {
+    advancedPlanning.checkSchedule.mockResolvedValueOnce({ order: order(), fits: false, start: "2027-04-20T08:00:00.000Z", finish: null, due_date: null, late_by_days: 0, operations: [], notes: ["OP20: no free time in the horizon"] });
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check schedule PL-000001" }));
+    expect(await screen.findByText("Does not fit: it cannot be placed on the machines.")).toBeInTheDocument();
+    expect(screen.getByText("OP20: no free time in the horizon")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel PL-000002" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Schedule check for PL-000001" })).not.toBeInTheDocument());
+  });
 });

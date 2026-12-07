@@ -88,18 +88,10 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId, inc
     placed[0].set(key, (placed[0].get(key) || 0) + Number(o.planned_minutes));
   }
 
-  // A machine belongs to the deepest listed work centre above it (a line and a cell on it are both listed, the cell's machine counts once).
-  const subtrees = new Map();
-  for (const node of nodes) subtrees.set(Number(node.id), new Set(await subtreeIds(db, tenant, node.id)));
-  const owner = new Map();
-  for (const m of machines) {
-    let best = null;
-    for (const [nodeId, set] of subtrees) if (set.has(Number(m.node_id)) && (best == null || set.size < subtrees.get(best).size)) best = nodeId;
-    if (best != null) owner.set(Number(m.id), best);
-  }
   const centres = [];
   for (const node of nodes) {
-    const mine = machines.filter((m) => owner.get(Number(m.id)) === Number(node.id)).map((m) => Number(m.id));
+    const sub = new Set(await subtreeIds(db, tenant, node.id)); // a line has the machines of the cells on it
+    const mine = machines.filter((m) => sub.has(Number(m.node_id))).map((m) => Number(m.id));
     const cal = await effectiveCalendar(db, tenant, node.id);
     const always = cal.shifts.length === 0;
     const down = blocks.filter((b) => mine.includes(Number(b.resource_id))).map((b) => [Date.parse(`${b.start_at.replace(" ", "T")}Z`), Date.parse(`${b.end_at.replace(" ", "T")}Z`)]);

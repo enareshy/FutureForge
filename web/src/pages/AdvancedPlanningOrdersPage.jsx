@@ -46,6 +46,7 @@ export default function AdvancedPlanningOrdersPage() {
   const loadRuns = () => advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {});
   async function act(fn, done) {
     setError(""); setMessage("");
+    setCheck(null);
     try { const r = await fn(); if (done) setMessage(done(r)); await load(); loadRuns(); return true; } catch (err) { setError(err.message); return false; }
   }
 
@@ -140,14 +141,14 @@ export default function AdvancedPlanningOrdersPage() {
       {check && (
         <section className="panel" aria-label={`Schedule check for ${check.order.number}`}>
           <h3>Schedule check for {check.order.number}</h3>
-          {check.fits && <p className="notice">{`Fits: it would finish ${check.finish.slice(0, 10)}, before the due date ${check.due_date}.`}</p>}
+          {check.fits && <p className="notice">{`Fits: it would finish ${check.finish.slice(0, 10)}${check.due_date ? `, before the due date ${check.due_date}` : ""}.`}</p>}
           {!check.fits && check.finish && <p className="muted">{`Does not fit: it would finish ${check.finish.slice(0, 10)}, ${check.late_by_days} days after the due date ${check.due_date}.`}</p>}
           {!check.fits && !check.finish && <p className="muted">Does not fit: it cannot be placed on the machines.</p>}
           {check.notes.map((n) => <p key={n} className="muted">{n}</p>)}
           {check.operations.length > 0 && (
             <table>
               <thead><tr><th>Operation</th><th>Start</th><th>End</th><th>Machine</th></tr></thead>
-              <tbody>{check.operations.map((op) => <tr key={op.code}><td>{op.code}</td><td>{op.start.slice(0, 16).replace("T", " ")}</td><td>{op.end.slice(0, 16).replace("T", " ")}</td><td>{op.resources.map((r) => <span key={r}>{r}</span>)}</td></tr>)}</tbody>
+              <tbody>{check.operations.map((op, i) => <tr key={`${op.code}-${i}`}><td>{op.code}</td><td>{op.start.slice(0, 16).replace("T", " ")}</td><td>{op.end.slice(0, 16).replace("T", " ")}</td><td>{op.resources.map((r) => <span key={r}>{r}</span>)}</td></tr>)}</tbody>
             </table>
           )}
           <p className="muted">An advice only: nothing is booked, and the order is released as it is.</p>

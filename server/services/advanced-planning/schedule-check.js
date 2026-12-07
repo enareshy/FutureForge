@@ -9,6 +9,7 @@ import { subtreeIds } from "../mes-core/factory.js";
 import { solve } from "../mes-core/planner/index.js";
 import { buildProblem } from "../mes-core/planner/problem.js";
 import { fromStore, toIso } from "../mes-core/time.js";
+import { MES_CORE_RESOURCES, OBJECT_TYPES } from "../mes-core/constants.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { PLANNED_OBJECT, publicPlanned, requirePlanned } from "./planned-orders.js";
 
@@ -35,7 +36,9 @@ export async function checkSchedule(db, tenantId, ref) {
   const others = await queryAllAsync(db, `SELECT o.id, o.number, o.quantity, o.priority, o.start_date, o.due_date, o.plan_code FROM ap_planned_orders o WHERE ${clauses.join(" AND ")} ORDER BY o.due_date, o.id LIMIT 300`, params);
   const orders = [{ id: Number(row.id), number: row.number, quantity: row.quantity, priority: row.priority, start_date: row.start_date, due_date: row.due_date, plan_code: row.plan_code }, ...others];
 
-  const active = await queryAllAsync(db, "SELECT id, code, resource_type, node_id, skills_json FROM mes_resources WHERE tenant_id = ? AND status = 'ACTIVE'", [tenant]);
+  // As in MES scheduling, a machine the caller may not read is never proposed.
+  const raccess = await listFilter(db, { tenantId: tenant, resource: MES_CORE_RESOURCES.resources, objectType: OBJECT_TYPES.resource, orgColumn: "organization_id", idColumn: "id" });
+  const active = await queryAllAsync(db, `SELECT id, code, resource_type, node_id, skills_json FROM mes_resources WHERE tenant_id = ? AND status = 'ACTIVE'${raccess ? ` AND ${raccess.sql}` : ""}`, raccess ? [tenant, ...raccess.params] : [tenant]);
   const subtrees = new Map();
   const subtree = async (nodeId) => { if (!subtrees.has(nodeId)) subtrees.set(nodeId, new Set(await subtreeIds(db, tenant, nodeId))); return subtrees.get(nodeId); };
   const routes = new Map();
@@ -52,11 +55,10 @@ export async function checkSchedule(db, tenantId, ref) {
     if (!needsOf.has(op.id)) {
       const scope = op.node_id == null ? null : await subtree(Number(op.node_id));
       const rows = await queryAllAsync(db, "SELECT resource_id, resource_type, skill, quantity FROM mes_operation_resources WHERE operation_id = ? ORDER BY id", [op.id]);
-      const wanted = rows.length ? rows : [{ resource_id: null, resource_type: "MACHINE", skill: "", quantity: 1 }];
-      needsOf.set(op.id, wanted.map((n) => {
+      needsOf.set(op.id, rows.map((n) => { // no needs: placed on the calendar with nothing booked, exactly as MES places it
         const skill = String(n.skill || "").toLowerCase();
         const eligible = active.filter((a) => (n.resource_id != null ? Number(a.id) === Number(n.resource_id) : a.resource_type === n.resource_type && (!skill || parseSkills(a.skills_json).includes(skill))) && (scope == null || a.node_id == null || scope.has(Number(a.node_id))));
-        return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: num(n.quantity) || 1, eligibleIds: eligible.map((a) => Number(a.id)) };
+        return { type: n.resource_type, resourceId: n.resource_id == null ? null : Number(n.resource_id), skill: skill || null, quantity: Number(n.quantity), eligibleIds: eligible.map((a) => Number(a.id)) };
       }));
     }
     return needsOf.get(op.id).map((n) => ({ ...n, eligibleIds: [...n.eligibleIds] }));
@@ -76,9 +78,14 @@ export async function checkSchedule(db, tenantId, ref) {
       if (op.node_id != null && !calendars[op.node_id]) { const c = await effectiveCalendar(db, tenant, Number(op.node_id)); calendars[op.node_id] = { shifts: c.shifts, zone: c.zone, closed: [...c.closed] }; }
       const virtual = {
         id: -k, workOrderId: -Number(o.id), workOrderNumber: o.number, sequence: Number(op.sequence), code: op.code, plannedMinutes: num(op.setup_minutes) + num(op.run_minutes_per_unit) * num(o.quantity),
-        nodeId: op.node_id == null ? null : Number(op.node_id), needs, dueDate: o.due_date ? `${o.due_date}T23:59:59Z` : null, priority: Number(o.priority), releaseAt: o.start_date && o.start_date > now.toISOString().slice(0, 10) ? `${o.start_date}T00:00:00Z` : null,
+        nodeId: op.node_id == null ? null : Number(op.node_id), needs, dueDate: o.due_date ? `${o.due_date}T23:59:59Z` : null, priority: Number(o.priority), releaseAt: null,
         frozen: false, status: "PENDING", plannedStart: null, plannedEnd: null, materialReadyAt: null, materialStatus: "not_checked", materialNote: "",
       };
+      const notBefore = o.start_date && o.start_date > now.toISOString().slice(0, 10) ? `${o.start_date}T00:00:00Z` : null;
+      if (notBefore && op === route[0]) {
+        // The solver places from now; a finished predecessor ending at the planned start keeps the order from running before it.
+        operations.push({ id: -k - 1000000, workOrderId: -Number(o.id), workOrderNumber: o.number, sequence: 0, code: "START", plannedMinutes: 0, nodeId: null, needs: [], dueDate: null, priority: Number(o.priority), releaseAt: null, frozen: true, status: "COMPLETED", plannedStart: notBefore, plannedEnd: notBefore, materialReadyAt: null, materialStatus: "not_checked", materialNote: "" });
+      }
       operations.push(virtual);
       if (Number(o.id) === Number(row.id)) mine.push(virtual);
     }
@@ -94,10 +101,11 @@ export async function checkSchedule(db, tenantId, ref) {
     for (const b of rows) bookings.push({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) });
   }
   const solved = solve({ ...problem, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings });
-  const placed = solved.placements.filter((p) => p.workOrder === row.number).sort((a, b) => a.start.localeCompare(b.start));
-  const notes = solved.unplaced.filter((u) => u.workOrder === row.number).map((u) => `${u.operation}: ${u.reason}`);
-  const finish = placed.length ? placed.at(-1).end : null;
+  const mineIds = new Set(mine.map((o) => o.id));
+  const placed = solved.placements.filter((p) => mineIds.has(p.operationId)).sort((a, b) => a.start.localeCompare(b.start));
+  const notes = solved.unplaced.filter((u) => mineIds.has(u.operationId)).map((u) => `${u.operation}: ${u.reason}`);
   const complete = placed.length === mine.length;
+  const finish = complete ? placed.at(-1).end : null;
   const late = complete && dueEnd != null && Date.parse(finish) > dueEnd;
   const codeOf = new Map([...resources.values()].map((r) => [r.id, r.code]));
   return {

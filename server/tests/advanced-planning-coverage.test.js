@@ -149,6 +149,7 @@ describe("Advanced Planning: coverage over records", () => {
     const r = await cov();
     assert.equal(lineOf(r, a.number).status, "COVERED", "CV-FG comes first");
     assert.deepEqual([lineOf(r, b.number).status, lineOf(r, b.number).reasons.some((x) => /shares the route PP-CV with CV-FG/.test(x))], ["SHORT", true], JSON.stringify(lineOf(r, b.number).reasons));
+    assert.equal(lineOf(await cov({ item: "CV-FG2" }), b.number).status, "SHORT", "a view filtered to the second item agrees with the full plan");
     run(h.db, "DELETE FROM ap_demand WHERE item_id = ?", [twin]);
     run(h.db, "DELETE FROM ap_item_params WHERE item_id = ?", [twin]);
   });
