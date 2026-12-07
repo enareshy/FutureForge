@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), planningSettings: vi.fn(), savePlanningSettings: vi.fn() } }));
+vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), planningSettings: vi.fn(), savePlanningSettings: vi.fn(), changeovers: vi.fn(async () => ({ items: [] })), saveChangeover: vi.fn(), deleteChangeover: vi.fn() } }));
 import { mes } from "../../api.js";
 import PlanningSettings from "./PlanningSettings.jsx";
 

@@ -45,6 +45,8 @@ describe("MES planning: changeovers", () => {
     const again = await put({ node_id: cell.id, from_group: "Steel", to_group: "Brass", minutes: 45 });
     assert.equal(again.body.minutes, 45, "the same pair is changed, not added");
     assert.equal((await put({ from_group: "Steel", to_group: "Brass", minutes: 20 })).status, 200, "no work centre: the default for all");
+    assert.equal((await put({ node: "co-c1", from_group: "Steel", to_group: "Brass", minutes: 45 })).body.node_id, Number(cell.id), "a work centre can be named by its code");
+    assert.equal((await put({ node: "NOPE", from_group: "A", to_group: "B", minutes: 1 })).status, 422);
     const list = (await api("GET", "/planning/changeovers")).body.items;
     assert.deepEqual(list.map((c) => [c.node_code, c.from_group, c.to_group, c.minutes]).sort(), [["CO-C1", "Steel", "Brass", 45], [null, "Steel", "Brass", 20]].sort());
     assert.equal((await api("GET", `/planning/changeovers?node_id=${cell.id}`)).body.items.length, 1);

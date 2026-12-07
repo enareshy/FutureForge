@@ -31,6 +31,10 @@ export async function saveChangeover(db, tenantId, body = {}, actor = null, ip =
     const node = await queryOneAsync(db, "SELECT id FROM mes_factory_nodes WHERE tenant_id = ? AND id = ?", [tenant, Number(body.node_id)]);
     if (!node) throw bad(`work centre ${body.node_id} does not exist`);
     nodeId = Number(node.id);
+  } else if (body.node !== undefined && body.node !== null && String(body.node).trim() !== "") {
+    const node = await queryOneAsync(db, "SELECT id FROM mes_factory_nodes WHERE tenant_id = ? AND lower(code) = lower(?)", [tenant, String(body.node).trim()]);
+    if (!node) throw bad(`work centre ${body.node} does not exist`);
+    nodeId = Number(node.id);
   }
   const existing = await queryOneAsync(db, "SELECT id FROM mes_changeovers WHERE tenant_id = ? AND COALESCE(node_id, 0) = ? AND lower(from_group) = lower(?) AND lower(to_group) = lower(?)", [tenant, nodeId ?? 0, from, to]);
   let id;

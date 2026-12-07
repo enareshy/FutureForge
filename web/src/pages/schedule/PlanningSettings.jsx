@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { mes } from "../../api.js";
+import Changeovers from "./Changeovers.jsx";
 
 // Scheduling profiles and planning settings, for the customer's planning administrator.
 const RULES = [["EDD", "Earliest due date"], ["PRIORITY", "Priority, then due date"], ["CRITICAL_RATIO", "Critical ratio"], ["SPT", "Shortest operation first"], ["LPT", "Longest operation first"], ["FIFO", "First released first"]];
@@ -49,6 +50,7 @@ export default function PlanningSettings() {
           <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningSettings({ no_date_buffer_days: Number(settings.no_date_buffer_days), count_requisitions: settings.count_requisitions }), "Planning settings saved.")}>Save planning settings</button>
         </div>
       ) : null}
+      <Changeovers />
     </section>
   );
 }
