@@ -138,4 +138,10 @@ describe("AdvancedPlanningOrdersPage", () => {
     expect(within(table).getByText("Late starts")).toBeInTheDocument();
     expect(within(table).getByText("12")).toBeInTheDocument();
   });
+
+  it("refreshes the list of planning runs after an action", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Firm PL-000001" }));
+    await waitFor(() => expect(advancedPlanning.mrpRuns.mock.calls.length).toBeGreaterThan(1));
+  });
 });

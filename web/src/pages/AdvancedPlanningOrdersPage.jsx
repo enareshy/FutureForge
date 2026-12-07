@@ -27,7 +27,7 @@ export default function AdvancedPlanningOrdersPage() {
     const text = qs.toString();
     return advancedPlanning.plannedOrders(text ? `?${text}` : "").then((d) => { setRows(d.items || []); setPaging({ page: d.page || page, total: d.total || 0, size: d.page_size || 50 }); setPicked([]); }).catch((e) => setError(e.message));
   }, [applied, paging.page]);
-  useEffect(() => { load(); advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {}); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { load(); loadRuns(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   async function showPegging(ref) {
     setError("");
     if (pegging?.order?.number === ref) { setPegging(null); return; }
@@ -38,9 +38,10 @@ export default function AdvancedPlanningOrdersPage() {
     try { setComparison(await advancedPlanning.compareRuns(pickedRuns)); } catch (err) { setError(err.message); }
   }
 
+  const loadRuns = () => advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {});
   async function act(fn, done) {
     setError(""); setMessage("");
-    try { const r = await fn(); if (done) setMessage(done(r)); await load(); return true; } catch (err) { setError(err.message); return false; }
+    try { const r = await fn(); if (done) setMessage(done(r)); await load(); loadRuns(); return true; } catch (err) { setError(err.message); return false; }
   }
 
   const startEdit = (o) => { setError(""); setForm({ ref: o.number, quantity: String(o.quantity), start_date: o.start_date || "", due_date: o.due_date || "", priority: String(o.priority), notes: o.notes || "" }); };
