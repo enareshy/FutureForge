@@ -104,6 +104,21 @@ export function listSolver(problem, profile = problem.profile) {
     for (const i of busy.get(rid) || []) if (i.end <= s && i.opId != null) { const g = groupByOp.get(i.opId) || ""; if (g && (best == null || i.end > best.end)) best = { end: i.end, group: g }; }
     return best ? best.group : "";
   };
+  // The latest end at which o may finish on these machines and still leave the changeover into the next operation already booked on them; null when nothing is in the way.
+  const roomLimit = (o, ids, e) => {
+    if (!o.setupGroup || !matrix.length) return null;
+    let limit = null;
+    for (const id of ids) {
+      if (resourceById.get(id)?.type !== "MACHINE") continue;
+      let next = null;
+      for (const i of busy.get(id) || []) if (i.start >= e && i.opId != null && (next == null || i.start < next.start)) next = i;
+      if (!next) continue;
+      const g = groupByOp.get(next.opId) || "";
+      const need = g && !same(g, o.setupGroup) ? pairMinutes(o.nodeId, o.setupGroup, g) : 0;
+      if (need > 0 && next.start - e < need * MIN) limit = Math.min(limit ?? Infinity, next.start - need * MIN);
+    }
+    return limit;
+  };
   const changeoverFor = (o, ids, s) => {
     if (!o.setupGroup || !matrix.length) return 0;
     // only the machines change over: an operator or a tool does not carry a setup group
@@ -212,6 +227,7 @@ export function listSolver(problem, profile = problem.profile) {
         if (!ids.every((id) => isFree(id, s, end))) continue; // the changeover pushes it into the next booking: try a later start
         reasons.push(`includes a changeover of ${co} minutes to setup group ${o.setupGroup}`);
       }
+      if (roomLimit(o, ids, end) != null) continue; // no room before the operation booked after it for the changeover into that one: try a later start
       const next = successorStart(o);
       if (next && end > next.t) return { ok: false, reason: `it would end after the already scheduled ${next.code} starts` };
       if (materialWait) reasons.push(`waited for material until ${o.materialReadyAt.slice(0, 10)}${o.materialNote ? ` (${o.materialNote})` : ""}`);
@@ -272,6 +288,7 @@ export function listSolver(problem, profile = problem.profile) {
           }
         } else if (conflicts.length) end = Math.min(end, Math.max(...conflicts.map((c) => c.start).filter((v) => v < e)));
         else return { fail: "the due date cannot be met going backward from it" };
+        if (placed) { const limit = roomLimit(o, placed.ids, placed.e); if (limit != null) { end = Math.min(end, limit); placed = null; } } // leave room before the operation booked after it
       }
       if (!placed) return { fail: "the due date cannot be met going backward from it" };
       plan.push(placed);

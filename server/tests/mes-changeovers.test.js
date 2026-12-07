@@ -85,6 +85,12 @@ describe("MES planning: changeovers", () => {
     assert.ok(run.body.proposal.kpis.optimiser.evaluations >= 6);
     const plain = await api("POST", "/planning/runs", { profile: { name: "Plain", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30 } });
     assert.equal(plain.body.proposal.kpis.optimiser, undefined, "the rule-based solver has none");
+    const cp = await make({ solver: "cpsat", time_limit_seconds: 2 });
+    assert.equal(cp.status, 201, "the constraint solver can be chosen");
+    const cpRun = await api("POST", "/planning/runs", { profileId: cp.body.id });
+    assert.equal(cpRun.status, 201, JSON.stringify(cpRun.body));
+    assert.equal(cpRun.body.proposal.kpis.cpsat.used, false, "no service is configured here: the run falls back and says so");
+    assert.match(cpRun.body.proposal.kpis.cpsat.reason, /not configured/);
     const inline = await api("POST", "/planning/runs", { profile: { name: "Inline", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30, solver: "optimise", options: { max_evaluations: 10 } } });
     assert.ok(inline.body.proposal.kpis.optimiser);
   });

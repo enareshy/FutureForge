@@ -69,7 +69,7 @@ export async function createRun(db, tenantId, body = {}, actor = null, ip = null
   const saved = body.profileId != null ? json(raw.scope_json, {}) : checked.scope;
   const scope = checkScope({ ...saved, ...(body.scope && typeof body.scope === "object" && !Array.isArray(body.scope) ? body.scope : body.scope == null ? {} : (() => { throw invalidSchedule("scope must be an object such as { priorities: [1, 2] }"); })()) });
   const problem = await buildProblem(db, tenant, { scope, profile });
-  const proposal = { ...solve(problem, profile), now: problem.now, horizon: problem.horizon };
+  const proposal = { ...(await solve(problem, profile)), now: problem.now, horizon: problem.horizon };
   const name = v.text(body.name || `${profile.name || "Run"} ${nowIso()}`, { max: 120, label: "name", fail: invalidSchedule });
   const made = await runAsync(db, "INSERT INTO mes_schedule_runs (tenant_id, name, profile_name, profile_json, scope_json, status, proposal_json, kpis_json, fingerprint, created_by) VALUES (?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?, ?)",
     [tenant, name, profile.name, JSON.stringify(profile), JSON.stringify(scope), JSON.stringify(proposal), JSON.stringify(proposal.kpis), JSON.stringify(await fingerprintParts(db, tenant, problem)), actor?.id ?? null]);

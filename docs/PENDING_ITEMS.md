@@ -46,10 +46,10 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 
 ## Advanced Planning
-- **Stages 1 to 3 built and their open items closed** (`docs/ADVANCED_PLANNING.md`): customer demand, item parameters (phantoms), coverage, capacity, saved runs; forecast by version with consumption; multi-level planning with pegging, variants and effectivity (dates, change orders); planned-order review, merge/split, capacity warnings and an on-demand schedule check; release to MES work orders and Procurement requisitions. **Open:** co-products.
+- **Stages 1 to 3 built and their open items closed** (`docs/ADVANCED_PLANNING.md`): customer demand, item parameters (phantoms), coverage, capacity, saved runs; forecast by version with consumption; multi-level planning with pegging, variants and effectivity (dates, change orders); planned-order review, merge/split, capacity warnings and an on-demand schedule check; release to MES work orders and Procurement requisitions. Co-products and variants in single-level runs are done. **Open:** nothing.
 
 ## MES planning
-- **Detailed planning built** (`docs/MES_PLANNING.md`): automatic scheduling (propose, review, apply; what-if runs; profiles) and a purchasing-aware material outlook. **Added since:** an in-process optimising solver and sequence-dependent changeover times (setup groups, a matrix per work centre); the Advanced Planning module is built (below). **Still open:** a constraint-programming optimiser beside the platform (not needed so far), and the changeover to an already booked later operation is not re-checked.
+- **Detailed planning built** (`docs/MES_PLANNING.md`): automatic scheduling (propose, review, apply; what-if runs; profiles) and a purchasing-aware material outlook. **Added since:** an in-process optimising solver and sequence-dependent changeover times (setup groups, a matrix per work centre); the Advanced Planning module is built (below). The constraint solver beside the platform (`docs/PLANNER_SOLVER.md`) and the changeover look-ahead are done. **Still open:** nothing.
 
 ## Platform
 - **The generic business-objects API** (`/api/objects`) has no department rules of its own (owner organization on create, list filter, record guard). The digital thread and trace links already apply them to what they show.

@@ -104,6 +104,30 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
       notes: [...(configured ? [] : ["no planning parameters"]), ...(shared ? [`${item} shares the route ${code} with ${shared}; its work orders count for ${shared}`] : [])],
     };
   }
+  // Co-products: what the open work orders and the firm orders of other items' routes also yield is supply of these items.
+  if (ids.length) {
+    const nameOf = new Map([...itemIds].map(([number, id]) => [id, number]));
+    const coRows = await queryAllAsync(db, `SELECT item_id AS main_id, co_item_id, quantity FROM ap_coproducts WHERE tenant_id = ? AND co_item_id IN (${ids.map(() => "?").join(",")})`, [tenant, ...ids]);
+    if (coRows.length) {
+      const mainIds = [...new Set(coRows.map((r) => Number(r.main_id)))];
+      const marks = mainIds.map(() => "?").join(",");
+      const mainCode = new Map((await queryAllAsync(db, `SELECT item_id, upper(make_plan_code) AS code FROM ap_item_params WHERE tenant_id = ? AND supply = 'MAKE' AND make_plan_code <> '' AND item_id IN (${marks})`, [tenant, ...mainIds])).map((r) => [Number(r.item_id), r.code]));
+      // a shared route's work orders belong to its owner (the first item by number) alone, here as above
+      const codes = [...new Set(mainCode.values())];
+      const owners = new Map();
+      if (codes.length) for (const r of await queryAllAsync(db, `SELECT upper(p.make_plan_code) AS code, MIN(i.item_number) AS owner FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND p.supply = 'MAKE' AND upper(p.make_plan_code) IN (${codes.map(() => "?").join(",")}) GROUP BY upper(p.make_plan_code)`, [tenant, ...codes])) owners.set(r.code, r.owner);
+      const numberOf = new Map((await queryAllAsync(db, `SELECT id, item_number FROM pdm_items WHERE tenant_id = ? AND id IN (${marks})`, [tenant, ...mainIds])).map((r) => [Number(r.id), r.item_number]));
+      for (const [id, code] of [...mainCode]) if (owners.get(code) !== numberOf.get(id)) mainCode.delete(id);
+      const mainWos = await openWorkOrdersByCode(db, tenant, [...new Set(mainCode.values())]);
+      const mainFirm = await queryAllAsync(db, `SELECT number, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...mainIds]);
+      for (const r of coRows) {
+        const target = supply[nameOf.get(Number(r.co_item_id))];
+        const per = num(r.quantity);
+        for (const w of mainWos.get(mainCode.get(Number(r.main_id))) || []) target.workOrders.push({ ref: w.ref, source: "CO_PRODUCT", quantity: w.quantity * per, date: w.date, risks: [] });
+        for (const f of mainFirm.filter((x) => Number(x.item_id) === Number(r.main_id))) target.workOrders.push({ ref: f.number, source: "CO_PRODUCT", quantity: num(f.quantity) * per, date: dateOf(f.due_date), risks: [] });
+      }
+    }
+  }
   return supply;
 }
 
@@ -136,6 +160,6 @@ export async function runCoverage(db, tenantId, scope = {}, options = {}) {
   const result = onlyLines(whole, shown);
   return {
     as_of: problem.today, purchasing_available: purchasing, kpis: result.kpis, stock_used: stockUsed,
-    lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, demand_status: d.status }; }),
+    lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, variant: d.variant || "", demand_status: d.status }; }),
   };
 }

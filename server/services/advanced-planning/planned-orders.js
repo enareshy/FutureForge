@@ -9,7 +9,7 @@ import { getPlanningSettings } from "../mes-core/planner/settings.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { capacityView } from "./capacity.js";
 import { getDemand } from "./demand.js";
-import { loadModel, loadParams } from "./bom.js";
+import { loadBoms, loadModel, loadParams } from "./bom.js";
 import { buildCoverageProblem, runCoverage, stockByItem } from "./coverage-data.js";
 import { validDate } from "./dates.js";
 import { publishApEvent } from "./events.js";
@@ -77,8 +77,11 @@ async function computeSingle(db, tenant, scope, settings) {
   const used = new Map(Object.entries(cov.stock_used || {}));
   const { byItem, vendors } = await loadParams(db, tenant, [...idOf.values()]);
   for (const [item, p] of Object.entries(byItem)) p.on_hand = Math.max(0, (stock.get(idOf.get(item)) || 0) - (used.get(item) || 0));
-  const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0).map((l) => ({ demandId: l.demandId, number: l.number, item: l.item, shortfall: l.shortfall, due_date: l.due_date, priority: l.priority }));
-  const planned = plan({ today: cov.as_of, bucket: settings.bucket, lines: shorts, params: byItem });
+  const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0).map((l) => ({ demandId: l.demandId, number: l.number, item: l.item, shortfall: l.shortfall, due_date: l.due_date, priority: l.priority, variant: l.variant || "" }));
+  // Nothing is exploded here, so only an item's own bill tells whether its variants are planned apart.
+  const made = Object.entries(byItem).filter(([, p]) => p.supply === "MAKE").map(([item, p]) => ({ item_number: item, make_plan_code: p.make_plan_code }));
+  const sensitive = new Set(made.length ? Object.entries((await loadBoms(db, tenant, made)).bom).filter(([, kids]) => kids.some((k) => k.variant)).map(([item]) => item) : []);
+  const planned = plan({ today: cov.as_of, bucket: settings.bucket, lines: shorts.map((l) => ({ ...l, variant: sensitive.has(l.item) ? l.variant || "" : "" })), params: byItem });
   const orders = planned.orders.map((o, i) => ({ ...o, key: `O${i + 1}`, level: 0, parents: [], pegging: o.pegging.map((p) => ({ demandId: p.demandId, forecastId: null, number: p.number, quantity: p.quantity, kind: "DEMAND" })) }));
   return { today: cov.as_of, orders, skipped: planned.skipped, kpis: { ...planned.kpis, unplanned: 0, levels: orders.length ? 1 : 0 }, warnings: [], idOf, vendors, scopeItemNumbers: cov.lines.map((l) => l.item), seen: new Set(cov.lines.map((l) => Number(l.demandId))), multi: false, forecastLive: null, forecastPlanned: new Set() };
 }
@@ -125,7 +128,7 @@ async function computeMulti(db, tenant, scope, settings) {
   for (const f of firm) if (!seed.has(f.item)) { const row = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ?", [tenant, f.item]); if (row) seed.set(f.item, Number(row.id)); }
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
   const model = await loadModel(db, tenant, seed, { today, purchasing, settings, buffer });
-  const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, firm });
+  const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, coproducts: model.coproducts, firm });
   for (const o of result.orders) for (const w of model.warnings[o.item] || []) if (!o.warnings.includes(w)) o.warnings.push(w);
   result.kpis.warnings = result.orders.reduce((t, o) => t + o.warnings.length, 0);
   return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };

@@ -14710,3 +14710,15 @@ CREATE TABLE IF NOT EXISTS mes_changeovers (
   CHECK (from_group <> to_group)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_mes_changeovers_pair ON mes_changeovers (tenant_id, COALESCE(node_id, 0), lower(from_group), lower(to_group));
+
+-- Planning: co-products (docs/ADVANCED_PLANNING.md). What a made item also yields per unit made; counted as supply of the co-product item.
+CREATE TABLE IF NOT EXISTS ap_coproducts (
+  tenant_id bigint NOT NULL REFERENCES organizations(id),
+  item_id bigint NOT NULL REFERENCES pdm_items(id) ON DELETE CASCADE,
+  co_item_id bigint NOT NULL REFERENCES pdm_items(id) ON DELETE CASCADE,
+  quantity numeric(18, 6) NOT NULL CHECK (quantity > 0),
+  kind TEXT NOT NULL DEFAULT 'CO' CHECK (kind IN ('CO', 'BY')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')),
+  PRIMARY KEY (tenant_id, item_id, co_item_id),
+  CHECK (item_id <> co_item_id)
+);

@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: planner-solver
+  labels:
+    app.kubernetes.io/name: planner-solver
+    app.kubernetes.io/part-of: futureforge
+    app.kubernetes.io/component: solver
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: planner-solver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: planner-solver
+        app.kubernetes.io/part-of: futureforge
+        app.kubernetes.io/component: solver
+    spec:
+      serviceAccountName: helix
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: solver
+          image: futureforge/planner-solver:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLANNER_SOLVER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: planner-solver-token
+                  key: token
+            - name: PLANNER_SOLVER_MAX_CONCURRENT
+              value: "2"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "4"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

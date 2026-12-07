@@ -67,6 +67,28 @@ jobs:
       - name: "Tests (hermetic: unit + e2e + AI evaluation)"
         run: PYTHONPATH=src python -m pytest
 
+  planner-solver:
+    name: planner-solver (lint + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-platform/services/planner-solver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-platform/services/planner-solver/requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Tests
+        run: python -m pytest
+
   postgres-integration:
     name: PostgreSQL integration + fresh-install migrations
     runs-on: ubuntu-latest
@@ -497,6 +519,13 @@ jobs:
           push: false
           load: true
           tags: enterprise-ai-platform/ai-backup:${{ github.sha }}
+      - name: Build planner-solver image
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-platform/services/planner-solver
+          push: false
+          load: true
+          tags: futureforge/planner-solver:${{ github.sha }}
       - name: Build enterprise API / worker image
         uses: docker/build-push-action@v6
         with:
@@ -533,6 +562,20 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           trivyignores: ai-platform/apps/ai-api/.trivyignore.yaml
+      - name: Trivy image scan, planner-solver (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: futureforge/planner-solver:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: SBOM (CycloneDX) for planner-solver
+        uses: anchore/sbom-action@v0.17.9
+        with:
+          image: futureforge/planner-solver:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-planner-solver.cdx.json
       - name: SBOM (CycloneDX) for ai-api
         uses: anchore/sbom-action@v0.17.9
         with:
@@ -614,6 +657,10 @@ jobs:
           python -m pip install pip-audit
           # Every package is enforcing. (filelock used to be ignored here while litellm pinned it below 4.0; litellm 1.112 allows 4.x.)
           pip-audit -r ai-platform/apps/ai-api/requirements.txt
+      - name: pip-audit (planner-solver)
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r ai-platform/services/planner-solver/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}

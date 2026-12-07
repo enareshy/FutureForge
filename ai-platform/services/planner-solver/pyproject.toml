@@ -1,0 +1,13 @@
+[project]
+name = "planner-solver"
+version = "1.0.0"
+description = "Constraint-programming sequencing for the FutureForge MES scheduler (OR-tools CP-SAT), run beside the platform"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

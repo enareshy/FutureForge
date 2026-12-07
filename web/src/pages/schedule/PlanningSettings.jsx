@@ -7,10 +7,10 @@ const RULES = [["EDD", "Earliest due date"], ["PRIORITY", "Priority, then due da
 const DIRECTIONS = [["FORWARD", "Forward from today"], ["BACKWARD", "Backward from the due date"], ["BACKWARD_THEN_FORWARD", "Backward, forward if too late"]];
 const MODES = [["KEEP", "Keep what is already scheduled"], ["REPLAN", "Replan everything not started"]];
 const MATERIALS = [["IGNORE", "Ignore material"], ["WARN", "Place, and warn about material"], ["WAIT", "Wait for material"]];
-const SOLVERS = [["list", "Rule-based (fast)"], ["optimise", "Optimising (tries many orders: fewer late orders and changeovers)"]];
+const SOLVERS = [["list", "Rule-based (fast)"], ["optimise", "Optimising (tries many orders: fewer late orders and changeovers)"], ["cpsat", "Constraint solver (needs the planner-solver service; falls back to the optimiser)"]];
 const blank = { id: null, name: "", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "WARN", horizonDays: 60, solver: "list", timeLimit: 5, options: {} };
 // The profile options other than the solver choice are kept as they are.
-const optionsOf = (d) => { const o = { ...(d.options || {}) }; delete o.solver; delete o.time_limit_seconds; if (d.solver === "optimise") { o.solver = "optimise"; o.time_limit_seconds = Number(d.timeLimit); } return o; };
+const optionsOf = (d) => { const o = { ...(d.options || {}) }; delete o.solver; delete o.time_limit_seconds; if (d.solver === "optimise" || d.solver === "cpsat") { o.solver = d.solver; o.time_limit_seconds = Number(d.timeLimit); } return o; };
 
 export default function PlanningSettings() {
   const [profiles, setProfiles] = useState([]);
@@ -44,7 +44,7 @@ export default function PlanningSettings() {
         {select("mode", MODES, "Existing schedule")}
         {select("material", MATERIALS, "Material")}
         {select("solver", SOLVERS, "Solver")}
-        {draft.solver === "optimise" ? <label className="field"><span>Optimiser time limit (seconds)</span><input type="number" min="1" max="30" value={draft.timeLimit} onChange={set("timeLimit")} /></label> : null}
+        {draft.solver === "optimise" || draft.solver === "cpsat" ? <label className="field"><span>Optimiser time limit (seconds)</span><input type="number" min="1" max="30" value={draft.timeLimit} onChange={set("timeLimit")} /></label> : null}
         <label className="field"><span>Horizon (days)</span><input type="number" min="1" max="365" value={draft.horizonDays} onChange={set("horizonDays")} /></label>
         <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningProfile(draft.id, { name: draft.name, rule: draft.rule, direction: draft.direction, mode: draft.mode, material: draft.material, horizon_days: Number(draft.horizonDays), ...(draft.id || Object.keys(optionsOf(draft)).length ? { options: optionsOf(draft) } : {}) }).then(() => setDraft(blank)), "Profile saved.")}>Save profile</button>
       </div>
