@@ -22,13 +22,14 @@ describe("Advanced Planning: co-products", () => {
   const actor = () => ({ id: h.people.designer.id, username: "designer" });
   const demand = (item, quantity, due) => createDemand(h.db, h.tenant, { item, quantity, due_date: due }, actor(), null);
   const wo = (quantity, due) => { n += 1; return run(h.db, "INSERT INTO mes_work_orders (tenant_id, organization_id, seq, number, plan_id, quantity, priority, due_date, status) VALUES (?, ?, ?, ?, ?, ?, 3, ?, 'RELEASED')", [h.tenant, h.DESIGN, 7000 + n, `WO-CP${n}`, plan, quantity, due]); };
-  const reset = () => { for (const t of ["ap_planned_orders", "ap_runs", "ap_demand", "mes_work_orders"]) run(h.db, `DELETE FROM ${t} WHERE tenant_id = ?`, [h.tenant]); run(h.db, "DELETE FROM ap_counters WHERE tenant_id = ?", [h.tenant]); };
+  const reset = () => { for (const t of ["ap_coproducts", "ap_planned_orders", "ap_runs", "ap_demand", "mes_work_orders"]) run(h.db, `DELETE FROM ${t} WHERE tenant_id = ?`, [h.tenant]); run(h.db, "DELETE FROM ap_counters WHERE tenant_id = ?", [h.tenant]); };
   before(async () => {
     h = await startAccessHarness({ prefix: "apcop", grants: GRANTS });
     for (const m of ["mes_core", "advanced_planning"]) assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/${m}`, { enabled: true, source: "contract" })).status, 200);
-    for (const x of ["CP-MAIN", "CP-B", "CP-BY", "CP-BUYONLY"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
+    for (const x of ["CP-MAIN", "CP-B", "CP-BY", "CP-BUYONLY", "CP-ZZ"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
     plan = Number(run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-CP', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]).lastInsertId);
     await saveParams(h.db, h.tenant, "CP-MAIN", { supply: "MAKE", make_plan_code: "PP-CP" }, actor(), null);
+    await saveParams(h.db, h.tenant, "CP-ZZ", { supply: "MAKE", make_plan_code: "PP-CP" }, actor(), null);
     await saveParams(h.db, h.tenant, "CP-B", { supply: "BUY" }, actor(), null);
     await saveParams(h.db, h.tenant, "CP-BUYONLY", { supply: "BUY" }, actor(), null);
   });
@@ -58,6 +59,14 @@ describe("Advanced Planning: co-products", () => {
     const big = await demand("CP-B", 9, day(31));
     const r = await runCoverage(h.db, h.tenant, {});
     assert.equal(r.lines.find((x) => x.number === big.number).shortfall, 5, "the work order yields 10 in all: 6 and then 4 of the 9");
+  });
+
+  test("an item that shares the route with another does not own its work orders, so they are not its co-product supply either", async () => {
+    assert.equal((await api("designer", "PUT", "/item-params/CP-ZZ/coproducts", { items: [{ item: "CP-B", quantity: 0.5 }] })).status, 200);
+    wo(20, day(10));
+    const d = await demand("CP-B", 6, day(30));
+    const l = (await runCoverage(h.db, h.tenant, {})).lines.find((x) => x.number === d.number);
+    assert.equal(l.shortfall, 6, JSON.stringify(l.covered));
   });
 
   test("a planning run counts what its own orders yield, and orders only the rest of the co-product", async () => {

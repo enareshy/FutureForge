@@ -72,3 +72,17 @@ def test_the_work_centres_own_changeover_beats_the_default():
     gap = ordered[1]["start"] - ordered[0]["end"]
     first = next(w for w, o in out["operations"].items() if o is ordered[0])
     assert (first == "2") or gap >= 90, "B first needs B-to-A (0 in this matrix); A first needs the work centre's 90 minutes"
+
+
+def test_overlapping_bookings_and_bookings_on_unused_resources_do_not_make_it_infeasible():
+    orders = [wo("WO-1", [op(1, 50, machines=(1,))], due=1000)]
+    busy = {"1": [[0, 100], [50, 150]], "9": [[0, 100], [10, 20]]}
+    out = solve({"workOrders": orders, "busy": busy, "timeLimitSeconds": 3})
+    assert out["status"] in ("OPTIMAL", "FEASIBLE")
+    assert out["operations"]["1"]["start"] >= 150
+
+
+def test_a_fractional_or_missing_weight_is_not_an_error():
+    orders = [wo("WO-1", [op(1, 50)], due=10)]
+    out = solve({"workOrders": orders, "weights": {"changeover": 0.5, "lateness": None}, "timeLimitSeconds": 3})
+    assert out["status"] in ("OPTIMAL", "FEASIBLE")

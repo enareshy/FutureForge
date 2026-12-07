@@ -112,6 +112,12 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
       const mainIds = [...new Set(coRows.map((r) => Number(r.main_id)))];
       const marks = mainIds.map(() => "?").join(",");
       const mainCode = new Map((await queryAllAsync(db, `SELECT item_id, upper(make_plan_code) AS code FROM ap_item_params WHERE tenant_id = ? AND supply = 'MAKE' AND make_plan_code <> '' AND item_id IN (${marks})`, [tenant, ...mainIds])).map((r) => [Number(r.item_id), r.code]));
+      // a shared route's work orders belong to its owner (the first item by number) alone, here as above
+      const codes = [...new Set(mainCode.values())];
+      const owners = new Map();
+      if (codes.length) for (const r of await queryAllAsync(db, `SELECT upper(p.make_plan_code) AS code, MIN(i.item_number) AS owner FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND p.supply = 'MAKE' AND upper(p.make_plan_code) IN (${codes.map(() => "?").join(",")}) GROUP BY upper(p.make_plan_code)`, [tenant, ...codes])) owners.set(r.code, r.owner);
+      const numberOf = new Map((await queryAllAsync(db, `SELECT id, item_number FROM pdm_items WHERE tenant_id = ? AND id IN (${marks})`, [tenant, ...mainIds])).map((r) => [Number(r.id), r.item_number]));
+      for (const [id, code] of [...mainCode]) if (owners.get(code) !== numberOf.get(id)) mainCode.delete(id);
       const mainWos = await openWorkOrdersByCode(db, tenant, [...new Set(mainCode.values())]);
       const mainFirm = await queryAllAsync(db, `SELECT number, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...mainIds]);
       for (const r of coRows) {

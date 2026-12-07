@@ -28,6 +28,14 @@ def _minutes(value: Any, default: int = 0) -> int:
         return default
 
 
+def _w(value: Any) -> int:
+    """A weight as a whole number; a missing or fractional one is rounded, never an error."""
+    try:
+        return max(0, int(round(float(value))))
+    except (TypeError, ValueError):
+        return 0
+
+
 class _Matrix:
     """Changeover minutes between setup groups: the work centre's own entry, else the default one; a missing pair costs nothing."""
 
@@ -80,17 +88,18 @@ def solve(payload: dict[str, Any]) -> dict[str, Any]:
         m.AddExactlyOne(lits)
 
     # What is already booked on a machine (other work orders, maintenance, kept operations) cannot be used.
-    for mid, spans in busy.items():
-        for a, b in spans:
-            lo, hi = _minutes(a), _minutes(b)
-            if hi > lo:
-                on_machine.setdefault(str(mid), [])
+    # Only machines that sent operations can use matter, and overlapping bookings are merged so they cannot make the model infeasible.
     for mid, members in on_machine.items():
         ivs = [interval[(oid, mid)] for oid, _ in members]
-        for k, (a, b) in enumerate(busy.get(mid, [])):
-            lo, hi = _minutes(a), _minutes(b)
-            if hi > lo:
-                ivs.append(m.NewFixedSizeIntervalVar(lo, hi - lo, f"busy{mid}_{k}"))
+        spans = sorted((_minutes(a), _minutes(b)) for a, b in busy.get(mid, []) if _minutes(b) > _minutes(a))
+        merged: list[list[int]] = []
+        for lo, hi in spans:
+            if merged and lo <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        for k, (lo, hi) in enumerate(merged):
+            ivs.append(m.NewFixedSizeIntervalVar(lo, hi - lo, f"busy{mid}_{k}"))
         if len(ivs) > 1:
             m.AddNoOverlap(ivs)
 
@@ -111,8 +120,8 @@ def solve(payload: dict[str, Any]) -> dict[str, Any]:
         m.Add(late >= end[chain[-1]["id"]] - due)
         flag = m.NewBoolVar(f"lateflag{wo['id']}")
         m.Add(late <= horizon * flag)
-        cost_terms.append(int(weights["lateness"]) * late)
-        cost_terms.append(int(weights["lateOrders"]) * flag)
+        cost_terms.append(_w(weights["lateness"]) * late)
+        cost_terms.append(_w(weights["lateOrders"]) * flag)
 
     # Sequence-dependent changeovers: a circuit over the operations that can run on a machine.
     group_of = {op["id"]: op.get("group") or "" for _, op in ops}
@@ -135,7 +144,7 @@ def solve(payload: dict[str, Any]) -> dict[str, Any]:
                     gap = matrix.minutes(node_of[b], group_of[a], group_of[b])
                     m.Add(start[b] >= end[a] + gap).OnlyEnforceIf(lit)
                     if gap:
-                        cost_terms.append(int(weights["changeover"]) * gap * lit)
+                        cost_terms.append(_w(weights["changeover"]) * gap * lit)
                     arcs.append((i, j, lit))
             empty = m.NewBoolVar(f"empty{mid}")
             arcs.append((0, 0, empty))
