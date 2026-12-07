@@ -20,7 +20,10 @@ export const normalizeProfile = (p = {}) => ({
   mode: p.mode || "KEEP",
   material: p.material || "WARN",
   horizonDays: Number(p.horizon_days ?? p.horizonDays ?? 60),
-  solver: p.solver || "list",
+  solver: p.solver || (p.options && p.options.solver) || "list",
+  timeLimitSeconds: p.options && p.options.time_limit_seconds != null ? Number(p.options.time_limit_seconds) : undefined,
+  maxEvaluations: p.options && p.options.max_evaluations != null ? Number(p.options.max_evaluations) : undefined,
+  weights: p.options && p.options.weights ? p.options.weights : undefined,
   allowOverlap: (p.options && p.options.allow_overlap === true) || p.allowOverlap === true,
 });
 

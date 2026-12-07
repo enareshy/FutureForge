@@ -278,6 +278,7 @@ export function listSolver(problem, profile = problem.profile) {
     return { head, remaining };
   };
   const dueMs = (o) => (o.dueDate ? Date.parse(o.dueDate) : Infinity);
+  const seqIndex = new Map((prof.sequence || []).map((wo, i) => [wo, i]));
   const compare = (a, b) => {
     const ka = woKey(a); const kb = woKey(b);
     const A = ka.head; const B = kb.head;
@@ -289,6 +290,7 @@ export function listSolver(problem, profile = problem.profile) {
         const rb = B.dueDate ? (dueMs(B) - now) / (kb.remaining * MIN) : Infinity;
         c = ra === rb ? 0 : ra < rb ? -1 : 1; break;
       }
+      case "SEQUENCE": c = (seqIndex.get(A.workOrderNumber) ?? 1e9) - (seqIndex.get(B.workOrderNumber) ?? 1e9); break; // an explicit dispatch order (the optimiser)
       case "SPT": c = A.plannedMinutes - B.plannedMinutes; break;
       case "LPT": c = B.plannedMinutes - A.plannedMinutes; break;
       case "FIFO": c = (A.releaseAt ? Date.parse(A.releaseAt) : now) - (B.releaseAt ? Date.parse(B.releaseAt) : now); break;

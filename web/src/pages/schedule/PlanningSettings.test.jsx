@@ -54,4 +54,15 @@ describe("PlanningSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save planning settings" }));
     await waitFor(() => expect(mes.savePlanningSettings).toHaveBeenCalledWith({ no_date_buffer_days: 7, count_requisitions: true }));
   });
+
+  it("chooses the optimising solver with its time limit, and keeps the rest of the profile's options", async () => {
+    mes.planningProfiles.mockResolvedValue({ items: [{ ...profile, options: { allow_overlap: true } }] });
+    render(<PlanningSettings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Priority first" }));
+    await userEvent.selectOptions(screen.getByLabelText("Solver"), "optimise");
+    await userEvent.clear(screen.getByLabelText("Optimiser time limit (seconds)"));
+    await userEvent.type(screen.getByLabelText("Optimiser time limit (seconds)"), "8");
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(mes.savePlanningProfile).toHaveBeenCalledWith(4, expect.objectContaining({ options: { allow_overlap: true, solver: "optimise", time_limit_seconds: 8 } })));
+  });
 });

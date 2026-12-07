@@ -70,4 +70,22 @@ describe("MES planning: changeovers", () => {
     assert.deepEqual(problem.operations.filter((o) => o.workOrderNumber === wo.number).map((o) => o.setupGroup).sort(), ["", "Steel"]);
     assert.deepEqual(problem.changeovers.map((c) => [c.nodeId, c.from, c.to, c.minutes]), [[Number(cell.id), "Steel", "Brass", 30]]);
   });
+
+  test("a scheduling profile can choose the optimising solver, with its limits, and a run with it says what it improved", async () => {
+    const make = (options) => api("POST", "/planning/profiles", { name: `Opt ${Math.random()}`, rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30, options });
+    assert.equal((await make({ solver: "nonsense" })).status, 422);
+    assert.equal((await make({ solver: "optimise", time_limit_seconds: 999 })).status, 422);
+    assert.equal((await make({ solver: "optimise", max_evaluations: -1 })).status, 422);
+    assert.equal((await make({ solver: "optimise", weights: { changeover: "lots" } })).status, 422);
+    const ok = await make({ solver: "optimise", time_limit_seconds: 3, max_evaluations: 50, weights: { changeover: 2 } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const run = await api("POST", "/planning/runs", { profileId: ok.body.id });
+    assert.equal(run.status, 201, JSON.stringify(run.body));
+    assert.ok(run.body.proposal.kpis.optimiser, "the proposal carries the optimiser's figures");
+    assert.ok(run.body.proposal.kpis.optimiser.evaluations >= 6);
+    const plain = await api("POST", "/planning/runs", { profile: { name: "Plain", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30 } });
+    assert.equal(plain.body.proposal.kpis.optimiser, undefined, "the rule-based solver has none");
+    const inline = await api("POST", "/planning/runs", { profile: { name: "Inline", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "IGNORE", horizon_days: 30, solver: "optimise", options: { max_evaluations: 10 } } });
+    assert.ok(inline.body.proposal.kpis.optimiser);
+  });
 });
