@@ -33,7 +33,7 @@ const conflict = (message, details) => procurementConflict(message, details);
 const isId = (ref) => /^[0-9]+$/.test(String(ref).trim());
 const today = () => new Date().toISOString().slice(0, 10);
 const CURRENCY = /^[A-Z]{3}$/;
-const CREATABLE_SOURCES = ["MANUAL", "SHORTAGE", "SERVICE", "REORDER", "CHANGE"];
+const CREATABLE_SOURCES = ["MANUAL", "SHORTAGE", "SERVICE", "REORDER", "CHANGE", "PLANNING"];
 const STAGE_DECISIONS = { approve: "approved", reject: "rejected", return: "returned" };
 const UPDATE_COLUMNS = ["title", "status", "version", "updated_by", "approved_at", "submitted_at", "submit_round", "total_minor", "currency", "rates_json", "warnings_json", "consolidated_into"];
 
@@ -140,7 +140,7 @@ export async function listRequisitions(db, tenantId, { status, q, mine, source_k
   }
   if (sourceKind) {
     clauses.push("source_kind = ?");
-    params.push(v.oneOf(sourceKind, ["MANUAL", "SHORTAGE", "REORDER", "SERVICE", "CHANGE"], { label: "source_kind", fail: bad }));
+    params.push(v.oneOf(sourceKind, ["MANUAL", "SHORTAGE", "REORDER", "SERVICE", "CHANGE", "PLANNING"], { label: "source_kind", fail: bad }));
   }
   if (q) {
     clauses.push("(number ILIKE ? OR title ILIKE ?)");

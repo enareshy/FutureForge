@@ -16,6 +16,8 @@ export const ADVANCED_PLANNING_RESOURCES = Object.freeze({
 export const ADVANCED_PLANNING_EVENT_TYPES = [
   { code: "ApDemandChanged", description: "A demand line was created, changed, cancelled or imported." },
   { code: "ApRunCreated", description: "A planning run was saved." },
+  { code: "ApPlannedOrderChanged", description: "A planned order was proposed, changed, firmed, merged, split or cancelled." },
+  { code: "ApPlannedOrderReleased", description: "A planned order was released as a work order or a requisition." },
 ];
 
 // { code, name, description } each. Also register the search type in access-control/registry.js for protected records.
