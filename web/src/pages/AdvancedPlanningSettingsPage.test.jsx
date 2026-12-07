@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   advancedPlanning.params.mockImplementation(async (qs) => (String(qs).includes("missing=true") ? { items: [{ item: "NEW-1", item_name: "Brand new", configured: false, open_demand: 4 }], total: 1 } : { items: [p()], total: 1 }));
   advancedPlanning.saveParams.mockResolvedValue(p({ lead_time_days: 9 }));
-  advancedPlanning.settings.mockResolvedValue({ horizon_days: 90, bucket: "week", number_prefix: "DM", number_digits: 6, count_requisitions: false });
+  advancedPlanning.settings.mockResolvedValue({ horizon_days: 90, bucket: "week", number_prefix: "DM", number_digits: 6, count_requisitions: false, forecast_version: "", forecast_fence_days: 14, multi_level: true, include_forecast: true });
   advancedPlanning.saveSettings.mockResolvedValue({ horizon_days: 60, bucket: "day", number_prefix: "PLN", number_digits: 5, count_requisitions: true });
 });
 
@@ -51,7 +51,7 @@ describe("AdvancedPlanningSettingsPage", () => {
     await userEvent.type(screen.getByLabelText("Demand number prefix"), "PLN");
     await userEvent.click(screen.getByLabelText("Count approved requisitions as supply"));
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(advancedPlanning.saveSettings).toHaveBeenCalledWith({ horizon_days: 60, bucket: "day", number_prefix: "PLN", number_digits: 6, count_requisitions: true }));
+    await waitFor(() => expect(advancedPlanning.saveSettings).toHaveBeenCalledWith({ horizon_days: 60, bucket: "day", number_prefix: "PLN", number_digits: 6, count_requisitions: true, forecast_version: "", forecast_fence_days: 14, multi_level: true, include_forecast: true }));
     expect(await screen.findByText("Planning settings saved.")).toBeInTheDocument();
   });
 
@@ -72,5 +72,16 @@ describe("AdvancedPlanningSettingsPage", () => {
     await userEvent.click(screen.getByLabelText(/Phantom assembly/));
     await userEvent.click(screen.getByRole("button", { name: "Save parameters" }));
     await waitFor(() => expect(advancedPlanning.saveParams).toHaveBeenLastCalledWith("GEAR", expect.objectContaining({ supply: "MAKE", phantom: true })));
+  });
+
+  it("saves the forecast and multi-level settings", async () => {
+    render(<AdvancedPlanningSettingsPage />);
+    await userEvent.type(await screen.findByLabelText("Active forecast version"), "2027 plan");
+    await userEvent.clear(screen.getByLabelText("Forecast time fence (days)"));
+    await userEvent.type(screen.getByLabelText("Forecast time fence (days)"), "30");
+    await userEvent.click(screen.getByLabelText("Plan through bills of materials (multi-level)"));
+    await userEvent.click(screen.getByLabelText("Include forecast in planning runs"));
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(advancedPlanning.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ forecast_version: "2027 plan", forecast_fence_days: 30, multi_level: false, include_forecast: false })));
   });
 });

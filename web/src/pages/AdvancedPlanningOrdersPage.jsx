@@ -14,6 +14,10 @@ export default function AdvancedPlanningOrdersPage() {
   const [form, setForm] = useState(null);
   const [splitting, setSplitting] = useState(null);
   const [splitQty, setSplitQty] = useState("");
+  const [pegging, setPegging] = useState(null);
+  const [runs, setRuns] = useState([]);
+  const [pickedRuns, setPickedRuns] = useState([]);
+  const [comparison, setComparison] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -23,7 +27,16 @@ export default function AdvancedPlanningOrdersPage() {
     const text = qs.toString();
     return advancedPlanning.plannedOrders(text ? `?${text}` : "").then((d) => { setRows(d.items || []); setPaging({ page: d.page || page, total: d.total || 0, size: d.page_size || 50 }); setPicked([]); }).catch((e) => setError(e.message));
   }, [applied, paging.page]);
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { load(); advancedPlanning.mrpRuns().then((d) => setRuns(d.items || [])).catch(() => {}); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  async function showPegging(ref) {
+    setError("");
+    if (pegging?.order?.number === ref) { setPegging(null); return; }
+    try { setPegging(await advancedPlanning.peggingForOrder(ref)); } catch (err) { setError(err.message); }
+  }
+  async function compareRuns() {
+    setError("");
+    try { setComparison(await advancedPlanning.compareRuns(pickedRuns)); } catch (err) { setError(err.message); }
+  }
 
   async function act(fn, done) {
     setError(""); setMessage("");
@@ -72,16 +85,17 @@ export default function AdvancedPlanningOrdersPage() {
       )}
 
       <table aria-label="Planned orders">
-        <thead><tr><th /><th>Number</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Start</th><th>Due</th><th>Status</th><th>Warnings</th><th /></tr></thead>
+        <thead><tr><th /><th>Number</th><th>Level</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Start</th><th>Due</th><th>Status</th><th>Warnings</th><th /></tr></thead>
         <tbody>
           {rows.map((o) => (
             <tr key={o.id}>
               <td>{OPEN.includes(o.status) && <input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.includes(o.number)} onChange={() => toggle(o.number)} />}</td>
-              <td>{o.number}</td><td>{o.kind === "MAKE" ? "Make" : "Buy"}</td><td>{o.item}</td><td>{o.quantity}</td><td>{o.start_date}</td><td>{o.due_date}</td>
+              <td>{o.number}</td><td>{o.level ?? 0}</td><td>{o.kind === "MAKE" ? "Make" : "Buy"}</td><td>{o.item}</td><td>{o.quantity}</td><td>{o.start_date}</td><td>{o.due_date}</td>
               <td>{o.status === "RELEASED" ? `Released as ${o.released_ref}` : o.status}</td>
               <td>{(o.warnings || []).join("; ")}</td>
               <td>
                 <button className="btn ghost" type="button" aria-label={`Why ${o.number}`} onClick={() => setWhy(why === o.number ? null : o.number)}>Why</button>
+                {" "}<button className="btn ghost" type="button" aria-label={`Pegging ${o.number}`} onClick={() => showPegging(o.number)}>Pegging</button>
                 {OPEN.includes(o.status) && (<>
                   {" "}<button className="btn ghost" type="button" aria-label={`Edit ${o.number}`} onClick={() => startEdit(o)}>Edit</button>
                   {" "}<button className="btn ghost" type="button" aria-label={`${o.status === "FIRM" ? "Unfirm" : "Firm"} ${o.number}`} onClick={() => act(() => advancedPlanning.updatePlanned(o.number, { status: o.status === "FIRM" ? "PROPOSED" : "FIRM" }))}>{o.status === "FIRM" ? "Unfirm" : "Firm"}</button>
@@ -99,11 +113,41 @@ export default function AdvancedPlanningOrdersPage() {
         <section className="panel" aria-label={`Demand behind ${detail.number}`}>
           <h3>Demand behind {detail.number}</h3>
           <table>
-            <thead><tr><th>Demand</th><th>Quantity</th></tr></thead>
-            <tbody>{(detail.pegging || []).map((p) => <tr key={p.demand_id}><td>{p.number}</td><td>{p.quantity}</td></tr>)}</tbody>
+            <thead><tr><th>Demand</th><th>Source</th><th>Quantity</th></tr></thead>
+            <tbody>{(detail.pegging || []).map((p, i) => <tr key={`${p.demand_id ?? "f"}-${p.forecast_id ?? i}`}><td>{p.number}</td><td>{p.kind === "FORECAST" ? "Forecast" : "Customer demand"}</td><td>{p.quantity}</td></tr>)}</tbody>
           </table>
         </section>
       )}
+
+      {pegging && (
+        <section className="panel" aria-label={`Pegging of ${pegging.order.number}`}>
+          <h3>Pegging of {pegging.order.number}</h3>
+          <p>Serves: {pegging.roots.length ? pegging.roots.map((r) => `${r.number} (${r.quantity})`).join(", ") : "nothing directly (safety stock)"}</p>
+          <h4>Asked for by</h4>
+          {pegging.parents.length ? <ul>{pegging.parents.map((p) => <li key={p.number}><span>{p.number}</span> {p.item} (level {p.level})</li>)}</ul> : <p className="muted">No order above it.</p>}
+          <h4>Causes</h4>
+          {pegging.children.length ? <ul>{pegging.children.map((c) => <li key={c.number}><span>{c.number}</span> {c.item} (level {c.level}, quantity {c.quantity})</li>)}</ul> : <p className="muted">No component orders.</p>}
+        </section>
+      )}
+
+      <section className="panel" aria-label="Planning runs">
+        <h3>Planning runs</h3>
+        <ul>
+          {runs.map((r) => (
+            <li key={r.id}>
+              <input type="checkbox" aria-label={`Select run ${r.name}`} checked={pickedRuns.includes(r.id)} onChange={() => setPickedRuns((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} /> {r.name}
+              {" "}<span className="muted">{r.kpis?.orders ?? 0} orders, {r.kpis?.late_starts ?? 0} late starts, {r.kpis?.unplanned ?? 0} unplanned</span>
+            </li>
+          ))}
+        </ul>
+        <button className="btn ghost" type="button" disabled={pickedRuns.length < 2} onClick={compareRuns}>Compare runs</button>
+        {comparison && (
+          <table aria-label="Run comparison">
+            <thead><tr><th>Run</th><th>Orders</th><th>Make</th><th>Buy</th><th>Late starts</th><th>Warnings</th><th>Unplanned</th><th>Levels</th></tr></thead>
+            <tbody>{comparison.runs.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.kpis.orders}</td><td>{r.kpis.make}</td><td>{r.kpis.buy}</td><td>{r.kpis.late_starts}</td><td>{r.kpis.warnings}</td><td>{r.kpis.unplanned}</td><td>{r.kpis.levels}</td></tr>)}</tbody>
+          </table>
+        )}
+      </section>
 
       {form && (
         <form className="panel" onSubmit={saveOrder}>

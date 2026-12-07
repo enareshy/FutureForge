@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { plannedOrders: vi.fn(), updatePlanned: vi.fn(), cancelPlanned: vi.fn(), releasePlanned: vi.fn(), mergePlanned: vi.fn(), splitPlanned: vi.fn() } }));
+vi.mock("../api.js", () => ({ advancedPlanning: { plannedOrders: vi.fn(), updatePlanned: vi.fn(), cancelPlanned: vi.fn(), releasePlanned: vi.fn(), mergePlanned: vi.fn(), splitPlanned: vi.fn(), peggingForOrder: vi.fn(), mrpRuns: vi.fn(), compareRuns: vi.fn() } }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningOrdersPage from "./AdvancedPlanningOrdersPage.jsx";
 
@@ -16,6 +16,9 @@ beforeEach(() => {
   advancedPlanning.cancelPlanned.mockResolvedValue(order({ status: "CANCELLED" }));
   advancedPlanning.releasePlanned.mockResolvedValue({ order: order({ status: "RELEASED" }), created: { kind: "WORK_ORDER", number: "WO-000042" } });
   advancedPlanning.mergePlanned.mockResolvedValue(order({ quantity: 120 }));
+  advancedPlanning.peggingForOrder.mockResolvedValue({ order: order(), roots: [{ demand_id: 7, forecast_id: null, number: "DM-000007", quantity: 60, kind: "DEMAND" }, { demand_id: null, forecast_id: 3, number: "Forecast 2027-05-03", quantity: 40, kind: "FORECAST" }], parents: [{ number: "PL-000010", item: "TOP", level: 0 }], children: [{ number: "PL-000011", item: "PART", level: 2, quantity: 60 }] });
+  advancedPlanning.mrpRuns.mockResolvedValue({ items: [{ id: 4, name: "Monday", kpis: { orders: 12, make: 5, buy: 7, late_starts: 2, warnings: 3, unplanned: 1, levels: 3 } }, { id: 5, name: "Tuesday", kpis: { orders: 10, make: 4, buy: 6, late_starts: 0, warnings: 1, unplanned: 0, levels: 3 } }] });
+  advancedPlanning.compareRuns.mockResolvedValue({ runs: [{ id: 4, name: "Monday", kpis: { orders: 12, make: 5, buy: 7, late_starts: 2, warnings: 3, unplanned: 1, levels: 3 } }, { id: 5, name: "Tuesday", kpis: { orders: 10, make: 4, buy: 6, late_starts: 0, warnings: 1, unplanned: 0, levels: 3 } }] });
   advancedPlanning.splitPlanned.mockResolvedValue({ original: order({ quantity: 70 }), created: order({ id: 9, number: "PL-000009", quantity: 30 }) });
 });
 
@@ -100,5 +103,39 @@ describe("AdvancedPlanningOrdersPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel PL-000001" }));
     await waitFor(() => expect(advancedPlanning.cancelPlanned).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole("button", { name: "Merge selected" })).toBeDisabled());
+  });
+
+  it("shows the level of each order and, for forecast, where it came from", async () => {
+    advancedPlanning.plannedOrders.mockResolvedValue({ items: [order({ level: 2, pegging: [{ demand_id: 7, forecast_id: null, number: "DM-000007", quantity: 60, kind: "DEMAND" }, { demand_id: null, forecast_id: 3, number: "Forecast 2027-05-03", quantity: 40, kind: "FORECAST" }] })], total: 1, page: 1, page_size: 50 });
+    render(<AdvancedPlanningOrdersPage />);
+    const table = await screen.findByRole("table", { name: "Planned orders" });
+    expect(within(table).getByText("Level")).toBeInTheDocument();
+    expect(within(table).getByText("2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Why PL-000001" }));
+    const region = await screen.findByRole("region", { name: "Demand behind PL-000001" });
+    expect(within(region).getByText("Forecast 2027-05-03")).toBeInTheDocument();
+    expect(within(region).getAllByText("Forecast").length).toBeGreaterThan(0);
+  });
+
+  it("shows the orders above and below an order", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pegging PL-000001" }));
+    const region = await screen.findByRole("region", { name: "Pegging of PL-000001" });
+    expect(advancedPlanning.peggingForOrder).toHaveBeenCalledWith("PL-000001");
+    expect(within(region).getByText("PL-000010")).toBeInTheDocument();
+    expect(within(region).getByText("PL-000011")).toBeInTheDocument();
+  });
+
+  it("lists planning runs with their KPIs and compares two", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    const runs = await screen.findByRole("region", { name: "Planning runs" });
+    expect(within(runs).getByText("Monday")).toBeInTheDocument();
+    await userEvent.click(within(runs).getByLabelText("Select run Monday"));
+    await userEvent.click(within(runs).getByLabelText("Select run Tuesday"));
+    await userEvent.click(within(runs).getByRole("button", { name: "Compare runs" }));
+    await waitFor(() => expect(advancedPlanning.compareRuns).toHaveBeenCalledWith([4, 5]));
+    const table = await screen.findByRole("table", { name: "Run comparison" });
+    expect(within(table).getByText("Late starts")).toBeInTheDocument();
+    expect(within(table).getByText("12")).toBeInTheDocument();
   });
 });

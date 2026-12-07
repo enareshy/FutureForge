@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { coverage: vi.fn(), capacity: vi.fn(), createRun: vi.fn(), planRun: vi.fn(), runs: vi.fn(), compareRuns: vi.fn(), settings: vi.fn() } }));
+vi.mock("../api.js", () => ({ advancedPlanning: { coverage: vi.fn(), capacity: vi.fn(), createRun: vi.fn(), planRun: vi.fn(), peggingForDemand: vi.fn(), runs: vi.fn(), compareRuns: vi.fn(), settings: vi.fn() } }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningWorkbenchPage from "./AdvancedPlanningWorkbenchPage.jsx";
 
@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   advancedPlanning.coverage.mockResolvedValue(coverage);
   advancedPlanning.capacity.mockResolvedValue(capacity);
+  advancedPlanning.peggingForDemand.mockResolvedValue({ demand: { number: "DM-000002" }, orders: [{ number: "PL-000007", level: 0, kind: "BUY", item: "GEAR", quantity: 5, status: "PROPOSED", due_date: "2027-03-30" }, { number: "PL-000008", level: 1, kind: "MAKE", item: "HOUSING", quantity: 10, status: "FIRM", due_date: "2027-03-20" }] });
   advancedPlanning.planRun.mockResolvedValue({ run: { id: 8, name: "Plan", kpis: { orders: 2 } }, orders: [{ number: "PL-000001" }, { number: "PL-000002" }] });
   advancedPlanning.runs.mockResolvedValue({ items: [{ id: 3, name: "Before change", status: "SAVED", kpis: { lines: 3, covered: 2, at_risk: 0, short: 1 } }, { id: 4, name: "After change", status: "SAVED", kpis }] });
   advancedPlanning.createRun.mockResolvedValue({ id: 5, name: "Monday plan", kpis });
@@ -100,5 +101,14 @@ describe("AdvancedPlanningWorkbenchPage", () => {
     await waitFor(() => expect(advancedPlanning.planRun).toHaveBeenCalledWith({ scope: { item: "GEAR" } }));
     expect(await screen.findByText("Planned: 2 orders.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review the planned orders" })).toHaveAttribute("href", "/planning/orders");
+  });
+
+  it("lists the planned orders that serve a demand line, at every level", async () => {
+    render(<AdvancedPlanningWorkbenchPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Details DM-000002" }));
+    const detail = await screen.findByRole("region", { name: "Supply for DM-000002" });
+    await waitFor(() => expect(advancedPlanning.peggingForDemand).toHaveBeenCalledWith("DM-000002"));
+    expect(await within(detail).findByText("PL-000008")).toBeInTheDocument();
+    expect(within(detail).getByText("HOUSING")).toBeInTheDocument();
   });
 });

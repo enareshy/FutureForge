@@ -43,7 +43,7 @@ export default function AdvancedPlanningSettingsPage() {
     e.preventDefault();
     setError(""); setMessage("");
     try {
-      const body = { horizon_days: Number(settings.horizon_days), bucket: settings.bucket, number_prefix: settings.number_prefix, number_digits: Number(settings.number_digits), count_requisitions: !!settings.count_requisitions };
+      const body = { horizon_days: Number(settings.horizon_days), bucket: settings.bucket, number_prefix: settings.number_prefix, number_digits: Number(settings.number_digits), count_requisitions: !!settings.count_requisitions, forecast_version: String(settings.forecast_version ?? ""), forecast_fence_days: Number(settings.forecast_fence_days ?? 14), multi_level: settings.multi_level !== false, include_forecast: settings.include_forecast !== false };
       setSettings(await advancedPlanning.saveSettings(body));
       setMessage("Planning settings saved.");
     } catch (err) { setError(err.message); }
@@ -102,6 +102,10 @@ export default function AdvancedPlanningSettingsPage() {
           <label>Demand number prefix <input value={settings.number_prefix} onChange={setS("number_prefix")} /></label>
           <label>Number digits <input type="number" value={settings.number_digits} onChange={setS("number_digits")} /></label>
           <label><input type="checkbox" checked={!!settings.count_requisitions} onChange={(e) => setSettings((s) => ({ ...s, count_requisitions: e.target.checked }))} /> Count approved requisitions as supply</label>
+          <label>Active forecast version <input value={settings.forecast_version ?? ""} onChange={setS("forecast_version")} /></label>
+          <label>Forecast time fence (days) <input type="number" value={settings.forecast_fence_days ?? 14} onChange={setS("forecast_fence_days")} /></label>
+          <label><input type="checkbox" checked={settings.multi_level !== false} onChange={(e) => setSettings((s) => ({ ...s, multi_level: e.target.checked }))} /> Plan through bills of materials (multi-level)</label>
+          <label><input type="checkbox" checked={settings.include_forecast !== false} onChange={(e) => setSettings((s) => ({ ...s, include_forecast: e.target.checked }))} /> Include forecast in planning runs</label>
           <button className="btn" type="submit">Save settings</button>
         </form>
       )}

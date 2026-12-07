@@ -3872,4 +3872,12 @@ export const advancedPlanning = {
   releasePlanned: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/release`, { method: "POST", body: {} }),
   mergePlanned: (refs) => api(`${AP}/planned-orders/merge`, { method: "POST", body: { refs } }),
   splitPlanned: (ref, quantity) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/split`, { method: "POST", body: { quantity } }),
+  forecast: (qs) => api(`${AP}/forecast${qs || ""}`),
+  saveForecast: (body) => api(`${AP}/forecast`, { method: "PUT", body }),
+  deleteForecast: (id) => api(`${AP}/forecast/${id}`, { method: "DELETE" }),
+  forecastVersions: () => api(`${AP}/forecast/versions`),
+  importForecast: (body) => api(`${AP}/forecast/import`, { method: "POST", body }),
+  peggingForDemand: (ref) => api(`${AP}/demand/${encodeURIComponent(ref)}/pegging`),
+  peggingForOrder: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/pegging`),
+  mrpRuns: () => api(`${AP}/runs?kind=MRP`),
 };
