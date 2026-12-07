@@ -8,6 +8,24 @@ const num = (x) => Number(x ?? 0);
 const START_KEYS = ["start", "start_date", "valid_from", "effective_from"];
 const END_KEYS = ["end", "end_date", "valid_to", "effective_to"];
 
+function parsed(json) {
+  try { return typeof json === "string" ? JSON.parse(json || "{}") : json || {}; } catch { return {}; }
+}
+const isoDate = (v) => { if (!v) return null; const t = Date.parse(String(v)); return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10); };
+
+/** The change numbers a line's effectivity names, and whether it has serial or lot ranges (which planning does not use). */
+export function effectivityRefs(json) {
+  const o = parsed(json);
+  const changes = [...new Set([o.change_number ?? o.changeNumber ?? o.change, ...(Array.isArray(o.changes) ? o.changes : [])].map((x) => String(x ?? "").trim()).filter(Boolean))];
+  return { changes, serialOrLot: !!(o.serial_from || o.serial_to || o.lot_from || o.lot_to || o.serialFrom || o.serialTo || o.lotFrom || o.lotTo) };
+}
+
+/** The date a change order is in force from: the date in its effective context, else the day it was released; null when it is neither dated nor released. */
+export function changeInForceFrom(order) {
+  const c = parsed(order.effective_context_json);
+  return isoDate(c.date ?? c.effective_date ?? c.effective_from ?? c.start) || isoDate(order.released_at);
+}
+
 /** The date window of a line's effectivity ({ from, to } as YYYY-MM-DD, either may be null). Serial, lot and change effectivity are not interpreted. */
 export function effectivityWindow(json) {
   let o = {};
@@ -51,6 +69,9 @@ export async function loadBoms(db, tenant, made) {
   const keys = [...new Set(lines.map((l) => String(l.child_object_id ?? "").trim().toLowerCase()).filter(Boolean))];
   const found = keys.length ? await queryAllAsync(db, `SELECT id, item_number, name FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${keys.map(() => "?").join(",")})`, [tenant, ...keys]) : [];
   const byKey = new Map(found.map((f) => [f.item_number.toLowerCase(), f]));
+  const changeNumbers = [...new Set(lines.flatMap((l) => effectivityRefs(l.effectivity_json).changes))];
+  const changeRows = changeNumbers.length ? await queryAllAsync(db, `SELECT order_number, effective_context_json, released_at FROM change_orders WHERE tenant_id = ? AND order_number IN (${changeNumbers.map(() => "?").join(",")})`, [tenant, ...changeNumbers]) : [];
+  const forceFrom = new Map(changeRows.map((c) => [c.order_number, changeInForceFrom(c)]));
   const linesOf = new Map();
   for (const l of lines) { const k = Number(l.bom_revision_id); if (!linesOf.has(k)) linesOf.set(k, []); linesOf.get(k).push(l); }
   for (const m of made) {
@@ -60,7 +81,12 @@ export async function loadBoms(db, tenant, made) {
       const raw = String(l.child_object_id ?? "").trim();
       const item = byKey.get(raw.toLowerCase());
       if (!item) { if (raw && !(warnings[m.item_number] || []).includes(`component ${raw} is not an item`)) warn(m.item_number, `component ${raw} is not an item`); continue; }
+      const refs = effectivityRefs(l.effectivity_json);
       const window = effectivityWindow(l.effectivity_json);
+      const missing = refs.changes.find((c) => !forceFrom.get(c));
+      if (missing) { warn(m.item_number, `change ${missing} is not in force: line ${raw} not used`); continue; } // not released, or no date to plan by
+      for (const c of refs.changes) if (!window.from || forceFrom.get(c) > window.from) window.from = forceFrom.get(c); // in force from the latest of its changes
+      if (refs.serialOrLot) warn(m.item_number, `line ${raw} has serial or lot effectivity, which planning does not use`);
       bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to, variant: String(l.variant_code || "").trim() });
       children.set(item.item_number, { id: Number(item.id), name: item.name });
     }

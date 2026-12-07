@@ -37,17 +37,21 @@ describe("Advanced Planning: multi-level planning run", () => {
   before(async () => {
     h = await startAccessHarness({ prefix: "apmr", grants: GRANTS });
     for (const m of ["mes_core", "procurement", "advanced_planning"]) assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/${m}`, { enabled: true, source: "contract" })).status, 200);
-    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT", "MR-EFF"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
+    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT", "MR-EFF", "MR-CHG"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
     run(h.db, "INSERT INTO mes_stock_locations (tenant_id, code, name) VALUES (?, 'MR-ST', 'Stores')", [h.tenant]);
     route("PP-TOP", [["MR-SUB", 2], ["mr-ph", 1], ["MR-GHOST", 1], ["MR-ALT", 1, { substitute: true }], ["MR-SCREW", 1, { optional: true }], ["MR-SCREW", 1, { status: "INACTIVE" }]]);
     route("PP-SUB", [["MR-PART", 3]]);
     route("PP-PH", [["MR-SCREW", 4]]);
+    route("PP-CHG", [["MR-PART", 1, { effectivity: { change_number: "ECO-D" } }], ["MR-SCREW", 1, { effectivity: { change_number: "ECO-U" } }], ["MR-ALT", 1, { effectivity: { serial_from: "100" } }]]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy, effective_context_json, released_at) VALUES (?, ?, 'ECO-D', 'In force on a date', 'RELEASED', 'DATE', ?, '2026-12-01 00:00:00')", [h.tenant, h.DESIGN, JSON.stringify({ date: day(20) })]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy) VALUES (?, ?, 'ECO-U', 'Not released', 'DRAFT', 'IMMEDIATE')", [h.tenant, h.DESIGN]);
     route("PP-EFF", [["MR-PART", 1, { effectivity: { end: day(30) } }], ["MR-SCREW", 1, { effectivity: { start: day(31) } }], ["MR-ALT", 1, { variant: "X" }]]);
     run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-LEAF', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]);
     await saveParams(h.db, h.tenant, "MR-TOP", { supply: "MAKE", make_plan_code: "PP-TOP", lead_time_days: 2 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SUB", { supply: "MAKE", make_plan_code: "PP-SUB", lead_time_days: 3 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PH", { supply: "MAKE", make_plan_code: "PP-PH", phantom: true }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-EFF", { supply: "MAKE", make_plan_code: "PP-EFF" }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-CHG", { supply: "MAKE", make_plan_code: "PP-CHG" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-LEAF", { supply: "MAKE", make_plan_code: "PP-LEAF" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PART", { supply: "BUY", lead_time_days: 5 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SCREW", { supply: "BUY" }, actor(), null);
@@ -203,5 +207,19 @@ describe("Advanced Planning: multi-level planning run", () => {
     await saveForecastLine(h.db, h.tenant, { version: "FV", item: "MR-EFF", period: periodStart(day(90), "week"), quantity: 7, variant: "X" }, actor(), null);
     const f = of(await plan({ name: "With variant forecast" }), "MR-EFF").find((o) => o.pegging.some((p) => p.kind === "FORECAST"));
     assert.equal(f.variant, "X");
+  });
+
+  test("a line tied to a change is in force from the change's effective date; an unreleased change keeps its line out, with a warning; serial and lot effectivity is warned, not planned", async () => {
+    await demand("MR-CHG", 10, day(10));
+    const before = await plan({ name: "Before the change" });
+    assert.equal(of(before, "MR-PART").length, 0, "the change is not in force yet");
+    assert.equal(of(before, "MR-SCREW").length, 0, "this change is not released at all");
+    const w = of(before, "MR-CHG")[0].warnings;
+    assert.ok(w.includes("change ECO-U is not in force: line MR-SCREW not used"), JSON.stringify(w));
+    assert.ok(w.includes("line MR-ALT has serial or lot effectivity, which planning does not use"), JSON.stringify(w));
+    assert.equal(of(before, "MR-ALT").length, 1, "the serial-effective line is planned");
+    await reset();
+    await demand("MR-CHG", 10, day(40));
+    assert.equal(of(await plan({ name: "After the change" }), "MR-PART").length, 1, "an order starting after the change date needs the new part");
   });
 });
