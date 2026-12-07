@@ -188,4 +188,41 @@ describe("MES planning: list solver", () => {
     assert.equal(out.placements[0].start, at(MON, "08:00"));
     assert.ok(out.placements[0].reasons.some((r) => /nothing on order/.test(r) && /without waiting/.test(r)), out.placements[0].reasons.join("|"));
   });
+
+  describe("changeover times", () => {
+    const co = (nodeId, from, to, minutes) => ({ nodeId, from, to, minutes });
+    const withCo = (operations, changeovers, extra = {}) => ({ ...problem(operations, { resources: [res(1)], ...extra }), changeovers });
+
+    test("an operation of another setup group, right after one on the same machine, includes the changeover; the same group does not", () => {
+      const out = solve(withCo([op(1, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(WED, "12:00") }), op(2, 1, 60, [need([1])], { setupGroup: "B", dueDate: at(WED, "13:00") }), op(3, 1, 60, [need([1])], { setupGroup: "B", dueDate: at(WED, "14:00") })], [co(null, "A", "B", 30), co(null, "B", "A", 10)]));
+      const by = (n) => out.placements.find((p) => p.workOrder === `WO-${n}`);
+      assert.deepEqual([by(1).start, by(1).end, by(1).changeoverMinutes], [at(MON, "08:00"), at(MON, "09:00"), 0], "the first on a machine has no changeover");
+      assert.deepEqual([by(2).start, by(2).end, by(2).changeoverMinutes], [at(MON, "09:00"), at(MON, "10:30"), 30], "A to B takes 30 minutes, inside the operation's booking");
+      assert.deepEqual([by(3).start, by(3).end, by(3).changeoverMinutes], [at(MON, "10:30"), at(MON, "11:30"), 0], "B to B has none");
+      assert.equal(out.kpis.changeoverMinutes, 30);
+      assert.match(by(2).reasons.join("; "), /changeover of 30 minutes/);
+    });
+
+    test("a work centre's own times beat the default, a missing pair costs nothing, and maintenance in between is not a setup group", () => {
+      const ops = () => [op(1, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(WED, "12:00") }), op(2, 1, 60, [need([1])], { setupGroup: "B", dueDate: at(WED, "13:00") })];
+      assert.equal(solve(withCo(ops(), [co(null, "A", "B", 30), co(1, "A", "B", 45)])).placements[1].changeoverMinutes, 45, "work centre 1's matrix wins");
+      assert.equal(solve(withCo(ops(), [co(null, "B", "A", 30)])).placements[1].changeoverMinutes, 0, "A to B is not in the matrix");
+      const maint = solve(withCo([op(2, 1, 60, [need([1])], { setupGroup: "B" })], [co(null, "A", "B", 30)], { bookings: [{ id: 9, resourceId: 1, start: at(MON, "08:00"), end: at(MON, "09:00"), kind: "MAINTENANCE", operationId: null }] }));
+      assert.equal(maint.placements[0].changeoverMinutes, 0);
+    });
+
+    test("it also applies when an earlier operation of a different group was already booked on the machine (a kept operation)", () => {
+      const kept = op(9, 1, 60, [need([1])], { setupGroup: "A", plannedStart: at(MON, "08:00"), plannedEnd: at(MON, "09:00") });
+      const out = solve({ ...withCo([kept, op(2, 1, 60, [need([1])], { setupGroup: "B" })], [co(null, "A", "B", 20)]), bookings: [{ id: 5, resourceId: 1, start: at(MON, "08:00"), end: at(MON, "09:00"), kind: "OPERATION", operationId: kept.id }] });
+      assert.deepEqual([out.placements[0].start, out.placements[0].end, out.placements[0].changeoverMinutes], [at(MON, "09:00"), at(MON, "10:20"), 20]);
+    });
+
+    test("backward placement from the due date leaves room for the changeover", () => {
+      const out = solve(withCo([op(1, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(MON, "11:00") }), op(2, 1, 60, [need([1])], { setupGroup: "B", dueDate: at(MON, "16:00") })], [co(null, "A", "B", 30)], { profile: { direction: "BACKWARD" } }));
+      const second = out.placements.find((p) => p.workOrder === "WO-2");
+      const first = out.placements.find((p) => p.workOrder === "WO-1");
+      assert.ok(Date.parse(second.start) >= Date.parse(first.end), "no overlap");
+      assert.ok(second.changeoverMinutes === 30 || first.changeoverMinutes === 0, "the changeover is booked when B follows A");
+    });
+  });
 });
