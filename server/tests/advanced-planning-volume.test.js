@@ -7,12 +7,14 @@ import assert from "node:assert/strict";
 import { run } from "../db.js";
 import { runCoverage } from "../services/advanced-planning/coverage-data.js";
 import { capacityView } from "../services/advanced-planning/capacity.js";
+import { createPlanRun } from "../services/advanced-planning/planned-orders.js";
 import { startAccessHarness } from "./access-harness.js";
 
 const ON = process.env.AP_VOLUME === "1";
 const LINES = Number(process.env.AP_VOLUME_LINES || 2000);
 const CENTRES = 50;
 const COVERAGE_BUDGET_MS = Number(process.env.AP_VOLUME_COVERAGE_MS || 3000);
+const PLAN_BUDGET_MS = Number(process.env.AP_VOLUME_PLAN_MS || 5000);
 const CAPACITY_BUDGET_MS = Number(process.env.AP_VOLUME_CAPACITY_MS || 2000);
 const ALL = ["read", "create", "update", "delete"];
 const GRANTS = { "iam.advanced-planning.overview": ["read"], "iam.mes-core.overview": ["read"], "iam.mes-core.factory": ALL, "iam.mes-core.resources": ALL, "iam.pdm.items": ["read"] };
@@ -76,5 +78,11 @@ describe("Advanced Planning volume", { skip: !ON }, () => {
     const v = await timed("capacity (50 centres x 26 weeks)", CAPACITY_BUDGET_MS, () => capacityView(h.db, h.tenant, { from, to, bucket: "week" }));
     assert.equal(v.centres.length, CENTRES);
     assert.ok(v.buckets.length >= 26);
+  });
+
+  test("a planning run over every short line stays quick", async () => {
+    const r = await timed("planning run (all short lines)", PLAN_BUDGET_MS, () => createPlanRun(h.db, h.tenant, { name: "Volume" }, null, null));
+    assert.ok(r.orders.length > 0);
+    assert.ok(r.orders.length <= LINES);
   });
 });

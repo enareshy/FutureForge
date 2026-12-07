@@ -27,8 +27,8 @@ export default function AdvancedPlanningSettingsPage() {
     e.preventDefault();
     setError(""); setMessage("");
     const body = { supply: form.supply };
-    if (form.supply === "MAKE" && form.make_plan_code.trim()) body.make_plan_code = form.make_plan_code.trim();
-    if (form.preferred_vendor.trim()) body.preferred_vendor = form.preferred_vendor.trim();
+    body.make_plan_code = form.supply === "MAKE" ? form.make_plan_code.trim() : "";
+    body.preferred_vendor = form.preferred_vendor.trim();
     for (const k of NUMBERS) if (form[k] !== "") body[k] = Number(form[k]);
     try {
       await advancedPlanning.saveParams(form.item.trim(), body);
@@ -76,7 +76,7 @@ export default function AdvancedPlanningSettingsPage() {
           <form onSubmit={saveParams}>
             <label>Item <input value={form.item} readOnly={items.some((r) => r.item === form.item)} onChange={setF("item")} /></label>
             <label>Supply
-              <select value={form.supply} onChange={setF("supply")}><option value="BUY">Buy</option><option value="MAKE">Make</option></select>
+              <select value={form.supply} onChange={setF("supply")}><option value="BUY">Buy</option><option value="MAKE">Make</option><option value="STOCK">Stock</option></select>
             </label>
             <label>Make route (plan code) <input value={form.make_plan_code} onChange={setF("make_plan_code")} /></label>
             <label>Preferred vendor <input value={form.preferred_vendor} onChange={setF("preferred_vendor")} /></label>

@@ -12,7 +12,7 @@ import { getSettings } from "./settings.js";
 export const DEMAND_OBJECT = "ap_demand";
 const bad = (message) => new HttpError(422, message);
 const today = () => new Date().toISOString().slice(0, 10);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+import { validDate } from "./dates.js";
 const num = (x) => Number(x);
 
 const SELECT = "SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id";
@@ -44,7 +44,7 @@ export async function checkDemandBody(db, tenant, body, current = null) {
   const quantity = Number(pick("quantity", current?.quantity));
   if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e12) throw bad("quantity must be a number above zero");
   const due = pick("due_date", current?.due_date);
-  if (!DATE.test(String(due ?? "")) || Number.isNaN(Date.parse(`${due}T00:00:00Z`))) throw bad("due_date must be a date like 2027-03-31");
+  if (!validDate(due)) throw bad("due_date must be a date like 2027-03-31");
   const priority = Number(pick("priority", current?.priority) ?? 3);
   if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw bad("priority must be a whole number from 1 (most urgent) to 5");
   const text = (k, max, cur) => { const v = String(pick(k, cur) ?? "").trim(); if (v.length > max) throw bad(`${k} is too long (${max} characters at most)`); return v; };

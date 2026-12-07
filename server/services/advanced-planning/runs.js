@@ -10,7 +10,7 @@ import { getSettings } from "./settings.js";
 
 const bad = (message) => new HttpError(422, message);
 const json = (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } };
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+import { validDate } from "./dates.js";
 
 /** The coverage filters a run or the workbench accepts: item, customer, from, to. */
 export function checkCoverageScope(scope) {
@@ -20,7 +20,7 @@ export function checkCoverageScope(scope) {
   for (const [k, v] of Object.entries(scope)) {
     if (v === undefined || v === null || v === "") continue;
     if (k === "item" || k === "customer") { if (typeof v !== "string" || v.length > 200) throw bad(`scope.${k} must be text`); out[k] = v.trim(); }
-    else if (k === "from" || k === "to") { if (!DATE.test(String(v)) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw bad(`scope.${k} must be a date like 2027-03-31`); out[k] = String(v); }
+    else if (k === "from" || k === "to") { if (!validDate(v)) throw bad(`scope.${k} must be a date like 2027-03-31`); out[k] = String(v); }
     else throw bad(`scope.${k} is not a known filter (item, customer, from, to)`);
   }
   return out;
@@ -48,9 +48,9 @@ export async function createRun(db, tenantId, body = {}, actor = null, ip = null
   return full(await load(db, tenant, id));
 }
 
-export async function listRuns(db, tenantId, { status, limit = 50 } = {}) {
-  const clauses = ["tenant_id = ?"];
-  const params = [Number(tenantId)];
+export async function listRuns(db, tenantId, { status, limit = 50, kind = "COVERAGE" } = {}) {
+  const clauses = ["tenant_id = ?", "kind = ?"];
+  const params = [Number(tenantId), String(kind || "COVERAGE").toUpperCase()];
   if (status) { clauses.push("status = ?"); params.push(String(status).toUpperCase()); }
   const rows = await queryAllAsync(db, `SELECT * FROM ap_runs WHERE ${clauses.join(" AND ")} ORDER BY id DESC LIMIT ?`, [...params, Math.min(200, Math.max(1, Number(limit) || 50))]);
   return { items: rows.map(summary) };
@@ -78,7 +78,7 @@ export async function discardRun(db, tenantId, id, actor = null, ip = null) {
 }
 
 export async function compareRuns(db, tenantId, ids = []) {
-  const list = [...new Set((Array.isArray(ids) ? ids : String(ids).split(",")).map(Number).filter(Number.isInteger))];
+  const list = [...new Set((Array.isArray(ids) ? ids : String(ids).split(",")).map((x) => (String(x).trim() === "" ? NaN : Number(x))).filter(Number.isInteger))];
   if (list.length < 2) throw bad("Give at least two runs to compare");
   const runs = [];
   for (const id of list) { const r = summary(await load(db, Number(tenantId), id)); runs.push({ id: r.id, name: r.name, status: r.status, scope: r.scope, kpis: r.kpis, created_at: r.created_at }); }

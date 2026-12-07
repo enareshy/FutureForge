@@ -60,7 +60,7 @@ export async function saveParams(db, tenantId, itemRef, body = {}, actor = null,
     if (!code) vendorId = null;
     else {
       if (!(await moduleLicenseDecision(db, tenant, "procurement")).allowed) throw bad("preferred_vendor needs the Procurement module");
-      const v = await queryOneAsync(db, "SELECT id FROM mes_vendors WHERE tenant_id = ? AND code = ?", [tenant, code]);
+      const v = await queryOneAsync(db, "SELECT id FROM mes_vendors WHERE tenant_id = ? AND upper(code) = ?", [tenant, code]);
       if (!v) throw bad(`preferred_vendor ${code} is not a vendor`);
       vendorId = Number(v.id);
     }
@@ -79,7 +79,7 @@ export async function listParams(db, tenantId, { q, supply, missing, page, pageS
   if (missing === true || missing === "true") {
     const rows = await queryAllAsync(db, `SELECT i.id, i.item_number, i.name, SUM(d.quantity) AS open_demand FROM pdm_items i JOIN ap_demand d ON d.item_id = i.id AND d.tenant_id = i.tenant_id AND d.status IN ('OPEN', 'PLANNED')
        WHERE i.tenant_id = ? AND NOT EXISTS (SELECT 1 FROM ap_item_params p WHERE p.tenant_id = i.tenant_id AND p.item_id = i.id) ${like ? "AND (i.item_number ILIKE ? OR i.name ILIKE ?)" : ""} GROUP BY i.id, i.item_number, i.name ORDER BY i.item_number LIMIT ? OFFSET ?`, [tenant, ...(like ? [like, like] : []), size, (pg - 1) * size]);
-    return { items: rows.map((r) => ({ ...out({ item_number: r.item_number, name: r.name }, null), open_demand: num(r.open_demand) })), total: rows.length, page: pg, page_size: size };
+    return { items: rows.map((r) => ({ ...out({ item_number: r.item_number, name: r.name }, null), open_demand: num(r.open_demand) })), total: Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM (SELECT 1 FROM pdm_items i JOIN ap_demand d ON d.item_id = i.id AND d.tenant_id = i.tenant_id AND d.status IN ('OPEN', 'PLANNED') WHERE i.tenant_id = ? AND NOT EXISTS (SELECT 1 FROM ap_item_params p WHERE p.tenant_id = i.tenant_id AND p.item_id = i.id) ${like ? "AND (i.item_number ILIKE ? OR i.name ILIKE ?)" : ""} GROUP BY i.id) t`, [tenant, ...(like ? [like, like] : [])])).c), page: pg, page_size: size };
   }
   const clauses = ["p.tenant_id = ?"];
   const params = [tenant];

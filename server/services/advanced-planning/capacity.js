@@ -12,7 +12,7 @@ import { getSettings } from "./settings.js";
 
 const bad = (message) => new HttpError(422, message);
 const DAY = 86400000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+import { validDate } from "./dates.js";
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const ms = (date) => Date.parse(`${date}T00:00:00Z`);
 
@@ -32,17 +32,18 @@ const indexOf = (buckets, date) => {
   return buckets.findIndex((b) => b.start <= d && d < b.end);
 };
 
-export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = {}) {
+export async function capacityView(db, tenantId, { from, to, bucket, nodeId, includeDemand = true } = {}) {
   const tenant = Number(tenantId);
   const settings = await getSettings(db, tenant);
   const kind = bucket ?? settings.bucket;
   if (!["day", "week"].includes(kind)) throw bad("bucket must be day or week");
   const start = from ?? new Date().toISOString().slice(0, 10);
-  if (!DATE.test(String(start)) || Number.isNaN(ms(start))) throw bad("from must be a date like 2027-03-15");
+  if (!validDate(start)) throw bad("from must be a date like 2027-03-15");
   const end = to ?? iso(ms(start) + settings.horizon_days * DAY);
-  if (!DATE.test(String(end)) || Number.isNaN(ms(end))) throw bad("to must be a date like 2027-06-15");
+  if (!validDate(end)) throw bad("to must be a date like 2027-06-15");
   if (ms(end) <= ms(start)) throw bad("to must be after from");
   if (ms(end) - ms(start) > 400 * DAY) throw bad("The range may be at most 400 days");
+  if (nodeId != null && !Number.isInteger(Number(nodeId))) throw bad("node_id must be a number");
   const buckets = bucketsFor(start, end, kind);
   const rangeFrom = new Date(ms(buckets[0].start));
   const rangeTo = new Date(ms(buckets.at(-1).end));
@@ -55,7 +56,7 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = 
   const blocks = await queryAllAsync(db, "SELECT resource_id, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND kind IN ('MAINTENANCE', 'UNAVAILABLE') AND start_at < ? AND end_at > ?", [tenant, `${buckets.at(-1).end} 00:00:00`, `${buckets[0].start} 00:00:00`]);
 
   // Route minutes for the demand still short, by work centre and bucket of the due date.
-  const result = await runCoverage(db, tenant, {});
+  const result = includeDemand === false ? { lines: [] } : await runCoverage(db, tenant, {});
   const demandMinutes = new Map();
   const short = result.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0);
   if (short.length) {

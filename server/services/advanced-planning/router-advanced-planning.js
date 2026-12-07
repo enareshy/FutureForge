@@ -8,6 +8,8 @@ import { cancelDemand, createDemand, getDemand, listDemand, updateDemand } from 
 import { importDemand } from "./import.js";
 import { getParams, listParams, saveParams } from "./params.js";
 import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
+import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
+import { releasePlannedOrder } from "./release.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { HttpError } from "../../validation.js";
 
@@ -40,7 +42,7 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.put("/item-params/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveParams(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
 
   // The workbench: coverage and capacity are computed from the records as they are now.
-  router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })))));
+  router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => { const { stock_used: _internal, ...result } = await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })); res.json(result); }));
   router.get("/capacity", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await capacityView(...A(req), { from: req.query.from, to: req.query.to, bucket: req.query.bucket, nodeId: req.query.node_id ? Number(req.query.node_id) : undefined }))));
 
   // Settings
@@ -49,10 +51,20 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
 
   // Saved runs
   router.post("/runs", ...gate(R.runs, "create"), wrap(async (req, res) => res.status(201).json(await createRun(...A(req), req.body || {}, req.actor, req.ip))));
-  router.get("/runs", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await listRuns(...A(req), { status: req.query.status, limit: req.query.limit }))));
+  router.get("/runs", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await listRuns(...A(req), { status: req.query.status, limit: req.query.limit, kind: req.query.kind }))));
   router.get("/runs/compare", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await compareRuns(...A(req), String(req.query.ids || "").split(",")))));
   router.get("/runs/:id", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await getRun(...A(req), req.params.id))));
   router.post("/runs/:id/discard", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await discardRun(...A(req), req.params.id, req.actor, req.ip))));
+
+  // Planning runs and planned orders (stage 2)
+  router.post("/plan-runs", ...gate(R.runs, "create"), wrap(async (req, res) => res.status(201).json(await createPlanRun(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/planned-orders", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await listPlannedOrders(...A(req), { status: req.query.status, kind: req.query.kind, item: req.query.item, run: req.query.run, q: req.query.q, page: req.query.page, pageSize: req.query.pageSize }))));
+  router.post("/planned-orders/merge", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await mergePlannedOrders(...A(req), (req.body || {}).refs, req.actor, req.ip))));
+  router.get("/planned-orders/:ref", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await getPlannedOrder(...A(req), req.params.ref))));
+  router.patch("/planned-orders/:ref", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await updatePlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/planned-orders/:ref/cancel", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await cancelPlannedOrder(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/planned-orders/:ref/split", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await splitPlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/planned-orders/:ref/release", ...gate(R.release, "execute"), wrap(async (req, res) => res.json(await releasePlannedOrder(...A(req), req.params.ref, req.actor, req.ip))));
 
   return router;
 }

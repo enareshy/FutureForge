@@ -16,6 +16,7 @@ function readFile(file) {
 export default function AdvancedPlanningDemandPage() {
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState({ customer: "", status: "" });
+  const [paging, setPaging] = useState({ page: 1, total: 0, size: 50 });
   const [form, setForm] = useState(EMPTY);
   const [editing, setEditing] = useState(null);
   const [file, setFile] = useState(null);
@@ -23,12 +24,13 @@ export default function AdvancedPlanningDemandPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = useCallback((f = filter) => {
+  const load = useCallback((f = filter, page = 1) => {
     const qs = new URLSearchParams();
+    if (page > 1) qs.set("page", String(page));
     if (f.customer) qs.set("customer", f.customer);
     if (f.status) qs.set("status", f.status);
     const text = qs.toString();
-    return advancedPlanning.demandList(text ? `?${text}` : "").then((d) => setRows(d.items || [])).catch((e) => setError(e.message));
+    return advancedPlanning.demandList(text ? `?${text}` : "").then((d) => { setRows(d.items || []); setPaging({ page: d.page || page, total: d.total || 0, size: d.page_size || 50 }); }).catch((e) => setError(e.message));
   }, [filter]);
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
@@ -82,7 +84,7 @@ export default function AdvancedPlanningDemandPage() {
         <label>Customer <input value={filter.customer} onChange={(e) => setFilter({ ...filter, customer: e.target.value })} /></label>
         <label>Status
           <select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-            <option value="">All</option><option value="OPEN">Open</option><option value="CANCELLED">Cancelled</option>
+            <option value="">All</option><option value="OPEN">Open</option><option value="PLANNED">Planned</option><option value="DONE">Done</option><option value="CANCELLED">Cancelled</option>
           </select>
         </label>
         <button className="btn ghost" type="submit">Filter</button>
@@ -102,6 +104,14 @@ export default function AdvancedPlanningDemandPage() {
           ))}
         </tbody>
       </table>
+
+      {paging.total > paging.size && (
+        <p>
+          <button className="btn ghost" type="button" disabled={paging.page <= 1} onClick={() => load(filter, paging.page - 1)}>Previous page</button>{" "}
+          <span>Page {paging.page} of {Math.ceil(paging.total / paging.size)}</span>{" "}
+          <button className="btn ghost" type="button" disabled={paging.page >= Math.ceil(paging.total / paging.size)} onClick={() => load(filter, paging.page + 1)}>Next page</button>
+        </p>
+      )}
 
       <form className="panel" onSubmit={save}>
         <h3>{editing ? `Edit ${editing}` : "Add demand"}</h3>
