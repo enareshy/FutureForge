@@ -97,7 +97,7 @@ describe("AdvancedPlanningWorkbenchPage", () => {
     render(<AdvancedPlanningWorkbenchPage />);
     await userEvent.type(await screen.findByLabelText("Item"), "GEAR");
     await userEvent.click(screen.getByRole("button", { name: "Plan shortages" }));
-    await waitFor(() => expect(advancedPlanning.planRun).toHaveBeenCalledWith({ name: "Plan", scope: { item: "GEAR" } }));
+    await waitFor(() => expect(advancedPlanning.planRun).toHaveBeenCalledWith({ scope: { item: "GEAR" } }));
     expect(await screen.findByText("Planned: 2 orders.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review the planned orders" })).toHaveAttribute("href", "/planning/orders");
   });

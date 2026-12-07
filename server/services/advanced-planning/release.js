@@ -13,6 +13,15 @@ import { publishApEvent } from "./events.js";
 import { PLANNED_OBJECT, publicPlanned, requirePlanned } from "./planned-orders.js";
 import { guardRecord } from "../access-control/engine.js";
 
+async function createdFor(db, tenant, row) {
+  if (row.kind === "BUY") {
+    const r = await queryOneAsync(db, "SELECT number FROM proc_requisitions WHERE tenant_id = ? AND source_kind = 'PLANNING' AND source_ref = ? ORDER BY id DESC LIMIT 1", [tenant, row.number]);
+    return r ? { kind: "REQUISITION", number: r.number } : null;
+  }
+  const w = await queryOneAsync(db, "SELECT number FROM mes_work_orders WHERE tenant_id = ? AND description = ? ORDER BY id DESC LIMIT 1", [tenant, `Released from planned order ${row.number}`]);
+  return w ? { kind: "WORK_ORDER", number: w.number } : null;
+}
+
 export async function releasePlannedOrder(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const row = await requirePlanned(db, tenant, ref, "update");
@@ -40,8 +49,13 @@ export async function releasePlannedOrder(db, tenantId, ref, actor = null, ip = 
       created = { kind: "REQUISITION", number: req.number };
     }
   } catch (error) {
-    await runAsync(db, "UPDATE ap_planned_orders SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", [row.status, nowIso(), row.id, tenant]);
-    throw error;
+    // The record may have been saved before a later check failed (for example the read-back of a requisition the releasing user may create but not read). Then the
+    // release is completed, not undone: restoring the order would let a second release create a duplicate.
+    created = await createdFor(db, tenant, row);
+    if (!created) {
+      await runAsync(db, "UPDATE ap_planned_orders SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", [row.status, nowIso(), row.id, tenant]);
+      throw error;
+    }
   }
   await runAsync(db, "UPDATE ap_planned_orders SET released_ref = ?, released_at = ?, released_by = ?, updated_at = ? WHERE id = ?", [created.number, nowIso(), actor?.id ?? null, nowIso(), row.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.release", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, created: created.kind, created_number: created.number } });

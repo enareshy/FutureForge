@@ -7,6 +7,8 @@ const OPEN = ["PROPOSED", "FIRM"];
 export default function AdvancedPlanningOrdersPage() {
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState({ status: "", kind: "", item: "" });
+  const [applied, setApplied] = useState({ status: "", kind: "", item: "" });
+  const [paging, setPaging] = useState({ page: 1, total: 0, size: 50 });
   const [picked, setPicked] = useState([]);
   const [why, setWhy] = useState(null);
   const [form, setForm] = useState(null);
@@ -15,10 +17,12 @@ export default function AdvancedPlanningOrdersPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = useCallback((f = filter) => {
-    const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))).toString();
-    return advancedPlanning.plannedOrders(qs ? `?${qs}` : "").then((d) => setRows(d.items || [])).catch((e) => setError(e.message));
-  }, [filter]);
+  const load = useCallback((f = applied, page = paging.page) => {
+    const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v)));
+    if (page > 1) qs.set("page", String(page));
+    const text = qs.toString();
+    return advancedPlanning.plannedOrders(text ? `?${text}` : "").then((d) => { setRows(d.items || []); setPaging({ page: d.page || page, total: d.total || 0, size: d.page_size || 50 }); setPicked([]); }).catch((e) => setError(e.message));
+  }, [applied, paging.page]);
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   async function act(fn, done) {
@@ -42,7 +46,7 @@ export default function AdvancedPlanningOrdersPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
 
-      <form className="panel" onSubmit={(e) => { e.preventDefault(); load(filter); }}>
+      <form className="panel" onSubmit={(e) => { e.preventDefault(); setApplied(filter); load(filter, 1); }}>
         <label>Status
           <select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
             <option value="">All</option><option value="PROPOSED">Proposed</option><option value="FIRM">Firm</option><option value="RELEASED">Released</option><option value="CANCELLED">Cancelled</option>
@@ -58,6 +62,14 @@ export default function AdvancedPlanningOrdersPage() {
       </form>
 
       <p><button className="btn" type="button" disabled={picked.length < 2} onClick={() => act(() => advancedPlanning.mergePlanned(picked), (o) => `Merged into ${o.number}.`).then((ok) => ok && setPicked([]))}>Merge selected</button></p>
+
+      {paging.total > paging.size && (
+        <p>
+          <button className="btn ghost" type="button" disabled={paging.page <= 1} onClick={() => load(applied, paging.page - 1)}>Previous page</button>{" "}
+          <span>Page {paging.page} of {Math.ceil(paging.total / paging.size)}</span>{" "}
+          <button className="btn ghost" type="button" disabled={paging.page >= Math.ceil(paging.total / paging.size)} onClick={() => load(applied, paging.page + 1)}>Next page</button>
+        </p>
+      )}
 
       <table aria-label="Planned orders">
         <thead><tr><th /><th>Number</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Start</th><th>Due</th><th>Status</th><th>Warnings</th><th /></tr></thead>

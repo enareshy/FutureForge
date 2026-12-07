@@ -94,18 +94,23 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
   const itemRows = itemKeys.length ? await queryAllAsync(db, `SELECT id, item_number FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${itemKeys.map(() => "?").join(",")})`, [tenant, ...itemKeys]) : [];
   const idOf = new Map(itemRows.map((r) => [r.item_number, Number(r.id)]));
   const stock = await stockByItem(db, tenant, [...idOf.values()]);
-  const used = new Map();
-  for (const l of cov.lines) for (const c of l.covered) if (c.source === "STOCK") used.set(l.item, (used.get(l.item) || 0) + num(c.quantity));
+  const used = new Map(Object.entries(cov.stock_used || {}));
   const free = new Map([...idOf].map(([item, id]) => [id, Math.max(0, (stock.get(id) || 0) - (used.get(item) || 0))]));
   const { byItem, vendors } = await planningParams(db, tenant, [...idOf.values()], free);
   const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0).map((l) => ({ demandId: l.demandId, number: l.number, item: l.item, shortfall: l.shortfall, due_date: l.due_date, priority: l.priority }));
   const planned = plan({ today: cov.as_of, bucket: settings.bucket, lines: shorts, params: byItem });
   const scopeItems = [...new Set(cov.lines.map((l) => idOf.get(l.item)).filter((x) => x != null))];
+  if (scope.item) {
+    const wanted = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND lower(item_number) = lower(?)", [tenant, String(scope.item).trim()]);
+    if (wanted && !scopeItems.includes(Number(wanted.id))) scopeItems.push(Number(wanted.id));
+  }
 
   const result = await transactionAsync(db, async () => {
     const made = await runAsync(db, "INSERT INTO ap_runs (tenant_id, name, kind, scope_json, settings_json, status, results_json, kpis_json, created_by) VALUES (?, ?, 'MRP', ?, ?, 'PROPOSED', ?, ?, ?)",
       [tenant, name, JSON.stringify(scope), JSON.stringify(settings), JSON.stringify({ skipped: planned.skipped, as_of: cov.as_of }), JSON.stringify(planned.kpis), actor?.id ?? null]);
     const runId = Number(made.lastInsertId);
+    // A proposal is replaced only when this run replans all of it: none of the demand it serves may be open yet outside what this run looked at (another
+    // customer's lines, other dates, lines the planner may not see).
     const clauses = ["tenant_id = ?", "status = 'PROPOSED'"];
     const params = [tenant];
     if (Object.keys(scope).length) {
@@ -114,7 +119,15 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
     }
     const access = await listFilter(db, { tenantId: tenant, resource: R.runs, objectType: PLANNED_OBJECT, orgColumn: "organization_id", idColumn: "id", action: "update" });
     if (access) { clauses.push(access.sql); params.push(...access.params); }
-    await runAsync(db, `UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE ${clauses.join(" AND ")}`, [`superseded by ${name}`, `superseded by ${name}`, nowIso(), ...params]);
+    const candidates = await queryAllAsync(db, `SELECT id, pegging_json FROM ap_planned_orders WHERE ${clauses.join(" AND ")}`, params);
+    const pegged = [...new Set(candidates.flatMap((c) => json(c.pegging_json, []).map((p) => Number(p.demand_id))))];
+    const open = new Set(pegged.length ? (await queryAllAsync(db, `SELECT id FROM ap_demand WHERE tenant_id = ? AND status IN ('OPEN', 'PLANNED') AND id IN (${pegged.map(() => "?").join(",")})`, [tenant, ...pegged])).map((r) => Number(r.id)) : []);
+    const seen = new Set(cov.lines.map((l) => Number(l.demandId)));
+    const replaced = candidates.filter((c) => json(c.pegging_json, []).every((p) => !open.has(Number(p.demand_id)) || seen.has(Number(p.demand_id)))).map((c) => Number(c.id));
+    for (let at = 0; at < replaced.length; at += 500) {
+      const part = replaced.slice(at, at + 500);
+      await runAsync(db, `UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE status = 'PROPOSED' AND id IN (${part.map(() => "?").join(",")})`, [`superseded by ${name}`, `superseded by ${name}`, nowIso(), ...part]);
+    }
     const ids = [];
     // Numbers are taken in one step and the orders inserted in chunks: a run can propose thousands of orders.
     const counter = planned.orders.length ? await queryOneAsync(db, "INSERT INTO ap_counters (tenant_id, kind, value) VALUES (?, 'planned', ?) ON CONFLICT (tenant_id, kind) DO UPDATE SET value = ap_counters.value + ? RETURNING value", [tenant, planned.orders.length, planned.orders.length]) : null;
@@ -134,7 +147,7 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
   });
   await applyCapacityWarnings(db, tenant, result.ids.filter((_, i) => planned.orders[i].kind === "MAKE"));
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.run", resourceType: "ap_run", resourceId: result.runId, ip, details: { name, ...planned.kpis } });
-  await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: result.runId, tenantId: tenant, organizationId: owner, payload: { change: "planned", orders: planned.kpis.orders } }, actor);
+  await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: "ap_run", objectId: result.runId, tenantId: tenant, organizationId: owner, payload: { change: "planned", orders: planned.kpis.orders } }, actor);
   const run = await queryOneAsync(db, "SELECT * FROM ap_runs WHERE id = ?", [result.runId]);
   const orders = result.ids.length ? (await queryAllAsync(db, `${SELECT} WHERE o.id IN (${result.ids.map(() => "?").join(",")}) ORDER BY o.due_date, o.id`, result.ids)).map(publicPlanned) : [];
   return { run: { id: Number(run.id), name: run.name, kind: run.kind, status: run.status, kpis: json(run.kpis_json, {}), skipped: planned.skipped, created_at: run.created_at }, orders };
@@ -156,7 +169,8 @@ export async function updatePlannedOrder(db, tenantId, ref, body = {}, actor = n
   if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw bad("priority must be a whole number from 1 to 5");
   if (!["PROPOSED", "FIRM"].includes(next.status)) throw bad("status can only be set to PROPOSED or FIRM (release and cancel have their own actions)");
   const notes = String(next.notes ?? "").slice(0, 1000);
-  await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, notes = ?, status = ?, updated_at = ? WHERE id = ?", [quantity, next.start_date || null, next.due_date || null, priority, notes, next.status, nowIso(), row.id]);
+  const done = await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, notes = ?, status = ?, updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [quantity, next.start_date || null, next.due_date || null, priority, notes, next.status, nowIso(), row.id]);
+  if (!done.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
   await applyCapacityWarnings(db, tenant, [row.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.update", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, status: next.status, quantity } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "updated" } }, actor);
@@ -167,7 +181,8 @@ export async function cancelPlannedOrder(db, tenantId, ref, actor = null, ip = n
   const tenant = Number(tenantId);
   const row = await requirePlanned(db, tenant, ref, "update");
   if (!["PROPOSED", "FIRM"].includes(row.status)) throw new HttpError(409, `A ${row.status.toLowerCase()} planned order cannot be cancelled`);
-  await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?", [nowIso(), row.id]);
+  const done = await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [nowIso(), row.id]);
+  if (!done.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.cancel", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "cancelled" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id]));
@@ -253,7 +268,8 @@ export async function mergePlannedOrders(db, tenantId, refs, actor = null, ip = 
   const list = [...new Set((Array.isArray(refs) ? refs : []).map((r) => String(r).trim().toUpperCase()).filter(Boolean))];
   if (list.length < 2) throw bad("Give at least two different planned orders to merge");
   const rows = [];
-  for (const ref of list) rows.push(await requirePlanned(db, tenant, ref, "update"));
+  for (const ref of list) { const r = await requirePlanned(db, tenant, ref, "update"); if (!rows.some((x) => x.id === r.id)) rows.push(r); }
+  if (rows.length < 2) throw bad("Give at least two different planned orders to merge");
   for (const r of rows) if (!["PROPOSED", "FIRM"].includes(r.status)) throw new HttpError(409, `${r.number} is ${r.status.toLowerCase()} and cannot be merged`);
   if (new Set(rows.map((r) => `${r.item_id}:${r.kind}`)).size > 1) throw bad("Only orders for the same item and the same kind (make or buy) can be merged");
   const [keep, ...others] = rows;
@@ -263,9 +279,13 @@ export async function mergePlannedOrders(db, tenantId, refs, actor = null, ip = 
   const quantity = round4(rows.reduce((t, r) => t + num(r.quantity), 0));
   const notes = [...new Set(rows.map((r) => r.notes).filter(Boolean))].join("; ").slice(0, 1000);
   await transactionAsync(db, async () => {
-    await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, pegging_json = ?, notes = ?, status = 'PROPOSED', updated_at = ? WHERE id = ?",
+    const kept = await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, pegging_json = ?, notes = ?, status = 'PROPOSED', updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')",
       [quantity, dates("start_date")[0] || null, dates("due_date")[0] || null, Math.min(...rows.map((r) => Number(r.priority))), JSON.stringify([...pegging.values()]), notes, nowIso(), keep.id]);
-    for (const o of others) await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE id = ?", [`merged into ${keep.number}`, `merged into ${keep.number}`, nowIso(), o.id]);
+    if (!kept.changes) throw new HttpError(409, `${keep.number} was released or changed by someone else`);
+    for (const o of others) {
+      const gone = await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [`merged into ${keep.number}`, `merged into ${keep.number}`, nowIso(), o.id]);
+      if (!gone.changes) throw new HttpError(409, `${o.number} was released or changed by someone else`);
+    }
   });
   await applyCapacityWarnings(db, tenant, [keep.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.merge", resourceType: PLANNED_OBJECT, resourceId: keep.id, ip, details: { number: keep.number, merged: others.map((o) => o.number), quantity } });
@@ -290,7 +310,8 @@ export async function splitPlannedOrder(db, tenantId, ref, body = {}, actor = nu
     const number = await takeNumber(db, tenant);
     const ins = await runAsync(db, "INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, uom, start_date, due_date, priority, status, pegging_json, warnings_json, plan_code, vendor_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?, ?, ?)",
       [tenant, row.organization_id, row.run_id, number, row.kind, row.item_id, moved, row.uom, row.start_date, row.due_date, row.priority, JSON.stringify(toNew), row.warnings_json, row.plan_code, row.vendor_id, `split from ${row.number}`]);
-    await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, pegging_json = ?, status = 'PROPOSED', updated_at = ? WHERE id = ?", [round4(total - moved), JSON.stringify(toOld), nowIso(), row.id]);
+    const cut = await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, pegging_json = ?, status = 'PROPOSED', updated_at = ? WHERE id = ? AND status IN ('PROPOSED', 'FIRM')", [round4(total - moved), JSON.stringify(toOld), nowIso(), row.id]);
+    if (!cut.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
     return Number(ins.lastInsertId);
   });
   await applyCapacityWarnings(db, tenant, [row.id, createdId]);

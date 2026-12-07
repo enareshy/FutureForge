@@ -105,9 +105,12 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
 /** Coverage for the open demand in scope: { lines, kpis, purchasing_available, as_of }. */
 export async function runCoverage(db, tenantId, scope = {}, options = {}) {
   const { problem, purchasing, shown, details } = await buildCoverageProblem(db, tenantId, scope, options);
-  const result = onlyLines(coverage(problem), shown);
+  const whole = coverage(problem);
+  const stockUsed = {};
+  for (const l of whole.lines) for (const c of l.covered) if (c.source === "STOCK") stockUsed[l.item] = (stockUsed[l.item] || 0) + Number(c.quantity);
+  const result = onlyLines(whole, shown);
   return {
-    as_of: problem.today, purchasing_available: purchasing, kpis: result.kpis,
+    as_of: problem.today, purchasing_available: purchasing, kpis: result.kpis, stock_used: stockUsed,
     lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, demand_status: d.status }; }),
   };
 }

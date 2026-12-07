@@ -41,7 +41,7 @@ export default function AdvancedPlanningWorkbenchPage() {
   async function planShortages() {
     setError(""); setMessage(""); setPlanned(null);
     try {
-      const r = await advancedPlanning.planRun({ name: runName.trim() || "Plan", scope: scope(filter) });
+      const r = await advancedPlanning.planRun({ ...(runName.trim() ? { name: runName.trim() } : {}), scope: scope(filter) });
       setPlanned(r.run?.kpis?.orders ?? r.orders.length);
     } catch (err) { setError(err.message); }
   }

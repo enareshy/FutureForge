@@ -83,4 +83,22 @@ describe("AdvancedPlanningOrdersPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Filter" }));
     await waitFor(() => expect(advancedPlanning.plannedOrders).toHaveBeenLastCalledWith(expect.stringContaining("kind=MAKE")));
   });
+
+  it("pages through a long list, and a filter applies only when asked for", async () => {
+    advancedPlanning.plannedOrders.mockResolvedValue({ items: [order()], total: 120, page: 1, page_size: 50 });
+    render(<AdvancedPlanningOrdersPage />);
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Kind"), "BUY");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(advancedPlanning.plannedOrders).toHaveBeenLastCalledWith("?page=2"));
+  });
+
+  it("clears the selection after a merge or a cancel", async () => {
+    render(<AdvancedPlanningOrdersPage />);
+    await userEvent.click(await screen.findByLabelText("Select PL-000001"));
+    await userEvent.click(screen.getByLabelText("Select PL-000002"));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel PL-000001" }));
+    await waitFor(() => expect(advancedPlanning.cancelPlanned).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Merge selected" })).toBeDisabled());
+  });
 });
