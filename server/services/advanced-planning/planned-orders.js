@@ -8,6 +8,7 @@ import { HttpError } from "../../validation.js";
 import { getPlanningSettings } from "../mes-core/planner/settings.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { capacityView } from "./capacity.js";
+import { getDemand } from "./demand.js";
 import { loadModel, loadParams } from "./bom.js";
 import { buildCoverageProblem, runCoverage, stockByItem } from "./coverage-data.js";
 import { validDate } from "./dates.js";
@@ -350,4 +351,34 @@ export async function splitPlannedOrder(db, tenantId, ref, body = {}, actor = nu
     original: publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id])),
     created: publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [createdId])),
   };
+}
+
+// ── Pegging views ─────────────────────────────────────────────────────────────
+
+const brief = (r) => ({ number: r.number, level: Number(r.level ?? 0), kind: r.kind, item: r.item_number, quantity: num(r.quantity), status: r.status, due_date: r.due_date });
+
+async function visibleOrders(db, tenant, where, params) {
+  const clauses = ["o.tenant_id = ?", "o.status <> 'CANCELLED'", where];
+  const all = [tenant, ...params];
+  const access = await listFilter(db, { tenantId: tenant, resource: R.runs, objectType: PLANNED_OBJECT, orgColumn: "o.organization_id", idColumn: "o.id" });
+  if (access) { clauses.push(access.sql); all.push(...access.params); }
+  return queryAllAsync(db, `${SELECT} WHERE ${clauses.join(" AND ")} ORDER BY o.level, o.due_date, o.id`, all);
+}
+
+/** From a demand line down: every open planned order, at every level, whose pegging names the line. */
+export async function peggingForDemand(db, tenantId, ref) {
+  const tenant = Number(tenantId);
+  const d = await getDemand(db, tenant, ref);
+  const rows = await visibleOrders(db, tenant, "o.pegging_json::jsonb @> ?::jsonb", [JSON.stringify([{ demand_id: d.id }])]);
+  return { demand: { number: d.number, item: d.item, quantity: d.quantity, due_date: d.due_date }, orders: rows.map(brief) };
+}
+
+/** From a planned order: the demand and forecast it serves, the orders above it that asked for it, and the component orders it caused. */
+export async function peggingForOrder(db, tenantId, ref) {
+  const tenant = Number(tenantId);
+  const row = await requirePlanned(db, tenant, ref);
+  const parentNumbers = json(row.parents_json, []);
+  const parents = parentNumbers.length ? await visibleOrders(db, tenant, `o.number IN (${parentNumbers.map(() => "?").join(",")})`, parentNumbers) : [];
+  const children = await visibleOrders(db, tenant, "o.parents_json::jsonb @> ?::jsonb", [JSON.stringify([row.number])]);
+  return { order: publicPlanned(row), roots: json(row.pegging_json, []), parents: parents.map(brief), children: children.map(brief) };
 }

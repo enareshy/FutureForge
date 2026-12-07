@@ -9,7 +9,7 @@ import { importDemand } from "./import.js";
 import { deleteForecastLine, importForecast, listForecast, listForecastVersions, saveForecastLine } from "./forecast.js";
 import { getParams, listParams, saveParams } from "./params.js";
 import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
-import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
+import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, peggingForDemand, peggingForOrder, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
 import { releasePlannedOrder } from "./release.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { HttpError } from "../../validation.js";
@@ -67,6 +67,8 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   // Planning runs and planned orders (stage 2)
   router.post("/plan-runs", ...gate(R.runs, "create"), wrap(async (req, res) => res.status(201).json(await createPlanRun(...A(req), req.body || {}, req.actor, req.ip))));
   router.get("/planned-orders", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await listPlannedOrders(...A(req), { status: req.query.status, kind: req.query.kind, item: req.query.item, run: req.query.run, q: req.query.q, page: req.query.page, pageSize: req.query.pageSize }))));
+  router.get("/demand/:ref/pegging", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await peggingForDemand(...A(req), req.params.ref))));
+  router.get("/planned-orders/:ref/pegging", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await peggingForOrder(...A(req), req.params.ref))));
   router.post("/planned-orders/merge", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await mergePlannedOrders(...A(req), (req.body || {}).refs, req.actor, req.ip))));
   router.get("/planned-orders/:ref", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await getPlannedOrder(...A(req), req.params.ref))));
   router.patch("/planned-orders/:ref", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await updatePlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
