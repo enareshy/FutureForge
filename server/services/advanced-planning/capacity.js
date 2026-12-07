@@ -32,7 +32,7 @@ const indexOf = (buckets, date) => {
   return buckets.findIndex((b) => b.start <= d && d < b.end);
 };
 
-export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = {}) {
+export async function capacityView(db, tenantId, { from, to, bucket, nodeId, includeDemand = true } = {}) {
   const tenant = Number(tenantId);
   const settings = await getSettings(db, tenant);
   const kind = bucket ?? settings.bucket;
@@ -56,7 +56,7 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId } = 
   const blocks = await queryAllAsync(db, "SELECT resource_id, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND kind IN ('MAINTENANCE', 'UNAVAILABLE') AND start_at < ? AND end_at > ?", [tenant, `${buckets.at(-1).end} 00:00:00`, `${buckets[0].start} 00:00:00`]);
 
   // Route minutes for the demand still short, by work centre and bucket of the due date.
-  const result = await runCoverage(db, tenant, {});
+  const result = includeDemand === false ? { lines: [] } : await runCoverage(db, tenant, {});
   const demandMinutes = new Map();
   const short = result.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0);
   if (short.length) {

@@ -6,6 +6,7 @@ import { canReadRecord, defaultOwnerOrg, guardCreate, guardRecord, listFilter } 
 import { writeAuditAsync } from "../audit.js";
 import { HttpError } from "../../validation.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
+import { capacityView } from "./capacity.js";
 import { runCoverage, stockByItem } from "./coverage-data.js";
 import { validDate } from "./dates.js";
 import { publishApEvent } from "./events.js";
@@ -123,6 +124,7 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
     }
     return { runId, ids };
   });
+  await applyCapacityWarnings(db, tenant, result.ids);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.run", resourceType: "ap_run", resourceId: result.runId, ip, details: { name, ...planned.kpis } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: result.runId, tenantId: tenant, organizationId: owner, payload: { change: "planned", orders: planned.kpis.orders } }, actor);
   const run = await queryOneAsync(db, "SELECT * FROM ap_runs WHERE id = ?", [result.runId]);
@@ -147,6 +149,7 @@ export async function updatePlannedOrder(db, tenantId, ref, body = {}, actor = n
   if (!["PROPOSED", "FIRM"].includes(next.status)) throw bad("status can only be set to PROPOSED or FIRM (release and cancel have their own actions)");
   const notes = String(next.notes ?? "").slice(0, 1000);
   await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, notes = ?, status = ?, updated_at = ? WHERE id = ?", [quantity, next.start_date || null, next.due_date || null, priority, notes, next.status, nowIso(), row.id]);
+  await applyCapacityWarnings(db, tenant, [row.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.update", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, status: next.status, quantity } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "updated" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id]));
@@ -160,4 +163,132 @@ export async function cancelPlannedOrder(db, tenantId, ref, actor = null, ip = n
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.cancel", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "cancelled" } }, actor);
   return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id]));
+}
+
+// ── Capacity warnings ─────────────────────────────────────────────────────────
+
+const CAPACITY_WARNING = /would be overloaded in the week of|has no capacity in the week of/;
+const DAY = 86400000;
+const ms = (date) => Date.parse(`${date}T00:00:00Z`);
+const iso = (t) => new Date(t).toISOString().slice(0, 10);
+
+async function routeMinutes(db, tenant, planCode, quantity, cache) {
+  const key = String(planCode).toUpperCase();
+  if (!cache.has(key)) {
+    const plan = await queryOneAsync(db, "SELECT id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) = ? AND status = 'RELEASED' ORDER BY revision DESC LIMIT 1", [tenant, key]);
+    cache.set(key, plan ? await queryAllAsync(db, "SELECT node_id, setup_minutes, run_minutes_per_unit FROM mes_operations WHERE plan_id = ? AND node_id IS NOT NULL", [plan.id]) : []);
+  }
+  return cache.get(key).map((o) => [Number(o.node_id), num(o.setup_minutes) + num(o.run_minutes_per_unit) * quantity]);
+}
+
+/**
+ * Warnings for make orders that would overload a work centre in the week they start: the minutes of the order's route, with those of every other open make order
+ * and the released work orders already there, against the centre's available minutes. A warning only, never a block. Returns Map<orderId, string[]>.
+ */
+export async function capacityWarnings(db, tenantId, rows) {
+  const tenant = Number(tenantId);
+  const out = new Map();
+  const mine = rows.filter((r) => r.kind === "MAKE" && r.start_date && r.plan_code && ["PROPOSED", "FIRM"].includes(r.status));
+  if (!mine.length) return out;
+  const starts = mine.map((r) => r.start_date).sort();
+  const from = starts[0];
+  const to = iso(ms(starts.at(-1)) + 8 * DAY);
+  if (ms(to) - ms(from) > 400 * DAY) return out;
+  const view = await capacityView(db, tenant, { from, to, bucket: "week", includeDemand: false });
+  const indexOf = (date) => view.buckets.findIndex((b) => b.start <= date && date < b.end);
+  const cache = new Map();
+  const planned = new Map();
+  const everyOpen = await queryAllAsync(db, "SELECT id, quantity, start_date, plan_code FROM ap_planned_orders WHERE tenant_id = ? AND kind = 'MAKE' AND status IN ('PROPOSED', 'FIRM') AND start_date IS NOT NULL AND plan_code <> ''", [tenant]);
+  for (const o of everyOpen) {
+    const i = indexOf(o.start_date);
+    if (i < 0) continue;
+    for (const [node, minutes] of await routeMinutes(db, tenant, o.plan_code, num(o.quantity), cache)) planned.set(`${node}:${i}`, (planned.get(`${node}:${i}`) || 0) + minutes);
+  }
+  for (const r of mine) {
+    const i = indexOf(r.start_date);
+    const warnings = [];
+    if (i >= 0) {
+      for (const [node] of await routeMinutes(db, tenant, r.plan_code, num(r.quantity), cache)) {
+        const centre = view.centres.find((c) => c.node_id === node);
+        if (!centre) continue;
+        const cell = centre.buckets[i];
+        const load = Math.round(cell.load_minutes + (planned.get(`${node}:${i}`) || 0));
+        const available = Math.round(cell.available_minutes);
+        if (load > available) warnings.push(available === 0 ? `${centre.code} has no capacity in the week of ${view.buckets[i].start} (${load} minutes needed)` : `${centre.code} would be overloaded in the week of ${view.buckets[i].start} (${load} of ${available} minutes)`);
+      }
+    }
+    out.set(Number(r.id), [...new Set(warnings)]);
+  }
+  return out;
+}
+
+/** Recomputes the capacity warnings of the given orders and stores them with the order's other warnings. */
+export async function applyCapacityWarnings(db, tenantId, ids) {
+  const tenant = Number(tenantId);
+  if (!ids.length) return;
+  const rows = await queryAllAsync(db, `SELECT * FROM ap_planned_orders WHERE tenant_id = ? AND id IN (${ids.map(() => "?").join(",")})`, [tenant, ...ids]);
+  const warned = await capacityWarnings(db, tenant, rows);
+  for (const r of rows) {
+    const kept = json(r.warnings_json, []).filter((w) => !CAPACITY_WARNING.test(w));
+    await runAsync(db, "UPDATE ap_planned_orders SET warnings_json = ? WHERE id = ?", [JSON.stringify([...kept, ...(warned.get(Number(r.id)) || [])]), r.id]);
+  }
+}
+
+// ── Merge and split ───────────────────────────────────────────────────────────
+
+const round4 = (x) => Math.round(x * 1e4) / 1e4;
+
+/** Merges open orders of the same item and kind into the first one: quantities added, the earliest dates, the most urgent priority, the pegging combined. */
+export async function mergePlannedOrders(db, tenantId, refs, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const list = [...new Set((Array.isArray(refs) ? refs : []).map((r) => String(r).trim().toUpperCase()).filter(Boolean))];
+  if (list.length < 2) throw bad("Give at least two different planned orders to merge");
+  const rows = [];
+  for (const ref of list) rows.push(await requirePlanned(db, tenant, ref, "update"));
+  for (const r of rows) if (!["PROPOSED", "FIRM"].includes(r.status)) throw new HttpError(409, `${r.number} is ${r.status.toLowerCase()} and cannot be merged`);
+  if (new Set(rows.map((r) => `${r.item_id}:${r.kind}`)).size > 1) throw bad("Only orders for the same item and the same kind (make or buy) can be merged");
+  const [keep, ...others] = rows;
+  const dates = (k) => rows.map((r) => r[k]).filter(Boolean).sort();
+  const pegging = new Map();
+  for (const r of rows) for (const p of json(r.pegging_json, [])) pegging.set(p.demand_id, { ...p, quantity: round4((pegging.get(p.demand_id)?.quantity || 0) + num(p.quantity)) });
+  const quantity = round4(rows.reduce((t, r) => t + num(r.quantity), 0));
+  const notes = [...new Set(rows.map((r) => r.notes).filter(Boolean))].join("; ").slice(0, 1000);
+  await transactionAsync(db, async () => {
+    await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, start_date = ?, due_date = ?, priority = ?, pegging_json = ?, notes = ?, status = 'PROPOSED', updated_at = ? WHERE id = ?",
+      [quantity, dates("start_date")[0] || null, dates("due_date")[0] || null, Math.min(...rows.map((r) => Number(r.priority))), JSON.stringify([...pegging.values()]), notes, nowIso(), keep.id]);
+    for (const o of others) await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE id = ?", [`merged into ${keep.number}`, `merged into ${keep.number}`, nowIso(), o.id]);
+  });
+  await applyCapacityWarnings(db, tenant, [keep.id]);
+  await writeAuditAsync(db, { actor, action: "advanced_planning.plan.merge", resourceType: PLANNED_OBJECT, resourceId: keep.id, ip, details: { number: keep.number, merged: others.map((o) => o.number), quantity } });
+  await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: keep.id, tenantId: tenant, organizationId: keep.organization_id, payload: { number: keep.number, change: "merged" } }, actor);
+  return publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [keep.id]));
+}
+
+/** Splits an open order in two: `quantity` goes to a new order, the rest stays; the pegging is divided in proportion (the remainder stays on the original). */
+export async function splitPlannedOrder(db, tenantId, ref, body = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requirePlanned(db, tenant, ref, "update");
+  if (!["PROPOSED", "FIRM"].includes(row.status)) throw new HttpError(409, `A ${row.status.toLowerCase()} planned order cannot be split`);
+  const total = num(row.quantity);
+  const part = Number(body.quantity);
+  if (!Number.isFinite(part) || part <= 0 || part >= total) throw bad(`quantity must be above zero and below ${total}`);
+  const moved = round4(part);
+  if (moved <= 0 || moved >= total) throw bad(`quantity must be above zero and below ${total}`);
+  const pegging = json(row.pegging_json, []);
+  const toNew = pegging.map((p) => ({ ...p, quantity: round4(num(p.quantity) * moved / total) }));
+  const toOld = pegging.map((p, i) => ({ ...p, quantity: round4(num(p.quantity) - toNew[i].quantity) }));
+  const createdId = await transactionAsync(db, async () => {
+    const number = await takeNumber(db, tenant);
+    const ins = await runAsync(db, "INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, uom, start_date, due_date, priority, status, pegging_json, warnings_json, plan_code, vendor_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?, ?, ?)",
+      [tenant, row.organization_id, row.run_id, number, row.kind, row.item_id, moved, row.uom, row.start_date, row.due_date, row.priority, JSON.stringify(toNew), row.warnings_json, row.plan_code, row.vendor_id, `split from ${row.number}`]);
+    await runAsync(db, "UPDATE ap_planned_orders SET quantity = ?, pegging_json = ?, status = 'PROPOSED', updated_at = ? WHERE id = ?", [round4(total - moved), JSON.stringify(toOld), nowIso(), row.id]);
+    return Number(ins.lastInsertId);
+  });
+  await applyCapacityWarnings(db, tenant, [row.id, createdId]);
+  await writeAuditAsync(db, { actor, action: "advanced_planning.plan.split", resourceType: PLANNED_OBJECT, resourceId: row.id, ip, details: { number: row.number, moved, created_id: createdId } });
+  await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "split" } }, actor);
+  return {
+    original: publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [row.id])),
+    created: publicPlanned(await queryOneAsync(db, `${SELECT} WHERE o.id = ?`, [createdId])),
+  };
 }
