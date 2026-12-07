@@ -3880,4 +3880,5 @@ export const advancedPlanning = {
   peggingForDemand: (ref) => api(`${AP}/demand/${encodeURIComponent(ref)}/pegging`),
   peggingForOrder: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/pegging`),
   mrpRuns: () => api(`${AP}/runs?kind=MRP`),
+  checkSchedule: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/schedule-check`, { method: "POST", body: {} }),
 };

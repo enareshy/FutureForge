@@ -11,6 +11,7 @@ import { getParams, listParams, saveParams } from "./params.js";
 import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
 import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, peggingForDemand, peggingForOrder, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
 import { releasePlannedOrder } from "./release.js";
+import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { HttpError } from "../../validation.js";
 
@@ -74,6 +75,7 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.patch("/planned-orders/:ref", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await updatePlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/planned-orders/:ref/cancel", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await cancelPlannedOrder(...A(req), req.params.ref, req.actor, req.ip))));
   router.post("/planned-orders/:ref/split", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await splitPlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.post("/planned-orders/:ref/schedule-check", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await checkSchedule(...A(req), req.params.ref))));
   router.post("/planned-orders/:ref/release", ...gate(R.release, "execute"), wrap(async (req, res) => res.json(await releasePlannedOrder(...A(req), req.params.ref, req.actor, req.ip))));
 
   return router;
