@@ -55,22 +55,12 @@ export function onlyLines(result, ids) {
   return { ...result, lines, kpis: { lines: lines.length, covered: count("COVERED"), at_risk: count("AT_RISK"), short: count("SHORT") } };
 }
 
-/** The problem for the engine, with the demand lines' details kept alongside. */
-export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new Date() } = {}) {
-  const tenant = Number(tenantId);
-  const today = now.toISOString().slice(0, 10);
-  // The netting runs over every open line (only the item filter is safe, supply being per item): a filtered or department-limited view must show the answer the
-  // whole plan gives, not supply that lines hidden from it have already taken.
-  const clauses = ["d.tenant_id = ?", "d.status IN ('OPEN', 'PLANNED')"];
-  const params = [tenant];
-  if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
-  const rows = await queryAllAsync(db, `SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id WHERE ${clauses.join(" AND ")} ORDER BY d.due_date, d.priority, d.id`, params);
-  const shown = new Set(await visibleDemandIds(db, tenant, scope));
-  const purchasing = (await moduleLicenseDecision(db, tenant, "procurement")).allowed;
-  const settings = await getSettings(db, tenant);
-  const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
+/**
+ * The supply of each item (stock, work orders of its make route, purchase orders, firm planned orders) as the coverage engine reads it. `itemIds` maps item number to
+ * item id. Stock and parameters are read for every item in one query each, and the work orders once per route.
+ */
+export async function loadSupply(db, tenant, itemIds, { today, purchasing, settings, buffer }) {
   const supply = {};
-  const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
   const ids = [...new Set(itemIds.values())];
   // Stock and parameters for every item in one query each, and the work orders once per route, not once per item.
   const stock = ids.length ? await stockByItem(db, tenant, ids) : new Map();
@@ -98,6 +88,25 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
       notes: configured ? [] : ["no planning parameters"],
     };
   }
+  return supply;
+}
+
+/** The problem for the engine, with the demand lines' details kept alongside. */
+export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new Date() } = {}) {
+  const tenant = Number(tenantId);
+  const today = now.toISOString().slice(0, 10);
+  // The netting runs over every open line (only the item filter is safe, supply being per item): a filtered or department-limited view must show the answer the
+  // whole plan gives, not supply that lines hidden from it have already taken.
+  const clauses = ["d.tenant_id = ?", "d.status IN ('OPEN', 'PLANNED')"];
+  const params = [tenant];
+  if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
+  const rows = await queryAllAsync(db, `SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id WHERE ${clauses.join(" AND ")} ORDER BY d.due_date, d.priority, d.id`, params);
+  const shown = new Set(await visibleDemandIds(db, tenant, scope));
+  const purchasing = (await moduleLicenseDecision(db, tenant, "procurement")).allowed;
+  const settings = await getSettings(db, tenant);
+  const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
+  const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
+  const supply = await loadSupply(db, tenant, itemIds, { today, purchasing, settings, buffer });
   const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority) }));
   return { problem: { today, demand, supply }, purchasing, shown, details: new Map(rows.map((r) => [Number(r.id), r])) };
 }

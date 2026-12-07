@@ -1,8 +1,8 @@
 # Advanced Planning
 
-Stages 1 and 2 of the planning team's module (design: `docs/superpowers/specs/2026-12-06-advanced-planning-design.md`). It answers one question for every customer order line: **is it covered, by what, and when, and is there machine capacity to make it?** Nothing outside the module changes in stage 1; stock, work orders, purchase orders and machine bookings are read from their own modules, never copied.
+Stages 1 to 3 of the planning team's module (design: `docs/superpowers/specs/2026-12-06-advanced-planning-design.md`). It answers one question for every customer order line: **is it covered, by what, and when, and is there machine capacity to make it?** Nothing outside the module changes in stage 1; stock, work orders, purchase orders and machine bookings are read from their own modules, never copied.
 
-Licence: module `advanced_planning` (depends on MES core and PDM). Navigation group **Advanced planning**: Planning workbench, Customer demand, Planned orders, Planning settings.
+Licence: module `advanced_planning` (depends on MES core and PDM). Navigation group **Advanced planning**: Planning workbench, Customer demand, Forecast, Planned orders, Planning settings.
 
 ## Customer demand (`/planning/demand`)
 - Enter a line on screen (item, quantity, due date, customer, priority, notes), edit it, or cancel it. Numbers are `DM-000001` by default; the customer sets prefix and digits in settings.
@@ -30,8 +30,19 @@ Per item: supply (make or buy), make route (a released process plan code; the pl
 
 API: `POST /plan-runs`, `GET /planned-orders`, `GET/PATCH /planned-orders/:ref`, `POST /planned-orders/merge`, `POST /planned-orders/:ref/{cancel,split,release}`.
 
+## Forecast and multi-level planning — stage 3
+- **Forecast** (`/planning/forecast`): lines by **version**, item and period (a date is moved to the start of its bucket: the Monday for a week). Enter them on screen or import a CSV/JSON file with a dry run; an import can be repeated safely. Zero is allowed. The planning run uses the **active forecast version** from the settings.
+- **Consumption.** Forecast periods that started before today are ignored. A period that starts inside the **time fence** (settings, default 14 days) is reduced by the real orders due in it (never below zero); beyond the fence the forecast counts in full. Forecast becomes demand with its own roots: the orders it causes are pegged to it ("Forecast 2027-05-03").
+- **Multi-level run.** With *Plan through bills of materials* on (default), "Plan shortages" works level by level: every item is netted once, at its deepest level in the bills of materials (so a part used by several parents, or at two depths, is not double counted); what is short is planned with the single-level rules; each make order asks its components for its own quantity times the quantity per, due at the order's start. A **phantom assembly** (item parameter) is never stocked or ordered: its parts pass through to the parent. A loop in a bill of materials ends with a warning. With the setting off, or with no bills of materials, the run gives the single-level result.
+- **Bill of materials source.** The MBOM revision of the latest released process plan of the item's make route; active lines that are not optional and not substitutes; the component is the item whose number is the line's child. A component that is not an item and a make item with no bill of materials are warnings on the order. Effectivity dates and variants are not interpreted.
+- **Pegging.** Every order records the customer demand or forecast it serves, rolled up through the levels so the quantities add up to the order's net requirement, and the orders above it. *Why* shows the roots (customer demand or forecast); *Pegging* shows the orders above and the component orders below; the workbench's line details list the planned orders serving the line at every level.
+- **Runs.** Planning runs are listed apart from saved coverage runs, with KPIs (orders, make, buy, late starts, warnings, unplanned short lines, levels) and can be compared.
+- A scoped or department-limited run nets all open demand but plans only the lines in scope and visible; component supply needed by lines outside the scope is not reserved.
+
+API: `GET/PUT /forecast`, `DELETE /forecast/:id`, `GET /forecast/versions`, `POST /forecast/import`, `GET /demand/:ref/pegging`, `GET /planned-orders/:ref/pegging`, `GET /runs?kind=MRP`.
+
 ## Settings
-Horizon (days), time bucket (day or week), demand number prefix and digits, and whether approved requisitions count as supply.
+Horizon (days), time bucket (day or week), demand number prefix and digits, whether approved requisitions count as supply, the active forecast version, the forecast time fence (days), multi-level planning on or off, and whether forecast is included in planning runs.
 
 ## Access
 Resources `iam.advanced-planning.{overview,admin,demand,parameters,runs,release,settings}`. Demand lines follow the platform's department rules and record-level access (`ap_demand`). `release` is needed to release a planned order.
@@ -40,7 +51,7 @@ Resources `iam.advanced-planning.{overview,admin,demand,parameters,runs,release,
 `/api/v1/advanced-planning`: `GET/POST /demand`, `POST /demand/import`, `GET/PATCH /demand/:ref`, `POST /demand/:ref/cancel`, `GET /item-params`, `GET/PUT /item-params/:item`, `GET /coverage`, `GET /capacity`, `GET/PUT /settings`, `POST/GET /runs`, `GET /runs/compare?ids=`, `GET /runs/:id`, `POST /runs/:id/discard`.
 
 ## Volume
-`AP_VOLUME=1 node --test tests/advanced-planning-volume.test.js` (needs the local test database). 2,000 demand lines and 1,000 operations over 50 centres: coverage about 0.1 s, capacity (50 centres × 26 weeks) about 1 s, a planning run over every short line about 0.7 s on a laptop; budgets 3 s, 2 s and 5 s.
+`AP_VOLUME=1 node --test tests/advanced-planning-volume.test.js` (needs the local test database). 2,000 demand lines and 1,000 operations over 50 centres: coverage about 0.1 s, capacity (50 centres × 26 weeks) about 1 s, a single-level planning run over every short line about 0.4 s, a four-level run over 200 finished items, 360 items in all and 2,000 demand lines about 6 s on a laptop; budgets 3 s, 2 s, 5 s and 10 s.
 
 ## Not yet built
-Forecast and multi-level MRP with pegging down the bill of materials (stage 3), the scheduler's finite placement as an optional per-order check, optimising solvers, sequence-dependent changeovers. Known limits: buckets are UTC dates; the demand uom defaults to EA because items have no unit of measure in the platform; the capacity warning reads the released route's work centres directly (it does not walk to child centres).
+The scheduler's finite placement as an optional per-order check, optimising solvers, sequence-dependent changeovers, co-products, bill of materials effectivity and variants. Known limits: buckets are UTC dates; the demand uom defaults to EA because items have no unit of measure in the platform; the capacity warning reads the released route's work centres directly (it does not walk to child centres).

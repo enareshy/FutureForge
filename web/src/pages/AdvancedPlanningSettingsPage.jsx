@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { advancedPlanning } from "../api.js";
 
-const BLANK = { item: "", supply: "BUY", make_plan_code: "", preferred_vendor: "", lead_time_days: "", min_lot: "", lot_multiple: "", safety_stock: "", yield_percent: "" };
+const BLANK = { item: "", supply: "BUY", make_plan_code: "", preferred_vendor: "", lead_time_days: "", min_lot: "", lot_multiple: "", safety_stock: "", yield_percent: "", phantom: false };
 const NUMBERS = ["lead_time_days", "min_lot", "lot_multiple", "safety_stock", "yield_percent"];
 
 // Item planning parameters (how each item is supplied) and the planning settings.
@@ -19,7 +19,7 @@ export default function AdvancedPlanningSettingsPage() {
   const show = (m) => { setMissing(m); load(m); };
   const edit = (row) => {
     setError(""); setMessage("");
-    setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null).map((k) => [k, String(row[k])])), supply: row.supply || "BUY" });
+    setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null && k !== "phantom").map((k) => [k, String(row[k])])), phantom: row.phantom === true, supply: row.supply || "BUY" });
   };
   const setF = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -29,6 +29,7 @@ export default function AdvancedPlanningSettingsPage() {
     const body = { supply: form.supply };
     body.make_plan_code = form.supply === "MAKE" ? form.make_plan_code.trim() : "";
     body.preferred_vendor = form.preferred_vendor.trim();
+    body.phantom = form.supply === "MAKE" && form.phantom === true;
     for (const k of NUMBERS) if (form[k] !== "") body[k] = Number(form[k]);
     try {
       await advancedPlanning.saveParams(form.item.trim(), body);
@@ -42,7 +43,7 @@ export default function AdvancedPlanningSettingsPage() {
     e.preventDefault();
     setError(""); setMessage("");
     try {
-      const body = { horizon_days: Number(settings.horizon_days), bucket: settings.bucket, number_prefix: settings.number_prefix, number_digits: Number(settings.number_digits), count_requisitions: !!settings.count_requisitions };
+      const body = { horizon_days: Number(settings.horizon_days), bucket: settings.bucket, number_prefix: settings.number_prefix, number_digits: Number(settings.number_digits), count_requisitions: !!settings.count_requisitions, forecast_version: String(settings.forecast_version ?? ""), forecast_fence_days: Number(settings.forecast_fence_days ?? 14), multi_level: settings.multi_level !== false, include_forecast: settings.include_forecast !== false };
       setSettings(await advancedPlanning.saveSettings(body));
       setMessage("Planning settings saved.");
     } catch (err) { setError(err.message); }
@@ -78,6 +79,7 @@ export default function AdvancedPlanningSettingsPage() {
             <label>Supply
               <select value={form.supply} onChange={setF("supply")}><option value="BUY">Buy</option><option value="MAKE">Make</option><option value="STOCK">Stock</option></select>
             </label>
+            {form.supply === "MAKE" && <label><input type="checkbox" checked={form.phantom === true} onChange={(e) => setForm((f) => ({ ...f, phantom: e.target.checked }))} /> Phantom assembly (not stocked or ordered; its parts pass through to the parent)</label>}
             <label>Make route (plan code) <input value={form.make_plan_code} onChange={setF("make_plan_code")} /></label>
             <label>Preferred vendor <input value={form.preferred_vendor} onChange={setF("preferred_vendor")} /></label>
             <label>Lead time (days) <input type="number" value={form.lead_time_days} onChange={setF("lead_time_days")} /></label>
@@ -100,6 +102,10 @@ export default function AdvancedPlanningSettingsPage() {
           <label>Demand number prefix <input value={settings.number_prefix} onChange={setS("number_prefix")} /></label>
           <label>Number digits <input type="number" value={settings.number_digits} onChange={setS("number_digits")} /></label>
           <label><input type="checkbox" checked={!!settings.count_requisitions} onChange={(e) => setSettings((s) => ({ ...s, count_requisitions: e.target.checked }))} /> Count approved requisitions as supply</label>
+          <label>Active forecast version <input value={settings.forecast_version ?? ""} onChange={setS("forecast_version")} /></label>
+          <label>Forecast time fence (days) <input type="number" value={settings.forecast_fence_days ?? 14} onChange={setS("forecast_fence_days")} /></label>
+          <label><input type="checkbox" checked={settings.multi_level !== false} onChange={(e) => setSettings((s) => ({ ...s, multi_level: e.target.checked }))} /> Plan through bills of materials (multi-level)</label>
+          <label><input type="checkbox" checked={settings.include_forecast !== false} onChange={(e) => setSettings((s) => ({ ...s, include_forecast: e.target.checked }))} /> Include forecast in planning runs</label>
           <button className="btn" type="submit">Save settings</button>
         </form>
       )}

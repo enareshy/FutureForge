@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { advancedPlanning } from "../api.js";
 
 const STATUS = { COVERED: "Covered", AT_RISK: "At risk", SHORT: "Short" };
@@ -18,6 +18,8 @@ export default function AdvancedPlanningWorkbenchPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [planned, setPlanned] = useState(null);
+  const [serving, setServing] = useState([]);
+  const openRef = useRef(null);
 
   const scope = useCallback((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)), []);
   const load = useCallback((f) => {
@@ -82,7 +84,7 @@ export default function AdvancedPlanningWorkbenchPage() {
                 <td className={`status-${l.status.toLowerCase()}`}>{STATUS[l.status] || l.status}</td>
                 <td>{l.covered.map((s) => `${label(s)} ${s.quantity}`).join(", ")}</td>
                 <td>{l.reasons.join("; ")}</td>
-                <td><button className="btn ghost" type="button" aria-label={`Details ${l.number}`} onClick={() => setOpen(open === l.number ? null : l.number)}>Details</button></td>
+                <td><button className="btn ghost" type="button" aria-label={`Details ${l.number}`} onClick={() => { const next = open === l.number ? null : l.number; openRef.current = next; setOpen(next); setServing([]); if (next) advancedPlanning.peggingForDemand(next).then((d) => setServing((cur) => (openRef.current === next ? d.orders || [] : cur))).catch(() => {}); }}>Details</button></td>
               </tr>
             ))}
           </tbody>
@@ -95,6 +97,13 @@ export default function AdvancedPlanningWorkbenchPage() {
             <thead><tr><th>Source</th><th>Reference</th><th>Quantity</th><th>Date</th><th>Risks</th></tr></thead>
             <tbody>{detail.covered.map((s, i) => <tr key={i}><td>{s.source}</td><td>{s.ref || ""}</td><td>{s.quantity}</td><td>{s.date || ""}</td><td>{(s.risks || []).join(", ")}</td></tr>)}</tbody>
           </table>
+          {serving.length > 0 && (<>
+            <h4>Planned orders serving this line</h4>
+            <table>
+              <thead><tr><th>Order</th><th>Level</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Status</th></tr></thead>
+              <tbody>{serving.map((o) => <tr key={o.number}><td>{o.number}</td><td>{o.level}</td><td>{o.kind}</td><td>{o.item}</td><td>{o.quantity}</td><td>{o.status}</td></tr>)}</tbody>
+            </table>
+          </>)}
         </section>
       )}
 
