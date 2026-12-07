@@ -23,6 +23,12 @@ describe("Advanced Planning: forecast consumption", () => {
     const r = forecastDemand({ ...base, forecast: [f(1, "A", "2027-03-08", 20), f(2, "A", "2027-02-22", 50), f(3, "A", "2027-03-15", 0)], actual: [{ item: "A", due_date: "2027-03-09", quantity: 50 }] });
     assert.deepEqual(r, []);
   });
+  test("the current period still counts (due today); a fence of 0 days consumes nothing", () => {
+    const r = forecastDemand({ today: "2027-03-03", bucket: "week", fenceDays: 14, forecast: [f(1, "A", "2027-03-01", 40)], actual: [] });
+    assert.deepEqual(r.map((x) => [x.quantity, x.due_date, x.period_start]), [[40, "2027-03-03", "2027-03-01"]]);
+    const none = forecastDemand({ today: TODAY, bucket: "week", fenceDays: 0, forecast: [f(1, "A", "2027-03-01", 40)], actual: [{ item: "A", due_date: "2027-03-02", quantity: 30 }] });
+    assert.equal(none[0].quantity, 40, "no fence: real orders do not reduce it");
+  });
   test("a day bucket consumes only the same day", () => {
     const r = forecastDemand({ today: TODAY, bucket: "day", fenceDays: 14, forecast: [f(1, "A", "2027-03-05", 10)], actual: [{ item: "A", due_date: "2027-03-05", quantity: 4 }, { item: "A", due_date: "2027-03-06", quantity: 4 }] });
     assert.equal(r[0].quantity, 6);
@@ -143,6 +149,25 @@ describe("Advanced Planning: multi-level planning engine", () => {
     const bom = { A: [{ child: "B", quantity: 1 }] };
     const r = go({ demand: [D(1, "A", 10, "2027-05-20", { plan: false }), D(2, "A", 10, "2027-05-21")], params, bom, supply: { A: { stock: 10, workOrders: [], purchase: [] } } });
     assert.deepEqual(r.orders.map((o) => [o.item, o.quantity, o.pegging.map((p) => p.demandId)]), [["A", 10, [2]], ["B", 10, [2]]], "the earlier line (not planned) took the stock; only the later one is short");
+  });
+
+  test("a firm make order is supply for its item and still asks for its components", () => {
+    const params = { A: MK(), B: MK(), C: P() };
+    const bom = { A: [{ child: "B", quantity: 2 }], B: [{ child: "C", quantity: 3 }] };
+    const firm = [{ key: "PL-9", item: "B", quantity: 20, start_date: "2027-04-25", priority: 3, roots: [{ demandId: 1, forecastId: null, number: "DM-1", quantity: 20, kind: "DEMAND" }], plan: true }];
+    const r = go({ demand: [D(1, "A", 10, "2027-05-20")], params, bom, firm, supply: { B: { stock: 0, workOrders: [{ ref: "PL-9", quantity: 20, date: "2027-04-25", risks: [] }], purchase: [] } } });
+    assert.equal(of(r, "B").length, 0, "the firm order covers B");
+    const [c] = of(r, "C");
+    assert.deepEqual([c.quantity, c.level, c.parents, c.due_date], [60, 2, ["#PL-9"], "2027-04-25"]);
+    assert.deepEqual(c.pegging.map((p) => [p.demandId, p.quantity]), [[1, 60]]);
+  });
+
+  test("demand on a phantom with no bill of materials, or on phantoms that loop, is warned and not lost silently", () => {
+    const params = { A: MK({ phantom: true }), B: MK({ phantom: true }) };
+    const none = go({ demand: [D(1, "A", 5, "2027-05-20")], params });
+    assert.ok(none.warnings.some((w) => /phantom assembly A has no bill of materials/.test(w)), JSON.stringify(none.warnings));
+    const loop = go({ demand: [D(1, "A", 5, "2027-05-20")], params, bom: { A: [{ child: "B", quantity: 1 }], B: [{ child: "A", quantity: 1 }] } });
+    assert.ok(loop.warnings.some((w) => /loop/.test(w)), JSON.stringify(loop.warnings));
   });
 
   test("empty input, and lines that are not a positive number, give nothing", () => {

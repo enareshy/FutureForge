@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { advancedPlanning } from "../api.js";
 
 const STATUS = { COVERED: "Covered", AT_RISK: "At risk", SHORT: "Short" };
@@ -19,6 +19,7 @@ export default function AdvancedPlanningWorkbenchPage() {
   const [message, setMessage] = useState("");
   const [planned, setPlanned] = useState(null);
   const [serving, setServing] = useState([]);
+  const openRef = useRef(null);
 
   const scope = useCallback((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)), []);
   const load = useCallback((f) => {
@@ -83,7 +84,7 @@ export default function AdvancedPlanningWorkbenchPage() {
                 <td className={`status-${l.status.toLowerCase()}`}>{STATUS[l.status] || l.status}</td>
                 <td>{l.covered.map((s) => `${label(s)} ${s.quantity}`).join(", ")}</td>
                 <td>{l.reasons.join("; ")}</td>
-                <td><button className="btn ghost" type="button" aria-label={`Details ${l.number}`} onClick={() => { const next = open === l.number ? null : l.number; setOpen(next); setServing([]); if (next) advancedPlanning.peggingForDemand(next).then((d) => setServing(d.orders || [])).catch(() => {}); }}>Details</button></td>
+                <td><button className="btn ghost" type="button" aria-label={`Details ${l.number}`} onClick={() => { const next = open === l.number ? null : l.number; openRef.current = next; setOpen(next); setServing([]); if (next) advancedPlanning.peggingForDemand(next).then((d) => setServing((cur) => (openRef.current === next ? d.orders || [] : cur))).catch(() => {}); }}>Details</button></td>
               </tr>
             ))}
           </tbody>

@@ -15,13 +15,14 @@ export default function AdvancedPlanningForecastPage() {
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
   const [rows, setRows] = useState([]);
+  const [shown, setShown] = useState({ total: 0, size: 50 });
   const [form, setForm] = useState({ version: "", item: "", period: "", quantity: "" });
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const loadLines = useCallback((v) => advancedPlanning.forecast(v ? `?version=${encodeURIComponent(v)}` : "").then((d) => setRows(d.items || [])).catch((e) => setError(e.message)), []);
+  const loadLines = useCallback((v) => advancedPlanning.forecast(v ? `?version=${encodeURIComponent(v)}` : "").then((d) => { setRows(d.items || []); setShown({ total: d.total || 0, size: d.page_size || 50 }); }).catch((e) => setError(e.message)), []);
   const loadVersions = useCallback(() => advancedPlanning.forecastVersions().then((list) => {
     setVersions(list);
     setVersion((cur) => cur || list[0]?.version || "");
@@ -79,6 +80,7 @@ export default function AdvancedPlanningForecastPage() {
         <p className="muted">{versions.find((v) => v.version === version) ? `${versions.find((v) => v.version === version).lines} lines, ${versions.find((v) => v.version === version).first_period} to ${versions.find((v) => v.version === version).last_period}` : "Add a line below to start a version."}</p>
       </div>
 
+      {shown.total > shown.size && <p className="muted">{`Showing the first ${shown.size} of ${shown.total} lines. Filter by item to see the rest.`}</p>}
       <table aria-label="Forecast">
         <thead><tr><th>Item</th><th>Name</th><th>Period</th><th>Quantity</th><th /></tr></thead>
         <tbody>

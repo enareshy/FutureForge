@@ -7,7 +7,7 @@ import { queryOne, run } from "../db.js";
 import { createDemand } from "../services/advanced-planning/demand.js";
 import { periodStart, saveForecastLine } from "../services/advanced-planning/forecast.js";
 import { saveParams } from "../services/advanced-planning/params.js";
-import { createPlanRun, getPlannedOrder, listPlannedOrders, updatePlannedOrder } from "../services/advanced-planning/planned-orders.js";
+import { createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, peggingForOrder, splitPlannedOrder, updatePlannedOrder } from "../services/advanced-planning/planned-orders.js";
 import { releasePlannedOrder } from "../services/advanced-planning/release.js";
 import { updateSettings } from "../services/advanced-planning/settings.js";
 import { startAccessHarness } from "./access-harness.js";
@@ -81,15 +81,18 @@ describe("Advanced Planning: multi-level planning run", () => {
     assert.deepEqual([of(r, "MR-SUB")[0].quantity, of(r, "MR-PART")[0].quantity], [5, 15]);
   });
 
-  test("a firm sub-assembly order counts as supply on the next run and is kept", async () => {
+  test("a firm sub-assembly order counts as supply on the next run, is kept, and still asks for its parts", async () => {
     await demand("MR-TOP", 10, day(60));
     const first = await plan({ name: "First" });
     const sub = of(first, "MR-SUB")[0];
     await updatePlannedOrder(h.db, h.tenant, sub.number, { status: "FIRM" }, actor(), null);
     const second = await plan({ name: "Second" });
-    assert.deepEqual(second.orders.map((o) => o.item).sort(), ["MR-SCREW", "MR-TOP"], "the firm order covers the sub-assembly, so no sub-assembly order and no parts for it");
+    assert.deepEqual(second.orders.map((o) => o.item).sort(), ["MR-PART", "MR-SCREW", "MR-TOP"], "the firm order covers the sub-assembly (no new one), and its parts are still ordered");
     assert.equal((await getPlannedOrder(h.db, h.tenant, sub.number)).status, "FIRM");
-    assert.equal((await getPlannedOrder(h.db, h.tenant, of(first, "MR-PART")[0].number)).status, "CANCELLED", "the old part order was replanned away");
+    const part = of(second, "MR-PART")[0];
+    assert.deepEqual([part.quantity, part.level, part.parents], [60, 2, [sub.number]], "the parts belong to the firm order");
+    assert.equal(part.pegging[0].number, (await getPlannedOrder(h.db, h.tenant, sub.number)).pegging[0].number, "and trace back to the same demand");
+    assert.equal((await getPlannedOrder(h.db, h.tenant, of(first, "MR-PART")[0].number)).status, "CANCELLED", "the old part order was replanned");
   });
 
   test("forecast in the active version is planned, reduced inside the fence by real orders, and its orders are pegged to the forecast", async () => {
@@ -125,5 +128,50 @@ describe("Advanced Planning: multi-level planning run", () => {
     const part = await releasePlannedOrder(h.db, h.tenant, of(r, "MR-PART")[0].number, actor(), null);
     assert.equal(part.created.kind, "REQUISITION");
     assert.equal((await listPlannedOrders(h.db, h.tenant, { status: "RELEASED" })).total, 2);
+  });
+
+  test("a run for one item does not cancel the proposals of its parents' demand, and a run for one customer replaces the whole chain it replans", async () => {
+    await demand("MR-TOP", 10, day(60), { customer: "Acme" });
+    const full = await plan({ name: "Full" });
+    await plan({ name: "Part only", scope: { item: "MR-PART" } });
+    assert.equal((await getPlannedOrder(h.db, h.tenant, of(full, "MR-PART")[0].number)).status, "PROPOSED", "the part order serves the top item's demand, which that run did not replan");
+    await plan({ name: "Acme", scope: { customer: "acme" } });
+    const proposed = (await listPlannedOrders(h.db, h.tenant, { status: "PROPOSED", pageSize: 200 })).items;
+    for (const item of ["MR-TOP", "MR-SUB", "MR-PART", "MR-SCREW"]) assert.equal(proposed.filter((o) => o.item === item).length, 1, `one open proposal for ${item}`);
+  });
+
+  test("forecast proposals are replaced only by a run that replans them: not by a run for another item, but yes when the forecast is switched off", async () => {
+    await updateSettings(h.db, h.tenant, { forecast_version: "F1", forecast_fence_days: 14 }, actor(), null);
+    await saveForecastLine(h.db, h.tenant, { version: "F1", item: "MR-PART", period: periodStart(day(70), "week"), quantity: 30 }, actor(), null);
+    const first = await plan({ name: "With forecast" });
+    const fc = of(first, "MR-PART")[0];
+    assert.equal(fc.pegging[0].kind, "FORECAST");
+    await plan({ name: "Other item", scope: { item: "MR-TOP" } });
+    assert.equal((await getPlannedOrder(h.db, h.tenant, fc.number)).status, "PROPOSED");
+    await updateSettings(h.db, h.tenant, { include_forecast: false }, actor(), null);
+    await plan({ name: "No forecast" });
+    assert.equal((await getPlannedOrder(h.db, h.tenant, fc.number)).status, "CANCELLED", "forecast is off: its proposals are replaced");
+  });
+
+  test("merging keeps every forecast period and every parent, and re-points components; splitting keeps the level and the parents", async () => {
+    await updateSettings(h.db, h.tenant, { forecast_version: "F1" }, actor(), null);
+    for (const [n, q] of [[70, 30], [90, 20]]) await saveForecastLine(h.db, h.tenant, { version: "F1", item: "MR-PART", period: periodStart(day(n), "week"), quantity: q }, actor(), null);
+    const fp = of(await plan({ name: "Forecast" }), "MR-PART");
+    assert.equal(fp.length, 2);
+    const merged = await mergePlannedOrders(h.db, h.tenant, fp.map((o) => o.number), actor(), null);
+    assert.deepEqual(merged.pegging.map((p) => p.quantity).sort(), [20, 30], "two forecast periods stay two entries");
+    // two customer orders in different weeks: two chains, then the two part orders merged
+    await demand("MR-TOP", 10, day(60));
+    await demand("MR-TOP", 10, day(200));
+    const r = await plan({ name: "Two chains" });
+    const parts = of(r, "MR-PART").filter((o) => o.pegging.every((p) => p.kind === "DEMAND"));
+    const subs = of(r, "MR-SUB");
+    assert.equal(parts.length, 2);
+    const one = await mergePlannedOrders(h.db, h.tenant, parts.map((o) => o.number), actor(), null);
+    assert.deepEqual(one.parents.sort(), subs.map((o) => o.number).sort(), "the merged order is asked for by both sub-assembly orders");
+    const second = subs.find((o) => o.number !== one.parents[0]);
+    assert.ok((await peggingForOrder(h.db, h.tenant, second.number)).children.some((c) => c.number === one.number), "the sibling's parent now lists the survivor as its component");
+    const { created } = await splitPlannedOrder(h.db, h.tenant, one.number, { quantity: 10 }, actor(), null);
+    assert.deepEqual([created.level, created.parents.sort()], [2, one.parents.sort()]);
   });
 });

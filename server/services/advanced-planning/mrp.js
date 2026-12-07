@@ -22,12 +22,13 @@ export function forecastDemand({ today, bucket = "week", fenceDays = 14, forecas
   const fenceEnd = addDays(today, Math.max(0, Number(fenceDays) || 0));
   for (const f of forecast) {
     const quantity = num(f.quantity);
-    if (quantity <= EPS || !f.period_start || f.period_start < today) continue;
+    if (quantity <= EPS || !f.period_start) continue;
     const end = addDays(f.period_start, bucket === "week" ? 7 : 1);
+    if (end <= today) continue; // a period that is over; the current one still counts
     let remaining = quantity;
-    if (f.period_start <= fenceEnd) remaining -= actual.filter((a) => a.item === f.item && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
+    if (f.period_start < fenceEnd) remaining -= actual.filter((a) => a.item === f.item && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
     remaining = round4(Math.max(0, remaining));
-    if (remaining > EPS) out.push({ forecastId: f.id, item: f.item, quantity: remaining, due_date: f.period_start, period_start: f.period_start });
+    if (remaining > EPS) out.push({ forecastId: f.id, item: f.item, quantity: remaining, due_date: f.period_start < today ? today : f.period_start, period_start: f.period_start });
   }
   return out;
 }
@@ -45,19 +46,23 @@ const rounded = (entries) => entries.map((e) => ({ ...e, quantity: round4(e.quan
 
 /**
  * @param problem { today, bucket, demand: [{ id, number, item, quantity, due_date, priority, kind?, forecastId? }], supply: { [item]: { stock, workOrders, purchase, notes? } },
- *   params: { [item]: { supply, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, make_plan_code, vendor, phantom? } }, bom: { [item]: [{ child, quantity }] } }
+ *   params: { [item]: { supply, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, make_plan_code, vendor, phantom? } }, bom: { [item]: [{ child, quantity }] },
+ *   firm?: [{ key, item, quantity, start_date, priority, roots, plan }] } firm make orders already decided: they are supply for their item (in `supply`) and still ask for their components
  */
 export function mrp(problem) {
-  const { today, bucket = "week", demand = [], supply = {}, params = {}, bom = {} } = problem;
+  const { today, bucket = "week", demand = [], supply = {}, params = {}, bom = {}, firm = [] } = problem;
   const warnings = new Set();
   const isMake = (item) => params[item]?.supply === "MAKE";
   const isPhantom = (item) => isMake(item) && params[item]?.phantom === true;
 
   // Components of an item with phantom assemblies flattened (quantities multiplied through).
   const kidsMemo = new Map();
+  const expanding = new Set();
   function childrenOf(item) {
-    if (kidsMemo.has(item)) return kidsMemo.get(item);
-    kidsMemo.set(item, []); // a loop through phantoms meets this and stops
+    if (kidsMemo.has(item) && !expanding.has(item)) return kidsMemo.get(item);
+    if (expanding.has(item)) { warnings.add(`bill of materials loop at ${item}`); return []; } // a loop through phantoms
+    expanding.add(item);
+    kidsMemo.set(item, []);
     const merged = new Map();
     const add = (child, q) => merged.set(child, (merged.get(child) || 0) + q);
     for (const c of bom[item] || []) {
@@ -69,6 +74,7 @@ export function mrp(problem) {
       } else add(c.child, q);
     }
     const list = [...merged].map(([child, quantity]) => ({ child, quantity }));
+    expanding.delete(item);
     kidsMemo.set(item, list);
     return list;
   }
@@ -90,9 +96,12 @@ export function mrp(problem) {
     if (quantity <= EPS) continue;
     const root = { demandId: d.forecastId != null ? null : d.id, forecastId: d.forecastId ?? null, number: d.number, quantity, kind: d.kind || (d.forecastId != null ? "FORECAST" : "DEMAND") };
     if (isPhantom(d.item)) {
+      if (!childrenOf(d.item).length) warnings.add(`phantom assembly ${d.item} has no bill of materials: its demand is not planned`);
       for (const k of childrenOf(d.item)) { addLine(k.child, { number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
     } else { addLine(d.item, { number: d.number, quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [root], parentKey: null, skip: d.plan === false }); roots.push(d.item); }
   }
+
+  for (const f of firm) if (isMake(f.item) && !isPhantom(f.item) && num(f.quantity) > EPS) roots.push(f.item); // their components are planned too
 
   // Levels: the longest chain above each item; loops are cut with a warning.
   const state = new Map();
@@ -112,6 +121,15 @@ export function mrp(problem) {
   const level = new Map(post.map((i) => [i, 0]));
   for (const item of [...post].reverse()) for (const k of kids(item)) if (!cut.has(`${item}>${k.child}`)) level.set(k.child, Math.max(level.get(k.child) || 0, (level.get(item) || 0) + 1));
   const maxLevel = post.length ? Math.max(...level.values()) : -1;
+
+  for (const f of firm) {
+    if (!isMake(f.item) || isPhantom(f.item) || num(f.quantity) <= EPS) continue;
+    const net = (f.roots || []).reduce((t, r) => t + num(r.quantity), 0);
+    for (const k of kids(f.item)) {
+      const quantity = f.quantity * k.quantity;
+      addLine(k.child, { number: f.key, quantity, due_date: f.start_date, priority: f.priority ?? 3, root: net > EPS ? f.roots.map((r) => ({ ...r, quantity: r.quantity * quantity / net })) : [], parentKey: `#${f.key}`, skip: f.plan === false });
+    }
+  }
 
   const orders = [];
   const skipped = [];

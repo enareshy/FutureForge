@@ -74,4 +74,10 @@ describe("AdvancedPlanningForecastPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose a file first");
     expect(advancedPlanning.importForecast).not.toHaveBeenCalled();
   });
+
+  it("says when the version has more lines than the page shows", async () => {
+    advancedPlanning.forecast.mockResolvedValue({ items: [line()], total: 120, page: 1, page_size: 50 });
+    render(<AdvancedPlanningForecastPage />);
+    expect(await screen.findByText("Showing the first 50 of 120 lines. Filter by item to see the rest.")).toBeInTheDocument();
+  });
 });
