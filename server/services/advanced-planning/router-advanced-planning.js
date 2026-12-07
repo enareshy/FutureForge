@@ -42,7 +42,7 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.put("/item-params/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveParams(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
 
   // The workbench: coverage and capacity are computed from the records as they are now.
-  router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })))));
+  router.get("/coverage", ...gate(R.overview, "read"), wrap(async (req, res) => { const { stock_used: _internal, ...result } = await runCoverage(...A(req), checkCoverageScope({ item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to })); res.json(result); }));
   router.get("/capacity", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await capacityView(...A(req), { from: req.query.from, to: req.query.to, bucket: req.query.bucket, nodeId: req.query.node_id ? Number(req.query.node_id) : undefined }))));
 
   // Settings

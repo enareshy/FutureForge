@@ -13,12 +13,12 @@ import { publishApEvent } from "./events.js";
 import { PLANNED_OBJECT, publicPlanned, requirePlanned } from "./planned-orders.js";
 import { guardRecord } from "../access-control/engine.js";
 
-async function createdFor(db, tenant, row) {
+async function createdFor(db, tenant, row, since) {
   if (row.kind === "BUY") {
-    const r = await queryOneAsync(db, "SELECT number FROM proc_requisitions WHERE tenant_id = ? AND source_kind = 'PLANNING' AND source_ref = ? ORDER BY id DESC LIMIT 1", [tenant, row.number]);
+    const r = await queryOneAsync(db, "SELECT number FROM proc_requisitions WHERE tenant_id = ? AND source_kind = 'PLANNING' AND source_ref = ? AND id > ? ORDER BY id DESC LIMIT 1", [tenant, row.number, since]);
     return r ? { kind: "REQUISITION", number: r.number } : null;
   }
-  const w = await queryOneAsync(db, "SELECT number FROM mes_work_orders WHERE tenant_id = ? AND description = ? ORDER BY id DESC LIMIT 1", [tenant, `Released from planned order ${row.number}`]);
+  const w = await queryOneAsync(db, "SELECT number FROM mes_work_orders WHERE tenant_id = ? AND description = ? AND id > ? ORDER BY id DESC LIMIT 1", [tenant, `Released from planned order ${row.number}`, since]);
   return w ? { kind: "WORK_ORDER", number: w.number } : null;
 }
 
@@ -30,6 +30,8 @@ export async function releasePlannedOrder(db, tenantId, ref, actor = null, ip = 
   if (row.kind === "MAKE" && !row.plan_code) throw new HttpError(422, `${row.number} has no make route: set one for ${row.item_number} in the item parameters, or edit the order`);
   if (row.kind === "BUY" && !(await moduleLicenseDecision(db, tenant, "procurement")).allowed) throw new HttpError(409, "Procurement is not licensed, so a buy order cannot be released as a requisition");
 
+  // Anything this release created has a higher id than the newest record of that kind now.
+  const since = Number((await queryOneAsync(db, row.kind === "BUY" ? "SELECT COALESCE(MAX(id), 0) AS m FROM proc_requisitions" : "SELECT COALESCE(MAX(id), 0) AS m FROM mes_work_orders")).m);
   const claim = await runAsync(db, "UPDATE ap_planned_orders SET status = 'RELEASED', updated_at = ? WHERE id = ? AND tenant_id = ? AND status IN ('PROPOSED', 'FIRM')", [nowIso(), row.id, tenant]);
   if (!claim.changes) throw new HttpError(409, `${row.number} was released or changed by someone else`);
   let created;
@@ -51,7 +53,7 @@ export async function releasePlannedOrder(db, tenantId, ref, actor = null, ip = 
   } catch (error) {
     // The record may have been saved before a later check failed (for example the read-back of a requisition the releasing user may create but not read). Then the
     // release is completed, not undone: restoring the order would let a second release create a duplicate.
-    created = await createdFor(db, tenant, row);
+    created = await createdFor(db, tenant, row, since);
     if (!created) {
       await runAsync(db, "UPDATE ap_planned_orders SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ?", [row.status, nowIso(), row.id, tenant]);
       throw error;
