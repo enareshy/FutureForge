@@ -136,6 +136,6 @@ export async function runCoverage(db, tenantId, scope = {}, options = {}) {
   const result = onlyLines(whole, shown);
   return {
     as_of: problem.today, purchasing_available: purchasing, kpis: result.kpis, stock_used: stockUsed,
-    lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, demand_status: d.status }; }),
+    lines: result.lines.map((l) => { const d = details.get(l.demandId); return { ...l, customer: d.customer, external_ref: d.external_ref, line_ref: d.line_ref, item_name: d.item_name, priority: Number(d.priority), uom: d.uom, variant: d.variant || "", demand_status: d.status }; }),
   };
 }

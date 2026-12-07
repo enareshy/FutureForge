@@ -217,6 +217,27 @@ describe("MES planning: list solver", () => {
       assert.deepEqual([out.placements[0].start, out.placements[0].end, out.placements[0].changeoverMinutes], [at(MON, "09:00"), at(MON, "10:20"), 20]);
     });
 
+    test("it also leaves room before an operation already booked later, for the changeover into it", () => {
+      nextId = 1;
+      const booked = op(9, 1, 60, [need([1])], { setupGroup: "B", plannedStart: at(MON, "09:15"), plannedEnd: at(MON, "10:15") });
+      const base = { ...withCo([booked, op(2, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(WED, "12:00") })], [co(null, "A", "B", 30)]), bookings: [{ id: 5, resourceId: 1, start: at(MON, "09:15"), end: at(MON, "10:15"), kind: "OPERATION", operationId: booked.id }] };
+      const out = solve(base);
+      const mine = out.placements.find((p) => p.workOrder === "WO-2");
+      assert.equal(mine.start, at(MON, "10:15"), "8:00 to 9:00 would leave 15 minutes before the B operation, which needs 30");
+      nextId = 1;
+      const roomy = op(9, 1, 60, [need([1])], { setupGroup: "B", plannedStart: at(MON, "09:45"), plannedEnd: at(MON, "10:45") });
+      const fine = solve({ ...withCo([roomy, op(2, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(WED, "12:00") })], [co(null, "A", "B", 30)]), bookings: [{ id: 5, resourceId: 1, start: at(MON, "09:45"), end: at(MON, "10:45"), kind: "OPERATION", operationId: roomy.id }] });
+      assert.equal(fine.placements.find((p) => p.workOrder === "WO-2").start, at(MON, "08:00"), "45 minutes of room is enough");
+    });
+
+    test("backward placement also leaves room before an operation booked later", () => {
+      nextId = 1;
+      const booked = op(9, 1, 60, [need([1])], { setupGroup: "B", plannedStart: at(MON, "12:00"), plannedEnd: at(MON, "13:00") });
+      const out = solve({ ...withCo([booked, op(2, 1, 60, [need([1])], { setupGroup: "A", dueDate: at(MON, "12:15") })], [co(null, "A", "B", 30)], { profile: { direction: "BACKWARD" } }), bookings: [{ id: 5, resourceId: 1, start: at(MON, "12:00"), end: at(MON, "13:00"), kind: "OPERATION", operationId: booked.id }] });
+      const mine = out.placements.find((p) => p.workOrder === "WO-2");
+      assert.ok(Date.parse(mine.end) <= Date.parse(at(MON, "11:30")), `it must end by 11:30 to leave 30 minutes before the B operation, ended ${mine.end}`);
+    });
+
     test("only the machine changes over: an operator who last worked another group does not add time", () => {
       nextId = 1;
       const kept = op(9, 1, 60, [need([1])], { setupGroup: "A", plannedStart: at(MON, "08:00"), plannedEnd: at(MON, "09:00") });

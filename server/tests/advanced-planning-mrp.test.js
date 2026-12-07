@@ -225,4 +225,16 @@ describe("Advanced Planning: multi-level planning run", () => {
     await demand("MR-CHG", 10, day(40));
     assert.equal(of(await plan({ name: "After the change" }), "MR-PART").length, 1, "an order starting after the change date needs the new part");
   });
+
+  test("with multi-level off, items whose own bill has variant lines are still planned per variant (but nothing is exploded)", async () => {
+    await updateSettings(h.db, h.tenant, { multi_level: false }, actor(), null);
+    await demand("MR-EFF", 10, day(10), { variant: "X" });
+    await demand("MR-EFF", 5, day(10));
+    await demand("MR-SUB", 4, day(10), { variant: "X" });
+    await demand("MR-SUB", 3, day(10));
+    const r = await plan({ name: "Single level" });
+    assert.deepEqual(of(r, "MR-EFF").map((o) => [o.variant, o.quantity]).sort(), [["", 5], ["X", 10]], "MR-EFF has a variant line in its bill");
+    assert.deepEqual(of(r, "MR-SUB").map((o) => [o.variant, o.quantity]), [["", 7]], "MR-SUB has none, so its variants share an order");
+    assert.equal(of(r, "MR-ALT").length + of(r, "MR-PART").length, 0, "nothing is exploded");
+  });
 });
