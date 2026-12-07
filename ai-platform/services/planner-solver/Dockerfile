@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 # Pick up fixed OS packages that postdate the base image (the image scan fails on HIGH).
-RUN apt-get update && apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/* \n && useradd --create-home --uid 10001 solver
+RUN apt-get update && apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 solver
 WORKDIR /app
 
 COPY requirements.txt ./
