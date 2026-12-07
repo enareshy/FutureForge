@@ -18,7 +18,7 @@ describe("Advanced Planning foundation", () => {
   });
 
   test("settings start with their defaults and an update is validated and saved", async () => {
-    assert.deepEqual(await getSettings(h.db, h.tenant), { horizon_days: 90, bucket: "week", number_prefix: "DM", number_digits: 6, count_requisitions: false });
+    assert.deepEqual(await getSettings(h.db, h.tenant), { horizon_days: 90, bucket: "week", number_prefix: "DM", number_digits: 6, count_requisitions: false, forecast_version: "", forecast_fence_days: 14, multi_level: true, include_forecast: true });
     const bad = (body, text) => assert.rejects(() => updateSettings(h.db, h.tenant, body, null, null), text);
     await bad({ bucket: "month" }, /bucket/);
     await bad({ horizon_days: 3 }, /horizon_days/);
@@ -27,7 +27,7 @@ describe("Advanced Planning foundation", () => {
     await bad({ number_digits: 2 }, /number_digits/);
     await bad({ count_requisitions: "yes" }, /count_requisitions/);
     const saved = await updateSettings(h.db, h.tenant, { bucket: "day", horizon_days: 30, number_prefix: "PLN", number_digits: 5, count_requisitions: true }, { id: h.people.designer.id, username: "designer" }, null);
-    assert.deepEqual(saved, { horizon_days: 30, bucket: "day", number_prefix: "PLN", number_digits: 5, count_requisitions: true });
+    assert.deepEqual(saved, { horizon_days: 30, bucket: "day", number_prefix: "PLN", number_digits: 5, count_requisitions: true, forecast_version: "", forecast_fence_days: 14, multi_level: true, include_forecast: true });
     assert.ok(queryAll(h.db, "SELECT 1 FROM audit_logs WHERE action = 'advanced_planning.settings'").length >= 1);
   });
 
