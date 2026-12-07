@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# Optional: the constraint solver beside the platform (docs/PLANNER_SOLVER.md). Add it to an overlay with `components: [../../components/planner-solver]`, create the
+# Secret `planner-solver-token` (key `token`) and the API and worker pick the service up. Without it nothing changes.
+resources:
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+
+patches:
+  - target:
+      kind: Deployment
+      name: helix-api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PLANNER_SOLVER_URL, value: "http://planner-solver:8080" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PLANNER_SOLVER_TOKEN, valueFrom: { secretKeyRef: { name: planner-solver-token, key: token } } }
+  - target:
+      kind: Deployment
+      name: helix-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PLANNER_SOLVER_URL, value: "http://planner-solver:8080" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PLANNER_SOLVER_TOKEN, valueFrom: { secretKeyRef: { name: planner-solver-token, key: token } } }

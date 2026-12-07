@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-and-worker-to-planner-solver
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: planner-solver
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: helix-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: helix-worker
+      ports:
+        - protocol: TCP
+          port: 8080

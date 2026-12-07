@@ -5,7 +5,14 @@
 import { listSolver } from "./list.js";
 
 const RULES = ["EDD", "PRIORITY", "CRITICAL_RATIO", "SPT", "LPT", "FIFO"];
-const DEFAULT_WEIGHTS = Object.freeze({ lateness: 1, lateOrders: 60, changeover: 1, unplaced: 10000 });
+export const DEFAULT_WEIGHTS = Object.freeze({ lateness: 1, lateOrders: 60, changeover: 1, unplaced: 10000 });
+
+/** The score of a proposal (lower is better): lateness, late orders, changeover time and operations left unplaced, with the weights given. */
+export function scoreProposal(p, weights = {}) {
+  const w = { ...DEFAULT_WEIGHTS, ...weights };
+  const k = p.kpis;
+  return k.totalLatenessMinutes * w.lateness + k.ordersLate * w.lateOrders + (k.changeoverMinutes || 0) * w.changeover + p.unplaced.length * w.unplaced;
+}
 
 // A small seeded generator (mulberry32), so a run can be repeated exactly.
 function random(seed) {
@@ -19,10 +26,7 @@ export function optimiseSolver(problem, profile = problem.profile) {
   const maxEvaluations = Math.max(0, Math.min(5000, Number(prof.maxEvaluations ?? 300)));
   const deadline = Date.now() + Math.max(1, Math.min(30, Number(prof.timeLimitSeconds ?? 5))) * 1000;
   const run = (extra) => listSolver(problem, { ...prof, solver: "list", ...extra });
-  const scoreOf = (p) => {
-    const k = p.kpis;
-    return k.totalLatenessMinutes * weights.lateness + k.ordersLate * weights.lateOrders + (k.changeoverMinutes || 0) * weights.changeover + p.unplaced.length * weights.unplaced;
-  };
+  const scoreOf = (p) => scoreProposal(p, weights);
 
   let evaluations = 0;
   let best = null; let bestScore = Infinity; let bestRule = prof.rule || "EDD";

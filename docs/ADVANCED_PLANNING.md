@@ -42,6 +42,9 @@ API: `POST /plan-runs`, `GET /planned-orders`, `GET/PATCH /planned-orders/:ref`,
 
 API: `GET/PUT /forecast`, `DELETE /forecast/:id`, `GET /forecast/versions`, `POST /forecast/import`, `GET /demand/:ref/pegging`, `GET /planned-orders/:ref/pegging`, `GET /runs?kind=MRP`.
 
+## Co-products
+A made item can list what one unit also yields (a co-product or a by-product, quantity per unit; item parameters screen, `GET/PUT /item-params/:item/coproducts`). The expected output counts as **supply of the co-product item**: from the open work orders of the main route, firm orders, and the orders a planning run proposes (dated at the order's due date). The co-product item is planned after the main item, and a shortage of a co-product never makes the main item be made. MES does not record the output of a second item from one work order, so this is a planning expectation: the stock appears when someone receives it.
+
 ## Settings
 Horizon (days), time bucket (day or week), demand number prefix and digits, whether approved requisitions count as supply, the active forecast version, the forecast time fence (days), multi-level planning on or off, and whether forecast is included in planning runs.
 
@@ -55,4 +58,4 @@ Resources `iam.advanced-planning.{overview,admin,demand,parameters,runs,release,
 `AP_VOLUME=1 node --test tests/advanced-planning-volume.test.js` (needs the local test database). 2,000 demand lines and 1,000 operations over 50 centres: coverage about 0.1 s, capacity (50 centres × 26 weeks) about 1 s, a single-level planning run over every short line about 0.4 s, a four-level run over 200 finished items, 360 items in all and 2,000 demand lines about 3.4 s on a laptop; budgets 3 s, 2 s, 5 s and 10 s.
 
 ## Not yet built
-Co-products and a constraint-programming optimiser (the MES optimiser is a local search, see `docs/MES_PLANNING.md`). Known limits: buckets are UTC dates; the demand uom defaults to EA because items have no unit of measure in the platform; the capacity warning reads the released route's work centres directly; a single-level run (multi-level off) ignores variants.
+Nothing planned is open for this module. Known limits: buckets are UTC dates; the demand uom defaults to EA because items have no unit of measure in the platform; the capacity warning reads the released route's work centres directly; a run for one item does not see the yield of a main item's proposed (not yet firm) orders.

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: planner-solver
+  labels:
+    app.kubernetes.io/name: planner-solver
+    app.kubernetes.io/part-of: futureforge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: planner-solver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

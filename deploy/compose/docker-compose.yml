@@ -54,6 +54,8 @@ services:
       HELIX_SECRETS_DIR: /run/secrets/helix
       AI_SYNC_ENABLED: "${FF_AI_SYNC:-false}"      # true with the ai profile: see ai.env
       AI_SYNC_URL: http://ai-api:8000/api/v1/ai/sync/events
+      PLANNER_SOLVER_URL: "${PLANNER_SOLVER_URL:-}"     # set to http://planner-solver:8080 with the planning-solver profile (docs/PLANNER_SOLVER.md)
+      PLANNER_SOLVER_TOKEN: "${PLANNER_SOLVER_TOKEN:-}"
     secrets:
       - source: auth_secret
         target: helix/HELIX_AUTH_SECRET
@@ -372,6 +374,28 @@ services:
       <<: *ai_worker_env
       AI_PROPOSAL_SCANNER_ENABLED: ${FF_AI_PROPOSALS:-false}   # only proposes, never approves or applies; off until you turn it on
     secrets: *ai_worker_secrets
+
+  # Optional constraint solver for the MES scheduler (docs/PLANNER_SOLVER.md). Off unless the planning-solver profile is on; set PLANNER_SOLVER_TOKEN (the same value
+  # the api uses) and PLANNER_SOLVER_URL=http://planner-solver:8080 in deploy/compose/.env.
+  planner-solver:
+    profiles: [planning-solver]
+    build:
+      context: ../../ai-platform/services/planner-solver
+    image: futureforge/planner-solver:local
+    restart: unless-stopped
+    environment:
+      PLANNER_SOLVER_TOKEN: "${PLANNER_SOLVER_TOKEN:-}"
+      PLANNER_SOLVER_MAX_CONCURRENT: "2"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   redpanda:
     profiles: [events]

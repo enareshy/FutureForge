@@ -76,7 +76,7 @@ function check(body, current = null) {
   const scope = checkScope(pick("scope", current ? v.parseJson(current.scope_json, {}) : {}));
   const options = pick("options", current ? v.parseJson(current.options_json, {}) : {});
   if (options == null || typeof options !== "object" || Array.isArray(options)) throw invalidSchedule("options must be an object such as { allow_overlap: true }");
-  if (options.solver !== undefined && !hasSolver(options.solver)) throw invalidSchedule("options.solver must be one of the known solvers (list, optimise)");
+  if (options.solver !== undefined && !hasSolver(options.solver)) throw invalidSchedule("options.solver must be one of the known solvers (list, optimise, cpsat)");
   if (options.time_limit_seconds !== undefined && !(Number.isFinite(Number(options.time_limit_seconds)) && Number(options.time_limit_seconds) >= 1 && Number(options.time_limit_seconds) <= 30)) throw invalidSchedule("options.time_limit_seconds must be a number from 1 to 30");
   if (options.max_evaluations !== undefined && !(Number.isInteger(Number(options.max_evaluations)) && Number(options.max_evaluations) >= 0 && Number(options.max_evaluations) <= 5000)) throw invalidSchedule("options.max_evaluations must be a whole number from 0 to 5000");
   if (options.weights !== undefined && (typeof options.weights !== "object" || options.weights === null || Array.isArray(options.weights) || Object.values(options.weights).some((x) => !(Number.isFinite(Number(x)) && Number(x) >= 0)))) throw invalidSchedule("options.weights must be an object of numbers from 0, such as { changeover: 2 }");

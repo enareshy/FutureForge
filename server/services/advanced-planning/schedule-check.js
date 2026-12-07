@@ -100,7 +100,7 @@ export async function checkSchedule(db, tenantId, ref) {
     const rows = await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND resource_id IN (${added.map(() => "?").join(",")})`, [tenant, problem.bookingsTo.slice(0, 19).replace("T", " "), problem.horizon.from.slice(0, 19).replace("T", " "), ...added]);
     for (const b of rows) bookings.push({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) });
   }
-  const solved = solve({ ...problem, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings });
+  const solved = await solve({ ...problem, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings });
   const mineIds = new Set(mine.map((o) => o.id));
   const placed = solved.placements.filter((p) => mineIds.has(p.operationId)).sort((a, b) => a.start.localeCompare(b.start));
   const notes = solved.unplaced.filter((u) => mineIds.has(u.operationId)).map((u) => `${u.operation}: ${u.reason}`);
