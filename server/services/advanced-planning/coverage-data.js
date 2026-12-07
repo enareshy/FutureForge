@@ -25,6 +25,15 @@ async function openWorkOrders(db, tenant, planCode) {
   return rows.map((w) => ({ ref: w.number, quantity: num(w.quantity) - num(w.made), date: dateOf(w.planned_end) || dateOf(w.due_date), risks: [] })).filter((w) => w.quantity > 1e-9);
 }
 
+/** Free stock on hand per item id (available lots only), for the items given. */
+export async function stockByItem(db, tenant, ids) {
+  const out = new Map();
+  if (!ids.length) return out;
+  const marks = ids.map(() => "?").join(",");
+  for (const r of await queryAllAsync(db, `SELECT item_id, COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id IN (${marks}) AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE')) GROUP BY item_id`, [Number(tenant), ...ids])) out.set(Number(r.item_id), Math.max(0, num(r.q)));
+  return out;
+}
+
 /** The ids of the open demand lines the caller may see within the scope's customer and date filters (department rules apply). */
 export async function visibleDemandIds(db, tenantId, scope = {}) {
   const tenant = Number(tenantId);
@@ -64,12 +73,17 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
   const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
   const ids = [...new Set(itemIds.values())];
   // Stock and parameters for every item in one query each, and the work orders once per route, not once per item.
-  const stock = new Map();
+  const stock = ids.length ? await stockByItem(db, tenant, ids) : new Map();
   const planCodes = new Map();
+  const firm = new Map(); // firm planned orders are supply: a make order like a work order, a buy order like a purchase order
   if (ids.length) {
     const marks = ids.map(() => "?").join(",");
-    for (const r of await queryAllAsync(db, `SELECT item_id, COALESCE(SUM(quantity), 0) AS q FROM mes_stock_movements WHERE tenant_id = ? AND item_id IN (${marks}) AND (lot_id IS NULL OR lot_id IN (SELECT id FROM mes_lots WHERE status = 'AVAILABLE')) GROUP BY item_id`, [tenant, ...ids])) stock.set(Number(r.item_id), Math.max(0, num(r.q)));
     for (const r of await queryAllAsync(db, `SELECT item_id, make_plan_code FROM ap_item_params WHERE tenant_id = ? AND item_id IN (${marks})`, [tenant, ...ids])) planCodes.set(Number(r.item_id), r.make_plan_code);
+    for (const r of await queryAllAsync(db, `SELECT id, number, kind, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...ids])) {
+      const key = Number(r.item_id);
+      if (!firm.has(key)) firm.set(key, []);
+      firm.get(key).push(r);
+    }
   }
   const routes = new Map();
   for (const [item, itemId] of itemIds) {
@@ -79,8 +93,8 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
     const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
     supply[item] = {
       stock: stock.get(itemId) || 0,
-      workOrders: code ? routes.get(code) : [],
-      purchase: purchase.map((p) => ({ uid: p.uid, ref: p.ref, quantity: p.quantity, date: p.expectedDate, risks: p.risks })),
+      workOrders: [...(code ? routes.get(code) : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
+      purchase: [...purchase.map((p) => ({ uid: p.uid, ref: p.ref, quantity: p.quantity, date: p.expectedDate, risks: p.risks })), ...(firm.get(itemId) || []).filter((f) => f.kind === "BUY").map((f) => ({ uid: `PL${f.id}`, ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
       notes: configured ? [] : ["no planning parameters"],
     };
   }
