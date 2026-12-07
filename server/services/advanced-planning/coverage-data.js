@@ -95,7 +95,8 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
     const raw = planCodes.get(itemId);
     const code = raw ? String(raw).toUpperCase() : "";
     const shared = code && routeOwner.get(code) !== item ? routeOwner.get(code) : null;
-    const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
+    // A line for outside processing is parts sent out for a work order's operation: they come back to that work order, never to stock, so they are not supply of the item.
+    const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })).filter((p) => p.source !== "OUTSIDE_PROCESSING"), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
     supply[item] = {
       stock: stock.get(itemId) || 0,
       workOrders: [...(code && !shared ? routes.get(code) || [] : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, source: "PLANNED_ORDER", quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
