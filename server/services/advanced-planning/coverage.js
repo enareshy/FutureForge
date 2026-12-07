@@ -17,8 +17,8 @@ export function coverage(problem) {
       const s = supply[item] || { stock: 0, workOrders: [], purchase: [] };
       pools.set(item, {
         stock: num(s.stock), notes: s.notes || [], any: num(s.stock) > EPS || (s.workOrders || []).length > 0 || (s.purchase || []).length > 0,
-        workOrders: [...(s.workOrders || [])].sort(byDate).map((w, i) => ({ key: `W${i}`, source: "WORK_ORDER", ref: w.ref, date: w.date || null, risks: w.risks || [], left: num(w.quantity) })),
-        purchase: [...(s.purchase || [])].sort(byDate).map((p) => ({ key: p.uid, source: "PURCHASE_ORDER", ref: p.ref, date: p.date || null, risks: p.risks || [], left: num(p.quantity) })),
+        workOrders: [...(s.workOrders || [])].sort(byDate).map((w, i) => ({ key: `W${i}`, source: w.source || "WORK_ORDER", ref: w.ref, date: w.date || null, risks: w.risks || [], left: num(w.quantity) })),
+        purchase: [...(s.purchase || [])].sort(byDate).map((p) => ({ key: p.uid, source: p.source || "PURCHASE_ORDER", ref: p.ref, date: p.date || null, risks: p.risks || [], left: num(p.quantity) })),
       });
     }
     return pools.get(item);

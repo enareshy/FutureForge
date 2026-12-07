@@ -132,6 +132,27 @@ describe("Advanced Planning: coverage over records", () => {
     assert.equal(lineOf(await cov(), a.number).status, "COVERED");
   });
 
+  test("the supply list says what each line is: outside processing is not shown as an ordinary purchase order", async () => {
+    const d = await demand({ quantity: 6, due_date: day(30) });
+    const ref = po(fg, 6, day(15), day(18));
+    run(h.db, "UPDATE proc_order_lines SET operation_ref = 'OP20' WHERE order_id IN (SELECT id FROM proc_orders WHERE tenant_id = ? AND number = ?)", [h.tenant, ref]);
+    const l = lineOf(await cov(), d.number);
+    assert.deepEqual(l.covered.map((c) => [c.source, c.ref]), [["OUTSIDE_PROCESSING", ref]]);
+  });
+
+  test("two items that share one make route: its work orders count for the first item by number only, and the other says so", async () => {
+    const twin = Number(run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, 'CV-FG2', 'Twin', 'PART', 'RELEASED')", [h.tenant, h.DESIGN]).lastInsertId);
+    await saveParams(h.db, h.tenant, "CV-FG2", { supply: "MAKE", make_plan_code: "PP-CV" }, actor(), null);
+    wo(plan, 10, day(10));
+    const a = await demand({ quantity: 10, due_date: day(30) });
+    const b = await demand({ quantity: 10, due_date: day(30), item: "CV-FG2" });
+    const r = await cov();
+    assert.equal(lineOf(r, a.number).status, "COVERED", "CV-FG comes first");
+    assert.deepEqual([lineOf(r, b.number).status, lineOf(r, b.number).reasons.some((x) => /shares the route PP-CV with CV-FG/.test(x))], ["SHORT", true], JSON.stringify(lineOf(r, b.number).reasons));
+    run(h.db, "DELETE FROM ap_demand WHERE item_id = ?", [twin]);
+    run(h.db, "DELETE FROM ap_item_params WHERE item_id = ?", [twin]);
+  });
+
   test("the result carries the kpis and the line's demand details", async () => {
     const d = await demand({ quantity: 10, customer: "Acme", external_ref: "SO-5", line_ref: "2" });
     stock(fg, 10);

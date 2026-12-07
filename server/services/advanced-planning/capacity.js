@@ -60,12 +60,14 @@ export async function capacityView(db, tenantId, { from, to, bucket, nodeId, inc
   const demandMinutes = new Map();
   const short = result.lines.filter((l) => l.status === "SHORT" && l.shortfall > 0);
   if (short.length) {
-    const params = await queryAllAsync(db, `SELECT i.item_number, p.make_plan_code FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND p.supply = 'MAKE' AND p.make_plan_code <> ''`, [tenant]);
-    const route = new Map();
-    for (const p of params) {
-      const plan = await queryAllAsync(db, "SELECT id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) = ? AND status = 'RELEASED' ORDER BY revision DESC LIMIT 1", [tenant, p.make_plan_code.toUpperCase()]);
-      if (plan[0]) route.set(p.item_number, await queryAllAsync(db, "SELECT node_id, setup_minutes, run_minutes_per_unit FROM mes_operations WHERE plan_id = ? AND node_id IS NOT NULL", [plan[0].id]));
-    }
+    // Only the make items that are short, and their routes, in three reads.
+    const shortItems = [...new Set(short.map((l) => String(l.item).toLowerCase()))];
+    const params = await queryAllAsync(db, `SELECT i.item_number, upper(p.make_plan_code) AS code FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND p.supply = 'MAKE' AND p.make_plan_code <> '' AND lower(i.item_number) IN (${shortItems.map(() => "?").join(",")})`, [tenant, ...shortItems]);
+    const codes = [...new Set(params.map((p) => p.code))];
+    const plans = codes.length ? await queryAllAsync(db, `SELECT DISTINCT ON (upper(code)) id, upper(code) AS code FROM mes_process_plans WHERE tenant_id = ? AND upper(code) IN (${codes.map(() => "?").join(",")}) AND status = 'RELEASED' ORDER BY upper(code), revision DESC`, [tenant, ...codes]) : [];
+    const ops = plans.length ? await queryAllAsync(db, `SELECT plan_id, node_id, setup_minutes, run_minutes_per_unit FROM mes_operations WHERE plan_id IN (${plans.map(() => "?").join(",")}) AND node_id IS NOT NULL`, plans.map((p) => p.id)) : [];
+    const planOf = new Map(plans.map((p) => [p.code, Number(p.id)]));
+    const route = new Map(params.map((p) => [p.item_number, ops.filter((o) => Number(o.plan_id) === planOf.get(p.code))]));
     for (const l of short) for (const r of route.get(l.item) || []) {
       const i = indexOf(buckets, l.due_date);
       if (i < 0) continue;
