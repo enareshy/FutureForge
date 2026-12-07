@@ -18,7 +18,7 @@ const num = (x) => Number(x);
 const SELECT = "SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id";
 const out = (r, warnings = []) => ({
   id: Number(r.id), number: r.number, source: r.source, external_ref: r.external_ref, line_ref: r.line_ref, customer: r.customer, item: r.item_number, item_name: r.item_name,
-  quantity: num(r.quantity), uom: r.uom, due_date: r.due_date, priority: Number(r.priority), status: r.status, notes: r.notes, created_at: r.created_at, updated_at: r.updated_at,
+  quantity: num(r.quantity), uom: r.uom, due_date: r.due_date, priority: Number(r.priority), status: r.status, notes: r.notes, variant: r.variant || "", created_at: r.created_at, updated_at: r.updated_at,
   ...(warnings.length ? { warnings } : {}),
 });
 
@@ -52,7 +52,7 @@ export async function checkDemandBody(db, tenant, body, current = null) {
   const lineRef = text("line_ref", 40, current?.line_ref);
   if (externalRef && !lineRef) throw bad("line_ref is required with an external_ref (the pair identifies the order line)");
   const warnings = String(due) < today() ? ["due date is in the past"] : [];
-  return { values: { item_id: Number(item.id), quantity, due_date: String(due), priority, customer: text("customer", 200, current?.customer), external_ref: externalRef, line_ref: lineRef, uom: text("uom", 20, current?.uom) || "EA", notes: text("notes", 2000, current?.notes) }, warnings };
+  return { values: { item_id: Number(item.id), quantity, due_date: String(due), priority, customer: text("customer", 200, current?.customer), external_ref: externalRef, line_ref: lineRef, uom: text("uom", 20, current?.uom) || "EA", notes: text("notes", 2000, current?.notes), variant: text("variant", 40, current?.variant) }, warnings };
 }
 
 async function requireRow(db, tenant, ref, action = "read") {
@@ -70,8 +70,8 @@ export async function createDemand(db, tenantId, body = {}, actor = null, ip = n
   await guardCreate(db, { tenantId: tenant, resource: R.demand, ownerOrg: owner });
   const id = await transactionAsync(db, async () => {
     const number = await takeNumber(db, tenant);
-    const made = await runAsync(db, "INSERT INTO ap_demand (tenant_id, organization_id, number, source, external_ref, line_ref, customer, item_id, quantity, uom, due_date, priority, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [tenant, owner, number, source, values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, actor?.id ?? null]);
+    const made = await runAsync(db, "INSERT INTO ap_demand (tenant_id, organization_id, number, source, external_ref, line_ref, customer, item_id, quantity, uom, due_date, priority, notes, variant, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [tenant, owner, number, source, values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, values.variant, actor?.id ?? null]);
     return Number(made.lastInsertId);
   });
   const row = await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [id]);
@@ -89,8 +89,8 @@ export async function updateDemand(db, tenantId, ref, body = {}, actor = null, i
   const row = await requireRow(db, tenant, ref, "update");
   if (row.status === "CANCELLED") throw new HttpError(409, "A cancelled demand cannot be changed");
   const { values, warnings } = await checkDemandBody(db, tenant, body, row);
-  await runAsync(db, "UPDATE ap_demand SET external_ref = ?, line_ref = ?, customer = ?, item_id = ?, quantity = ?, uom = ?, due_date = ?, priority = ?, notes = ?, updated_at = ? WHERE id = ?",
-    [values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, nowIso(), row.id]);
+  await runAsync(db, "UPDATE ap_demand SET external_ref = ?, line_ref = ?, customer = ?, item_id = ?, quantity = ?, uom = ?, due_date = ?, priority = ?, notes = ?, variant = ?, updated_at = ? WHERE id = ?",
+    [values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, values.variant, nowIso(), row.id]);
   const fresh = await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [row.id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.demand.update", resourceType: DEMAND_OBJECT, resourceId: row.id, ip, details: { number: row.number } });
   await publishApEvent(db, { eventType: "ApDemandChanged", objectType: DEMAND_OBJECT, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, change: "updated" } }, actor);

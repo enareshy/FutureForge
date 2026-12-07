@@ -14685,3 +14685,11 @@ ALTER TABLE ap_settings DROP CONSTRAINT IF EXISTS ap_settings_forecast_fence_day
 ALTER TABLE ap_settings ADD CONSTRAINT ap_settings_forecast_fence_days_check CHECK (forecast_fence_days BETWEEN 0 AND 365);
 ALTER TABLE ap_settings ADD COLUMN IF NOT EXISTS multi_level boolean NOT NULL DEFAULT true;
 ALTER TABLE ap_settings ADD COLUMN IF NOT EXISTS include_forecast boolean NOT NULL DEFAULT true;
+
+-- Planning: product variants (docs/ADVANCED_PLANNING.md). A demand or forecast line may name a variant; a bill of materials line with a variant applies only to it.
+ALTER TABLE ap_demand ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT '';
+ALTER TABLE ap_forecast ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT '';
+ALTER TABLE ap_forecast DROP CONSTRAINT IF EXISTS ap_forecast_tenant_id_version_item_id_period_start_key;
+ALTER TABLE ap_forecast DROP CONSTRAINT IF EXISTS ap_forecast_variant_key;
+ALTER TABLE ap_forecast ADD CONSTRAINT ap_forecast_variant_key UNIQUE (tenant_id, version, item_id, period_start, variant);
+ALTER TABLE ap_planned_orders ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT '';
