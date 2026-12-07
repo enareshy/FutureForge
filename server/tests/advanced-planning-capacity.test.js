@@ -107,6 +107,15 @@ describe("Advanced Planning: capacity view", () => {
     assert.equal(centre(await view(), cell1.id).buckets[5].overloaded, true, "load on a day with no working time is an overload");
   });
 
+  test("a machine under a work centre that is itself listed counts only at the deepest one", async () => {
+    const line = (await api("POST", "/factory/nodes", { node_type: "LINE", code: "CP-LINE", name: "Line", parent_id: cell1.parent_id })).body;
+    const sub = (await api("POST", "/factory/nodes", { node_type: "CELL", code: "CP-SUBCELL", name: "Cell on the line", parent_id: line.id })).body;
+    assert.equal((await api("POST", "/resources", { code: "CP-LM", name: "Line machine", resource_type: "MACHINE", node_id: line.id })).status, 201);
+    assert.equal((await api("POST", "/resources", { code: "CP-SM", name: "Sub machine", resource_type: "MACHINE", node_id: sub.id })).status, 201);
+    const v = await view();
+    assert.deepEqual([centre(v, line.id).machines, centre(v, sub.id).machines], [1, 1], "the cell's machine is not also counted at its line");
+  });
+
   test("an invalid range or bucket is a 422", async () => {
     for (const bad of [{ bucket: "month" }, { from: "soon" }, { to: "2027-03-01" }, { from: MON, to: "2029-03-01" }]) await assert.rejects(() => capacityView(h.db, h.tenant, { from: MON, to: "2027-03-22", bucket: "day", ...bad }), (e) => e.status === 422, JSON.stringify(bad));
   });

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { run } from "../db.js";
 import { createDemand } from "../services/advanced-planning/demand.js";
 import { saveParams } from "../services/advanced-planning/params.js";
-import { createPlanRun, getPlannedOrder, mergePlannedOrders, splitPlannedOrder, updatePlannedOrder } from "../services/advanced-planning/planned-orders.js";
+import { cancelPlannedOrder, createPlanRun, getPlannedOrder, mergePlannedOrders, splitPlannedOrder, updatePlannedOrder } from "../services/advanced-planning/planned-orders.js";
 import { startAccessHarness } from "./access-harness.js";
 
 const ALL = ["read", "create", "update", "delete"];
@@ -29,12 +29,13 @@ describe("Advanced Planning: merge, split and capacity warnings", () => {
     const cell = (await h.api("designer", "POST", `${base}/factory/nodes`, { node_type: "CELL", code: "MS-C1", name: "Cell one", parent_id: area.id })).body;
     assert.equal((await h.api("designer", "POST", `${base}/factory/nodes/${cell.id}/shifts`, { code: "DAY", name: "Day", weekdays: "1,2,3,4,5", start_time: "08:00", end_time: "16:00" })).status, 201);
     assert.equal((await h.api("designer", "POST", `${base}/resources`, { code: "MS-M1", name: "M1", resource_type: "MACHINE", node_id: cell.id })).status, 201);
-    for (const n of ["MS-A", "MS-B", "MS-C"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, n, `Name ${n}`]);
+    for (const n of ["MS-A", "MS-B", "MS-C", "MS-D"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, n, `Name ${n}`]);
     const plan = Number(run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-MS', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]).lastInsertId);
     run(h.db, "INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, node_id, setup_minutes, run_minutes_per_unit) VALUES (?, ?, 10, 'OP10', 'Cut', ?, 30, 10)", [h.tenant, plan, cell.id]);
     await saveParams(h.db, h.tenant, "MS-A", { supply: "BUY" }, actor(), null);
     await saveParams(h.db, h.tenant, "MS-B", { supply: "MAKE", make_plan_code: "PP-MS" }, actor(), null);
     await saveParams(h.db, h.tenant, "MS-C", { supply: "BUY" }, actor(), null);
+    await saveParams(h.db, h.tenant, "MS-D", { supply: "MAKE", make_plan_code: "PP-MS" }, actor(), null);
   });
   after(() => h?.close());
   beforeEach(() => reset());
@@ -95,5 +96,23 @@ describe("Advanced Planning: merge, split and capacity warnings", () => {
     assert.deepEqual([created.due_date, created.run_id], [original.due_date, original.run_id]);
     assert.match(created.notes, new RegExp(`split from ${order.number}`));
     for (const q of [0, 70.0001 + 30, 100, -5, "x"]) await assert.rejects(() => splitPlannedOrder(h.db, h.tenant, order.number, { quantity: q }, actor(), null), (e) => e.status === 422, String(q));
+  });
+
+  test("when one order changes, the capacity warnings of the others in the same week are recomputed", async () => {
+    await demand("MS-B", 150, day(40)); // 30 + 10 x 150 = 1530 minutes each, 3060 together against about 2400 a week
+    await demand("MS-D", 150, day(40));
+    const both = await plan();
+    assert.ok(both.every(overloaded), "together they overload the cell");
+    const [first, second] = both;
+    await cancelPlannedOrder(h.db, h.tenant, second.number, actor(), null);
+    assert.equal(overloaded(await getPlannedOrder(h.db, h.tenant, first.number)), false, "alone the first fits again");
+  });
+
+  test("orders more than 400 days apart still get their capacity warnings", async () => {
+    await demand("MS-B", 300, day(40));
+    await demand("MS-B", 300, day(600));
+    const orders = await plan();
+    assert.equal(orders.length, 2);
+    assert.ok(orders.every(overloaded), JSON.stringify(orders.map((o) => o.warnings)));
   });
 });
