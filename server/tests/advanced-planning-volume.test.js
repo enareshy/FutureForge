@@ -15,6 +15,7 @@ const LINES = Number(process.env.AP_VOLUME_LINES || 2000);
 const CENTRES = 50;
 const COVERAGE_BUDGET_MS = Number(process.env.AP_VOLUME_COVERAGE_MS || 3000);
 const PLAN_BUDGET_MS = Number(process.env.AP_VOLUME_PLAN_MS || 5000);
+const MRP_BUDGET_MS = Number(process.env.AP_VOLUME_MRP_MS || 10000);
 const CAPACITY_BUDGET_MS = Number(process.env.AP_VOLUME_CAPACITY_MS || 2000);
 const ALL = ["read", "create", "update", "delete"];
 const GRANTS = { "iam.advanced-planning.overview": ["read"], "iam.mes-core.overview": ["read"], "iam.mes-core.factory": ALL, "iam.mes-core.resources": ALL, "iam.pdm.items": ["read"] };
@@ -84,5 +85,31 @@ describe("Advanced Planning volume", { skip: !ON }, () => {
     const r = await timed("planning run (all short lines)", PLAN_BUDGET_MS, () => createPlanRun(h.db, h.tenant, { name: "Volume" }, null, null));
     assert.ok(r.orders.length > 0);
     assert.ok(r.orders.length <= LINES);
+  });
+
+  test("a four-level bill of materials over 200 finished items plans quickly", async () => {
+    const t = h.tenant; const org = h.DESIGN;
+    const make = (prefix, count) => { for (let i = 1; i <= count; i += 1) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [t, org, `${prefix}-${i}`, `${prefix} ${i}`]); };
+    make("MF", 200); make("MS", 40); make("MT", 20); make("MP", 100);
+    const route = (code, components) => {
+      const bom = Number(run(h.db, "INSERT INTO bom_headers (tenant_id, organization_id, bom_number, name, bom_type, status) VALUES (?, ?, ?, ?, 'MBOM', 'RELEASED')", [t, org, `MB-${code}`, code]).lastInsertId);
+      const rev = Number(run(h.db, "INSERT INTO bom_revisions (tenant_id, organization_id, bom_id, revision_number, status) VALUES (?, ?, ?, 'A', 'RELEASED')", [t, org, bom]).lastInsertId);
+      components.forEach(([child, quantity], i) => run(h.db, "INSERT INTO bom_lines (tenant_id, bom_revision_id, child_object_id, quantity, sequence, line_status) VALUES (?, ?, ?, ?, ?, 'ACTIVE')", [t, rev, child, quantity, i]));
+      run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status, mbom_revision_id) VALUES (?, ?, ?, 1, 'Route', 'RELEASED', ?)", [t, org, code, rev]);
+    };
+    for (let i = 1; i <= 200; i += 1) route(`PP-MF-${i}`, [[`MS-${(i % 40) + 1}`, 2], [`MP-${(i % 100) + 1}`, 1]]);
+    for (let j = 1; j <= 40; j += 1) route(`PP-MS-${j}`, [[`MT-${(j % 20) + 1}`, 2], [`MP-${((j * 3) % 100) + 1}`, 1]]);
+    for (let k = 1; k <= 20; k += 1) route(`PP-MT-${k}`, [[`MP-${((k * 7) % 100) + 1}`, 3]]);
+    for (const [prefix, count, supply] of [["MF", 200, "MAKE"], ["MS", 40, "MAKE"], ["MT", 20, "MAKE"], ["MP", 100, "BUY"]]) {
+      run(h.db, `INSERT INTO ap_item_params (tenant_id, item_id, supply, make_plan_code, lead_time_days, min_lot) SELECT ?, id, ?, CASE WHEN ? = 'MAKE' THEN 'PP-' || item_number ELSE '' END, 3, 10 FROM pdm_items WHERE tenant_id = ? AND item_number LIKE ?`, [t, supply, supply, t, `${prefix}-%`]);
+    }
+    run(h.db, "DELETE FROM ap_demand WHERE tenant_id = ?", [t]);
+    run(h.db, `INSERT INTO ap_demand (tenant_id, organization_id, number, source, customer, item_id, quantity, due_date, priority)
+               SELECT ?, ?, 'DM-' || lpad(g::text, 7, '0'), 'IMPORT', 'Customer ' || (g % 40), i.id, 5 + (g % 20), to_char(current_date + 20 + (g % 120), 'YYYY-MM-DD'), 1 + (g % 5)
+                 FROM generate_series(1, ?) g JOIN LATERAL (SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = 'MF-' || ((g % 200) + 1)) i ON true`, [t, org, LINES, t]);
+    run(h.db, "ANALYZE");
+    const r = await timed("multi-level planning run (4 levels, 2,000 lines)", MRP_BUDGET_MS, () => createPlanRun(h.db, t, { name: "Volume MRP" }, null, null));
+    assert.equal(r.run.kpis.levels, 4);
+    assert.ok(r.orders.some((o) => o.level === 3), "orders at the deepest level");
   });
 });
