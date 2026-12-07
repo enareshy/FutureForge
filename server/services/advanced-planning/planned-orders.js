@@ -116,15 +116,23 @@ export async function createPlanRun(db, tenantId, body = {}, actor = null, ip = 
     if (access) { clauses.push(access.sql); params.push(...access.params); }
     await runAsync(db, `UPDATE ap_planned_orders SET status = 'CANCELLED', notes = CASE WHEN notes = '' THEN ? ELSE notes || '; ' || ? END, updated_at = ? WHERE ${clauses.join(" AND ")}`, [`superseded by ${name}`, `superseded by ${name}`, nowIso(), ...params]);
     const ids = [];
-    for (const o of planned.orders) {
-      const number = await takeNumber(db, tenant);
-      const ins = await runAsync(db, "INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, start_date, due_date, priority, pegging_json, warnings_json, plan_code, vendor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [tenant, owner, runId, number, o.kind, idOf.get(o.item), o.quantity, o.start_date, o.due_date, o.priority, JSON.stringify(o.pegging.map((p) => ({ demand_id: p.demandId, number: p.number, quantity: p.quantity }))), JSON.stringify(o.warnings), o.kind === "MAKE" ? o.plan_code : "", o.kind === "BUY" ? vendors.get(o.item) ?? null : null]);
-      ids.push(Number(ins.lastInsertId));
+    // Numbers are taken in one step and the orders inserted in chunks: a run can propose thousands of orders.
+    const counter = planned.orders.length ? await queryOneAsync(db, "INSERT INTO ap_counters (tenant_id, kind, value) VALUES (?, 'planned', ?) ON CONFLICT (tenant_id, kind) DO UPDATE SET value = ap_counters.value + ? RETURNING value", [tenant, planned.orders.length, planned.orders.length]) : null;
+    const first = counter ? Number(counter.value) - planned.orders.length + 1 : 0;
+    for (let at = 0; at < planned.orders.length; at += 200) {
+      const chunk = planned.orders.slice(at, at + 200);
+      const params = [];
+      const values = chunk.map((o, i) => {
+        params.push(tenant, owner, runId, `PL-${String(first + at + i).padStart(6, "0")}`, o.kind, idOf.get(o.item), o.quantity, o.start_date, o.due_date, o.priority,
+          JSON.stringify(o.pegging.map((p) => ({ demand_id: p.demandId, number: p.number, quantity: p.quantity }))), JSON.stringify(o.warnings), o.kind === "MAKE" ? o.plan_code : "", o.kind === "BUY" ? vendors.get(o.item) ?? null : null);
+        return "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+      });
+      const made = await queryAllAsync(db, `INSERT INTO ap_planned_orders (tenant_id, organization_id, run_id, number, kind, item_id, quantity, start_date, due_date, priority, pegging_json, warnings_json, plan_code, vendor_id) VALUES ${values.join(", ")} RETURNING id`, params);
+      ids.push(...made.map((r) => Number(r.id)));
     }
     return { runId, ids };
   });
-  await applyCapacityWarnings(db, tenant, result.ids);
+  await applyCapacityWarnings(db, tenant, result.ids.filter((_, i) => planned.orders[i].kind === "MAKE"));
   await writeAuditAsync(db, { actor, action: "advanced_planning.plan.run", resourceType: "ap_run", resourceId: result.runId, ip, details: { name, ...planned.kpis } });
   await publishApEvent(db, { eventType: "ApPlannedOrderChanged", objectType: PLANNED_OBJECT, objectId: result.runId, tenantId: tenant, organizationId: owner, payload: { change: "planned", orders: planned.kpis.orders } }, actor);
   const run = await queryOneAsync(db, "SELECT * FROM ap_runs WHERE id = ?", [result.runId]);
@@ -230,7 +238,8 @@ export async function applyCapacityWarnings(db, tenantId, ids) {
   const warned = await capacityWarnings(db, tenant, rows);
   for (const r of rows) {
     const kept = json(r.warnings_json, []).filter((w) => !CAPACITY_WARNING.test(w));
-    await runAsync(db, "UPDATE ap_planned_orders SET warnings_json = ? WHERE id = ?", [JSON.stringify([...kept, ...(warned.get(Number(r.id)) || [])]), r.id]);
+    const next = JSON.stringify([...kept, ...(warned.get(Number(r.id)) || [])]);
+    if (next !== r.warnings_json) await runAsync(db, "UPDATE ap_planned_orders SET warnings_json = ? WHERE id = ?", [next, r.id]);
   }
 }
 

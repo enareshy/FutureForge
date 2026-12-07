@@ -46,7 +46,7 @@ Status at 2026-12-04, after platform Phases 1 and 2 (PR #121) and procurement ph
   banking details (decided: a finance reference only), orders, receiving checks, invoices. Not yet checked in a browser (no known dev login).
 
 ## Advanced Planning
-- **Stage 1 built** (`docs/ADVANCED_PLANNING.md`): customer demand (screen, file, API), item planning parameters, coverage against stock, work orders and purchase orders, capacity view, saved runs. **Next:** stage 2 planned orders and release to work orders/requisitions; stage 3 forecast and multi-level MRP with pegging.
+- **Stages 1 and 2 built** (`docs/ADVANCED_PLANNING.md`): customer demand (screen, file, API), item planning parameters, coverage, capacity view, saved runs; planning runs with planned orders (review, firm, merge, split, capacity warnings) released to MES work orders and Procurement requisitions. **Open:** stage 3 forecast and multi-level MRP with pegging; the scheduler's finite placement as an optional per-order check; the stage 1 review's deferred minors that remain (outside-processing purchase lines possibly counted twice, capacity N+1 per make item, overlapping work centres).
 
 ## MES planning
 - **Detailed planning built** (`docs/MES_PLANNING.md`): automatic scheduling (propose, review, apply; what-if runs; profiles) and a purchasing-aware material outlook. **Still open:** an optimising solver for bottleneck machines (the interface is ready), sequence-dependent setup (changeover), the **Advanced Planning module** (planner workbench, customer demand and planned orders, forecast and multi-level MRP, owner decision 2026-12-06: build A+B+C in stages after this), and a browser check of the new panel by a person.
