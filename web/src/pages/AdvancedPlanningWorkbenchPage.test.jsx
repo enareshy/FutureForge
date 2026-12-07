@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { coverage: vi.fn(), capacity: vi.fn(), createRun: vi.fn(), runs: vi.fn(), compareRuns: vi.fn(), settings: vi.fn() } }));
+vi.mock("../api.js", () => ({ advancedPlanning: { coverage: vi.fn(), capacity: vi.fn(), createRun: vi.fn(), planRun: vi.fn(), runs: vi.fn(), compareRuns: vi.fn(), settings: vi.fn() } }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningWorkbenchPage from "./AdvancedPlanningWorkbenchPage.jsx";
 
@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   advancedPlanning.coverage.mockResolvedValue(coverage);
   advancedPlanning.capacity.mockResolvedValue(capacity);
+  advancedPlanning.planRun.mockResolvedValue({ run: { id: 8, name: "Plan", kpis: { orders: 2 } }, orders: [{ number: "PL-000001" }, { number: "PL-000002" }] });
   advancedPlanning.runs.mockResolvedValue({ items: [{ id: 3, name: "Before change", status: "SAVED", kpis: { lines: 3, covered: 2, at_risk: 0, short: 1 } }, { id: 4, name: "After change", status: "SAVED", kpis }] });
   advancedPlanning.createRun.mockResolvedValue({ id: 5, name: "Monday plan", kpis });
   advancedPlanning.compareRuns.mockResolvedValue({ runs: [{ id: 3, name: "Before change", kpis: { lines: 3, covered: 2, at_risk: 0, short: 1 } }, { id: 4, name: "After change", kpis }] });
@@ -90,5 +91,14 @@ describe("AdvancedPlanningWorkbenchPage", () => {
     advancedPlanning.coverage.mockResolvedValue({ ...coverage, purchasing_available: false });
     render(<AdvancedPlanningWorkbenchPage />);
     expect(await screen.findByText(/Purchasing is not available/)).toBeInTheDocument();
+  });
+
+  it("plans the shortages and points to the planned orders", async () => {
+    render(<AdvancedPlanningWorkbenchPage />);
+    await userEvent.type(await screen.findByLabelText("Item"), "GEAR");
+    await userEvent.click(screen.getByRole("button", { name: "Plan shortages" }));
+    await waitFor(() => expect(advancedPlanning.planRun).toHaveBeenCalledWith({ name: "Plan", scope: { item: "GEAR" } }));
+    expect(await screen.findByText("Planned: 2 orders.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review the planned orders" })).toHaveAttribute("href", "/planning/orders");
   });
 });

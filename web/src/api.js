@@ -3865,4 +3865,11 @@ export const advancedPlanning = {
   getRun: (id) => api(`${AP}/runs/${id}`),
   compareRuns: (ids) => api(`${AP}/runs/compare?ids=${ids.join(",")}`),
   discardRun: (id) => api(`${AP}/runs/${id}/discard`, { method: "POST", body: {} }),
+  planRun: (body) => api(`${AP}/plan-runs`, { method: "POST", body }),
+  plannedOrders: (qs) => api(`${AP}/planned-orders${qs || ""}`),
+  updatePlanned: (ref, body) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
+  cancelPlanned: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/cancel`, { method: "POST", body: {} }),
+  releasePlanned: (ref) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/release`, { method: "POST", body: {} }),
+  mergePlanned: (refs) => api(`${AP}/planned-orders/merge`, { method: "POST", body: { refs } }),
+  splitPlanned: (ref, quantity) => api(`${AP}/planned-orders/${encodeURIComponent(ref)}/split`, { method: "POST", body: { quantity } }),
 };

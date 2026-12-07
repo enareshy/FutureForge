@@ -17,6 +17,7 @@ export default function AdvancedPlanningWorkbenchPage() {
   const [runName, setRunName] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [planned, setPlanned] = useState(null);
 
   const scope = useCallback((f) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)), []);
   const load = useCallback((f) => {
@@ -37,6 +38,13 @@ export default function AdvancedPlanningWorkbenchPage() {
       await loadRuns();
     } catch (err) { setError(err.message); }
   }
+  async function planShortages() {
+    setError(""); setMessage(""); setPlanned(null);
+    try {
+      const r = await advancedPlanning.planRun({ name: runName.trim() || "Plan", scope: scope(filter) });
+      setPlanned(r.run?.kpis?.orders ?? r.orders.length);
+    } catch (err) { setError(err.message); }
+  }
   async function compare() {
     setError("");
     try { setComparison(await advancedPlanning.compareRuns(picked)); } catch (err) { setError(err.message); }
@@ -51,6 +59,7 @@ export default function AdvancedPlanningWorkbenchPage() {
       <h2>Planning workbench</h2>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
+      {planned != null && <p className="notice" role="status"><span>{`Planned: ${planned} orders.`}</span> <a href="/planning/orders">Review the planned orders</a></p>}
       {coverage && !coverage.purchasing_available && <p className="muted">Purchasing is not available for this customer; purchase orders are not counted as supply.</p>}
 
       <form className="panel" onSubmit={(e) => { e.preventDefault(); setError(""); load(filter); }}>
@@ -58,7 +67,8 @@ export default function AdvancedPlanningWorkbenchPage() {
         <label>Customer <input value={filter.customer} onChange={set("customer")} /></label>
         <label>Due from <input type="date" value={filter.from} onChange={set("from")} /></label>
         <label>Due to <input type="date" value={filter.to} onChange={set("to")} /></label>
-        <button className="btn ghost" type="submit">Refresh</button>
+        <button className="btn ghost" type="submit">Refresh</button>{" "}
+        <button className="btn" type="button" onClick={planShortages}>Plan shortages</button>
       </form>
 
       {k && <p>{`${k.lines} lines: ${k.covered} covered, ${k.at_risk} at risk, ${k.short} short`}</p>}
