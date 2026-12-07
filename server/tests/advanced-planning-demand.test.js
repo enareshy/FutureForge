@@ -79,4 +79,14 @@ describe("Advanced Planning: demand", () => {
     assert.ok(queryAll(h.db, "SELECT 1 FROM audit_logs WHERE action = 'advanced_planning.demand.create'").length >= 4);
     assert.ok(queryAll(h.db, "SELECT 1 FROM audit_logs WHERE action = 'advanced_planning.demand.cancel'").length >= 1);
   });
+
+  test("a demand line can name a product variant; it is kept on update, shown in the list and limited in length", async () => {
+    const v = await make({ variant: " Export-EU " });
+    assert.equal(v.variant, "Export-EU", "trimmed");
+    assert.equal((await make({})).variant, "", "none by default");
+    assert.equal((await updateDemand(h.db, h.tenant, v.id, { quantity: 11 }, actor(), null)).variant, "Export-EU", "an update that does not name it keeps it");
+    assert.equal((await updateDemand(h.db, h.tenant, v.id, { variant: "" }, actor(), null)).variant, "", "it can be cleared");
+    await assert.rejects(() => make({ variant: "x".repeat(41) }), (e) => e.status === 422 && /variant/.test(e.message));
+    assert.ok((await listDemand(h.db, h.tenant, {})).items.some((d) => d.variant === ""));
+  });
 });

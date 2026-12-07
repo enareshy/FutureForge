@@ -86,4 +86,16 @@ describe("AdvancedPlanningDemandPage", () => {
     expect(screen.getByRole("option", { name: "Planned" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Done" })).toBeInTheDocument();
   });
+
+  it("takes a product variant with a line and shows it in the list", async () => {
+    advancedPlanning.demandList.mockResolvedValue({ items: [row({ variant: "EU" })], total: 1, page: 1, page_size: 50 });
+    render(<AdvancedPlanningDemandPage />);
+    expect(await screen.findByText("EU")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Item"), "SHAFT");
+    await userEvent.type(screen.getByLabelText("Quantity"), "5");
+    await userEvent.type(screen.getByLabelText("Due date"), "2027-05-01");
+    await userEvent.type(screen.getByLabelText("Variant"), "US");
+    await userEvent.click(screen.getByRole("button", { name: "Save demand" }));
+    await waitFor(() => expect(advancedPlanning.createDemand).toHaveBeenLastCalledWith({ item: "SHAFT", quantity: 5, due_date: "2027-05-01", priority: 3, variant: "US" }));
+  });
 });

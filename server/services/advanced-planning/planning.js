@@ -41,12 +41,16 @@ export function plan(problem) {
     const q = p || { supply: "BUY" };
     const kind = q.supply === "MAKE" ? "MAKE" : "BUY";
     const yieldFraction = Math.min(1, Math.max(0.0001, num(q.yield_percent || 100) / 100));
-    const sorted = [...all].sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.demandId - b.demandId));
+    // Variants are planned apart (own orders, own lot surplus); the safety stock is added once for the item.
+    const streams = new Map();
+    for (const l of all) { const v = String(l.variant || "").trim(); const k = v.toLowerCase(); if (!streams.has(k)) streams.set(k, { variant: v, lines: [] }); streams.get(k).lines.push(l); }
+    let first = true;
+    for (const stream of [...streams.values()].sort((x, y) => x.variant.localeCompare(y.variant))) {
+    const sorted = [...stream.lines].sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.demandId - b.demandId));
     const buckets = new Map();
     for (const l of sorted) { const key = bucketOf(l.due_date, bucket); if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(l); }
     let surplus = 0;
     let last = null;
-    let first = true;
     for (const key of [...buckets.keys()].sort()) {
       const need = [];
       for (const l of buckets.get(key)) {
@@ -72,13 +76,14 @@ export function plan(problem) {
       const start = addDays(due, -Math.max(0, Math.round(num(q.lead_time_days))));
       if (start < today) warnings.push("starts in the past");
       last = {
-        item, kind, quantity, start_date: start, due_date: due,
+        item, kind, variant: stream.variant, quantity, start_date: start, due_date: due,
         priority: Math.min(...need.map((n) => Number(n.line.priority) || 3)),
         pegging: need.map((n) => ({ demandId: n.line.demandId, number: n.line.number, quantity: round4(n.quantity) })),
         warnings, plan_code: q.make_plan_code || "", vendor: q.vendor || "",
       };
       orders.push(last);
       first = false;
+    }
     }
   }
   orders.sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.item < b.item ? -1 : 1));

@@ -37,17 +37,22 @@ describe("Advanced Planning: multi-level planning run", () => {
   before(async () => {
     h = await startAccessHarness({ prefix: "apmr", grants: GRANTS });
     for (const m of ["mes_core", "procurement", "advanced_planning"]) assert.equal((await h.api("platform", "PUT", `/api/v1/deployment/tenants/${h.tenant}/modules/${m}`, { enabled: true, source: "contract" })).status, 200);
-    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT", "MR-EFF"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
+    for (const x of ["MR-TOP", "MR-SUB", "MR-PART", "MR-PH", "MR-SCREW", "MR-LEAF", "MR-ALT", "MR-EFF", "MR-CHG"]) run(h.db, "INSERT INTO pdm_items (tenant_id, organization_id, item_number, name, item_type, status) VALUES (?, ?, ?, ?, 'PART', 'RELEASED')", [h.tenant, h.DESIGN, x, `Name ${x}`]);
     run(h.db, "INSERT INTO mes_stock_locations (tenant_id, code, name) VALUES (?, 'MR-ST', 'Stores')", [h.tenant]);
     route("PP-TOP", [["MR-SUB", 2], ["mr-ph", 1], ["MR-GHOST", 1], ["MR-ALT", 1, { substitute: true }], ["MR-SCREW", 1, { optional: true }], ["MR-SCREW", 1, { status: "INACTIVE" }]]);
     route("PP-SUB", [["MR-PART", 3]]);
     route("PP-PH", [["MR-SCREW", 4]]);
+    route("PP-CHG", [["MR-PART", 1, { effectivity: { change_number: "ECO-D" } }], ["MR-SCREW", 1, { effectivity: { change_number: "ECO-U" } }], ["MR-ALT", 1, { effectivity: { serial_from: "100" } }], ["MR-EFF", 1, { effectivity: { change_number: "ECO-W" } }]]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy, effective_context_json, released_at) VALUES (?, ?, 'ECO-D', 'In force on a date', 'RELEASED', 'DATE', ?, '2026-12-01 00:00:00')", [h.tenant, h.DESIGN, JSON.stringify({ date: day(20) })]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy) VALUES (?, ?, 'ECO-U', 'Not released', 'DRAFT', 'IMMEDIATE')", [h.tenant, h.DESIGN]);
+    run(h.db, "INSERT INTO change_orders (tenant_id, organization_id, order_number, title, status, effective_strategy, effective_context_json) VALUES (?, ?, 'ECO-W', 'Dated but still a draft', 'DRAFT', 'DATE', ?)", [h.tenant, h.DESIGN, JSON.stringify({ date: day(1) })]);
     route("PP-EFF", [["MR-PART", 1, { effectivity: { end: day(30) } }], ["MR-SCREW", 1, { effectivity: { start: day(31) } }], ["MR-ALT", 1, { variant: "X" }]]);
     run(h.db, "INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, status) VALUES (?, ?, 'PP-LEAF', 1, 'Route', 'RELEASED')", [h.tenant, h.DESIGN]);
     await saveParams(h.db, h.tenant, "MR-TOP", { supply: "MAKE", make_plan_code: "PP-TOP", lead_time_days: 2 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SUB", { supply: "MAKE", make_plan_code: "PP-SUB", lead_time_days: 3 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PH", { supply: "MAKE", make_plan_code: "PP-PH", phantom: true }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-EFF", { supply: "MAKE", make_plan_code: "PP-EFF" }, actor(), null);
+    await saveParams(h.db, h.tenant, "MR-CHG", { supply: "MAKE", make_plan_code: "PP-CHG" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-LEAF", { supply: "MAKE", make_plan_code: "PP-LEAF" }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-PART", { supply: "BUY", lead_time_days: 5 }, actor(), null);
     await saveParams(h.db, h.tenant, "MR-SCREW", { supply: "BUY" }, actor(), null);
@@ -181,11 +186,43 @@ describe("Advanced Planning: multi-level planning run", () => {
     await demand("MR-EFF", 10, day(10));
     const early = await plan({ name: "Early" });
     assert.deepEqual([of(early, "MR-PART").length, of(early, "MR-SCREW").length], [1, 0], "an order starting before the change needs the old part");
-    assert.ok(of(early, "MR-EFF")[0].warnings.includes("variant line MR-ALT is not planned"), JSON.stringify(of(early, "MR-EFF")[0].warnings));
+    assert.ok(of(early, "MR-EFF")[0].warnings.includes("variant lines of MR-EFF are not used: the demand names no variant"), JSON.stringify(of(early, "MR-EFF")[0].warnings));
     assert.equal(of(early, "MR-ALT").length, 0);
     await reset();
     await demand("MR-EFF", 10, day(60));
     const late = await plan({ name: "Late" });
     assert.deepEqual([of(late, "MR-PART").length, of(late, "MR-SCREW").length], [0, 1], "an order starting after it needs the new part");
+  });
+
+  test("a demand that names a variant gets that variant's parts; variants are planned apart and cannot be merged; forecast follows its variant", async () => {
+    await demand("MR-EFF", 10, day(10), { variant: "X" });
+    await demand("MR-EFF", 5, day(10));
+    const r = await plan({ name: "Variants" });
+    const eff = of(r, "MR-EFF");
+    assert.deepEqual(eff.map((o) => [o.variant, o.quantity]).sort(), [["", 5], ["X", 10]]);
+    assert.deepEqual(of(r, "MR-ALT").map((o) => o.quantity), [10], "the variant's own part is asked for only by the variant's order");
+    await assert.rejects(() => mergePlannedOrders(h.db, h.tenant, eff.map((o) => o.number), actor(), null), (e) => e.status === 422 && /variant/.test(e.message));
+    const wo = await releasePlannedOrder(h.db, h.tenant, eff.find((o) => o.variant === "X").number, actor(), null);
+    assert.match(queryOne(h.db, "SELECT reference FROM mes_work_orders WHERE tenant_id = ? AND number = ?", [h.tenant, wo.created.number]).reference, /variant X/);
+    await updateSettings(h.db, h.tenant, { forecast_version: "FV" }, actor(), null);
+    await saveForecastLine(h.db, h.tenant, { version: "FV", item: "MR-EFF", period: periodStart(day(90), "week"), quantity: 7, variant: "X" }, actor(), null);
+    const f = of(await plan({ name: "With variant forecast" }), "MR-EFF").find((o) => o.pegging.some((p) => p.kind === "FORECAST"));
+    assert.equal(f.variant, "X");
+  });
+
+  test("a line tied to a change is in force from the change's effective date; an unreleased change keeps its line out, with a warning; serial and lot effectivity is warned, not planned", async () => {
+    await demand("MR-CHG", 10, day(10));
+    const before = await plan({ name: "Before the change" });
+    assert.equal(of(before, "MR-PART").length, 0, "the change is not in force yet");
+    assert.equal(of(before, "MR-SCREW").length, 0, "this change is not released at all");
+    const w = of(before, "MR-CHG")[0].warnings;
+    assert.ok(w.includes("change ECO-U is not in force: line MR-SCREW not used"), JSON.stringify(w));
+    assert.ok(w.includes("line MR-ALT has serial or lot effectivity, which planning does not use"), JSON.stringify(w));
+    assert.equal(of(before, "MR-ALT").length, 1, "the serial-effective line is planned");
+    assert.equal(of(before, "MR-EFF").length, 0, "a change that has a date but was never released is not in force");
+    assert.ok(w.includes("change ECO-W is not in force: line MR-EFF not used"), JSON.stringify(w));
+    await reset();
+    await demand("MR-CHG", 10, day(40));
+    assert.equal(of(await plan({ name: "After the change" }), "MR-PART").length, 1, "an order starting after the change date needs the new part");
   });
 });

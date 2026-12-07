@@ -40,7 +40,7 @@ export async function releasePlannedOrder(db, tenantId, ref, actor = null, ip = 
     if (row.kind === "MAKE") {
       const wo = await createWorkOrder(db, tenant, {
         plan: row.plan_code, quantity: Number(row.quantity), due_date: row.due_date, priority: Number(row.priority),
-        reference: [...new Set(pegged.map((p) => p.number))].join(", ").slice(0, 200), description: `Released from planned order ${row.number}`,
+        reference: `${[...new Set(pegged.map((p) => p.number))].join(", ")}${row.variant ? ` [variant ${row.variant}]` : ""}`.slice(0, 200), description: `Released from planned order ${row.number}`,
       }, actor, ip);
       created = { kind: "WORK_ORDER", number: wo.number };
     } else {

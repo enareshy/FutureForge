@@ -1,8 +1,9 @@
 // The solver registry. A solver is a function (problem, profile) => proposal; the first one is the rule-based list solver. An optimising solver (a constraint solver run as a
 // sidecar, say) registers itself the same way and is chosen by the profile's `solver`, with no change to the database code or the screens.
 import { listSolver } from "./solvers/list.js";
+import { optimiseSolver } from "./solvers/optimise.js";
 
-const solvers = new Map([["list", listSolver]]);
+const solvers = new Map([["list", listSolver], ["optimise", optimiseSolver]]);
 
 export function registerSolver(name, fn) {
   if (!name || typeof fn !== "function") throw new Error("registerSolver needs a name and a function");

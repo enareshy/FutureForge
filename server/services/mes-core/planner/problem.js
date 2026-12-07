@@ -20,7 +20,10 @@ export const normalizeProfile = (p = {}) => ({
   mode: p.mode || "KEEP",
   material: p.material || "WARN",
   horizonDays: Number(p.horizon_days ?? p.horizonDays ?? 60),
-  solver: p.solver || "list",
+  solver: p.solver || (p.options && p.options.solver) || "list",
+  timeLimitSeconds: p.options && p.options.time_limit_seconds != null ? Number(p.options.time_limit_seconds) : undefined,
+  maxEvaluations: p.options && p.options.max_evaluations != null ? Number(p.options.max_evaluations) : undefined,
+  weights: p.options && p.options.weights ? p.options.weights : undefined,
   allowOverlap: (p.options && p.options.allow_overlap === true) || p.allowOverlap === true,
 });
 
@@ -45,7 +48,7 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
 
   const rows = await queryAllAsync(
     db,
-    `SELECT o.*, w.number AS wo_number, w.priority, w.due_date, w.released_at, w.quantity AS wo_quantity, w.status AS wo_status, w.id AS wo_id
+    `SELECT o.*, (SELECT po.setup_group FROM mes_operations po WHERE po.id = o.plan_operation_id) AS setup_group, w.number AS wo_number, w.priority, w.due_date, w.released_at, w.quantity AS wo_quantity, w.status AS wo_status, w.id AS wo_id
        FROM mes_work_order_operations o JOIN mes_work_orders w ON w.id = o.work_order_id
       WHERE ${clauses.join(" AND ")} ORDER BY w.number, o.sequence`,
     params
@@ -101,7 +104,7 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     const outlook = material.get(Number(r.id));
     const dates = outlook ? outlook.lines.filter((l) => l.availableBy).map((l) => l.availableBy).sort() : [];
     operations.push({
-      id: Number(r.id), workOrderId: Number(r.wo_id), workOrderNumber: r.wo_number, sequence: Number(r.sequence), code: r.code,
+      id: Number(r.id), workOrderId: Number(r.wo_id), workOrderNumber: r.wo_number, sequence: Number(r.sequence), code: r.code, setupGroup: r.setup_group || "",
       plannedMinutes: Number(r.planned_minutes), nodeId: r.node_id == null ? null : Number(r.node_id), needs: outNeeds,
       dueDate: r.due_date ? `${r.due_date}T23:59:59Z` : null, priority: Number(r.priority), releaseAt: iso(r.released_at),
       frozen: FROZEN_STATUSES.has(r.status) || r.locked === true || r.wo_status === 'IN_PROGRESS', status: r.status, // the existing scheduling rules only allow released work orders to be (re)scheduled
@@ -130,7 +133,13 @@ export async function buildProblem(db, tenantId, { scope = {}, profile = {}, now
     ? (await queryAllAsync(db, `SELECT id, resource_id, work_order_operation_id, kind, start_at, end_at FROM mes_resource_bookings WHERE tenant_id = ? AND start_at < ? AND end_at > ? AND (${bookingClauses.join(" OR ")}) ORDER BY start_at, id`, [tenant, bookingsTo.slice(0, 19).replace("T", " "), bookingParams[2], ...bookingParams.slice(3)]))
         .map((b) => ({ id: Number(b.id), resourceId: Number(b.resource_id), start: iso(b.start_at), end: iso(b.end_at), kind: b.kind, operationId: b.work_order_operation_id == null ? null : Number(b.work_order_operation_id) }))
     : [];
-  return { now: now.toISOString(), horizon, profile: prof, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings, bookingResourceIds: resourceIds.sort((a, b) => a - b), bookingsTo };
+  // The setup group of every operation booked on these machines, whether or not it is part of this problem: the previous group matters even when that work order is not being planned.
+  const known = new Set(operations.map((o) => o.id));
+  const outside = [...new Set(bookings.map((b) => b.operationId).filter((id) => id != null && !known.has(id)))];
+  const bookedGroups = {};
+  if (outside.length) for (const r of await queryAllAsync(db, `SELECT o.id, (SELECT po.setup_group FROM mes_operations po WHERE po.id = o.plan_operation_id) AS setup_group FROM mes_work_order_operations o WHERE o.tenant_id = ? AND o.id IN (${outside.map(() => "?").join(",")})`, [tenant, ...outside])) if (r.setup_group) bookedGroups[Number(r.id)] = r.setup_group;
+  const changeovers = (await queryAllAsync(db, "SELECT node_id, from_group, to_group, minutes FROM mes_changeovers WHERE tenant_id = ?", [tenant])).map((c) => ({ nodeId: c.node_id == null ? null : Number(c.node_id), from: c.from_group, to: c.to_group, minutes: Number(c.minutes) }));
+  return { now: now.toISOString(), horizon, profile: prof, changeovers, bookedGroups, operations, resources: [...resources.values()].sort((a, b) => a.id - b.id), calendars, bookings, bookingResourceIds: resourceIds.sort((a, b) => a - b), bookingsTo };
 }
 
 /** Hash of the bookings of the given resources from `from` to `to`: the same answer for any caller, whatever they may read. */

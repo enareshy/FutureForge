@@ -342,9 +342,9 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
     for (const op of ops) {
       const inserted = await runAsync(
         db,
-        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, activity_kind, metadata_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.produces_item, op.activity_kind, op.metadata_json, ts, ts]
+        `INSERT INTO mes_operations (tenant_id, plan_id, sequence, code, name, description, node_id, setup_minutes, run_minutes_per_unit, instructions, inspection_required, produces_item, activity_kind, setup_group, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [tenant, planId, op.sequence, op.code, op.name, op.description, op.node_id, op.setup_minutes, op.run_minutes_per_unit, op.instructions, op.inspection_required, op.produces_item, op.activity_kind, op.setup_group || "", op.metadata_json, ts, ts]
       );
       const opId = Number(inserted.lastInsertId);
       await runAsync(

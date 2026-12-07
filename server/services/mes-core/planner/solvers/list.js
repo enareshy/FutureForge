@@ -89,6 +89,26 @@ export function listSolver(problem, profile = problem.profile) {
   for (const b of problem.bookings) if (b.operationId == null || !movableIds.has(b.operationId)) addBusy(b.resourceId, Date.parse(b.start), Date.parse(b.end), b.operationId);
   const isFree = (rid, s, e) => !(busy.get(rid) || []).some((i) => i.start < e && s < i.end);
   const load = new Map();
+  let changeoverTotal = 0;
+
+  // Changeover (sequence-dependent setup): moving a machine from one setup group to another takes the time of the work centre's matrix, else of the default one.
+  const groupByOp = new Map([...Object.entries(problem.bookedGroups || {}).map(([id, g]) => [Number(id), g || ""]), ...ops.map((o) => [o.id, o.setupGroup || ""])]); // operations booked on the machines but outside this problem are known too
+  const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  const matrix = problem.changeovers || [];
+  const pairMinutes = (nodeId, from, to) => {
+    const find = (n) => matrix.find((c) => (c.nodeId ?? null) === n && same(c.from, from) && same(c.to, to));
+    return Number((find(nodeId ?? null) ?? find(null))?.minutes ?? 0);
+  };
+  const previousGroup = (rid, s) => { // the setup group of the latest operation booked on the machine before s (maintenance and the like have none)
+    let best = null;
+    for (const i of busy.get(rid) || []) if (i.end <= s && i.opId != null) { const g = groupByOp.get(i.opId) || ""; if (g && (best == null || i.end > best.end)) best = { end: i.end, group: g }; }
+    return best ? best.group : "";
+  };
+  const changeoverFor = (o, ids, s) => {
+    if (!o.setupGroup || !matrix.length) return 0;
+    // only the machines change over: an operator or a tool does not carry a setup group
+    return ids.reduce((m, id) => (resourceById.get(id)?.type === "MACHINE" ? Math.max(m, same(previousGroup(id, s), o.setupGroup) ? 0 : pairMinutes(o.nodeId, previousGroup(id, s), o.setupGroup)) : m), 0);
+  };
 
   // What ends when, per work order, for operations that stay.
   const endsByOp = new Map();
@@ -133,11 +153,12 @@ export function listSolver(problem, profile = problem.profile) {
     return { ids: chosen, conflicts: [] };
   };
 
-  const commit = (o, s, e, ids, reasons) => {
-    for (const id of ids) { addBusy(id, s, e, o.id); load.set(id, (load.get(id) || 0) + o.plannedMinutes); }
+  const commit = (o, s, e, ids, reasons, changeover = 0) => {
+    changeoverTotal += changeover;
+    for (const id of ids) { addBusy(id, s, e, o.id); load.set(id, (load.get(id) || 0) + o.plannedMinutes + changeover); }
     endsByOp.set(o.id, e); startsByOp.set(o.id, s);
     const late = o.dueDate ? e > Date.parse(o.dueDate) : false;
-    const p = { operationId: o.id, workOrder: o.workOrderNumber, operation: o.code, start: iso(s), end: iso(e), resourceIds: ids, reasons, late };
+    const p = { operationId: o.id, workOrder: o.workOrderNumber, operation: o.code, start: iso(s), end: iso(e), resourceIds: ids, reasons, late, changeoverMinutes: changeover };
     placements.push(p);
     placedById.set(o.id, p);
   };
@@ -183,8 +204,16 @@ export function listSolver(problem, profile = problem.profile) {
       if (e == null) break;
       const { ids } = tryAssign(o, s, e);
       if (!ids) continue;
+      let end = e;
+      const co = changeoverFor(o, ids, s);
+      if (co > 0) {
+        end = endOf(s, o.plannedMinutes + co, cal);
+        if (end == null) break;
+        if (!ids.every((id) => isFree(id, s, end))) continue; // the changeover pushes it into the next booking: try a later start
+        reasons.push(`includes a changeover of ${co} minutes to setup group ${o.setupGroup}`);
+      }
       const next = successorStart(o);
-      if (next && e > next.t) return { ok: false, reason: `it would end after the already scheduled ${next.code} starts` };
+      if (next && end > next.t) return { ok: false, reason: `it would end after the already scheduled ${next.code} starts` };
       if (materialWait) reasons.push(`waited for material until ${o.materialReadyAt.slice(0, 10)}${o.materialNote ? ` (${o.materialNote})` : ""}`);
       if (t > earliest) {
         for (const id of ids) {
@@ -193,7 +222,7 @@ export function listSolver(problem, profile = problem.profile) {
         }
       }
       reasons.push(...materialReasons(o, materialWait));
-      return { ok: true, s, e, ids, reasons };
+      return { ok: true, s, e: end, ids, reasons, changeover: co };
     }
     return { ok: false, reason: "no capacity inside the horizon" };
   }
@@ -222,8 +251,26 @@ export function listSolver(problem, profile = problem.profile) {
         if (s == null || s < floor) return { fail: "the due date cannot be met going backward from it" };
         const e = endOf(s, o.plannedMinutes, cal);
         const { ids, conflicts } = tryAssign(o, s, e);
-        if (ids) placed = { o, s, e, ids };
-        else if (conflicts.length) end = Math.min(end, Math.max(...conflicts.map((c) => c.start).filter((v) => v < e)));
+        if (ids) {
+          let co = changeoverFor(o, ids, s);
+          if (co === 0) placed = { o, s, e, ids, co: 0 };
+          else {
+            // leave room for the changeover before the operation; the changeover depends on where it starts and on which machines, so settle it in a few rounds
+            for (let round = 0; round < 3 && !placed; round += 1) {
+              const s2 = latestStart(end, o.plannedMinutes + co, cal);
+              if (s2 == null || s2 < floor) return { fail: "the due date cannot be met going backward from it" };
+              const e2 = endOf(s2, o.plannedMinutes + co, cal);
+              const again = tryAssign(o, s2, e2);
+              if (!again.ids) {
+                if (again.conflicts.length) { end = Math.min(end, Math.max(...again.conflicts.map((c) => c.start).filter((v) => v < e2))); break; }
+                return { fail: "the due date cannot be met going backward from it" };
+              }
+              const settled = changeoverFor(o, again.ids, s2);
+              if (settled === co || round === 2) placed = { o, s: s2, e: e2, ids: again.ids, co: settled === co ? co : Math.min(co, settled) };
+              else co = settled;
+            }
+          }
+        } else if (conflicts.length) end = Math.min(end, Math.max(...conflicts.map((c) => c.start).filter((v) => v < e)));
         else return { fail: "the due date cannot be met going backward from it" };
       }
       if (!placed) return { fail: "the due date cannot be met going backward from it" };
@@ -239,6 +286,7 @@ export function listSolver(problem, profile = problem.profile) {
     return { head, remaining };
   };
   const dueMs = (o) => (o.dueDate ? Date.parse(o.dueDate) : Infinity);
+  const seqIndex = new Map((prof.sequence || []).map((wo, i) => [wo, i]));
   const compare = (a, b) => {
     const ka = woKey(a); const kb = woKey(b);
     const A = ka.head; const B = kb.head;
@@ -250,6 +298,7 @@ export function listSolver(problem, profile = problem.profile) {
         const rb = B.dueDate ? (dueMs(B) - now) / (kb.remaining * MIN) : Infinity;
         c = ra === rb ? 0 : ra < rb ? -1 : 1; break;
       }
+      case "SEQUENCE": c = (seqIndex.get(A.workOrderNumber) ?? 1e9) - (seqIndex.get(B.workOrderNumber) ?? 1e9); break; // an explicit dispatch order (the optimiser)
       case "SPT": c = A.plannedMinutes - B.plannedMinutes; break;
       case "LPT": c = B.plannedMinutes - A.plannedMinutes; break;
       case "FIFO": c = (A.releaseAt ? Date.parse(A.releaseAt) : now) - (B.releaseAt ? Date.parse(B.releaseAt) : now); break;
@@ -275,14 +324,14 @@ export function listSolver(problem, profile = problem.profile) {
       const mine = list.filter((o) => movableIds.has(o.id) && !endsByOp.has(o.id));
       const result = planBackward(list);
       if (result.plan) {
-        for (const p of result.plan) if (movableIds.has(p.o.id)) commit(p.o, p.s, p.e, p.ids, [`placed backward from the due date ${list[0].dueDate.slice(0, 10)}`, ...materialReasons(p.o, prof.material === "WAIT" && Boolean(p.o.materialReadyAt))]);
+        for (const p of result.plan) if (movableIds.has(p.o.id)) commit(p.o, p.s, p.e, p.ids, [`placed backward from the due date ${list[0].dueDate.slice(0, 10)}`, ...(p.co > 0 ? [`includes a changeover of ${p.co} minutes to setup group ${p.o.setupGroup}`] : []), ...materialReasons(p.o, prof.material === "WAIT" && Boolean(p.o.materialReadyAt))], p.co || 0);
       } else {
         // Backward could not be done (due date passed or beyond the horizon, no room, ...): the work order is pulled forward and placed as early as it can go.
         const why = result.fail === "no due date" ? "no due date: placed forward" : prof.direction === "BACKWARD" ? `${result.fail}: pulled forward and placed as early as possible` : `backward plan was not possible (${result.fail}); placed forward`;
         for (const o of mine) {
           if (blockedBy(o)) { failOp(o, blockReason(o)); continue; }
           const r = placeForward(o, [why]);
-          if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons); else { failOp(o, r.reason); failRest(list, o); break; }
+          if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons, r.changeover || 0); else { failOp(o, r.reason); failRest(list, o); break; }
         }
       }
     }
@@ -295,7 +344,7 @@ export function listSolver(problem, profile = problem.profile) {
       const o = woKey(list).head;
       if (blockedBy(o)) { failOp(o, blockReason(o)); endsByOp.set(o.id, Infinity); continue; }
       const r = placeForward(o);
-      if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons);
+      if (r.ok) commit(o, r.s, r.e, r.ids, r.reasons, r.changeover || 0);
       else { failOp(o, r.reason); endsByOp.set(o.id, Infinity); failRest(list, o); for (const x of list) if (x.sequence > o.sequence && movableIds.has(x.id)) endsByOp.set(x.id, Infinity); }
       if (!woKey(list).head) pending.delete(list);
     }
@@ -327,5 +376,5 @@ export function listSolver(problem, profile = problem.profile) {
     utilisation.push({ resource: r.code, percent: capacity > 0 ? Math.min(100, Math.round((minutes / capacity) * 1000) / 10) : 0 });
   }
   const moved = placements.filter((p) => { const o = ops.find((x) => x.id === p.operationId); return o.plannedStart != null && (o.plannedStart !== p.start || o.plannedEnd !== p.end); }).length;
-  return { placements, unplaced, kept, workOrders, kpis: { ordersOnTime: onTime, ordersLate: late, totalLatenessMinutes: total, maxLatenessMinutes: max, moved, utilisation } };
+  return { placements, unplaced, kept, workOrders, kpis: { changeoverMinutes: changeoverTotal, ordersOnTime: onTime, ordersLate: late, totalLatenessMinutes: total, maxLatenessMinutes: max, moved, utilisation } };
 }

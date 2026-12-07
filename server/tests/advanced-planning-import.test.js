@@ -88,4 +88,15 @@ describe("Advanced Planning: demand import", () => {
     await assert.rejects(() => imp("foo,bar\n1,2"), (e) => e.status === 422 && /item/.test(e.message));
     await assert.rejects(() => importDemand(h.db, h.tenant, { format: "xml", text: "x" }, actor(), null), (e) => e.status === 422);
   });
+
+  test("a variant column is read, and changing it on a line sent again updates that line", async () => {
+    const text = (variant) => `item,qty,due_date,external_ref,line_ref,variant
+IM-A,5,${day(30)},SO-V,1,${variant}`;
+    const first = await imp(text("EU"));
+    assert.equal(first.created, 1);
+    assert.equal((await imp(text("EU"))).unchanged, 1);
+    assert.equal((await imp(text("US"))).updated, 1);
+    const row = queryOne(h.db, "SELECT variant FROM ap_demand WHERE tenant_id = ? AND external_ref = 'SO-V'", [h.tenant]);
+    assert.equal(row.variant, "US");
+  });
 });

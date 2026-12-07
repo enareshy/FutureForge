@@ -25,7 +25,7 @@ export function periodStart(date, bucket) {
 }
 
 const SELECT = "SELECT f.*, i.item_number, i.name AS item_name FROM ap_forecast f JOIN pdm_items i ON i.id = f.item_id";
-const out = (r, change) => ({ id: Number(r.id), version: r.version, item: r.item_number, item_name: r.item_name, period_start: r.period_start, quantity: num(r.quantity), notes: r.notes, ...(change ? { change } : {}) });
+const out = (r, change) => ({ id: Number(r.id), version: r.version, item: r.item_number, item_name: r.item_name, period_start: r.period_start, variant: r.variant || "", quantity: num(r.quantity), notes: r.notes, ...(change ? { change } : {}) });
 
 /** Checks one line; returns the clean values or throws a 422 naming the field. */
 async function checkLine(db, tenant, body, bucket) {
@@ -41,7 +41,9 @@ async function checkLine(db, tenant, body, bucket) {
   const period = String(body.period ?? body.period_start ?? "").trim();
   if (!validDate(period)) throw bad("period must be a date like 2027-03-01");
   const notes = String(body.notes ?? "").slice(0, 500);
-  return { version, item_id: Number(item.id), quantity: Math.round(quantity * 1e4) / 1e4, period_start: periodStart(period, bucket), notes };
+  const variant = String(body.variant ?? "").trim();
+  if (variant.length > 40) throw bad("variant must be at most 40 characters");
+  return { version, variant, item_id: Number(item.id), quantity: Math.round(quantity * 1e4) / 1e4, period_start: periodStart(period, bucket), notes };
 }
 
 async function requireLine(db, tenant, ref, action = "read") {
@@ -52,7 +54,7 @@ async function requireLine(db, tenant, ref, action = "read") {
 }
 
 async function upsert(db, tenant, values, actor, ip, dryRun = false) {
-  const existing = await queryOneAsync(db, "SELECT * FROM ap_forecast WHERE tenant_id = ? AND version = ? AND item_id = ? AND period_start = ?", [tenant, values.version, values.item_id, values.period_start]);
+  const existing = await queryOneAsync(db, "SELECT * FROM ap_forecast WHERE tenant_id = ? AND version = ? AND item_id = ? AND period_start = ? AND lower(variant) = lower(?)", [tenant, values.version, values.item_id, values.period_start, values.variant]);
   if (existing) {
     const same = num(existing.quantity) === values.quantity && existing.notes === values.notes;
     if (same) return { id: Number(existing.id), change: "unchanged" };
@@ -64,8 +66,8 @@ async function upsert(db, tenant, values, actor, ip, dryRun = false) {
   const owner = defaultOwnerOrg(null);
   await guardCreate(db, { tenantId: tenant, resource: R.demand, ownerOrg: owner });
   if (dryRun) return { id: null, change: "created" };
-  const made = await runAsync(db, "INSERT INTO ap_forecast (tenant_id, organization_id, version, item_id, period_start, quantity, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    [tenant, owner, values.version, values.item_id, values.period_start, values.quantity, values.notes, actor?.id ?? null]);
+  const made = await runAsync(db, "INSERT INTO ap_forecast (tenant_id, organization_id, version, item_id, period_start, variant, quantity, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [tenant, owner, values.version, values.item_id, values.period_start, values.variant, values.quantity, values.notes, actor?.id ?? null]);
   return { id: Number(made.lastInsertId), change: "created" };
 }
 
@@ -131,6 +133,7 @@ const SYNONYMS = {
   period: ["period", "date", "week", "month", "period start", "start", "bucket"],
   quantity: ["quantity", "qty", "forecast", "forecast qty", "demand"],
   version: ["version", "forecast version", "plan"],
+  variant: ["variant", "variant code", "configuration", "option"],
   notes: ["notes", "note", "remarks", "comment"],
 };
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -178,7 +181,7 @@ export async function importForecast(db, tenantId, input = {}, actor = null, ip 
     const fail = (message) => { summary.failed += 1; report.push({ row, status: "failed", message }); };
     try {
       const values = await checkLine(db, tenant, { ...body, version: body.version ?? input.version }, settings.bucket);
-      const key = `${values.version}\u0000${values.item_id}\u0000${values.period_start}`;
+      const key = `${values.version}\u0000${values.item_id}\u0000${values.period_start}\u0000${values.variant.toLowerCase()}`;
       if (seen.has(key)) { fail(`duplicate of row ${seen.get(key)}: the same item and period twice in one file`); continue; }
       seen.set(key, row);
       const r = dryRun ? await upsert(db, tenant, values, actor, ip, true) : await transactionAsync(db, () => upsert(db, tenant, values, actor, ip));

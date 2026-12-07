@@ -132,12 +132,35 @@ describe("Advanced Planning: coverage over records", () => {
     assert.equal(lineOf(await cov(), a.number).status, "COVERED");
   });
 
-  test("the supply list says what each line is: outside processing is not shown as an ordinary purchase order", async () => {
+  test("a purchase line for outside processing is not supply: the parts go out for a work order's operation and come back to that work order, not to stock", async () => {
     const d = await demand({ quantity: 6, due_date: day(30) });
-    const ref = po(fg, 6, day(15), day(18));
-    run(h.db, "UPDATE proc_order_lines SET operation_ref = 'OP20' WHERE order_id IN (SELECT id FROM proc_orders WHERE tenant_id = ? AND number = ?)", [h.tenant, ref]);
+    const processed = po(fg, 6, day(15), day(18));
+    run(h.db, "UPDATE proc_order_lines SET operation_ref = 'OP20' WHERE order_id IN (SELECT id FROM proc_orders WHERE tenant_id = ? AND number = ?)", [h.tenant, processed]);
     const l = lineOf(await cov(), d.number);
-    assert.deepEqual(l.covered.map((c) => [c.source, c.ref]), [["OUTSIDE_PROCESSING", ref]]);
+    assert.deepEqual([l.status, l.covered.length, l.shortfall], ["SHORT", 0, 6]);
+    po(fg, 6, day(15), day(18)); // an ordinary order for the same item still covers it
+    assert.equal(lineOf(await cov(), d.number).status, "COVERED");
+  });
+
+  test("an approved requisition counts as supply when the customer says so, but not one for outside processing", async () => {
+    run(h.db, "DELETE FROM ap_settings WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "INSERT INTO ap_settings (tenant_id, count_requisitions) VALUES (?, true)", [h.tenant]);
+    const d = await demand({ quantity: 4, due_date: day(30) });
+    const req = (operationRef) => {
+      n += 1;
+      const id = Number(run(h.db, "INSERT INTO proc_requisitions (tenant_id, number, status, approved_at) VALUES (?, ?, 'APPROVED', ?)", [h.tenant, `REQ-CV${n}`, "2026-12-01 00:00:00"]).lastInsertId);
+      run(h.db, "INSERT INTO proc_requisition_lines (tenant_id, requisition_id, line_no, kind, item_id, quantity, operation_ref) VALUES (?, ?, 1, 'ITEM', ?, 4, ?)", [h.tenant, id, fg, operationRef]);
+      return id;
+    };
+    const outside = req("OP20");
+    assert.equal(lineOf(await cov(), d.number).status, "SHORT", "parts sent out for an operation are not supply");
+    req("");
+    const l = lineOf(await cov(), d.number);
+    assert.deepEqual([l.covered.map((c) => c.source), l.status], [["REQUISITION"], "AT_RISK"], "an ordinary approved requisition counts, at risk because it is not ordered");
+    run(h.db, "DELETE FROM proc_requisition_lines WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "DELETE FROM proc_requisitions WHERE tenant_id = ?", [h.tenant]);
+    run(h.db, "DELETE FROM ap_settings WHERE tenant_id = ?", [h.tenant]);
+    assert.ok(outside > 0);
   });
 
   test("two items that share one make route: its work orders count for the first item by number only, and the other says so", async () => {

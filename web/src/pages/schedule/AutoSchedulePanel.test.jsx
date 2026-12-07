@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), planningRun: vi.fn(), planningRuns: vi.fn(), planningRunGet: vi.fn(), planningApply: vi.fn(), planningDiscard: vi.fn(), planningCompare: vi.fn(), planningSettings: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), savePlanningSettings: vi.fn() } }));
+vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), planningRun: vi.fn(), planningRuns: vi.fn(), planningRunGet: vi.fn(), planningApply: vi.fn(), planningDiscard: vi.fn(), planningCompare: vi.fn(), planningSettings: vi.fn(), changeovers: vi.fn(async () => ({ items: [] })), saveChangeover: vi.fn(), deleteChangeover: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), savePlanningSettings: vi.fn() } }));
 import { mes } from "../../api.js";
 import AutoSchedulePanel from "./AutoSchedulePanel.jsx";
 

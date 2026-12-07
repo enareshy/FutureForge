@@ -193,6 +193,33 @@ describe("Advanced Planning: multi-level planning engine", () => {
     assert.equal(go({ demand: [D(1, "A", 0, "2027-05-01"), D(2, "A", -2, "2027-05-01"), D(3, "A", NaN, "2027-05-01")] }).orders.length, 0);
   });
 
+  test("a variant line is asked for only by orders of that variant; lines with none are asked for by all; the order keeps its variant apart", () => {
+    const params = { A: MK(), C: P(), D: P(), E: P() };
+    const bom = { A: [{ child: "C", quantity: 1, variant: "EU" }, { child: "D", quantity: 1, variant: "US" }, { child: "E", quantity: 1 }] };
+    const r = go({ demand: [D(1, "A", 10, "2027-05-20", { variant: "EU" }), D(2, "A", 5, "2027-05-20", { variant: "US" }), D(3, "A", 3, "2027-05-20")], params, bom });
+    assert.deepEqual(of(r, "A").map((o) => [o.variant, o.quantity]).sort(), [["", 3], ["EU", 10], ["US", 5]]);
+    assert.deepEqual([of(r, "C")[0].quantity, of(r, "D")[0].quantity, of(r, "E")[0].quantity], [10, 5, 18], "the generic part is needed by every variant");
+    assert.ok(of(r, "A").find((o) => o.variant === "").warnings.includes("variant lines of A are not used: the demand names no variant"));
+  });
+
+  test("a variant is carried down through assemblies whose own bills have no variant lines", () => {
+    const params = { TOP: MK(), A: MK(), C: P(), D: P() };
+    const bom = { TOP: [{ child: "A", quantity: 1 }], A: [{ child: "C", quantity: 1, variant: "EU" }, { child: "D", quantity: 1, variant: "US" }] };
+    const r = go({ demand: [D(1, "TOP", 10, "2027-05-20", { variant: "EU" }), D(2, "TOP", 4, "2027-05-20", { variant: "US" })], params, bom });
+    assert.deepEqual(of(r, "TOP").map((o) => [o.variant, o.quantity]).sort(), [["EU", 10], ["US", 4]], "TOP is variant-sensitive because A below it is");
+    assert.deepEqual([of(r, "C")[0].quantity, of(r, "D")[0].quantity], [10, 4]);
+  });
+
+  test("a firm order of one variant covers only demand of that variant", () => {
+    const params = { A: MK(), C: P(), D: P() };
+    const bom = { A: [{ child: "C", quantity: 1, variant: "X" }, { child: "D", quantity: 1, variant: "Y" }] };
+    const firm = [{ key: "PL-1", item: "A", variant: "X", quantity: 10, start_date: "2027-05-10", priority: 3, roots: [{ demandId: 1, forecastId: null, number: "DM-1", quantity: 10, kind: "DEMAND" }], plan: true }];
+    const supply = { A: { stock: 0, workOrders: [{ ref: "PL-1", variant: "X", quantity: 10, date: "2027-05-10", risks: [] }], purchase: [] } };
+    const r = go({ demand: [D(1, "A", 10, "2027-05-20", { variant: "Y" }), D(2, "A", 10, "2027-05-20", { variant: "X" })], params, bom, firm, supply }); // Y comes first, and must not take X's firm order
+    assert.deepEqual(of(r, "A").map((o) => [o.variant, o.quantity]), [["Y", 10]], "X is covered by its firm order, Y is not");
+    assert.deepEqual([of(r, "C")[0].quantity, of(r, "D")[0].quantity], [10, 10], "the firm order still asks for X's part, and Y's order for Y's");
+  });
+
   test("effectivity dates are read in the formats the product data accepts", () => {
     assert.deepEqual(effectivityWindow('{"start":"2027-06-01","end":"2027-12-31T10:00:00Z"}'), { from: "2027-06-01", to: "2027-12-31" });
     assert.deepEqual(effectivityWindow('{"valid_from":"June 1, 2027 00:00:00 UTC"}'), { from: "2027-06-01", to: null });

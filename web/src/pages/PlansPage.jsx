@@ -88,7 +88,7 @@ function OperationEditor({ plan, op, editable, onChanged }) {
   return (
     <section className="pl-op" aria-label={`Operation ${op.code}`}>
       <h4>
-        {op.code} {op.name} <span className="muted">{op.setup_minutes} min setup, {op.run_minutes_per_unit} min per unit{op.inspection_required ? ", inspected" : ""}{op.produces_item ? ", makes the item" : ""}</span>
+        {op.code} {op.name} <span className="muted">{op.setup_minutes} min setup, {op.run_minutes_per_unit} min per unit{op.inspection_required ? ", inspected" : ""}{op.produces_item ? ", makes the item" : ""}{op.setup_group ? `, setup group ${op.setup_group}` : ""}</span>
       </h4>
       {op.instructions ? <p className="muted">{op.instructions}</p> : null}
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
@@ -215,7 +215,7 @@ function PlanDetail({ id, onChanged, onOpen }) {
   const ops = useAsync(() => mes.planOperations(id), String(id));
   const coverage = useAsync(() => mes.planCoverage(id).catch(() => null), String(id));
   const tree = useAsync(() => mes.factoryTree().catch(() => ({ items: [] })), 0);
-  const [form, setForm] = useState({ name: "", node_id: "", setup_minutes: "", run_minutes_per_unit: "", instructions: "", inspection_required: false, produces_item: false });
+  const [form, setForm] = useState({ name: "", node_id: "", setup_minutes: "", run_minutes_per_unit: "", instructions: "", inspection_required: false, produces_item: false, setup_group: "" });
   const [problems, setProblems] = useState([]);
   const [assign, setAssign] = useState({});
   const reload = async () => {
@@ -340,6 +340,9 @@ function PlanDetail({ id, onChanged, onOpen }) {
             </Field>
             <Field label="Run minutes per unit">
               <input inputMode="decimal" value={form.run_minutes_per_unit} onChange={(e) => setForm({ ...form, run_minutes_per_unit: e.target.value })} />
+            </Field>
+            <Field label="Setup group">
+              <input value={form.setup_group} onChange={(e) => setForm({ ...form, setup_group: e.target.value })} placeholder="for changeover times" />
             </Field>
           </div>
           <div className="row">

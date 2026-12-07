@@ -48,6 +48,7 @@ export function buildOperationBody(form) {
       instructions: String(form.instructions || "").trim(),
       inspection_required: form.inspection_required === true,
       produces_item: form.produces_item === true,
+      ...(String(form.setup_group || "").trim() ? { setup_group: String(form.setup_group).trim() } : {}),
     },
   };
 }

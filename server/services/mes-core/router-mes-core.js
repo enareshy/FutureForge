@@ -45,6 +45,7 @@
 //   POST   /executions/:id/end               end: accepted, rejected (+ reject_reason), complete / short_close_reason
 //   GET    /executions, /executions/:id      list (status, overdue=true, operator, work_order, operation, from, to) and read
 //   GET    /operators/utilization            per operator: run, available and idle time, utilization (from, to)
+import { deleteChangeover, listChangeovers, saveChangeover } from "./planner/changeovers.js";
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Bookings from "./bookings.js";
@@ -243,6 +244,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.post("/planning/profiles", ...planning("create"), wrap(async (req, res) => res.status(201).json(await PlanProfiles.createProfile(...A(req), req.body || {}, req.actor, req.ip))));
   router.put("/planning/profiles/:id", ...planning("update"), wrap(async (req, res) => res.json(await PlanProfiles.updateProfile(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
   router.delete("/planning/profiles/:id", ...planning("delete"), wrap(async (req, res) => res.json(await PlanProfiles.deleteProfile(...A(req), req.params.id, req.actor, req.ip))));
+  router.get("/planning/changeovers", ...planning("read"), wrap(async (req, res) => res.json(await listChangeovers(...A(req), { node_id: req.query.node_id }))));
+  router.put("/planning/changeovers", ...planning("update"), wrap(async (req, res) => res.json(await saveChangeover(...A(req), req.body || {}, req.actor, req.ip))));
+  router.delete("/planning/changeovers/:id", ...planning("update"), wrap(async (req, res) => res.json(await deleteChangeover(...A(req), req.params.id, req.actor, req.ip))));
   router.get("/planning/settings", ...planning("read"), wrap(async (req, res) => res.json(await getPlanningSettings(...A(req)))));
   router.put("/planning/settings", ...planning("update"), wrap(async (req, res) => res.json(await updatePlanningSettings(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/planning/runs", ...planning("create"), wrap(async (req, res) => res.status(201).json(await PlanRuns.createRun(...A(req), req.body || {}, req.actor, req.ip))));

@@ -92,12 +92,12 @@ export default function AdvancedPlanningOrdersPage() {
       )}
 
       <table aria-label="Planned orders">
-        <thead><tr><th /><th>Number</th><th>Level</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Start</th><th>Due</th><th>Status</th><th>Warnings</th><th /></tr></thead>
+        <thead><tr><th /><th>Number</th><th>Level</th><th>Kind</th><th>Item</th><th>Variant</th><th>Quantity</th><th>Start</th><th>Due</th><th>Status</th><th>Warnings</th><th /></tr></thead>
         <tbody>
           {rows.map((o) => (
             <tr key={o.id}>
               <td>{OPEN.includes(o.status) && <input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.includes(o.number)} onChange={() => toggle(o.number)} />}</td>
-              <td>{o.number}</td><td>{o.level ?? 0}</td><td>{o.kind === "MAKE" ? "Make" : "Buy"}</td><td>{o.item}</td><td>{o.quantity}</td><td>{o.start_date}</td><td>{o.due_date}</td>
+              <td>{o.number}</td><td>{o.level ?? 0}</td><td>{o.kind === "MAKE" ? "Make" : "Buy"}</td><td>{o.item}</td><td>{o.variant}</td><td>{o.quantity}</td><td>{o.start_date}</td><td>{o.due_date}</td>
               <td>{o.status === "RELEASED" ? `Released as ${o.released_ref}` : o.status}</td>
               <td>{(o.warnings || []).join("; ")}</td>
               <td>

@@ -17,6 +17,10 @@ describe("plans model", () => {
     expect(buildOperationBody({ name: "Turn", node_id: "3", setup_minutes: "-1" }).errors).toEqual(["Setup minutes is a number from 0."]);
     expect(buildOperationBody({ name: " Turn ", node_id: "3", run_minutes_per_unit: "4", inspection_required: true }).body).toEqual({ name: "Turn", node_id: 3, setup_minutes: 0, run_minutes_per_unit: 4, instructions: "", inspection_required: true, produces_item: false });
   });
+  it("carries a setup group only when one is given", () => {
+    expect(buildOperationBody({ name: "Turn", node_id: "3", setup_group: " Steel " }).body.setup_group).toBe("Steel");
+    expect("setup_group" in buildOperationBody({ name: "Turn", node_id: "3", setup_group: "  " }).body).toBe(false);
+  });
   it("builds what an operation needs", () => {
     expect(buildNeedBody({ resource_type: "OPERATOR", skill: "welding", quantity: "2" }).body).toEqual({ resource_type: "OPERATOR", quantity: 2, skill: "welding" });
     expect(buildNeedBody({ resource: "CNC-1" }).body).toEqual({ resource_id: "CNC-1" });

@@ -117,4 +117,16 @@ describe("Advanced Planning: forecast", () => {
     assert.deepEqual([dry.body.rows[0].status, real.body.rows[0].status], ["failed", "failed"], "the dry run tells the truth");
     assert.equal((await listForecast(h.db, h.tenant, { version: "VR" })).items[0].quantity, 1);
   });
+
+  test("forecast lines for different variants of one item and period are separate lines", async () => {
+    const a = await save({ variant: "EU", quantity: 10 });
+    const b = await save({ variant: "US", quantity: 7 });
+    assert.deepEqual([a.change, b.change, a.variant, b.variant], ["created", "created", "EU", "US"]);
+    assert.equal((await save({ variant: "EU", quantity: 10 })).change, "unchanged");
+    assert.equal((await save({ variant: "eu", quantity: 12 })).change, "updated", "variants compare without regard to case");
+    assert.equal((await save({ quantity: 3 })).change, "created", "no variant is a line of its own");
+    assert.equal((await listForecast(h.db, h.tenant, { version: "V1" })).total, 3);
+    const csv = "item,period,qty,variant\nFC-A,2027-03-08,4,EU\nFC-A,2027-03-08,5,US";
+    assert.equal((await api("designer", "POST", "/forecast/import", { format: "csv", text: csv, version: "V1" })).body.created, 2);
+  });
 });

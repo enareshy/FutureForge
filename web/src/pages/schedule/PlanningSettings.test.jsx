@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), planningSettings: vi.fn(), savePlanningSettings: vi.fn() } }));
+vi.mock("../../api.js", () => ({ mes: { planningProfiles: vi.fn(), savePlanningProfile: vi.fn(), deletePlanningProfile: vi.fn(), planningSettings: vi.fn(), savePlanningSettings: vi.fn(), changeovers: vi.fn(async () => ({ items: [] })), saveChangeover: vi.fn(), deleteChangeover: vi.fn() } }));
 import { mes } from "../../api.js";
 import PlanningSettings from "./PlanningSettings.jsx";
 
@@ -53,5 +53,26 @@ describe("PlanningSettings", () => {
     await userEvent.click(screen.getByLabelText("Count approved requisitions as supply"));
     await userEvent.click(screen.getByRole("button", { name: "Save planning settings" }));
     await waitFor(() => expect(mes.savePlanningSettings).toHaveBeenCalledWith({ no_date_buffer_days: 7, count_requisitions: true }));
+  });
+
+  it("chooses the optimising solver with its time limit, and keeps the rest of the profile's options", async () => {
+    mes.planningProfiles.mockResolvedValue({ items: [{ ...profile, options: { allow_overlap: true } }] });
+    render(<PlanningSettings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Priority first" }));
+    await userEvent.selectOptions(screen.getByLabelText("Solver"), "optimise");
+    await userEvent.clear(screen.getByLabelText("Optimiser time limit (seconds)"));
+    await userEvent.type(screen.getByLabelText("Optimiser time limit (seconds)"), "8");
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(mes.savePlanningProfile).toHaveBeenCalledWith(4, expect.objectContaining({ options: { allow_overlap: true, solver: "optimise", time_limit_seconds: 8 } })));
+  });
+
+  it("can switch a profile back from the optimiser to the rule-based solver", async () => {
+    mes.planningProfiles.mockResolvedValue({ items: [{ ...profile, options: { solver: "optimise", time_limit_seconds: 8, allow_overlap: true } }] });
+    render(<PlanningSettings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Priority first" }));
+    expect(screen.getByLabelText("Solver")).toHaveValue("optimise");
+    await userEvent.selectOptions(screen.getByLabelText("Solver"), "list");
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(mes.savePlanningProfile).toHaveBeenCalledWith(4, expect.objectContaining({ options: { allow_overlap: true } })));
   });
 });

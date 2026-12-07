@@ -19,6 +19,7 @@ const SYNONYMS = {
   priority: ["priority", "prio"],
   uom: ["uom", "unit", "unit of measure"],
   notes: ["notes", "note", "remarks", "comment"],
+  variant: ["variant", "variant code", "configuration", "option"],
 };
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -72,7 +73,7 @@ export async function importDemand(db, tenantId, input = {}, actor = null, ip = 
       const existing = key ? await queryOneAsync(db, "SELECT d.*, i.item_number FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id WHERE d.tenant_id = ? AND d.external_ref = ? AND d.line_ref = ?", [tenant, values.external_ref, values.line_ref]) : null;
       if (existing) {
         if (existing.status !== "OPEN") { fail(`the line ${existing.number} is already ${existing.status.toLowerCase()} and was not changed`); continue; }
-        const same = Number(existing.item_id) === values.item_id && Number(existing.quantity) === Math.round(values.quantity * 1e4) / 1e4 && existing.due_date === values.due_date && (body.priority === undefined || Number(existing.priority) === values.priority) && (body.customer === undefined || existing.customer === values.customer) && (body.uom === undefined || existing.uom === values.uom) && (body.notes === undefined || existing.notes === values.notes);
+        const same = Number(existing.item_id) === values.item_id && Number(existing.quantity) === Math.round(values.quantity * 1e4) / 1e4 && existing.due_date === values.due_date && (body.priority === undefined || Number(existing.priority) === values.priority) && (body.customer === undefined || existing.customer === values.customer) && (body.uom === undefined || existing.uom === values.uom) && (body.notes === undefined || existing.notes === values.notes) && (body.variant === undefined || (existing.variant || "").toLowerCase() === values.variant.toLowerCase());
         if (same) { summary.unchanged += 1; report.push({ row, status: "unchanged", number: existing.number }); continue; }
         if (!dryRun) await transactionAsync(db, () => updateDemand(db, tenant, existing.id, body, actor, ip));
         summary.updated += 1; report.push({ row, status: "updated", number: existing.number });

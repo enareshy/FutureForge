@@ -76,7 +76,7 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
   if (ids.length) {
     const marks = ids.map(() => "?").join(",");
     for (const r of await queryAllAsync(db, `SELECT item_id, make_plan_code FROM ap_item_params WHERE tenant_id = ? AND item_id IN (${marks})`, [tenant, ...ids])) planCodes.set(Number(r.item_id), r.make_plan_code);
-    for (const r of await queryAllAsync(db, `SELECT id, number, kind, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...ids])) {
+    for (const r of await queryAllAsync(db, `SELECT id, number, kind, variant, item_id, quantity, due_date FROM ap_planned_orders WHERE tenant_id = ? AND status = 'FIRM' AND item_id IN (${marks})`, [tenant, ...ids])) {
       const key = Number(r.item_id);
       if (!firm.has(key)) firm.set(key, []);
       firm.get(key).push(r);
@@ -95,11 +95,12 @@ export async function loadSupply(db, tenant, itemIds, { today, purchasing, setti
     const raw = planCodes.get(itemId);
     const code = raw ? String(raw).toUpperCase() : "";
     const shared = code && routeOwner.get(code) !== item ? routeOwner.get(code) : null;
-    const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId) : [])] : [];
+    // A line for outside processing is parts sent out for a work order's operation: they come back to that work order, never to stock, so they are not supply of the item.
+    const purchase = purchasing ? [...(await purchaseSupply(db, tenant, itemId, { today, buffer })).filter((p) => p.source !== "OUTSIDE_PROCESSING"), ...(settings.count_requisitions ? await requisitionSupply(db, tenant, itemId, { excludeOutside: true }) : [])] : [];
     supply[item] = {
       stock: stock.get(itemId) || 0,
-      workOrders: [...(code && !shared ? routes.get(code) || [] : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, source: "PLANNED_ORDER", quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
-      purchase: [...purchase.map((p) => ({ uid: p.uid, ref: p.ref, source: p.source, quantity: p.quantity, date: p.expectedDate, risks: p.risks })), ...(firm.get(itemId) || []).filter((f) => f.kind === "BUY").map((f) => ({ uid: `PL${f.id}`, ref: f.number, quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
+      workOrders: [...(code && !shared ? routes.get(code) || [] : []), ...(firm.get(itemId) || []).filter((f) => f.kind === "MAKE").map((f) => ({ ref: f.number, source: "PLANNED_ORDER", variant: f.variant || "", quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
+      purchase: [...purchase.map((p) => ({ uid: p.uid, ref: p.ref, source: p.source, quantity: p.quantity, date: p.expectedDate, risks: p.risks })), ...(firm.get(itemId) || []).filter((f) => f.kind === "BUY").map((f) => ({ uid: `PL${f.id}`, ref: f.number, variant: f.variant || "", quantity: num(f.quantity), date: dateOf(f.due_date), risks: [] }))],
       notes: [...(configured ? [] : ["no planning parameters"]), ...(shared ? [`${item} shares the route ${code} with ${shared}; its work orders count for ${shared}`] : [])],
     };
   }
@@ -122,7 +123,7 @@ export async function buildCoverageProblem(db, tenantId, scope = {}, { now = new
   const buffer = (await getPlanningSettings(db, tenant)).no_date_buffer_days;
   const itemIds = new Map(rows.map((r) => [r.item_number, Number(r.item_id)]));
   const supply = await loadSupply(db, tenant, itemIds, { today, purchasing, settings, buffer });
-  const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority) }));
+  const demand = rows.map((r) => ({ id: Number(r.id), number: r.number, item: r.item_number, quantity: num(r.quantity), due_date: r.due_date, priority: Number(r.priority), variant: r.variant || "" }));
   return { problem: { today, demand, supply }, purchasing, shown, details: new Map(rows.map((r) => [Number(r.id), r])) };
 }
 

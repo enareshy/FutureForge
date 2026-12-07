@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { mes } from "../../api.js";
+import Changeovers from "./Changeovers.jsx";
 
 // Scheduling profiles and planning settings, for the customer's planning administrator.
 const RULES = [["EDD", "Earliest due date"], ["PRIORITY", "Priority, then due date"], ["CRITICAL_RATIO", "Critical ratio"], ["SPT", "Shortest operation first"], ["LPT", "Longest operation first"], ["FIFO", "First released first"]];
 const DIRECTIONS = [["FORWARD", "Forward from today"], ["BACKWARD", "Backward from the due date"], ["BACKWARD_THEN_FORWARD", "Backward, forward if too late"]];
 const MODES = [["KEEP", "Keep what is already scheduled"], ["REPLAN", "Replan everything not started"]];
 const MATERIALS = [["IGNORE", "Ignore material"], ["WARN", "Place, and warn about material"], ["WAIT", "Wait for material"]];
-const blank = { id: null, name: "", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "WARN", horizonDays: 60 };
+const SOLVERS = [["list", "Rule-based (fast)"], ["optimise", "Optimising (tries many orders: fewer late orders and changeovers)"]];
+const blank = { id: null, name: "", rule: "EDD", direction: "FORWARD", mode: "KEEP", material: "WARN", horizonDays: 60, solver: "list", timeLimit: 5, options: {} };
+// The profile options other than the solver choice are kept as they are.
+const optionsOf = (d) => { const o = { ...(d.options || {}) }; delete o.solver; delete o.time_limit_seconds; if (d.solver === "optimise") { o.solver = "optimise"; o.time_limit_seconds = Number(d.timeLimit); } return o; };
 
 export default function PlanningSettings() {
   const [profiles, setProfiles] = useState([]);
@@ -30,7 +34,7 @@ export default function PlanningSettings() {
         <thead><tr><th>Name</th><th>Rule</th><th>Direction</th><th>Mode</th><th>Material</th><th>Horizon</th><th /></tr></thead>
         <tbody>{profiles.map((p) => (
           <tr key={p.id}><td>{p.name}</td><td>{p.rule}</td><td>{p.direction}</td><td>{p.mode}</td><td>{p.material}</td><td>{p.horizonDays} days</td>
-            <td><button type="button" className="btn ghost" onClick={() => setDraft({ ...blank, ...p })}>Edit {p.name}</button><button type="button" className="btn ghost" onClick={() => guard(() => mes.deletePlanningProfile(p.id), `${p.name} deleted.`)}>Delete {p.name}</button></td></tr>
+            <td><button type="button" className="btn ghost" onClick={() => setDraft({ ...blank, ...p, solver: p.options?.solver || "list", timeLimit: p.options?.time_limit_seconds ?? 5 })}>Edit {p.name}</button><button type="button" className="btn ghost" onClick={() => guard(() => mes.deletePlanningProfile(p.id), `${p.name} deleted.`)}>Delete {p.name}</button></td></tr>
         ))}</tbody>
       </table>
       <div className="row">
@@ -39,8 +43,10 @@ export default function PlanningSettings() {
         {select("direction", DIRECTIONS, "Direction")}
         {select("mode", MODES, "Existing schedule")}
         {select("material", MATERIALS, "Material")}
+        {select("solver", SOLVERS, "Solver")}
+        {draft.solver === "optimise" ? <label className="field"><span>Optimiser time limit (seconds)</span><input type="number" min="1" max="30" value={draft.timeLimit} onChange={set("timeLimit")} /></label> : null}
         <label className="field"><span>Horizon (days)</span><input type="number" min="1" max="365" value={draft.horizonDays} onChange={set("horizonDays")} /></label>
-        <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningProfile(draft.id, { name: draft.name, rule: draft.rule, direction: draft.direction, mode: draft.mode, material: draft.material, horizon_days: Number(draft.horizonDays) }).then(() => setDraft(blank)), "Profile saved.")}>Save profile</button>
+        <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningProfile(draft.id, { name: draft.name, rule: draft.rule, direction: draft.direction, mode: draft.mode, material: draft.material, horizon_days: Number(draft.horizonDays), ...(draft.id || Object.keys(optionsOf(draft)).length ? { options: optionsOf(draft) } : {}) }).then(() => setDraft(blank)), "Profile saved.")}>Save profile</button>
       </div>
       {settings ? (
         <div className="row">
@@ -49,6 +55,7 @@ export default function PlanningSettings() {
           <button type="button" className="btn" onClick={() => guard(() => mes.savePlanningSettings({ no_date_buffer_days: Number(settings.no_date_buffer_days), count_requisitions: settings.count_requisitions }), "Planning settings saved.")}>Save planning settings</button>
         </div>
       ) : null}
+      <Changeovers />
     </section>
   );
 }
