@@ -6,6 +6,7 @@ import { capacityView } from "./capacity.js";
 import { runCoverage } from "./coverage-data.js";
 import { cancelDemand, createDemand, getDemand, listDemand, updateDemand } from "./demand.js";
 import { importDemand } from "./import.js";
+import { deleteForecastLine, importForecast, listForecast, listForecastVersions, saveForecastLine } from "./forecast.js";
 import { getParams, listParams, saveParams } from "./params.js";
 import { checkCoverageScope, compareRuns, createRun, discardRun, getRun, listRuns } from "./runs.js";
 import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, mergePlannedOrders, splitPlannedOrder, updatePlannedOrder } from "./planned-orders.js";
@@ -55,6 +56,13 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.get("/runs/compare", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await compareRuns(...A(req), String(req.query.ids || "").split(",")))));
   router.get("/runs/:id", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await getRun(...A(req), req.params.id))));
   router.post("/runs/:id/discard", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await discardRun(...A(req), req.params.id, req.actor, req.ip))));
+
+  // Forecast (stage 3)
+  router.get("/forecast/versions", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await listForecastVersions(...A(req)))));
+  router.post("/forecast/import", ...gate(R.demand, "create"), wrap(async (req, res) => res.json(await importForecast(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/forecast", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await listForecast(...A(req), { version: req.query.version, item: req.query.item, from: req.query.from, to: req.query.to, page: req.query.page, pageSize: req.query.pageSize }))));
+  router.put("/forecast", ...gate(R.demand, "create"), wrap(async (req, res) => res.json(await saveForecastLine(...A(req), req.body || {}, req.actor, req.ip))));
+  router.delete("/forecast/:id", ...gate(R.demand, "delete"), wrap(async (req, res) => res.json(await deleteForecastLine(...A(req), req.params.id, req.actor, req.ip))));
 
   // Planning runs and planned orders (stage 2)
   router.post("/plan-runs", ...gate(R.runs, "create"), wrap(async (req, res) => res.status(201).json(await createPlanRun(...A(req), req.body || {}, req.actor, req.ip))));
