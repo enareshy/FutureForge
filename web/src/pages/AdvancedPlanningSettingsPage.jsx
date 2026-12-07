@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { advancedPlanning } from "../api.js";
 
-const BLANK = { item: "", supply: "BUY", make_plan_code: "", preferred_vendor: "", lead_time_days: "", min_lot: "", lot_multiple: "", safety_stock: "", yield_percent: "" };
+const BLANK = { item: "", supply: "BUY", make_plan_code: "", preferred_vendor: "", lead_time_days: "", min_lot: "", lot_multiple: "", safety_stock: "", yield_percent: "", phantom: false };
 const NUMBERS = ["lead_time_days", "min_lot", "lot_multiple", "safety_stock", "yield_percent"];
 
 // Item planning parameters (how each item is supplied) and the planning settings.
@@ -19,7 +19,7 @@ export default function AdvancedPlanningSettingsPage() {
   const show = (m) => { setMissing(m); load(m); };
   const edit = (row) => {
     setError(""); setMessage("");
-    setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null).map((k) => [k, String(row[k])])), supply: row.supply || "BUY" });
+    setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).filter((k) => row[k] != null && k !== "phantom").map((k) => [k, String(row[k])])), phantom: row.phantom === true, supply: row.supply || "BUY" });
   };
   const setF = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -29,6 +29,7 @@ export default function AdvancedPlanningSettingsPage() {
     const body = { supply: form.supply };
     body.make_plan_code = form.supply === "MAKE" ? form.make_plan_code.trim() : "";
     body.preferred_vendor = form.preferred_vendor.trim();
+    body.phantom = form.supply === "MAKE" && form.phantom === true;
     for (const k of NUMBERS) if (form[k] !== "") body[k] = Number(form[k]);
     try {
       await advancedPlanning.saveParams(form.item.trim(), body);
@@ -78,6 +79,7 @@ export default function AdvancedPlanningSettingsPage() {
             <label>Supply
               <select value={form.supply} onChange={setF("supply")}><option value="BUY">Buy</option><option value="MAKE">Make</option><option value="STOCK">Stock</option></select>
             </label>
+            {form.supply === "MAKE" && <label><input type="checkbox" checked={form.phantom === true} onChange={(e) => setForm((f) => ({ ...f, phantom: e.target.checked }))} /> Phantom assembly (not stocked or ordered; its parts pass through to the parent)</label>}
             <label>Make route (plan code) <input value={form.make_plan_code} onChange={setF("make_plan_code")} /></label>
             <label>Preferred vendor <input value={form.preferred_vendor} onChange={setF("preferred_vendor")} /></label>
             <label>Lead time (days) <input type="number" value={form.lead_time_days} onChange={setF("lead_time_days")} /></label>

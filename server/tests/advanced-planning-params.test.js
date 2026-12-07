@@ -62,4 +62,16 @@ describe("Advanced Planning: item parameters", () => {
   test("a save is audited", () => {
     assert.ok(queryAll(h.db, "SELECT 1 FROM audit_logs WHERE action = 'advanced_planning.params.save'").length >= 3);
   });
+
+  test("an assembly can be marked phantom (only a made item), the flag is validated and kept by a partial save", async () => {
+    const a = await saveParams(h.db, h.tenant, "PA-NEW", { supply: "MAKE", make_plan_code: "PP-GEAR", phantom: true }, actor(), null).catch((e) => e);
+    if (a instanceof Error) throw a;
+    assert.equal(a.phantom, true);
+    assert.equal((await saveParams(h.db, h.tenant, "PA-NEW", { lead_time_days: 2 }, actor(), null)).phantom, true, "a partial save keeps it");
+    assert.equal((await listParams(h.db, h.tenant, { q: "PA-NEW" })).items[0].phantom, true);
+    await assert.rejects(() => saveParams(h.db, h.tenant, "PA-NEW", { phantom: "yes" }, actor(), null), (e) => e.status === 422 && /phantom must be true or false/.test(e.message));
+    await assert.rejects(() => saveParams(h.db, h.tenant, "PA-NEW", { supply: "BUY" }, actor(), null), (e) => e.status === 422 && /only a make item can be a phantom assembly/.test(e.message));
+    assert.equal((await saveParams(h.db, h.tenant, "PA-NEW", { supply: "BUY", phantom: false }, actor(), null)).phantom, false);
+    assert.equal((await getParams(h.db, h.tenant, "PA-NEW")).phantom, false);
+  });
 });

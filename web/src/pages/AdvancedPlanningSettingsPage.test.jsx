@@ -65,4 +65,12 @@ describe("AdvancedPlanningSettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save parameters" }));
     await waitFor(() => expect(advancedPlanning.saveParams).toHaveBeenCalledWith("GEAR", expect.objectContaining({ supply: "STOCK", preferred_vendor: "", make_plan_code: "" })));
   });
+
+  it("marks a made item as a phantom assembly", async () => {
+    render(<AdvancedPlanningSettingsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit GEAR" }));
+    await userEvent.click(screen.getByLabelText(/Phantom assembly/));
+    await userEvent.click(screen.getByRole("button", { name: "Save parameters" }));
+    await waitFor(() => expect(advancedPlanning.saveParams).toHaveBeenLastCalledWith("GEAR", expect.objectContaining({ supply: "MAKE", phantom: true })));
+  });
 });

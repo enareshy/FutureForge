@@ -17,8 +17,8 @@ async function itemOf(db, tenant, ref) {
 }
 
 const out = (item, p, vendorCode = "") => p
-  ? { item: item.item_number, item_name: item.name, configured: true, supply: p.supply, make_plan_code: p.make_plan_code, preferred_vendor: vendorCode, lead_time_days: num(p.lead_time_days), min_lot: num(p.min_lot), lot_multiple: num(p.lot_multiple), safety_stock: num(p.safety_stock), yield_percent: num(p.yield_percent), updated_at: p.updated_at }
-  : { item: item.item_number, item_name: item.name, configured: false, supply: null, make_plan_code: "", preferred_vendor: "", lead_time_days: 0, min_lot: 0, lot_multiple: 0, safety_stock: 0, yield_percent: 100, updated_at: null };
+  ? { item: item.item_number, item_name: item.name, configured: true, supply: p.supply, make_plan_code: p.make_plan_code, preferred_vendor: vendorCode, lead_time_days: num(p.lead_time_days), min_lot: num(p.min_lot), lot_multiple: num(p.lot_multiple), safety_stock: num(p.safety_stock), yield_percent: num(p.yield_percent), phantom: p.phantom === true, updated_at: p.updated_at }
+  : { item: item.item_number, item_name: item.name, configured: false, supply: null, make_plan_code: "", preferred_vendor: "", lead_time_days: 0, min_lot: 0, lot_multiple: 0, safety_stock: 0, yield_percent: 100, phantom: false, updated_at: null };
 
 async function vendorCodeOf(db, id) {
   return id == null ? "" : (await queryOneAsync(db, "SELECT code FROM mes_vendors WHERE id = ?", [id]))?.code || "";
@@ -54,6 +54,10 @@ export async function saveParams(db, tenantId, itemRef, body = {}, actor = null,
   const safety = number("safety_stock", cur?.safety_stock);
   const yieldPct = Number(pick("yield_percent", cur?.yield_percent) ?? 100);
   if (!Number.isFinite(yieldPct) || yieldPct <= 0 || yieldPct > 100) throw bad("yield_percent must be above 0 and at most 100");
+  const phantomIn = pick("phantom", cur?.phantom);
+  if (phantomIn !== undefined && phantomIn !== null && typeof phantomIn !== "boolean") throw bad("phantom must be true or false");
+  const phantom = phantomIn === true;
+  if (phantom && supply !== "MAKE") throw bad("only a make item can be a phantom assembly");
   let vendorId = cur?.preferred_vendor_id ?? null;
   if (body.preferred_vendor !== undefined) {
     const code = String(body.preferred_vendor ?? "").trim().toUpperCase();
@@ -65,8 +69,8 @@ export async function saveParams(db, tenantId, itemRef, body = {}, actor = null,
       vendorId = Number(v.id);
     }
   }
-  await runAsync(db, "INSERT INTO ap_item_params (tenant_id, item_id, supply, make_plan_code, preferred_vendor_id, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, item_id) DO UPDATE SET supply = EXCLUDED.supply, make_plan_code = EXCLUDED.make_plan_code, preferred_vendor_id = EXCLUDED.preferred_vendor_id, lead_time_days = EXCLUDED.lead_time_days, min_lot = EXCLUDED.min_lot, lot_multiple = EXCLUDED.lot_multiple, safety_stock = EXCLUDED.safety_stock, yield_percent = EXCLUDED.yield_percent, updated_at = EXCLUDED.updated_at",
-    [tenant, item.id, supply, supply === "MAKE" ? plan : "", vendorId, lead, minLot, multiple, safety, yieldPct, nowIso()]);
+  await runAsync(db, "INSERT INTO ap_item_params (tenant_id, item_id, supply, make_plan_code, preferred_vendor_id, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, phantom, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, item_id) DO UPDATE SET supply = EXCLUDED.supply, make_plan_code = EXCLUDED.make_plan_code, preferred_vendor_id = EXCLUDED.preferred_vendor_id, lead_time_days = EXCLUDED.lead_time_days, min_lot = EXCLUDED.min_lot, lot_multiple = EXCLUDED.lot_multiple, safety_stock = EXCLUDED.safety_stock, yield_percent = EXCLUDED.yield_percent, phantom = EXCLUDED.phantom, updated_at = EXCLUDED.updated_at",
+    [tenant, item.id, supply, supply === "MAKE" ? plan : "", vendorId, lead, minLot, multiple, safety, yieldPct, phantom, nowIso()]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.params.save", resourceType: "ap_item_params", resourceId: item.id, ip, details: { item: item.item_number, supply } });
   return getParams(db, tenant, item.item_number);
 }
