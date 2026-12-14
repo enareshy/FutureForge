@@ -193,7 +193,7 @@ function failureFilters({ tenantId, test_case_id, execution_id, requirement_id }
     params.push(Number(execution_id));
   }
   if (requirement_id !== undefined && requirement_id !== null && requirement_id !== "") {
-    clauses.push("requirement_ids_json LIKE ?");
+    clauses.push("requirement_ids_json::text LIKE ?");
     params.push(`%${Number(requirement_id)}%`);
   }
   return { where: `WHERE ${clauses.join(" AND ")}`, params };

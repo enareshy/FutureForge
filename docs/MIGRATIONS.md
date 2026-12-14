@@ -109,3 +109,16 @@ What the application sees did not change: the database driver returns a timestam
 code: use `now()` in SQL, never `to_char(now()...)`; bucket by day with `to_char(col AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
 never `left(col, 10)`; never compare a timestamp column with `''`.
 
+
+## JSON columns (data model phase 1, step 3c)
+
+Migrations 0009-0015 turned every `*_json` TEXT column (670) into `jsonb`. 0009 only checks: every value must be valid
+JSON or it stops, naming each `table.column` and how many values, before anything is changed. 0010-0015 convert in table
+ranges, one transaction each. An empty string becomes NULL where the column allows it and `{}` where it does not; a text
+default becomes the same JSON value. A trigram search index (`gin_trgm_ops`) cannot index jsonb, so it is rebuilt on the
+text form: search with `column::text ILIKE ?` (and `lower(column::text)`).
+
+What the application sees is still text: the driver returns jsonb unparsed (`server/pg-types.js`) and every caller
+`JSON.parse`s it as before. Two things differ from stored TEXT: PostgreSQL writes the JSON normalised (a space after `:` and
+`,`, keys in its own order, duplicate keys collapsed), so never match JSON by its text (use `column @> '{"k": true}'`), and
+never rely on key order.

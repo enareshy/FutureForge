@@ -398,7 +398,7 @@ export function cancelRemindersForObject(db, { objectType, objectId, tenantId = 
   const result = run(
     db,
     `UPDATE notification_reminders SET status = 'cancelled'
-      WHERE status = 'pending' AND details_json ILIKE ? AND details_json ILIKE ? ${clause}`,
+      WHERE status = 'pending' AND details_json::text ILIKE ? AND details_json::text ILIKE ? ${clause}`,
     params
   );
   return { cancelled: result.changes };

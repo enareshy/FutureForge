@@ -135,7 +135,7 @@ function requirementFilters({ tenantId, status, requirement_type, owner_user_id,
     params.push(Number(parent_id));
   }
   if (tag) {
-    clauses.push("tags_json ILIKE ?");
+    clauses.push("tags_json::text ILIKE ?");
     params.push(`%${normalizeText(tag, { max: 60 })}%`);
   }
   if (q) {

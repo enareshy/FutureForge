@@ -544,7 +544,7 @@ export function listEvents(db, query = {}, tenantId = null) {
     params.push(query.status);
   }
   if (query.q) {
-    where.push("(object_name ILIKE ? OR event_type ILIKE ? OR initiator_username ILIKE ? OR payload_json ILIKE ?)");
+    where.push("(object_name ILIKE ? OR event_type ILIKE ? OR initiator_username ILIKE ? OR payload_json::text ILIKE ?)");
     const like = `%${query.q}%`;
     params.push(like, like, like, like);
   }
@@ -636,7 +636,7 @@ export async function listEventsAsync(db, query = {}, tenantId = null) {
     params.push(query.status);
   }
   if (query.q) {
-    where.push("(object_name ILIKE ? OR event_type ILIKE ? OR initiator_username ILIKE ? OR payload_json ILIKE ?)");
+    where.push("(object_name ILIKE ? OR event_type ILIKE ? OR initiator_username ILIKE ? OR payload_json::text ILIKE ?)");
     const like = `%${query.q}%`;
     params.push(like, like, like, like);
   }
