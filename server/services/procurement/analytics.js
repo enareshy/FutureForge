@@ -360,13 +360,13 @@ export async function scorecards(db, tenantId, { from, to, vendor } = {}) {
   }
   const receipts = await queryAllAsync(db, `SELECT vd.code, vd.name, SUM(rc.quantity) AS q FROM mes_purchase_receipts rc JOIN proc_orders o ON o.id = rc.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE ${scope.sql} AND to_char(rc.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') BETWEEN ? AND ?${only} GROUP BY 1, 2`, [...scope.params, p.from, p.to, ...onlyParams]);
   for (const r of receipts) slot(r.code, r.name).received += Number(r.q);
-  const inspections = await queryAllAsync(db, `SELECT vd.code, vd.name, x.status, COUNT(*) AS c, SUM(x.quantity) AS q FROM proc_receipt_inspections x JOIN proc_orders o ON o.id = x.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE ${scope.sql} AND x.status <> 'PENDING' AND substr(x.decided_at, 1, 10) BETWEEN ? AND ?${only} GROUP BY 1, 2, 3`, [...scope.params, p.from, p.to, ...onlyParams]);
+  const inspections = await queryAllAsync(db, `SELECT vd.code, vd.name, x.status, COUNT(*) AS c, SUM(x.quantity) AS q FROM proc_receipt_inspections x JOIN proc_orders o ON o.id = x.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE ${scope.sql} AND x.status <> 'PENDING' AND to_char(x.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') BETWEEN ? AND ?${only} GROUP BY 1, 2, 3`, [...scope.params, p.from, p.to, ...onlyParams]);
   for (const r of inspections) {
     const s = slot(r.code, r.name);
     s.decidedLots += Number(r.c);
     if (r.status === "REJECTED") s.rejected += Number(r.q); else s.acceptedLots += Number(r.c);
   }
-  const returns = await queryAllAsync(db, `SELECT vd.code, vd.name, SUM(rl.quantity) AS q FROM proc_returns r JOIN proc_return_lines rl ON rl.return_id = r.id JOIN proc_orders o ON o.id = r.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE ${scope.sql} AND r.status IN ('SHIPPED', 'CLOSED') AND r.inspection_id IS NULL AND substr(r.shipped_at, 1, 10) BETWEEN ? AND ?${only} GROUP BY 1, 2`, [...scope.params, p.from, p.to, ...onlyParams]);
+  const returns = await queryAllAsync(db, `SELECT vd.code, vd.name, SUM(rl.quantity) AS q FROM proc_returns r JOIN proc_return_lines rl ON rl.return_id = r.id JOIN proc_orders o ON o.id = r.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE ${scope.sql} AND r.status IN ('SHIPPED', 'CLOSED') AND r.inspection_id IS NULL AND to_char(r.shipped_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') BETWEEN ? AND ?${only} GROUP BY 1, 2`, [...scope.params, p.from, p.to, ...onlyParams]);
   for (const r of returns) slot(r.code, r.name).returned += Number(r.q);
   const access = await listFilter(db, { tenantId: tenant, resource: PR.analytics, objectType: INVOICE_OBJECT, orgColumn: "inv.organization_id", idColumn: "inv.id" });
   const invoices = await queryAllAsync(db, `SELECT vd.code, vd.name, inv.match_status, inv.site_status, COUNT(*) AS c FROM proc_invoices inv JOIN mes_vendors vd ON vd.id = inv.vendor_id WHERE inv.tenant_id = ? AND inv.status <> 'CANCELLED' AND inv.invoice_date BETWEEN ? AND ?${only}${access ? ` AND ${access.sql}` : ""} GROUP BY 1, 2, 3, 4`, [tenant, p.from, p.to, ...onlyParams, ...(access ? access.params : [])]);
