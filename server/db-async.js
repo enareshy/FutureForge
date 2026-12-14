@@ -19,7 +19,7 @@ import pg from "pg";
 import { installTypeParsers } from "./pg-types.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { statementTimeout, poolMax } from "./db-config.js";
-import { analyze, flatten, numberPlaceholders, reviveRow } from "./db.js";
+import { analyze, flatten, materializeDatabase, numberPlaceholders, reviveRow } from "./db.js";
 import { getRequestValue } from "./request-context.js";
 
 // Match the worker's result shaping exactly: int8 (OID 20) and numeric (1700)
@@ -40,7 +40,7 @@ export function poolFor(db) {
   if (db.__asyncPool) return db.__asyncPool;
   // A test clone is materialised on first use; touch it once so the physical
   // database exists before a pool connects to it.
-  if (db.__seedTemplate) db.prepare("SELECT 1 AS ok").get();
+  if (db.__seedTemplate) materializeDatabase(db);
 
   const config = db.__config;
   if (!config) {
@@ -99,6 +99,15 @@ const wallTenant = () => {
   return value === undefined || value === null || value === "" ? "" : String(Number(value));
 };
 
+// The ONE place the tenant context is set on a database session. Every transaction this layer begins calls it right after
+// BEGIN (local = true: the setting lives and dies with the transaction, so a pooled connection never carries one request's
+// tenant into the next). The session-level variant (local = false) is used only by the single-statement tenant-wall path
+// below. Outside a request the tenant is empty: jobs, scripts and seeders see everything, as before.
+export const tenantContextStats = { transactions: 0, tenantSet: 0 };
+export async function applyTenantContext(client, { local }) {
+  await client.query("SELECT set_config('app.tenant_id', $1, $2)", [wallTenant(), local]);
+}
+
 async function execute(db, sql, params) {
   const tx = txStorage.getStore();
   if (tx) {
@@ -115,7 +124,7 @@ async function execute(db, sql, params) {
   if (transactionPooler()) {
     try {
       await client.query("BEGIN");
-      await client.query("SELECT set_config('app.tenant_id', $1, true)", [wallTenant()]);
+      await applyTenantContext(client, { local: true });
       const result = await client.query(sql, params);
       await client.query("COMMIT");
       return result;
@@ -129,7 +138,7 @@ async function execute(db, sql, params) {
   try {
     const wanted = wallTenant();
     if ((client.__wallTenant ?? "") !== wanted) {
-      await client.query("SELECT set_config('app.tenant_id', $1, false)", [wanted]);
+      await applyTenantContext(client, { local: false });
       client.__wallTenant = wanted;
     }
     return await client.query(sql, params);
@@ -222,7 +231,9 @@ export async function transactionAsync(db, fn) {
   const context = { client, depth: 0, db };
   try {
     await client.query("BEGIN");
-    if (tenantWallEnabled()) await client.query("SELECT set_config('app.tenant_id', $1, true)", [wallTenant()]);
+    tenantContextStats.transactions += 1;
+    await applyTenantContext(client, { local: true });
+    tenantContextStats.tenantSet += 1;
     const result = await txStorage.run(context, () => fn(context));
     // A statement that failed and was swallowed by a caller-level try/catch
     // leaves PostgreSQL in an aborted transaction; probe before COMMIT so the

@@ -51,3 +51,8 @@ export function getRequestValue(key) {
   const store = storage.getStore();
   return store ? store.get(`ctx:${key}`) : undefined;
 }
+
+/** True while code runs inside an HTTP request (as opposed to a job, a script, a seeder or a test calling a service directly). */
+export function inRequestContext() {
+  return storage.getStore() != null;
+}

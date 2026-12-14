@@ -40,33 +40,36 @@ export function captureApiFailures(db) {
   return (req, res, next) => {
     if (!req.path.startsWith("/api/")) return next();
     res.on("finish", () => {
-      try {
-        if (req.auditCaptured) return;
-        let action = null;
-        if (res.statusCode === 401) action = "access.unauthenticated";
-        else if (res.statusCode >= 500) action = "request.failed";
-        if (!action) return;
-        capture(db, {
-          actor: req.actor || null,
-          tenant_id: req.tenantId || null,
-          action,
-          event_type: res.statusCode === 401 ? "ACCESS_DENIED" : "ADMIN_ACTION",
-          source: "api",
-          object_type: "http_request",
-          object_id: `${req.method} ${req.path}`,
-          status: "failure",
-          error_message: res.locals?.auditError || `HTTP ${res.statusCode}`,
-          ip: clientIp(req),
-          device: req.headers["user-agent"] || null,
-          request_id: req.auditRequestId,
-          correlation_id: req.auditCorrelationId,
-          details: { method: req.method, path: req.path, status: res.statusCode },
-          duration_ms: req.auditStart ? Date.now() - req.auditStart : null,
-        });
-        req.auditCaptured = true;
-      } catch (err) {
-        structuredLog("audit.middleware.failed", { message: err?.message });
-      }
+      // The response is already sent, so the record is written off the asynchronous pool without holding the event loop.
+      void (async () => {
+        try {
+          if (req.auditCaptured) return;
+          let action = null;
+          if (res.statusCode === 401) action = "access.unauthenticated";
+          else if (res.statusCode >= 500) action = "request.failed";
+          if (!action) return;
+          req.auditCaptured = true; // claimed before the write so nothing else records the same failure twice
+          await captureAsync(db, {
+            actor: req.actor || null,
+            tenant_id: req.tenantId || null,
+            action,
+            event_type: res.statusCode === 401 ? "ACCESS_DENIED" : "ADMIN_ACTION",
+            source: "api",
+            object_type: "http_request",
+            object_id: `${req.method} ${req.path}`,
+            status: "failure",
+            error_message: res.locals?.auditError || `HTTP ${res.statusCode}`,
+            ip: clientIp(req),
+            device: req.headers["user-agent"] || null,
+            request_id: req.auditRequestId,
+            correlation_id: req.auditCorrelationId,
+            details: { method: req.method, path: req.path, status: res.statusCode },
+            duration_ms: req.auditStart ? Date.now() - req.auditStart : null,
+          });
+        } catch (err) {
+          structuredLog("audit.middleware.failed", { message: err?.message });
+        }
+      })();
     });
     next();
   };

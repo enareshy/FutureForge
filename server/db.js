@@ -19,6 +19,7 @@ import {
 import { assertTestBaseName, assertTestDatabase } from "./db-guard.js";
 import { migrateLegacySessionTokens } from "./session-tokens.js";
 import { loadMigrations, migrationsToken } from "./migrations/runner.ts";
+import { inRequestContext } from "./request-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -250,6 +251,68 @@ export function reviveRow(row) {
 }
 
 // --------------------------------------------------------------------------
+// Use of the synchronous bridge is counted, and can be forbidden inside a request.
+//
+// Every statement that goes through this facade blocks the event loop until the database answers. The asynchronous layer
+// (db-async.js) does not. Request paths must use the asynchronous layer; the facade stays for scripts, seeders, the
+// migration runner and tests until every caller has moved (docs/SYNC_BRIDGE_CALLERS.md lists them).
+//   mode "off"     count only (default)
+//   mode "trace"   also remember where each in-request call came from
+//   mode "forbid"  throw when a request path calls the bridge (the pilot flows' tests run like this)
+// Set with DB_SYNC_BRIDGE or setSyncBridgeMode().
+// --------------------------------------------------------------------------
+let bridgeMode = /^(trace|forbid)$/i.test(process.env.DB_SYNC_BRIDGE || "") ? process.env.DB_SYNC_BRIDGE.toLowerCase() : "off";
+const bridgeStats = { total: 0, inRequest: 0, callers: new Map() };
+
+/** Creates a test clone's physical database. Not a request-path call, so it is not counted. */
+export function materializeDatabase(db) {
+  db._bridge.call({ op: "query", sql: "SELECT 1 AS ok", params: [] });
+}
+
+export function setSyncBridgeMode(mode) {
+  if (!["off", "trace", "forbid"].includes(mode)) throw new Error(`Unknown sync bridge mode: ${mode}`);
+  bridgeMode = mode;
+}
+export function syncBridgeStats() {
+  return { total: bridgeStats.total, inRequest: bridgeStats.inRequest, callers: Object.fromEntries(bridgeStats.callers) };
+}
+export function resetSyncBridgeStats() {
+  bridgeStats.total = 0;
+  bridgeStats.inRequest = 0;
+  bridgeStats.callers.clear();
+}
+
+if (bridgeMode === "trace") {
+  // For finding the callers that still block a request: each process prints what it saw when it ends.
+  process.on("exit", () => {
+    if (bridgeStats.callers.size) process.stderr.write(`SYNC_BRIDGE_TRACE ${JSON.stringify(Object.fromEntries(bridgeStats.callers))}
+`);
+  });
+}
+
+function noteBridgeCall() {
+  bridgeStats.total += 1;
+  if (!inRequestContext()) return;
+  bridgeStats.inRequest += 1;
+  if (bridgeMode === "off") return;
+  // The innermost three frames outside the database layer: who called, and who called them.
+  const frames = (new Error().stack || "")
+    .split("\n")
+    .slice(2)
+    .map((line) => line.trim().replace(/\\/g, "/"))
+    .filter((line) => line.includes("/server/") && !/\/server\/db(-async|-worker)?\.js/.test(line))
+    .slice(0, 3)
+    .map((line) => line.replace(/^at\s+/, "").replace(/\(?file:\/\/\/[^)]*?\/server\//, "(").replace(/\)$/, ""));
+  const key = frames.join(" < ") || "unknown";
+  bridgeStats.callers.set(key, (bridgeStats.callers.get(key) || 0) + 1);
+  if (bridgeMode === "forbid") {
+    const err = new Error(`The synchronous database bridge was used inside a request (${key}). Use the asynchronous layer (db-async.js).`);
+    err.code = "SYNC_BRIDGE_IN_REQUEST";
+    throw err;
+  }
+}
+
+// --------------------------------------------------------------------------
 // Database / Statement
 // --------------------------------------------------------------------------
 class Statement {
@@ -299,16 +362,19 @@ class Database {
   }
 
   exec(sql) {
+    noteBridgeCall();
     this._bridge.call({ op: "query", sql, params: [] });
   }
 
   select(sql, params) {
+    noteBridgeCall();
     const result = this._bridge.call({ op: "query", sql, params });
     const rows = result.rows || [];
     return result.binary ? rows.map(reviveRow) : rows;
   }
 
   runStatement(pgSql, meta, params) {
+    noteBridgeCall();
     let sql = pgSql.replace(/;\s*$/, "");
     if (meta.insert && !meta.returning && meta.table && this.tableHasId(meta.table)) {
       sql += " RETURNING id";
@@ -597,6 +663,7 @@ export function releaseBootstrapLock(db) {
 }
 
 export function transaction(db, fn) {
+  noteBridgeCall();
   if (db.__inTransaction) {
     const name = `sp_${(db.__savepointDepth = (db.__savepointDepth || 0) + 1)}`;
     db._bridge.call({ op: "query", sql: `SAVEPOINT ${name}`, params: [] });
