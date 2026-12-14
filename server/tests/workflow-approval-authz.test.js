@@ -14,6 +14,7 @@ import http from "node:http";
 import { migrate, queryAll, queryOne, run, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -66,13 +67,15 @@ describe("workflow approval authority (HTTP)", () => {
   let helix;
   let n = 0;
   const call = (method, path, token, body) => request(port, method, path, { token, body });
+  // A request cannot name its own customer; set-up inside another customer selects it on the admin session first.
+  const callIn = (tenantId, method, path, token, body) => inTenant(call, admin, tenantId, () => call(method, path, token, body));
   const uid = (p) => `${p}-${Date.now().toString(36)}-${(n += 1)}`;
 
   async function makeUser(tenantId = helix.id) {
     const name = uid("usr");
-    const org = await call("POST", `/api/organizations?tenantId=${tenantId}`, admin, { code: uid("o"), name: "Org", kind: "company", parent_id: tenantId });
+    const org = await callIn(tenantId, "POST", "/api/organizations", admin, { code: uid("o"), name: "Org", kind: "company", parent_id: tenantId });
     assert.equal(org.status, 201, JSON.stringify(org.body));
-    const res = await call("POST", `/api/users?tenantId=${tenantId}`, admin, {
+    const res = await callIn(tenantId, "POST", "/api/users", admin, {
       username: name, email: `${name}@example.test`, employee_id: name, display_name: name, password: "Sturdy-Pass-123!", organization_id: org.body.id,
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));

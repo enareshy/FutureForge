@@ -5,6 +5,7 @@ import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 import { CAPABILITIES } from "../services/workspace.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -60,19 +61,23 @@ describe("workspace capabilities API", () => {
   let n = 0;
 
   const call = (method, path, token, body) => request(port, method, path, { token, body });
+
+  // A request cannot name its own customer; set-up inside another customer selects it on the admin session first.
+
+  const callIn = (tenantId, method, path, token, body) => inTenant(call, admin, tenantId, () => call(method, path, token, body));
   const uid = (p) => `${p}-${Date.now().toString(36)}-${(n += 1)}`;
   const caps = async (token, query = "") => (await call("GET", `/api/workspace${query}`, token)).body.capabilities;
   const granted = (c) => Object.keys(c).filter((k) => c[k]);
 
   async function makeUser(tenantId, password = "Sturdy-Pass-123!") {
     const name = uid("usr");
-    const org = await call("POST", `/api/organizations?tenantId=${tenantId}`, admin, {
+    const org = await callIn(tenantId, "POST", "/api/organizations", admin, {
       code: uid("o"),
       name: "Org",
       kind: "company",
       parent_id: tenantId,
     });
-    const res = await call("POST", `/api/users?tenantId=${tenantId}`, admin, {
+    const res = await callIn(tenantId, "POST", "/api/users", admin, {
       username: name,
       email: `${name}@example.test`,
       employee_id: name,
@@ -236,11 +241,14 @@ describe("workspace capabilities API", () => {
     });
 
     test("only a platform administrator can look at another tenant's workspace", async () => {
-      const switched = await call("GET", `/api/workspace?tenantId=${other.id}`, admin);
+      const switched = await inTenant(call, admin, other.id, () => call("GET", "/api/workspace", admin));
       assert.equal(switched.status, 200);
       assert.equal(switched.body.tenant.id, other.id);
-      const denied = await call("GET", `/api/workspace?tenantId=${other.id}`, reader);
+      const denied = await call("POST", `/api/tenants/${other.id}/select`, reader);
       assert.equal(denied.status, 403);
+      // Naming the other customer on the request itself is ignored: the reader still sees only their own workspace.
+      const named = await call("GET", `/api/workspace?tenantId=${other.id}`, reader);
+      assert.notEqual(named.body?.tenant?.id, other.id);
     });
   });
 });

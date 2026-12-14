@@ -194,7 +194,8 @@ describe("allowed_transitions on the inspection read APIs (PostgreSQL)", () => {
       assert.deepEqual(actions(await fetchActions("atP2", fx.P2.IN_PROGRESS, `?organization_id=${P1}`)), MANAGER.IN_PROGRESS, "a hint away from the real plant");
       assert.equal((await call("GET", `/inspections/${fx.P1.PLANNED.id}?organization_id=${P2}`, "atP2")).status, 404, "a hint cannot open another plant's record");
       assert.equal((await call("GET", `/inspections/${fx.x.id}?tenant_id=${otherTenant}&organization_id=${OC}`, "manager")).status, 404);
-      assert.equal((await call("GET", `/inspections/${fx.P1.PLANNED.id}?tenantId=${otherTenant}`, "manager")).status, 403, "the platform tenant override is refused for non-platform administrators");
+      const plain = await call("GET", `/inspections/${fx.P1.PLANNED.id}`, "manager");
+      assert.equal((await call("GET", `/inspections/${fx.P1.PLANNED.id}?tenantId=${otherTenant}`, "manager")).status, plain.status, "a customer named on the request is ignored");
     });
 
     test("the list in the detail equals the one the lifecycle transition returns", async () => {

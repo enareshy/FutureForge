@@ -205,8 +205,10 @@ describe("inspection creation and routine updates (PostgreSQL)", () => {
       const ok = await call("POST", `/inspections?organization_id=${P2}&organizationId=${P2}&tenant_id=${otherTenant}`, "atP1", newBody({ organization_id: P1 }));
       assert.equal(ok.status, 201);
       assert.equal(ok.body.organization_id, P1);
-      // The platform's tenant override (?tenantId) is refused outright for a non-platform-administrator (existing behaviour).
-      assert.equal((await call("POST", `/inspections?tenantId=${otherTenant}`, "atP1", newBody({ organization_id: P1 }))).status, 403);
+      // A customer named on the request (?tenantId) is ignored: the same refusal as without it, not a write into that customer.
+      const withoutHint = await call("POST", "/inspections", "atP1", newBody({ organization_id: P2 }));
+      assert.equal(withoutHint.status, 403);
+      assert.equal((await call("POST", `/inspections?tenantId=${otherTenant}`, "atP1", newBody({ organization_id: P2 }))).status, withoutHint.status);
       // Body hints: another tenant, or a contradicting organizationId.
       assert.equal((await call("POST", "/inspections", "atP1", newBody({ tenant_id: otherTenant }))).status, 400);
       assert.equal((await call("POST", "/inspections", "atP1", newBody({ tenantId: otherTenant }))).status, 400);

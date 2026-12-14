@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -426,33 +427,36 @@ describe("REST APIs", () => {
     assert.equal(created.status, 201);
     const acme = created.body;
 
-    const acmeOrgs = await request(port, "GET", `/api/organizations?tenantId=${acme.id}`, { token });
+    // The customer a request works in is the one selected on the session (what the console does), never a hint on the
+    // request itself.
+    const send = (method, path, tok, body) => request(port, method, path, { token: tok, body });
+    const acmeOrgs = await inTenant(send, token, acme.id, () => request(port, "GET", "/api/organizations", { token }));
     assert.equal(acmeOrgs.status, 200);
     assert.equal(acmeOrgs.body.total, 1);
 
-    const acmeEnterprise = await request(port, "POST", `/api/organizations?tenantId=${acme.id}`, {
-      token,
-      body: { code: "acme-ent", name: "Acme Enterprise", kind: "enterprise", parent_id: acme.id },
-    });
+    const acmeEnterprise = await inTenant(send, token, acme.id, () =>
+      request(port, "POST", "/api/organizations", {
+        token,
+        body: { code: "acme-ent", name: "Acme Enterprise", kind: "enterprise", parent_id: acme.id },
+      })
+    );
     assert.equal(acmeEnterprise.status, 201);
     assert.equal(acmeEnterprise.body.tenant_id, acme.id);
 
-    const scoped = await request(port, "GET", `/api/organizations?tenantId=${acme.id}`, { token });
+    const scoped = await inTenant(send, token, acme.id, () => request(port, "GET", "/api/organizations", { token }));
     assert.equal(scoped.body.total, 2);
 
-    const helixOrgs = await request(port, "GET", `/api/organizations?tenantId=${helix.id}`, { token });
+    const helixOrgs = await request(port, "GET", "/api/organizations", { token });
     assert.ok(helixOrgs.body.total > 1);
 
-    const foreign = await request(port, "GET", `/api/organizations/${acmeEnterprise.body.id}?tenantId=${helix.id}`, {
-      token,
-    });
+    const foreign = await request(port, "GET", `/api/organizations/${acmeEnterprise.body.id}`, { token });
     assert.equal(foreign.status, 404);
 
-    const tenantScoped = await request(port, "GET", `/api/organizations?tenantId=${acme.id}`, {
-      token: (await request(port, "POST", "/api/auth/login", {
-        body: { username: "j.patel", password: "HelixUser!42" },
-      })).body.token,
-    });
+    // Naming a customer on the request changes nothing; only selecting one on the session does, and only for a platform admin.
+    const hinted = await request(port, "GET", `/api/organizations?tenantId=${acme.id}`, { token });
+    assert.equal(hinted.body.total, helixOrgs.body.total);
+    const patel = (await request(port, "POST", "/api/auth/login", { body: { username: "j.patel", password: "HelixUser!42" } })).body.token;
+    const tenantScoped = await request(port, "POST", `/api/tenants/${acme.id}/select`, { token: patel });
     assert.equal(tenantScoped.status, 403);
 
     const events = await request(port, "GET", "/api/audit-logs?action=tenant.context.switch", { token });

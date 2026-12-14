@@ -5,19 +5,15 @@ import { assertReadable } from "./scope.js";
 import { effectiveAttributes, effectiveAttributesAsync, getTypeRow, getTypeRowAsync } from "./types.js";
 import { listValues, listValuesAsync } from "./lovs.js";
 import { evaluate } from "./expression.js";
+import { findForm, findFormAsync } from "./forms.js";
 
 // Produces a transport-friendly, UI-agnostic render tree for a form. The same
 // output drives the React renderer, future mobile clients and previews. Field
 // visibility/editability and section conditions are evaluated against the
 // supplied context so the renderer never has to interpret rule data itself.
 export function renderForm(db, idOrCode, tenantId, { mode, values = {}, context = {} } = {}) {
-  const form = queryOne(
-    db,
-    /^\d+$/.test(String(idOrCode))
-      ? "SELECT * FROM metadata_forms WHERE id = ?"
-      : "SELECT * FROM metadata_forms WHERE code = ?",
-    [/^\d+$/.test(String(idOrCode)) ? Number(idOrCode) : String(idOrCode)]
-  );
+  // Looked up inside the caller's own customer: a code two customers share must not find the other one's form.
+  const form = findForm(db, idOrCode, tenantId);
   assertReadable(form, tenantId, "Form not found");
   const selectedMode = mode || form.mode;
   const type = getTypeRow(db, form.type_id);
@@ -325,13 +321,8 @@ export async function formByTypeAndModeAsync(db, typeId, mode, tenantId) {
 }
 
 export async function renderFormAsync(db, idOrCode, tenantId, { mode, values = {}, context = {} } = {}) {
-  const form = await queryOneAsync(
-    db,
-    /^\d+$/.test(String(idOrCode))
-      ? "SELECT * FROM metadata_forms WHERE id = ?"
-      : "SELECT * FROM metadata_forms WHERE code = ?",
-    [/^\d+$/.test(String(idOrCode)) ? Number(idOrCode) : String(idOrCode)]
-  );
+  // Looked up inside the caller's own customer: a code two customers share must not find the other one's form.
+  const form = await findFormAsync(db, idOrCode, tenantId);
   assertReadable(form, tenantId, "Form not found");
   const selectedMode = mode || form.mode;
   const type = await getTypeRowAsync(db, form.type_id);

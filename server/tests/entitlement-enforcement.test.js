@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase, run, queryOne } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant, selectTenant, currentTenantId } from "./tenant-session.js";
 import { invalidateCapabilities } from "../services/deployment/cache.js";
 import { ENFORCED_MODULE_FEATURES } from "../services/deployment/constants.js";
 
@@ -107,20 +108,20 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
 
   async function makeUser(tenantId) {
     const name = uid("usr");
-    const org = await call("POST", `/api/organizations?tenantId=${tenantId}`, admin, {
-      code: uid("o"),
-      name: "Org",
-      kind: "company",
-      parent_id: tenantId,
-    });
-    const res = await call("POST", `/api/users?tenantId=${tenantId}`, admin, {
-      username: name,
-      email: `${name}@example.test`,
-      employee_id: name,
-      display_name: name,
-      password: "Sturdy-Pass-123!",
-      organization_id: org.body.id,
-    });
+    // Set-up inside another customer selects it on the admin's session first: a request cannot name its own customer.
+    const org = await inTenant(call, admin, tenantId, () =>
+      call("POST", "/api/organizations", admin, { code: uid("o"), name: "Org", kind: "company", parent_id: tenantId })
+    );
+    const res = await inTenant(call, admin, tenantId, () =>
+      call("POST", "/api/users", admin, {
+        username: name,
+        email: `${name}@example.test`,
+        employee_id: name,
+        display_name: name,
+        password: "Sturdy-Pass-123!",
+        organization_id: org.body.id,
+      })
+    );
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return { ...res.body, password: "Sturdy-Pass-123!" };
   }
@@ -300,9 +301,10 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
       assert.equal(iam.status, 403);
       assert.equal(iam.body.details?.reason, "forbidden" in (iam.body.details || {}) ? iam.body.details.reason : iam.body.details?.reason);
       assert.notEqual(iam.body.details?.reason, "feature_not_entitled");
-      const scope = await call("GET", `${m.read}?tenantId=${other.id}`, entitledUser);
+      // A tenant scope failure: this user may not move its session into another customer.
+      const scope = await call("POST", `/api/tenants/${other.id}/select`, entitledUser);
       assert.equal(scope.status, 403);
-      assert.equal(scope.body.error, "Cannot override tenant context");
+      assert.equal(scope.body.error, "Cannot switch to another tenant");
       await setFeature(m.feature, false);
       try {
         const ent = await call("GET", m.read, entitledUser);
@@ -389,9 +391,15 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
     });
 
     test("a tenant cannot name another tenant to reach its modules", async () => {
-      const res = await call("GET", "/api/v1/pdm/metrics", otherTenantUser, null, { "X-Tenant-Id": String(helix.id) });
-      assert.equal(res.status, 403);
-      assert.equal(res.body.error, "Cannot override tenant context");
+      // Naming another customer is ignored: the answer is exactly the one the user gets without naming anyone.
+      const plain = await call("GET", "/api/v1/pdm/metrics", otherTenantUser);
+      const named = await call("GET", "/api/v1/pdm/metrics", otherTenantUser, null, { "X-Tenant-Id": String(helix.id) });
+      assert.equal(named.status, plain.status);
+      assert.notEqual(named.body?.error, "Cannot override tenant context");
+      const viaQuery = await call("GET", `/api/v1/pdm/metrics?tenantId=${helix.id}`, otherTenantUser);
+      assert.equal(viaQuery.status, plain.status);
+      // Moving the session itself is refused for a user who is not a platform administrator.
+      assert.equal((await call("POST", `/api/tenants/${helix.id}/select`, otherTenantUser)).status, 403);
     });
   });
 
@@ -569,16 +577,22 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
       assert.equal((await call("GET", "/api/v1/pdm/metrics", entitledUser)).status, 200);
     });
 
-    test("tenant override remains a platform-administrator privilege", async () => {
-      assert.equal((await call("GET", `/api/v1/pdm/metrics?tenantId=${other.id}`, admin)).status, 200);
-      assert.equal((await call("GET", `/api/v1/pdm/metrics?tenantId=${other.id}`, entitledUser)).status, 403);
+    test("switching customer remains a platform-administrator privilege", async () => {
+      assert.equal((await inTenant(call, admin, other.id, () => call("GET", "/api/v1/pdm/metrics", admin))).status, 200);
+      assert.equal((await call("POST", `/api/tenants/${other.id}/select`, entitledUser)).status, 403);
     });
 
-    test("a request is authenticated once: a tenant switch is audited once, not twice", async () => {
-      const before = await call("GET", "/api/audit-logs?action=tenant.context.switch&pageSize=100", admin);
-      await call("GET", `/api/v1/pdm/metrics?tenantId=${other.id}`, admin);
-      const after = await call("GET", "/api/audit-logs?action=tenant.context.switch&pageSize=100", admin);
-      assert.equal((after.body.total ?? after.body.items.length) - (before.body.total ?? before.body.items.length), 1);
+    test("a tenant switch is audited once, not twice", async () => {
+      const count = async () => {
+        const res = await call("GET", "/api/audit-logs?action=tenant.context.switch&pageSize=100", admin);
+        return res.body.total ?? res.body.items.length;
+      };
+      const before = await count();
+      const home = await currentTenantId(call, admin);
+      await selectTenant(call, admin, other.id);
+      const after = await count();
+      await selectTenant(call, admin, home);
+      assert.equal(after - before, 1);
     });
   });
 });

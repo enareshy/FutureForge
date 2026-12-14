@@ -446,8 +446,8 @@ describe("inspection lifecycle transitions (PostgreSQL)", () => {
       assert.equal((await go("p2", "atP2", { action: "start", version: 1, organization_id: P1, tenant_id: otherTenant }, `?organization_id=${P1}&tenant_id=${otherTenant}`)).status, 200);
       assert.equal(Number(row("p2").organization_id), P2);
       assert.equal(row("p2").performed_by, P.atP2.id);
-      // the platform's tenant override is refused for non-platform administrators
-      assert.equal((await go("x", "execP1", { action: "start", version: 1 }, `?tenantId=${otherTenant}`)).status, 403);
+      // a customer named on the request is ignored: the other customer's record is still not reachable (404), as without the hint
+      assert.equal((await go("x", "execP1", { action: "start", version: 1 }, `?tenantId=${otherTenant}`)).status, 404);
     });
   });
 

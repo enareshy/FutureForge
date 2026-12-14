@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -61,6 +62,8 @@ describe("destructive actions API", () => {
   let n = 0;
 
   const call = (method, path, token, body) => request(port, method, path, { token, body });
+  // The customer a request works in is the one selected on the session, so set-up in another customer selects it first.
+  const asTenant = (tenantId, fn) => inTenant(call, admin, tenantId, fn);
   const uid = (p) => `${p}-${Date.now().toString(36)}-${(n += 1)}`;
 
   async function auditActions(action) {
@@ -71,33 +74,37 @@ describe("destructive actions API", () => {
 
   async function createOrg(extra = {}) {
     const code = uid("org");
-    const res = await call("POST", `/api/organizations?tenantId=${extra.tenant ?? helix.id}`, admin, {
-      code,
-      name: `Org ${code}`,
-      kind: extra.kind ?? "company",
-      parent_id: extra.parent ?? helix.id,
-    });
+    const res = await asTenant(extra.tenant ?? helix.id, () =>
+      call("POST", "/api/organizations", admin, {
+        code,
+        name: `Org ${code}`,
+        kind: extra.kind ?? "company",
+        parent_id: extra.parent ?? helix.id,
+      })
+    );
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return res.body;
   }
 
   async function createGroup(tenantId = helix.id) {
     const code = uid("grp");
-    const res = await call("POST", `/api/groups?tenantId=${tenantId}`, admin, { code, name: `Group ${code}` });
+    const res = await asTenant(tenantId, () => call("POST", "/api/groups", admin, { code, name: `Group ${code}` }));
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return res.body;
   }
 
   async function createUser(tenantId, orgId) {
     const name = uid("usr");
-    const res = await call("POST", `/api/users?tenantId=${tenantId}`, admin, {
-      username: name,
-      email: `${name}@example.test`,
-      employee_id: name,
-      display_name: name,
-      password: "Sturdy-Pass-123!",
-      organization_id: orgId,
-    });
+    const res = await asTenant(tenantId, () =>
+      call("POST", "/api/users", admin, {
+        username: name,
+        email: `${name}@example.test`,
+        employee_id: name,
+        display_name: name,
+        password: "Sturdy-Pass-123!",
+        organization_id: orgId,
+      })
+    );
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return { ...res.body, password: "Sturdy-Pass-123!" };
   }
@@ -275,7 +282,7 @@ describe("destructive actions API", () => {
     });
 
     test("a tenant cannot be deleted through the organization route", async () => {
-      const res = await call("DELETE", `/api/organizations/${other.id}?tenantId=${other.id}`, admin);
+      const res = await asTenant(other.id, () => call("DELETE", `/api/organizations/${other.id}`, admin));
       assert.equal(res.status, 409);
       assert.match(res.body.error, /Tenants/);
       const still = await call("GET", "/api/tenants", admin);
@@ -310,7 +317,7 @@ describe("destructive actions API", () => {
 
     test("is blocked while it has child groups", async () => {
       const parent = await createGroup();
-      const child = await call("POST", `/api/groups?tenantId=${helix.id}`, admin, {
+      const child = await call("POST", "/api/groups", admin, {
         code: uid("kid"),
         name: "Child",
         parent_id: parent.id,

@@ -206,12 +206,14 @@ describe("inspection read path (PostgreSQL)", () => {
       assert.equal((await call("GET", `/inspections/${insp.P1a.id}?organization_id=${P2}`, "atP1")).status, 200, "claiming P2 for a P1 record does not lock out the real reader");
       assert.equal((await call("GET", `/inspections/${insp.X.id}?tenant_id=${otherTenant}&organization_id=${OC}`, "atRoot")).status, 404);
     });
-    test("the platform's tenant-override parameter is refused for a non-platform-admin before any inspection is looked at", async () => {
-      for (const path of [`/inspections/${insp.X.id}?tenantId=${otherTenant}`, `/inspections?tenantId=${otherTenant}`, `/inspections/${insp.X.id}/history?tenantId=${otherTenant}`]) {
-        const res = await call("GET", path, "atRoot");
-        assert.equal(res.status, 403, path);
-        assert.doesNotMatch(JSON.stringify(res.body), new RegExp(insp.X.code));
+    test("naming another customer on the request is ignored: the answer is the one without the hint, and never the other customer's record", async () => {
+      for (const path of [`/inspections/${insp.X.id}`, `/inspections`, `/inspections/${insp.X.id}/history`]) {
+        const plain = await call("GET", path, "atRoot");
+        const named = await call("GET", `${path}?tenantId=${otherTenant}`, "atRoot");
+        assert.equal(named.status, plain.status, path);
+        assert.doesNotMatch(JSON.stringify(named.body), new RegExp(insp.X.code));
       }
+      assert.equal((await call("GET", `/inspections/${insp.X.id}?tenantId=${otherTenant}`, "atRoot")).status, 404);
     });
     test("invalid references are 404 and never error", async () => {
       for (const ref of ["abc", "-1", "0", "1e3", "1.5", "%20", "x".repeat(300), "1%3B%20DROP%20TABLE%20quality_inspections", "%27%20OR%20%271%27%3D%271", "null", "undefined"]) {

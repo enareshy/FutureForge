@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -14,7 +15,7 @@ function listen(app) {
   });
 }
 
-function request(port, method, path, { token, body, tenant } = {}) {
+function request(port, method, path, { token, body } = {}) {
   return new Promise((resolve, reject) => {
     const payload = body ? JSON.stringify(body) : null;
     const req = http.request(
@@ -27,7 +28,6 @@ function request(port, method, path, { token, body, tenant } = {}) {
           "Content-Type": "application/json",
           ...(payload ? { "Content-Length": Buffer.byteLength(payload) } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(tenant ? { "X-Tenant-Id": String(tenant) } : {}),
         },
       },
       (res) => {
@@ -321,14 +321,13 @@ describe("object framework REST APIs", () => {
     });
     assert.equal(createdTenant.status, 201);
 
-    const sameTenant = await request(port, "GET", "/api/objects?code=PROD-1000", { token, tenant: helix.id });
+    // The customer a request works in is the one selected on the session, not a header on the request.
+    const send = (method, path, tok, body) => request(port, method, path, { token: tok, body });
+    const sameTenant = await inTenant(send, token, helix.id, () => request(port, "GET", "/api/objects?code=PROD-1000", { token }));
     assert.equal(sameTenant.status, 200);
     assert.equal(sameTenant.body.items.length, 1);
 
-    const otherTenant = await request(port, "GET", "/api/objects?code=PROD-1000", {
-      token,
-      tenant: createdTenant.body.id,
-    });
+    const otherTenant = await inTenant(send, token, createdTenant.body.id, () => request(port, "GET", "/api/objects?code=PROD-1000", { token }));
     assert.equal(otherTenant.status, 200);
     assert.equal(otherTenant.body.items.length, 0);
   });

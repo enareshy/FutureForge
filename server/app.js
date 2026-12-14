@@ -205,27 +205,34 @@ function requireAuth(db, fairness) {
   };
 }
 
+// The customer (tenant) of a request is the one stored on the authenticated session, and nothing the browser sends can
+// change it: not a header, not a query parameter, not a body field. A request that names a different customer
+// (X-Tenant-Id, ?tenantId=) is answered as if it had not, and the attempt is recorded.
 function resolveRequestTenant(db, req) {
-  const override = req.headers["x-tenant-id"] || req.query?.tenantId;
   const sessionTenant = req.sessionRow?.tenant_id || req.actor?.tenant_id || null;
-  if (override !== undefined && override !== null && override !== "") {
-    if (!tenants.isPlatformAdmin(db, req.actor.id)) {
-      throw new HttpError(403, "Cannot override tenant context");
-    }
-    const tenant = tenants.getTenant(db, override);
-    if (Number(tenant.id) !== Number(sessionTenant)) {
-      writeAudit(db, {
-        actor: req.actor,
-        action: "tenant.context.switch",
-        resourceType: "tenant",
-        resourceId: tenant.id,
-        details: { code: tenant.code, via: "header", previous: sessionTenant },
-        ip: clientIp(req),
-      });
-    }
-    return tenant.id;
-  }
+  const hinted = namedTenantHint(req);
+  if (hinted !== null && Number(hinted) !== Number(sessionTenant)) auditIgnoredTenantHint(db, req, hinted, sessionTenant);
   return sessionTenant || null;
+}
+
+function namedTenantHint(req) {
+  const hint = req.headers["x-tenant-id"] || req.query?.tenantId;
+  return hint === undefined || hint === null || hint === "" ? null : String(hint).slice(0, 64);
+}
+
+function auditIgnoredTenantHint(db, req, hinted, sessionTenant) {
+  try {
+    writeAudit(db, {
+      actor: req.actor,
+      action: "tenant.context.override_ignored",
+      resourceType: "tenant",
+      resourceId: sessionTenant,
+      details: { hinted, via: req.headers["x-tenant-id"] ? "header" : "query" },
+      ip: clientIp(req),
+    });
+  } catch {
+    /* recording the attempt must never fail the request */
+  }
 }
 
 // Async counterpart of `requireAuth` used by asynchronous route groups. The
@@ -263,25 +270,9 @@ function requireAuthAsync(db, fairness) {
 }
 
 async function resolveRequestTenantAsync(db, req) {
-  const override = req.headers["x-tenant-id"] || req.query?.tenantId;
   const sessionTenant = req.sessionRow?.tenant_id || req.actor?.tenant_id || null;
-  if (override !== undefined && override !== null && override !== "") {
-    if (!(await tenants.isPlatformAdminAsync(db, req.actor.id))) {
-      throw new HttpError(403, "Cannot override tenant context");
-    }
-    const tenant = await tenants.getTenantAsync(db, override);
-    if (Number(tenant.id) !== Number(sessionTenant)) {
-      writeAudit(db, {
-        actor: req.actor,
-        action: "tenant.context.switch",
-        resourceType: "tenant",
-        resourceId: tenant.id,
-        details: { code: tenant.code, via: "header", previous: sessionTenant },
-        ip: clientIp(req),
-      });
-    }
-    return tenant.id;
-  }
+  const hinted = namedTenantHint(req);
+  if (hinted !== null && Number(hinted) !== Number(sessionTenant)) auditIgnoredTenantHint(db, req, hinted, sessionTenant);
   return sessionTenant || null;
 }
 
@@ -324,7 +315,7 @@ export function createApp(db) {
   app.use(
     cors({
       origin: corsOrigins(),
-      allowedHeaders: ["Content-Type", "Authorization", "X-Session-Token", "X-Tenant-Id", "X-Portal-Token"],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Session-Token", "X-Portal-Token"],
       exposedHeaders: ["X-Request-Id", "Retry-After"],
     })
   );
