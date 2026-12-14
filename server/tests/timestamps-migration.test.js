@@ -4,7 +4,7 @@
 // 2. The conversion itself, on data: values written in either historic format keep their instant, an empty string becomes
 //    NULL, a CHECK across two columns survives, and one value that cannot be a timestamp stops the whole sequence with
 //    the offending column named and nothing changed. This part runs the real migration files in a scratch schema.
-// 3. The application still sees ISO-8601 strings.
+// 3. The application still sees the UTC text it always saw ("YYYY-MM-DD HH:MM:SS").
 // REQUIRES the dedicated PostgreSQL test instance (openTestDatabase refuses anything else).
 process.env.FILE_STORAGE_PROVIDER = "memory";
 
@@ -45,11 +45,11 @@ describe("the migrated schema", () => {
     assert.deepEqual(rows.filter((r) => r.column_default !== null && r.column_default !== "now()").map((r) => `${r.table_name}.${r.column_name}: ${r.column_default}`), []);
   });
 
-  test("the application reads a timestamp as an ISO-8601 UTC string and can compare it with one", () => {
+  test("the application reads a timestamp as the platform's UTC text and can compare it with the text it writes", () => {
     const row = queryOne(db, "SELECT applied_at FROM schema_migration_files WHERE number = 1");
     assert.equal(typeof row.applied_at, "string");
-    assert.match(row.applied_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    const newer = queryOne(db, "SELECT COUNT(*) AS c FROM schema_migration_files WHERE applied_at <= ?", [new Date(Date.now() + 60_000).toISOString()]);
+    assert.match(row.applied_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const newer = queryOne(db, "SELECT COUNT(*) AS c FROM schema_migration_files WHERE applied_at <= ?", [new Date(Date.now() + 60_000).toISOString().replace("T", " ").slice(0, 19)]);
     assert.ok(newer.c >= 1);
   });
 });

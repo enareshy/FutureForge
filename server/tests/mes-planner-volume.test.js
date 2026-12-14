@@ -56,7 +56,7 @@ describe("MES planning volume", { skip: !ON }, () => {
     run(h.db, "ANALYZE");
     await api("GET", "/work-orders?pageSize=1").catch(() => null);
     const v1 = queryOne(h.db, "SELECT id FROM mes_vendors WHERE tenant_id = ? LIMIT 1", [h.tenant]);
-    run(h.db, "INSERT INTO proc_orders (tenant_id, organization_id, number, vendor_id, mode, status, currency, subtotal_minor, tax_minor, total_minor, source_kind, sent_at) SELECT ?, ?, 'PO-VL' || g, ?, 'PLATFORM', 'SENT', 'INR', 0, 0, 0, 'MANUAL', to_char(now(), 'YYYY-MM-DD HH24:MI:SS') FROM generate_series(1, 100) g", [h.tenant, h.DESIGN, v1.id]);
+    run(h.db, "INSERT INTO proc_orders (tenant_id, organization_id, number, vendor_id, mode, status, currency, subtotal_minor, tax_minor, total_minor, source_kind, sent_at) SELECT ?, ?, 'PO-VL' || g, ?, 'PLATFORM', 'SENT', 'INR', 0, 0, 0, 'MANUAL', now() FROM generate_series(1, 100) g", [h.tenant, h.DESIGN, v1.id]);
     run(h.db, "INSERT INTO proc_order_lines (tenant_id, order_id, line_no, kind, item_id, quantity, uom, unit_price_minor, line_total_minor, received_quantity) SELECT o.tenant_id, o.id, 1, 'ITEM', ?, 10, 'EA', 100, 0, 0 FROM proc_orders o WHERE o.tenant_id = ? AND o.number LIKE 'PO-VL%'", [nut, h.tenant]);
     run(h.db, "INSERT INTO proc_order_schedules (tenant_id, order_line_id, due_date, quantity, confirmed_date, received_quantity) SELECT l.tenant_id, l.id, to_char(current_date + (l.id % 20)::int, 'YYYY-MM-DD'), 10, NULL, 0 FROM proc_order_lines l WHERE l.tenant_id = ?", [h.tenant]);
   });

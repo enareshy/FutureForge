@@ -42,8 +42,7 @@ describe("migration 0001 reproduces today's schema", () => {
   });
 
   test("an empty database plus all migrations differs from the baseline only by later migrations' deliberate changes", async () => {
-    const expected = readFileSync(BASELINE, "utf8").split(/?
-/).filter((line) => line && !line.startsWith("#"));
+    const expected = readFileSync(BASELINE, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
     const actual = await snapshotSchema(client, { excludeTables: RUNNER_OWNED });
     const differences = diffSnapshots(expected, actual);
     // Migrations 0002-0008 turn every "*_at" TEXT column into timestamptz (data model phase 1, step 3b); nothing else may differ.

@@ -260,7 +260,7 @@ describe("Data Security & Entitlement Model services", () => {
         db,
         `INSERT INTO search_index
            (tenant_id, organization_id, site_id, object_type, object_id, title, searchable_text, classification, indexed_at, updated_at)
-         VALUES (?, ?, NULL, 'secure_doc', ?, ?, ?, ?, to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))`,
+         VALUES (?, ?, NULL, 'secure_doc', ?, ?, ?, ?, now(), now())`,
         [tenantId, organizationId, objectId, title, `${title} secret memo`, classification]
       );
     insert("sd-1", "Alpha secret plan", orgA, "internal");

@@ -47,7 +47,7 @@ describe("Procurement volume", { skip: !ON }, () => {
       h.db,
       `INSERT INTO proc_orders (tenant_id, organization_id, number, vendor_id, mode, status, currency, subtotal_minor, tax_minor, total_minor, source_kind, created_at, submitted_at, approved_at, sent_at, acknowledged_at, closed_at, updated_at)
        SELECT ?, ?, 'PO-' || lpad(g::text, 7, '0'), v.id, 'PLATFORM', CASE WHEN g % 10 = 0 THEN 'CANCELLED' WHEN g % 3 = 0 THEN 'RECEIVED' ELSE 'SENT' END, 'INR', 300000, 0, 300000, 'MANUAL',
-              d || ' 08:00:00', d || ' 09:00:00', d || ' 17:00:00', d || ' 18:00:00', CASE WHEN g % 5 = 0 THEN NULL ELSE d || ' 20:00:00' END, CASE WHEN g % 3 = 0 THEN d || ' 23:00:00' ELSE NULL END, d || ' 23:00:00'
+              (d || ' 08:00:00')::timestamptz, (d || ' 09:00:00')::timestamptz, (d || ' 17:00:00')::timestamptz, (d || ' 18:00:00')::timestamptz, CASE WHEN g % 5 = 0 THEN NULL ELSE (d || ' 20:00:00')::timestamptz END, CASE WHEN g % 3 = 0 THEN (d || ' 23:00:00')::timestamptz ELSE NULL END, (d || ' 23:00:00')::timestamptz
          FROM generate_series(1, ?) g
          JOIN LATERAL (SELECT to_char(current_date - ((g * 7) % 360), 'YYYY-MM-DD') AS d) dd ON true
          JOIN LATERAL (SELECT id FROM mes_vendors WHERE tenant_id = ? AND code = 'VOL-' || lpad(((g % ?) + 1)::text, 4, '0')) v ON true`,
@@ -66,14 +66,14 @@ describe("Procurement volume", { skip: !ON }, () => {
     run(
       h.db,
       `INSERT INTO mes_purchase_receipts (tenant_id, order_id, order_line_id, item_id, quantity, uom, received_at)
-       SELECT l.tenant_id, l.order_id, l.id, l.item_id, l.received_quantity, 'EA', to_char(current_date - (((l.id * 5) % 340)::int) + 22, 'YYYY-MM-DD') || ' 10:00:00' FROM proc_order_lines l WHERE l.tenant_id = ? AND l.received_quantity > 0`,
+       SELECT l.tenant_id, l.order_id, l.id, l.item_id, l.received_quantity, 'EA', (current_date - (((l.id * 5) % 340)::int) + 22 + time '10:00')::timestamptz FROM proc_order_lines l WHERE l.tenant_id = ? AND l.received_quantity > 0`,
       [t]
     );
     run(
       h.db,
       `INSERT INTO proc_invoices (tenant_id, organization_id, receiving_site_id, number, vendor_id, vendor_invoice_number, invoice_date, due_date, currency, subtotal_minor, tax_minor, total_minor, status, match_status, routed_at)
        SELECT o.tenant_id, o.organization_id, o.organization_id, 'INV-' || lpad(o.id::text, 7, '0'), o.vendor_id, 'VI-' || o.id, to_char(current_date - ((o.id % 300)::int), 'YYYY-MM-DD'), to_char(current_date - ((o.id % 300)::int) + 30, 'YYYY-MM-DD'), 'INR', 300000, 0, 300000,
-              CASE WHEN o.id % 4 = 0 THEN 'PAID' ELSE 'ROUTED' END, CASE WHEN o.id % 9 = 0 THEN 'MISMATCH' ELSE 'MATCHED' END, to_char(current_date - ((o.id % 300)::int), 'YYYY-MM-DD') || ' 12:00:00'
+              CASE WHEN o.id % 4 = 0 THEN 'PAID' ELSE 'ROUTED' END, CASE WHEN o.id % 9 = 0 THEN 'MISMATCH' ELSE 'MATCHED' END, (current_date - ((o.id % 300)::int) + time '12:00')::timestamptz
          FROM proc_orders o WHERE o.tenant_id = ? AND o.status <> 'CANCELLED' AND o.id % 3 <> 1`,
       [t]
     );

@@ -104,8 +104,8 @@ changed. 0003-0008 convert the tables in alphabetical ranges, one transaction ea
 for the whole schema). A value without a zone is read as UTC, which is how it was written; an empty string becomes NULL;
 a text default becomes `now()`; a CHECK across several converted columns is set aside and put back unchanged.
 
-What the application sees did not change: the database driver returns a timestamp as an ISO-8601 UTC string
-(`server/pg-types.js`), every session runs in UTC, and a parameter that is an ISO string compares correctly. Rules for new
+What the application sees did not change: the database driver returns a timestamp as UTC text, `YYYY-MM-DD HH:MM:SS`
+(`server/pg-types.js`), every session runs in UTC, and a parameter in that form or in ISO-8601 compares correctly. Rules for new
 code: use `now()` in SQL, never `to_char(now()...)`; bucket by day with `to_char(col AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
 never `left(col, 10)`; never compare a timestamp column with `''`.
 

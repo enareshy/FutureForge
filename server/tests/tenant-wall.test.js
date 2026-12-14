@@ -122,7 +122,7 @@ describe("owner backfill", () => {
 
   test("reports ownerless protected records, and fixes them only when asked", async () => {
     const tenant = queryOne(db, "SELECT id FROM organizations WHERE code = 'helix'").id;
-    run(db, "INSERT INTO pdm_items (item_ref, tenant_id, item_number, name, item_type, status, created_at, updated_at) VALUES ('ITM-WALL', ?, 'WALL-1', 'ownerless', 'PART', 'DRAFT', now()::text, now()::text)", [tenant]);
+    run(db, "INSERT INTO pdm_items (item_ref, tenant_id, item_number, name, item_type, status, created_at, updated_at) VALUES ('ITM-WALL', ?, 'WALL-1', 'ownerless', 'PART', 'DRAFT', now(), now())", [tenant]);
     const before = (await backfillOwners(db)).find((r) => r.table === "pdm_items");
     assert.ok(before && before.without_owner >= 1 && before.fixed === 0);
     assert.equal(queryOne(db, "SELECT organization_id FROM pdm_items WHERE item_number = 'WALL-1'").organization_id, null);

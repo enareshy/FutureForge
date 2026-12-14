@@ -307,7 +307,7 @@ describe("job scheduling & execution engine", () => {
       const job = submit("ENGINE_SUCCESS");
       const claim = e.claimJob(db, { workerId: "crashed-worker", queueCodes: ["DEFAULT"] });
       assert.ok(claim);
-      run(db, "UPDATE jobs SET lease_expires_at = to_char((now() at time zone 'utc') + interval '-10 minutes','YYYY-MM-DD HH24:MI:SS'), heartbeat_at = to_char((now() at time zone 'utc') + interval '-10 minutes','YYYY-MM-DD HH24:MI:SS') WHERE id = ?", [claim.job.id]);
+      run(db, "UPDATE jobs SET lease_expires_at = (now() + interval '-10 minutes'), heartbeat_at = (now() + interval '-10 minutes') WHERE id = ?", [claim.job.id]);
       const summary = e.recoverStaleJobs(db);
       assert.ok(summary.recovered + summary.failed >= 1);
       const row = j.getJobRow(db, claim.job.id);

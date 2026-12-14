@@ -278,7 +278,7 @@ describe("audit REST APIs", () => {
     database
       .prepare(
         `INSERT INTO audit_logs (tenant_id, actor_username, action, event_type, source, status, resource_type, resource_id, created_at)
-         VALUES (?, 'system', 'object.create', 'CREATE', 'system', 'success', 'part', 'PART-ORBIT-1', to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))`
+         VALUES (?, 'system', 'object.create', 'CREATE', 'system', 'success', 'part', 'PART-ORBIT-1', now())`
       )
       .run(other.id);
 
