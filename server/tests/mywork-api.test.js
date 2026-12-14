@@ -164,6 +164,8 @@ describe("My work API", () => {
   const itemOf = (body, source, predicate = () => true) => body.items.find((i) => i.source === source && predicate(i));
 
   before(async () => {
+    // This file makes many set-up calls from one address; the per-IP backstop is not what it tests.
+    process.env.HELIX_API_RATE_PER_IP_PER_MINUTE = "100000";
     db = openTestDatabase();
     migrate(db);
     seedDatabase(db);
