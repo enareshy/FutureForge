@@ -272,8 +272,23 @@ function requireAuthAsync(db, fairness) {
 async function resolveRequestTenantAsync(db, req) {
   const sessionTenant = req.sessionRow?.tenant_id || req.actor?.tenant_id || null;
   const hinted = namedTenantHint(req);
-  if (hinted !== null && Number(hinted) !== Number(sessionTenant)) auditIgnoredTenantHint(db, req, hinted, sessionTenant);
+  if (hinted !== null && Number(hinted) !== Number(sessionTenant)) await auditIgnoredTenantHintAsync(db, req, hinted, sessionTenant);
   return sessionTenant || null;
+}
+
+async function auditIgnoredTenantHintAsync(db, req, hinted, sessionTenant) {
+  try {
+    await writeAuditAsync(db, {
+      actor: req.actor,
+      action: "tenant.context.override_ignored",
+      resourceType: "tenant",
+      resourceId: sessionTenant,
+      details: { hinted, via: req.headers["x-tenant-id"] ? "header" : "query" },
+      ip: clientIp(req),
+    });
+  } catch {
+    /* recording the attempt must never fail the request */
+  }
 }
 
 function tenantFilter(req) {
