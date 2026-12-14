@@ -25,11 +25,12 @@ describe("inspection history schema (PostgreSQL)", () => {
       "INSERT INTO quality_status_history (tenant_id, entity_type, entity_id, entity_ref, action, from_status, to_status, version_before, version_after) VALUES (?, ?, ?, 'X', 'start', 'PLANNED', 'IN_PROGRESS', 1, 2)",
       [tenant, type, id]
     );
-  // The upgrade step exactly as shipped in schema.sql.
+  // The upgrade step exactly as shipped in migration 0001 (the schema as it stood before numbered migrations).
+  const BASELINE = new URL("../migrations/0001_baseline.sql", import.meta.url);
   const upgradeSql = (() => {
-    const sql = readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const sql = readFileSync(BASELINE, "utf8").replace(/\r\n/g, "\n");
     const m = sql.match(/DO \$\$\nBEGIN\n  IF EXISTS \([\s\S]*?quality_status_history_entity_type_check[\s\S]*?END\n\$\$;/);
-    assert.ok(m, "the upgrade block is present in schema.sql");
+    assert.ok(m, "the upgrade block is present in migration 0001");
     return m[0];
   })();
 
@@ -40,10 +41,8 @@ describe("inspection history schema (PostgreSQL)", () => {
     tenant = queryOne(db, "SELECT id FROM organizations ORDER BY id LIMIT 1").id;
   });
 
-  test("the schema version was bumped and is registered", () => {
-    const declared = readFileSync(new URL("../db.js", import.meta.url), "utf8").match(/const SCHEMA_VERSION = "(postgres_\d{3})";/);
-    assert.ok(declared, "db.js declares the schema version");
-    assert.ok(queryOne(db, "SELECT 1 AS ok FROM schema_migrations WHERE name = ?", [declared[1]]));
+  test("the baseline migration that carries this upgrade is recorded", () => {
+    assert.ok(queryOne(db, "SELECT 1 AS ok FROM schema_migration_files WHERE number = 1 AND name = 'baseline'"));
   });
 
   test("a fresh schema accepts inspection history and still refuses unknown entity types", () => {
@@ -75,15 +74,16 @@ describe("inspection history schema (PostgreSQL)", () => {
     assert.throws(() => insert("quality_widget", 9103), /check/i);
   });
 
-  test("re-applying the whole schema.sql to a database with the narrow constraint upgrades it and keeps its data", () => {
-    // This is what the migration framework does on a version it has not recorded: it runs schema.sql in full.
+  test("re-applying the whole baseline migration to a database with the narrow constraint upgrades it and keeps its data", () => {
+    // This is what the runner does to a database from before numbered migrations that is older than the baseline: it
+    // runs migration 0001 (the old idempotent schema) in full.
     db.exec(`ALTER TABLE quality_status_history DROP CONSTRAINT ${CONSTRAINT}`);
     db.exec(`ALTER TABLE quality_status_history ADD CONSTRAINT ${CONSTRAINT} ${NARROW} NOT VALID`);
     const history = queryAll(db, "SELECT id, entity_type, entity_id, reason FROM quality_status_history ORDER BY id");
     const orgs = queryOne(db, "SELECT COUNT(*) AS c FROM organizations").c;
     assert.ok(history.length > 0);
 
-    db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(BASELINE, "utf8"));
 
     assert.match(def().def, /quality_inspection/);
     assert.deepEqual(queryAll(db, "SELECT id, entity_type, entity_id, reason FROM quality_status_history ORDER BY id"), history);

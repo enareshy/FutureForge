@@ -4,3 +4,7 @@ deploy/compose/ai-init.sh text eol=lf
 deploy/compose/Caddyfile text eol=lf
 deploy/compose/caddy/*.caddy text eol=lf
 deploy/nginx/*.sh text eol=lf
+
+# migration files and the schema snapshot are compared byte for byte (the runner also normalises line endings)
+server/migrations/*.sql text eol=lf
+server/tests/fixtures/*.snapshot text eol=lf

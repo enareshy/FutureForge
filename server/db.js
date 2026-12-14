@@ -6,7 +6,6 @@
 // `db.prepare(sql).all/get/run`, `db.exec`, and the `queryAll/queryOne/run`
 // helpers exactly as before.
 import { Worker, MessageChannel, receiveMessageOnPort } from "node:worker_threads";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -19,17 +18,22 @@ import {
 } from "./db-config.js";
 import { assertTestBaseName, assertTestDatabase } from "./db-guard.js";
 import { migrateLegacySessionTokens } from "./session-tokens.js";
+import { loadMigrations, migrationsToken } from "./migrations/runner.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCHEMA_SQL =
-  readFileSync(join(__dirname, "schema.sql"), "utf8") +
-  "\n" +
-  readFileSync(join(__dirname, "schema-indexes.sql"), "utf8") +
-  "\n" +
-  readFileSync(join(__dirname, "schema-search-indexes.sql"), "utf8");
 
-// Bumped whenever the schema changes so `migrate()` can skip a full re-apply.
-const SCHEMA_VERSION = "postgres_069";
+// The schema is a set of numbered, forward-only SQL files (server/migrations, see docs/MIGRATIONS.md). Migration 0001
+// is the whole schema as it stood at "postgres_069"; every later change is a new file. The runner records each applied
+// file in `schema_migration_files` with its checksum and refuses to start if an applied file has changed.
+const MIGRATION_FILES = loadMigrations(join(__dirname, "migrations"));
+// Names the throwaway test templates: changes whenever a migration file is added or changed.
+const MIGRATIONS_TOKEN = migrationsToken(MIGRATION_FILES);
+
+// FROZEN. The last version the old "re-apply schema.sql" scheme recorded in `schema_migrations`. A database that
+// carries it already has migration 0001's schema, so the runner adopts it (records 0001 without re-running it).
+// It is also the last name in the legacy ledger below, which backups still read. Never change it.
+const LEGACY_BASELINE_VERSION = "postgres_069";
+const LEGACY_BASELINE = { table: "schema_migrations", name: LEGACY_BASELINE_VERSION };
 
 const MIGRATIONS = [
   "001_iam_core", "002_authz", "003_orgs_sites", "004_org_hierarchy",
@@ -44,7 +48,7 @@ const MIGRATIONS = [
   "030_data_lifecycle_archival", "031_import_export_framework",
   "032_migration_onboarding", "033_classification_framework", "034_bom_engine",
   "035_pdm", "036_change_management", "037_deployment_editions",
-  SCHEMA_VERSION,
+  LEGACY_BASELINE_VERSION,
 ];
 
 const SEED_SQL = [
@@ -387,8 +391,8 @@ function templateNames(base) {
   assertTestBaseName(base);
   const safe = sanitizeIdentifier(base).slice(0, 32);
   const names = {
-    schema: `${safe}__schema_${SCHEMA_VERSION}`,
-    seed: `${safe}__seed_${SCHEMA_VERSION}`,
+    schema: `${safe}__schema_${MIGRATIONS_TOKEN}`,
+    seed: `${safe}__seed_${MIGRATIONS_TOKEN}`,
   };
   // Every derived name must itself be inside the test namespace before anything is opened with it.
   assertTestDatabase(names.schema, { role: "schema template" });
@@ -455,13 +459,15 @@ function ensureSchemaTemplate(base) {
   const names = templateNames(base);
 
   const schemaReady = templateReady(names.schema, (db) => {
-    const registry = db.prepare("SELECT to_regclass(?) AS r").get("schema_migrations");
-    if (!registry || !registry.r) return false;
-    return Boolean(db.prepare("SELECT 1 AS ok FROM schema_migrations WHERE name = ?").get(SCHEMA_VERSION));
+    const ledger = db.prepare("SELECT to_regclass(?) AS r").get("schema_migration_files");
+    if (!ledger || !ledger.r) return false;
+    // Ready only when every migration file is recorded with the checksum it has now.
+    const rows = db.prepare("SELECT number, checksum FROM schema_migration_files ORDER BY number").all();
+    return rows.length === MIGRATION_FILES.length && rows.every((row, i) => row.number === MIGRATION_FILES[i].number && row.checksum === MIGRATION_FILES[i].checksum);
   });
 
   if (!schemaReady) {
-    // Schema template: schema.sql + bootstrap sentinels, no demo data.
+    // Schema template: every migration applied to an empty database + bootstrap sentinels, no demo data.
     const schemaDb = new Database(
       createBridge({
         config: databaseConfig(names.schema),
@@ -471,9 +477,9 @@ function ensureSchemaTemplate(base) {
           createDatabase: true,
           ensureSchema: true,
           truncate: false,
-          version: SCHEMA_VERSION,
           migrationsTable: "schema_migrations",
-          schemaSql: SCHEMA_SQL,
+          migrations: MIGRATION_FILES,
+          legacyBaseline: LEGACY_BASELINE,
           seedSql: SEED_SQL,
         },
         statementTimeout: 0,
@@ -567,9 +573,9 @@ export function migrate(db) {
   db._bridge.call(
     {
       op: "migrate",
-      version: SCHEMA_VERSION,
       migrationsTable: "schema_migrations",
-      schemaSql: SCHEMA_SQL,
+      migrations: MIGRATION_FILES,
+      legacyBaseline: LEGACY_BASELINE,
       seedSql: SEED_SQL,
     },
     { timeout: bootstrapTimeout() }

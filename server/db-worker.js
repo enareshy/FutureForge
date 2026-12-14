@@ -8,6 +8,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import pg from "pg";
 import { assertTestDatabase, assertTestServer, createDatabaseIfMissing, dropAndCloneDatabase, truncateTestDatabase } from "./db-guard.js";
+import { applyMigrations } from "./migrations/runner.ts";
 
 // bigint (identity ids, COUNT(*)) and numeric must round-trip as JS numbers to
 // preserve the value semantics the application was written against.
@@ -112,7 +113,6 @@ async function refreshFromTemplate(database, template) {
   tx = null;
 }
 
-const ADVISORY_LOCK = 771288;
 // Application schema migration (single idempotent DDL pass) and the wider
 // startup bootstrap (migration + seed) are serialized across every process
 // pointed at the same database.
@@ -128,30 +128,17 @@ async function columnExists(table, column) {
 }
 
 async function ensureSchema() {
-  // The advisory lock is session-scoped, so every statement involved in the
-  // bootstrap must run on the same connection.
+  // Same runner as start-up: applies pending migrations atomically under its own advisory lock, and refuses when an
+  // applied migration file has changed.
   const client = await pool.connect();
+  let failure;
   try {
-    await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK]);
-    try {
-      const reg = await client.query("SELECT to_regclass($1) AS r", [bootstrap.migrationsTable]);
-      let present = false;
-      if (reg.rows[0].r) {
-        const v = await client.query(
-          `SELECT 1 FROM ${bootstrap.migrationsTable} WHERE name = $1`,
-          [bootstrap.version]
-        );
-        present = v.rowCount > 0;
-      }
-      if (!present) {
-        await client.query(bootstrap.schemaSql);
-        await client.query(bootstrap.seedSql);
-      }
-    } finally {
-      await client.query("SELECT pg_advisory_unlock($1)", [ADVISORY_LOCK]);
-    }
+    await applyMigrations(client, bootstrap.migrations, { legacyBaseline: bootstrap.legacyBaseline, afterSql: bootstrap.seedSql });
+  } catch (err) {
+    failure = err;
+    throw err;
   } finally {
-    client.release();
+    client.release(failure && failure.name !== "MigrationError" ? failure : undefined);
   }
 }
 
@@ -209,46 +196,24 @@ const ready = prepare().then(
   }
 );
 
-// Applies the schema and seed sentinels as a single atomic, lock-guarded step.
-// Concurrent starters serialize on a transaction-scoped advisory lock: the
-// first applies the schema, the rest observe it already applied and only
-// (re-)insert the idempotent seed rows. `SET LOCAL statement_timeout = 0`
-// exempts the long DDL pass without leaking session state back to the pool.
-async function runMigrations({ version, migrationsTable, schemaSql, seedSql }) {
+// Applies the pending numbered migrations and the seed sentinels as a single atomic, lock-guarded step (see
+// migrations/runner.ts). Concurrent starters serialize on the runner's transaction-scoped advisory lock: the first
+// applies what is pending, the rest find nothing to do and only (re-)insert the idempotent seed rows.
+async function runMigrations({ migrationsTable, migrations, legacyBaseline, seedSql }) {
   if (!validDatabaseName(migrationsTable)) {
     throw new Error(`Invalid migrations table: ${migrationsTable}`);
   }
   const client = await pool.connect();
+  let failure;
   try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL statement_timeout = 0");
-    await client.query("SELECT pg_advisory_xact_lock($1)", [SCHEMA_LOCK]);
-    const reg = await client.query("SELECT to_regclass($1) AS r", [migrationsTable]);
-    let applied = false;
-    if (reg.rows[0].r) {
-      const v = await client.query(
-        `SELECT 1 FROM ${migrationsTable} WHERE name = $1`,
-        [version]
-      );
-      applied = v.rowCount > 0;
-    }
-    if (!applied) {
-      await client.query(schemaSql);
-    }
-    await client.query(seedSql);
-    await client.query("COMMIT");
+    await applyMigrations(client, migrations, { legacyBaseline, afterSql: seedSql, lockKey: SCHEMA_LOCK });
   } catch (err) {
-    let reusable = false;
-    try {
-      await client.query("ROLLBACK");
-      reusable = true;
-    } catch {
-      /* the session is unusable; discard it below */
-    }
-    client.release(reusable ? undefined : err);
+    failure = err;
     throw err;
+  } finally {
+    // The runner has already rolled back after a refusal, so that connection is clean; any other failure discards it.
+    client.release(failure && failure.name !== "MigrationError" ? failure : undefined);
   }
-  client.release();
 }
 
 // Serializes the whole startup bootstrap (migration plus the seed, which the
