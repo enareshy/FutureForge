@@ -231,8 +231,8 @@ export function listTasks(db, query = {}, tenantId, actor, { scope = "mine" } = 
         `(t.assignee_type = 'user' AND t.assignee_id IN (
             SELECT from_user_id FROM workflow_delegations
              WHERE to_user_id = ? AND status = 'active'
-               AND (starts_at IS NULL OR starts_at <= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
-               AND (ends_at IS NULL OR ends_at >= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))))`
+               AND (starts_at IS NULL OR starts_at <= (now()))
+               AND (ends_at IS NULL OR ends_at >= (now()))))`
       );
       params.push(ctx.userId);
     }
@@ -931,8 +931,8 @@ export async function listTasksAsync(db, query = {}, tenantId, actor, { scope = 
         `(t.assignee_type = 'user' AND t.assignee_id IN (
             SELECT from_user_id FROM workflow_delegations
              WHERE to_user_id = ? AND status = 'active'
-               AND (starts_at IS NULL OR starts_at <= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
-               AND (ends_at IS NULL OR ends_at >= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))))`
+               AND (starts_at IS NULL OR starts_at <= (now()))
+               AND (ends_at IS NULL OR ends_at >= (now()))))`
       );
       params.push(ctx.userId);
     }

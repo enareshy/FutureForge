@@ -651,7 +651,7 @@ export function healthTrend(db, tenantId, query = {}) {
   const hours = Math.max(1, Math.min(720, Number(query.hours) || 24));
   const rows = queryAll(
     db,
-    "SELECT status, captured_at FROM observability_health_snapshots WHERE tenant_id = ? AND scope = 'PLATFORM' AND captured_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY captured_at ASC",
+    "SELECT status, captured_at FROM observability_health_snapshots WHERE tenant_id = ? AND scope = 'PLATFORM' AND captured_at >= (now() + (?::interval)) ORDER BY captured_at ASC",
     [Number(tenantId), `-${hours} hours`]
   );
   const buckets = { HEALTHY: 0, WARNING: 0, DEGRADED: 0, CRITICAL: 0, UNKNOWN: 0, MAINTENANCE: 0 };
@@ -663,7 +663,7 @@ export async function healthTrendAsync(db, tenantId, query = {}) {
   const hours = Math.max(1, Math.min(720, Number(query.hours) || 24));
   const rows = await queryAllAsync(
     db,
-    "SELECT status, captured_at FROM observability_health_snapshots WHERE tenant_id = ? AND scope = 'PLATFORM' AND captured_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY captured_at ASC",
+    "SELECT status, captured_at FROM observability_health_snapshots WHERE tenant_id = ? AND scope = 'PLATFORM' AND captured_at >= (now() + (?::interval)) ORDER BY captured_at ASC",
     [Number(tenantId), `-${hours} hours`]
   );
   const buckets = { HEALTHY: 0, WARNING: 0, DEGRADED: 0, CRITICAL: 0, UNKNOWN: 0, MAINTENANCE: 0 };
@@ -673,13 +673,13 @@ export async function healthTrendAsync(db, tenantId, query = {}) {
 
 export function pruneHealthSnapshots(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 90);
-  const result = run(db, "DELETE FROM observability_health_snapshots WHERE tenant_id = ? AND captured_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_health_snapshots WHERE tenant_id = ? AND captured_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
 export async function pruneHealthSnapshotsAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 90);
-  const result = await runAsync(db, "DELETE FROM observability_health_snapshots WHERE tenant_id = ? AND captured_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_health_snapshots WHERE tenant_id = ? AND captured_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 

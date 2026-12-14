@@ -18,7 +18,7 @@ const KINDS = {
 };
 
 const marks = (list) => list.map(() => "?").join(",");
-const NOW = "to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')";
+const NOW = "now()";
 
 async function contextFor(db, actor) {
   const roles = await queryAllAsync(

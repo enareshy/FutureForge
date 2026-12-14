@@ -90,7 +90,7 @@ export function deliveryMetrics(db, { tenantId = null, from = null, to = null } 
 
   const timeseries = queryAll(
     db,
-    `SELECT left(created_at, 10) AS day, status, COUNT(*) AS count
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, status, COUNT(*) AS count
        FROM delivery_requests ${clause}
       GROUP BY day, status ORDER BY day`,
     params
@@ -207,7 +207,7 @@ export async function deliveryMetricsAsync(db, { tenantId = null, from = null, t
     ),
     queryAllAsync(
       db,
-      `SELECT left(created_at, 10) AS day, status, COUNT(*) AS count
+      `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, status, COUNT(*) AS count
          FROM delivery_requests ${clause}
         GROUP BY day, status ORDER BY day`,
       params

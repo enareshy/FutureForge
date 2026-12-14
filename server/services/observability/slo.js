@@ -165,7 +165,7 @@ function windowValues(db, tenantId, metricCode, windowSeconds) {
   if (!tableExists(db, "observability_metric_observations")) return [];
   return queryAll(
     db,
-    "SELECT value FROM observability_metric_observations WHERE tenant_id = ? AND metric_code = ? AND observed_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY observed_at ASC",
+    "SELECT value FROM observability_metric_observations WHERE tenant_id = ? AND metric_code = ? AND observed_at >= (now() + (?::interval)) ORDER BY observed_at ASC",
     [Number(tenantId), String(metricCode), `-${Math.max(60, Number(windowSeconds))} seconds`]
   ).map((row) => Number(row.value));
 }
@@ -174,7 +174,7 @@ function recentBreachRecorded(db, tenantId, sloRefValue) {
   return Boolean(
     queryOne(
       db,
-      "SELECT id FROM observability_history WHERE tenant_id = ? AND entity_ref = ? AND action IN ('SLO_BREACHED', 'SLA_BREACHED') AND created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') LIMIT 1",
+      "SELECT id FROM observability_history WHERE tenant_id = ? AND entity_ref = ? AND action IN ('SLO_BREACHED', 'SLA_BREACHED') AND created_at >= (now() + interval '-1 day') LIMIT 1",
       [Number(tenantId), String(sloRefValue)]
     )
   );
@@ -374,7 +374,7 @@ async function windowValuesAsync(db, tenantId, metricCode, windowSeconds) {
   if (!(await tableExistsAsync(db, "observability_metric_observations"))) return [];
   return (await queryAllAsync(
     db,
-    "SELECT value FROM observability_metric_observations WHERE tenant_id = ? AND metric_code = ? AND observed_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY observed_at ASC",
+    "SELECT value FROM observability_metric_observations WHERE tenant_id = ? AND metric_code = ? AND observed_at >= (now() + (?::interval)) ORDER BY observed_at ASC",
     [Number(tenantId), String(metricCode), `-${Math.max(60, Number(windowSeconds))} seconds`]
   )).map((row) => Number(row.value));
 }
@@ -383,7 +383,7 @@ async function recentBreachRecordedAsync(db, tenantId, sloRefValue) {
   return Boolean(
     await queryOneAsync(
       db,
-      "SELECT id FROM observability_history WHERE tenant_id = ? AND entity_ref = ? AND action IN ('SLO_BREACHED', 'SLA_BREACHED') AND created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') LIMIT 1",
+      "SELECT id FROM observability_history WHERE tenant_id = ? AND entity_ref = ? AND action IN ('SLO_BREACHED', 'SLA_BREACHED') AND created_at >= (now() + interval '-1 day') LIMIT 1",
       [Number(tenantId), String(sloRefValue)]
     )
   );

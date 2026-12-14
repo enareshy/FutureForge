@@ -124,13 +124,13 @@ export function jobTimeseries(db, tenantId = null, { days = 14 } = {}) {
   const limit = Math.max(1, Math.min(90, Number(days) || 14));
   const rows = queryAll(
     db,
-    `SELECT left(created_at, 10) AS day,
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
             COUNT(*) AS c,
             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
             SUM(CASE WHEN status IN ('failed', 'timed_out') THEN 1 ELSE 0 END) AS failed
        FROM jobs
-      ${clause ? `${clause} AND` : "WHERE"} created_at >= to_char((now() at time zone 'utc') + (?::interval), 'YYYY-MM-DD')
-      GROUP BY left(created_at, 10) ORDER BY day ASC`,
+      ${clause ? `${clause} AND` : "WHERE"} created_at >= date_trunc('day', now() + (?::interval))
+      GROUP BY to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') ORDER BY day ASC`,
     [...params, `-${limit} days`]
   );
   return rows.map((row) => ({
@@ -260,13 +260,13 @@ export async function jobTimeseriesAsync(db, tenantId = null, { days = 14 } = {}
   const limit = Math.max(1, Math.min(90, Number(days) || 14));
   const rows = await queryAllAsync(
     db,
-    `SELECT left(created_at, 10) AS day,
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
             COUNT(*) AS c,
             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
             SUM(CASE WHEN status IN ('failed', 'timed_out') THEN 1 ELSE 0 END) AS failed
        FROM jobs
-      ${clause ? `${clause} AND` : "WHERE"} created_at >= to_char((now() at time zone 'utc') + (?::interval), 'YYYY-MM-DD')
-      GROUP BY left(created_at, 10) ORDER BY day ASC`,
+      ${clause ? `${clause} AND` : "WHERE"} created_at >= date_trunc('day', now() + (?::interval))
+      GROUP BY to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') ORDER BY day ASC`,
     [...params, `-${limit} days`]
   );
   return rows.map((row) => ({

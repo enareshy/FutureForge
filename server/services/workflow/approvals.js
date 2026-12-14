@@ -322,8 +322,8 @@ export function listApprovals(db, query = {}, tenantId, actor, { scope = "mine" 
       `(a.approver_id = ? OR a.approver_id IN (
           SELECT from_user_id FROM workflow_delegations
            WHERE to_user_id = ? AND status = 'active'
-             AND (starts_at IS NULL OR starts_at <= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
-             AND (ends_at IS NULL OR ends_at >= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))))`
+             AND (starts_at IS NULL OR starts_at <= (now()))
+             AND (ends_at IS NULL OR ends_at >= (now()))))`
     );
     params.push(actor.id, actor.id);
   }
@@ -483,8 +483,8 @@ export async function listApprovalsAsync(db, query = {}, tenantId, actor, { scop
       `(a.approver_id = ? OR a.approver_id IN (
           SELECT from_user_id FROM workflow_delegations
            WHERE to_user_id = ? AND status = 'active'
-             AND (starts_at IS NULL OR starts_at <= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))
-             AND (ends_at IS NULL OR ends_at >= to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))))`
+             AND (starts_at IS NULL OR starts_at <= (now()))
+             AND (ends_at IS NULL OR ends_at >= (now()))))`
     );
     params.push(actor.id, actor.id);
   }

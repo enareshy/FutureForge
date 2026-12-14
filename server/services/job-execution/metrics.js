@@ -37,28 +37,28 @@ export function executionMetrics(db, tenantId = null) {
 
   const completedHour = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 hour','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= (now() + interval '-1 hour') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
   ).c;
   const failedHour = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'failed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 hour','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'failed' AND completed_at >= (now() + interval '-1 hour') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
   ).c;
   const completedDay = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= (now() + interval '-1 day') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
   ).c;
   const failedDay = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE status IN ('failed', 'timed_out') AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE status IN ('failed', 'timed_out') AND completed_at >= (now() + interval '-1 day') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -68,14 +68,14 @@ export function executionMetrics(db, tenantId = null) {
     db,
     `SELECT AVG(e.duration_ms) AS avg_ms, COUNT(*) AS c
        FROM job_executions e JOIN jobs j ON j.id = e.job_id
-      WHERE e.status = 'completed' AND e.finished_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+      WHERE e.status = 'completed' AND e.finished_at >= (now() + interval '-1 day') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(j.tenant_id, 0) = ?"
       }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
   );
   const retryRow = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE retry_count > 0 AND created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE retry_count > 0 AND created_at >= (now() + interval '-1 day') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -164,7 +164,7 @@ export async function executionMetricsAsync(db, tenantId = null) {
   const completedHour = (
     await queryOneAsync(
       db,
-      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 hour','YYYY-MM-DD HH24:MI:SS') ${
+      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= (now() + interval '-1 hour') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
       }`,
       tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -173,7 +173,7 @@ export async function executionMetricsAsync(db, tenantId = null) {
   const failedHour = (
     await queryOneAsync(
       db,
-      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'failed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 hour','YYYY-MM-DD HH24:MI:SS') ${
+      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'failed' AND completed_at >= (now() + interval '-1 hour') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
       }`,
       tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -182,7 +182,7 @@ export async function executionMetricsAsync(db, tenantId = null) {
   const completedDay = (
     await queryOneAsync(
       db,
-      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+      `SELECT COUNT(*) AS c FROM jobs WHERE status = 'completed' AND completed_at >= (now() + interval '-1 day') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
       }`,
       tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -191,7 +191,7 @@ export async function executionMetricsAsync(db, tenantId = null) {
   const failedDay = (
     await queryOneAsync(
       db,
-      `SELECT COUNT(*) AS c FROM jobs WHERE status IN ('failed', 'timed_out') AND completed_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+      `SELECT COUNT(*) AS c FROM jobs WHERE status IN ('failed', 'timed_out') AND completed_at >= (now() + interval '-1 day') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
       }`,
       tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
@@ -202,14 +202,14 @@ export async function executionMetricsAsync(db, tenantId = null) {
     db,
     `SELECT AVG(e.duration_ms) AS avg_ms, COUNT(*) AS c
        FROM job_executions e JOIN jobs j ON j.id = e.job_id
-      WHERE e.status = 'completed' AND e.finished_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+      WHERE e.status = 'completed' AND e.finished_at >= (now() + interval '-1 day') ${
         tenantId === null || tenantId === undefined ? "" : "AND COALESCE(j.tenant_id, 0) = ?"
       }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]
   );
   const retryRow = await queryOneAsync(
     db,
-    `SELECT COUNT(*) AS c FROM jobs WHERE retry_count > 0 AND created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') ${
+    `SELECT COUNT(*) AS c FROM jobs WHERE retry_count > 0 AND created_at >= (now() + interval '-1 day') ${
       tenantId === null || tenantId === undefined ? "" : "AND COALESCE(tenant_id, 0) = ?"
     }`,
     tenantId === null || tenantId === undefined ? [] : [Number(tenantId)]

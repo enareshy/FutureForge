@@ -44,10 +44,10 @@ async function buildMonth(db, tenant, month, scope) {
   const t = Number(tenant);
   const base = `FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id LEFT JOIN pdm_items i ON i.id = l.item_id`;
   const cols = "tenant_id, metric, month, order_month, vendor_id, item_key, item_label, org_id, currency, amount_minor, orders";
-  const om = "substr(o.approved_at, 1, 7)";
+  const om = "to_char(o.approved_at AT TIME ZONE 'UTC', 'YYYY-MM')";
   await runAsync(db, `INSERT INTO proc_spend_summary (${cols}) SELECT ${t}, 'ordered', ${om}, ${om}, o.vendor_id, ${KEY}, ${LABEL}, o.organization_id, o.currency, SUM(l.line_total_minor), COUNT(DISTINCT o.id) ${base} WHERE ${scope.sql} AND ${om} = ? GROUP BY 3, 4, 5, 6, 7, 8, 9`, [...scope.params, month]);
   await runAsync(db, `INSERT INTO proc_spend_summary (${cols}) SELECT ${t}, 'orders', ${om}, ${om}, o.vendor_id, '', '', o.organization_id, o.currency, 0, COUNT(DISTINCT o.id) ${base} WHERE ${scope.sql} AND ${om} = ? GROUP BY 3, 4, 5, 6, 7, 8, 9`, [...scope.params, month]);
-  await runAsync(db, `INSERT INTO proc_spend_summary (${cols}) SELECT ${t}, 'received', substr(rc.received_at, 1, 7), ${om}, o.vendor_id, ${KEY}, ${LABEL}, o.organization_id, o.currency, SUM(ROUND(rc.quantity * l.unit_price_minor)), 0 ${base} JOIN mes_purchase_receipts rc ON rc.order_line_id = l.id WHERE ${scope.sql} AND substr(rc.received_at, 1, 7) = ? GROUP BY 3, 4, 5, 6, 7, 8, 9`, [...scope.params, month]);
+  await runAsync(db, `INSERT INTO proc_spend_summary (${cols}) SELECT ${t}, 'received', to_char(rc.received_at AT TIME ZONE 'UTC', 'YYYY-MM'), ${om}, o.vendor_id, ${KEY}, ${LABEL}, o.organization_id, o.currency, SUM(ROUND(rc.quantity * l.unit_price_minor)), 0 ${base} JOIN mes_purchase_receipts rc ON rc.order_line_id = l.id WHERE ${scope.sql} AND to_char(rc.received_at AT TIME ZONE 'UTC', 'YYYY-MM') = ? GROUP BY 3, 4, 5, 6, 7, 8, 9`, [...scope.params, month]);
   await runAsync(db, `INSERT INTO proc_spend_summary (${cols}) SELECT ${t}, 'invoiced', substr(inv.invoice_date, 1, 7), ${om}, o.vendor_id, ${KEY}, ${LABEL}, o.organization_id, o.currency, SUM(il.line_total_minor), 0 ${base} JOIN proc_invoice_lines il ON il.order_line_id = l.id JOIN proc_invoices inv ON inv.id = il.invoice_id WHERE ${scope.sql} AND inv.status <> 'CANCELLED' AND substr(inv.invoice_date, 1, 7) = ? GROUP BY 3, 4, 5, 6, 7, 8, 9`, [...scope.params, month]);
 }
 
@@ -59,7 +59,7 @@ export async function ensureMonths(db, tenant, months, scope, { force = false } 
     await transactionAsync(db, async () => {
       await runAsync(db, "DELETE FROM proc_spend_summary WHERE tenant_id = ? AND month = ?", [Number(tenant), m]);
       await buildMonth(db, tenant, m, scope);
-      await runAsync(db, "INSERT INTO proc_spend_summary_months (tenant_id, month, built_at) VALUES (?, ?, to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')) ON CONFLICT (tenant_id, month) DO UPDATE SET built_at = excluded.built_at", [Number(tenant), m]);
+      await runAsync(db, "INSERT INTO proc_spend_summary_months (tenant_id, month, built_at) VALUES (?, ?, now()) ON CONFLICT (tenant_id, month) DO UPDATE SET built_at = excluded.built_at", [Number(tenant), m]);
     });
   }
   return todo;

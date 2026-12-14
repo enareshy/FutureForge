@@ -14,9 +14,13 @@ Every deployment (SaaS, dedicated, air-gapped) runs the same files in the same o
 4. **One file, one number.** Files are named `NNNN_what_it_does.sql`: four digits, then lower-case words joined by
    underscores (`0002_add_record_header.sql`). Numbers run 1, 2, 3 with no gap and no duplicate; a misnamed `.sql` file
    in the folder is an error, so it can never be silently skipped.
-5. **Plain SQL, one transaction.** A run applies all pending files in a single transaction: either all of them are applied
-   and recorded, or none. That means statements PostgreSQL cannot run inside a transaction (`CREATE INDEX CONCURRENTLY`,
-   `VACUUM`) do not work in a migration yet. Do not use them; raise it if you need one.
+5. **Plain SQL, one transaction per file.** Each pending file is applied in its own transaction, recorded in the ledger in
+   that same transaction, under one advisory lock for the whole run. A failing file leaves the database as it was before
+   that file; files already applied in the same run stay applied, and the next run resumes at the failed one. Keep each
+   file small enough to be one logical change; very wide changes (such as converting every timestamp column) are split
+   across several files so no single transaction needs more locks than PostgreSQL allows. Statements PostgreSQL cannot run
+   inside a transaction (`CREATE INDEX CONCURRENTLY`, `VACUUM`) do not work in a migration yet. Do not use them; raise it
+   if you need one.
 
 ## Adding a migration
 
@@ -89,5 +93,19 @@ SELECT number, name, adopted, applied_at, left(checksum, 12) AS checksum FROM sc
 
 | File | What it proves |
 |---|---|
-| `server/tests/migrations-runner.test.js` | file loading and naming rules; ordering; atomic rollback; a changed or missing file is refused; adoption; two processes at once |
+| `server/tests/migrations-runner.test.js` | file loading and naming rules; ordering; per-file rollback and resume; a changed or missing file is refused; adoption; two processes at once |
 | `server/tests/migrations-schema.test.js` | empty database + migrations = the baseline schema; a changed migration stops a real start-up |
+
+## Timestamps (data model phase 1, step 3b)
+
+Migrations 0002-0008 turned every `*_at` TEXT column (1,344 of them) into `timestamptz`. 0002 only checks: it scans every
+value and stops with the list of offending `table.column` names if any cannot be read as a timestamp, before anything is
+changed. 0003-0008 convert the tables in alphabetical ranges, one transaction each (one transaction cannot hold the locks
+for the whole schema). A value without a zone is read as UTC, which is how it was written; an empty string becomes NULL;
+a text default becomes `now()`; a CHECK across several converted columns is set aside and put back unchanged.
+
+What the application sees did not change: the database driver returns a timestamp as UTC text, `YYYY-MM-DD HH:MM:SS`
+(`server/pg-types.js`), every session runs in UTC, and a parameter in that form or in ISO-8601 compares correctly. Rules for new
+code: use `now()` in SQL, never `to_char(now()...)`; bucket by day with `to_char(col AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+never `left(col, 10)`; never compare a timestamp column with `''`.
+

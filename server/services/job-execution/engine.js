@@ -63,7 +63,7 @@ function activeLeaseOwners(db, aliases) {
 function executionsLastMinute(db, aliases) {
   const row = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM job_executions WHERE queue IN (${inClause(aliases)}) AND started_at >= to_char((now() at time zone 'utc') + interval '-60 seconds','YYYY-MM-DD HH24:MI:SS')`,
+    `SELECT COUNT(*) AS c FROM job_executions WHERE queue IN (${inClause(aliases)}) AND started_at >= (now() + interval '-60 seconds')`,
     aliases
   );
   return row?.c || 0;
@@ -664,7 +664,7 @@ export function recoverStaleJobs(db) {
     `SELECT * FROM jobs
       WHERE status IN ('running', 'cancel_requested')
         AND (lease_owner = '' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
-        AND (heartbeat_at IS NULL OR heartbeat_at <= to_char((?::timestamp) + interval '-30 seconds','YYYY-MM-DD HH24:MI:SS'))`,
+        AND (heartbeat_at IS NULL OR heartbeat_at <= ((?::timestamptz) + interval '-30 seconds'))`,
     [now, now]
   );
   const summary = { recovered: 0, failed: 0, cancelled: 0 };
@@ -717,7 +717,7 @@ export function reapTimedOutJobs(db) {
       WHERE status IN ('running', 'cancel_requested')
         AND timeout_seconds > 0
         AND started_at IS NOT NULL
-        AND to_char((started_at::timestamp) + ((timeout_seconds)::text || ' seconds')::interval,'YYYY-MM-DD HH24:MI:SS') <= to_char((?::timestamp),'YYYY-MM-DD HH24:MI:SS')`,
+        AND (started_at + ((timeout_seconds)::text || ' seconds')::interval) <= (?::timestamptz)`,
     [now]
   );
   const summary = { timed_out: 0, retried: 0 };
@@ -817,7 +817,7 @@ async function activeLeaseOwnersAsync(db, aliases) {
 async function executionsLastMinuteAsync(db, aliases) {
   const row = await queryOneAsync(
     db,
-    `SELECT COUNT(*) AS c FROM job_executions WHERE queue IN (${inClause(aliases)}) AND started_at >= to_char((now() at time zone 'utc') + interval '-60 seconds','YYYY-MM-DD HH24:MI:SS')`,
+    `SELECT COUNT(*) AS c FROM job_executions WHERE queue IN (${inClause(aliases)}) AND started_at >= (now() + interval '-60 seconds')`,
     aliases
   );
   return row?.c || 0;
@@ -1324,7 +1324,7 @@ export async function recoverStaleJobsAsync(db) {
     `SELECT * FROM jobs
       WHERE status IN ('running', 'cancel_requested')
         AND (lease_owner = '' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
-        AND (heartbeat_at IS NULL OR heartbeat_at <= to_char((?::timestamp) + interval '-30 seconds','YYYY-MM-DD HH24:MI:SS'))`,
+        AND (heartbeat_at IS NULL OR heartbeat_at <= ((?::timestamptz) + interval '-30 seconds'))`,
     [now, now]
   );
   const summary = { recovered: 0, failed: 0, cancelled: 0 };
@@ -1376,7 +1376,7 @@ export async function reapTimedOutJobsAsync(db) {
       WHERE status IN ('running', 'cancel_requested')
         AND timeout_seconds > 0
         AND started_at IS NOT NULL
-        AND to_char((started_at::timestamp) + ((timeout_seconds)::text || ' seconds')::interval,'YYYY-MM-DD HH24:MI:SS') <= to_char((?::timestamp),'YYYY-MM-DD HH24:MI:SS')`,
+        AND (started_at + ((timeout_seconds)::text || ' seconds')::interval) <= (?::timestamptz)`,
     [now]
   );
   const summary = { timed_out: 0, retried: 0 };

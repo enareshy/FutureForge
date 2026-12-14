@@ -183,7 +183,7 @@ describe("Data Governance & Data Quality REST APIs", () => {
     const otherOrg = db.prepare("SELECT id FROM organizations WHERE id <> 1 ORDER BY id LIMIT 1").get();
     assert.ok(otherOrg, "expected a second organization to exist");
     db.prepare(
-      "INSERT INTO dg_domains (domain_ref, tenant_id, code, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'))"
+      "INSERT INTO dg_domains (domain_ref, tenant_id, code, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', now(), now())"
     ).run("DG-DOM-other", otherOrg.id, "OTHER_TENANT_DOMAIN", "Other tenant domain");
 
     const domains = await request(port, "GET", "/api/v1/data-governance/domains", { token: adminToken });

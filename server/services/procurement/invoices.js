@@ -439,7 +439,7 @@ export async function receivedNotInvoiced(db, tenantId, { asOf } = {}) {
   const rows = await queryAllAsync(
     db,
     `SELECT o.number AS order_number, o.currency, vd.code AS vendor_code, l.line_no, l.unit_price_minor, i.item_number,
-            COALESCE((SELECT SUM(rc.quantity) FROM mes_purchase_receipts rc WHERE rc.order_line_id = l.id${date ? " AND substr(rc.received_at, 1, 10) <= ?" : ""}), 0) AS received,
+            COALESCE((SELECT SUM(rc.quantity) FROM mes_purchase_receipts rc WHERE rc.order_line_id = l.id${date ? " AND to_char(rc.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') <= ?" : ""}), 0) AS received,
             COALESCE((SELECT SUM(il.quantity) FROM proc_invoice_lines il JOIN proc_invoices inv ON inv.id = il.invoice_id WHERE il.order_line_id = l.id AND inv.status <> 'CANCELLED'), 0) AS invoiced
        FROM proc_order_lines l JOIN proc_orders o ON o.id = l.order_id JOIN mes_vendors vd ON vd.id = o.vendor_id JOIN pdm_items i ON i.id = l.item_id
       WHERE o.tenant_id = ?${access ? ` AND ${access.sql}` : ""} ORDER BY vd.code, o.number, l.line_no LIMIT 2000`,

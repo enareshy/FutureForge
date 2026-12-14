@@ -1657,12 +1657,12 @@ export function metricsSnapshot(db, { tenantId = null, from = null, to = null } 
   const month = today.slice(0, 7);
   const generatedToday = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM numbering_allocations WHERE requested_at ILIKE ?${tenantClause}`,
+    `SELECT COUNT(*) AS c FROM numbering_allocations WHERE to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') ILIKE ?${tenantClause}`,
     [`${today}%`, ...params]
   ).c;
   const generatedMonth = queryOne(
     db,
-    `SELECT COUNT(*) AS c FROM numbering_allocations WHERE requested_at ILIKE ?${tenantClause}`,
+    `SELECT COUNT(*) AS c FROM numbering_allocations WHERE to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') ILIKE ?${tenantClause}`,
     [`${month}%`, ...params]
   ).c;
   const sequences = queryOne(
@@ -1753,13 +1753,13 @@ export async function metricsSnapshotAsync(db, { tenantId = null, from = null, t
   const today = new Date().toISOString().slice(0, 10);
   const month = today.slice(0, 7);
   const generatedToday = (
-    await queryOneAsync(db, `SELECT COUNT(*) AS c FROM numbering_allocations WHERE requested_at ILIKE ?${tenantClause}`, [
+    await queryOneAsync(db, `SELECT COUNT(*) AS c FROM numbering_allocations WHERE to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') ILIKE ?${tenantClause}`, [
       `${today}%`,
       ...params,
     ])
   ).c;
   const generatedMonth = (
-    await queryOneAsync(db, `SELECT COUNT(*) AS c FROM numbering_allocations WHERE requested_at ILIKE ?${tenantClause}`, [
+    await queryOneAsync(db, `SELECT COUNT(*) AS c FROM numbering_allocations WHERE to_char(requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') ILIKE ?${tenantClause}`, [
       `${month}%`,
       ...params,
     ])

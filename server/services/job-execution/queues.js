@@ -362,7 +362,7 @@ function executionsLastMinute(db, canonical) {
     db,
     `SELECT COUNT(*) AS c FROM job_executions
       WHERE queue IN (${placeholders})
-        AND started_at >= to_char((now() at time zone 'utc') + interval '-60 seconds','YYYY-MM-DD HH24:MI:SS')`,
+        AND started_at >= (now() + interval '-60 seconds')`,
     aliases
   );
   return row?.c || 0;
@@ -770,7 +770,7 @@ async function executionsLastMinuteAsync(db, canonical) {
     db,
     `SELECT COUNT(*) AS c FROM job_executions
       WHERE queue IN (${placeholders})
-        AND started_at >= to_char((now() at time zone 'utc') + interval '-60 seconds','YYYY-MM-DD HH24:MI:SS')`,
+        AND started_at >= (now() + interval '-60 seconds')`,
     aliases
   );
   return row?.c || 0;

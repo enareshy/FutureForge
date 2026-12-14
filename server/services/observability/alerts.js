@@ -391,7 +391,7 @@ export function commentAlert(db, tenantId, ref, { message = "" } = {}, actor = n
 
 export function pruneAlerts(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 365);
-  const result = run(db, "DELETE FROM observability_alerts WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_alerts WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
@@ -438,7 +438,7 @@ function findOpenByDedup(db, tenantId, key) {
 function recentTerminalByDedup(db, tenantId, key, cooldownSeconds) {
   return queryOne(
     db,
-    `SELECT * FROM observability_alerts WHERE tenant_id = ? AND dedup_key = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY id DESC LIMIT 1`,
+    `SELECT * FROM observability_alerts WHERE tenant_id = ? AND dedup_key = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at >= (now() + (?::interval)) ORDER BY id DESC LIMIT 1`,
     [Number(tenantId), key, `-${Math.max(0, Number(cooldownSeconds) || 0)} seconds`]
   );
 }
@@ -610,7 +610,7 @@ export function alertTrend(db, tenantId, query = {}) {
   const hours = Math.max(1, Math.min(720, Number(query.hours) || 24));
   const rows = queryAll(
     db,
-    "SELECT to_char(created_at::timestamp, 'YYYY-MM-DD\"T\"HH24:00:00\"Z\"') AS bucket, severity, COUNT(*) AS c FROM observability_alerts WHERE tenant_id = ? AND created_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') GROUP BY bucket, severity ORDER BY bucket ASC",
+    "SELECT to_char((created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD\"T\"HH24:00:00\"Z\"') AS bucket, severity, COUNT(*) AS c FROM observability_alerts WHERE tenant_id = ? AND created_at >= (now() + (?::interval)) GROUP BY bucket, severity ORDER BY bucket ASC",
     [Number(tenantId), `-${hours} hours`]
   );
   const buckets = {};
@@ -898,7 +898,7 @@ export async function commentAlertAsync(db, tenantId, ref, { message = "" } = {}
 
 export async function pruneAlertsAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 365);
-  const result = await runAsync(db, "DELETE FROM observability_alerts WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_alerts WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
@@ -910,7 +910,7 @@ async function findOpenByDedupAsync(db, tenantId, key) {
 async function recentTerminalByDedupAsync(db, tenantId, key, cooldownSeconds) {
   return queryOneAsync(
     db,
-    `SELECT * FROM observability_alerts WHERE tenant_id = ? AND dedup_key = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') ORDER BY id DESC LIMIT 1`,
+    `SELECT * FROM observability_alerts WHERE tenant_id = ? AND dedup_key = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at >= (now() + (?::interval)) ORDER BY id DESC LIMIT 1`,
     [Number(tenantId), key, `-${Math.max(0, Number(cooldownSeconds) || 0)} seconds`]
   );
 }
@@ -1075,7 +1075,7 @@ export async function alertTrendAsync(db, tenantId, query = {}) {
   const hours = Math.max(1, Math.min(720, Number(query.hours) || 24));
   const rows = await queryAllAsync(
     db,
-    "SELECT to_char(created_at::timestamp, 'YYYY-MM-DD\"T\"HH24:00:00\"Z\"') AS bucket, severity, COUNT(*) AS c FROM observability_alerts WHERE tenant_id = ? AND created_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS') GROUP BY bucket, severity ORDER BY bucket ASC",
+    "SELECT to_char((created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD\"T\"HH24:00:00\"Z\"') AS bucket, severity, COUNT(*) AS c FROM observability_alerts WHERE tenant_id = ? AND created_at >= (now() + (?::interval)) GROUP BY bucket, severity ORDER BY bucket ASC",
     [Number(tenantId), `-${hours} hours`]
   );
   const buckets = {};

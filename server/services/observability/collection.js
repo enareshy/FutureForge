@@ -338,17 +338,17 @@ export async function getRunAsync(db, tenantId, ref) {
 
 export function pruneRuns(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 30);
-  const runIds = queryAll(db, "SELECT id FROM observability_observation_runs WHERE tenant_id = ? AND started_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]).map((row) => row.id);
+  const runIds = queryAll(db, "SELECT id FROM observability_observation_runs WHERE tenant_id = ? AND started_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]).map((row) => row.id);
   for (const id of runIds) run(db, "DELETE FROM observability_observation_errors WHERE run_id = ?", [id]);
-  const result = run(db, "DELETE FROM observability_observation_runs WHERE tenant_id = ? AND started_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_observation_runs WHERE tenant_id = ? AND started_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
 export async function pruneRunsAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 30);
-  const runIds = (await queryAllAsync(db, "SELECT id FROM observability_observation_runs WHERE tenant_id = ? AND started_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`])).map((row) => row.id);
+  const runIds = (await queryAllAsync(db, "SELECT id FROM observability_observation_runs WHERE tenant_id = ? AND started_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`])).map((row) => row.id);
   for (const id of runIds) await runAsync(db, "DELETE FROM observability_observation_errors WHERE run_id = ?", [id]);
-  const result = await runAsync(db, "DELETE FROM observability_observation_runs WHERE tenant_id = ? AND started_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_observation_runs WHERE tenant_id = ? AND started_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
