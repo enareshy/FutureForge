@@ -284,6 +284,51 @@ jobs:
           node --test --test-concurrency=1 --test-reporter=spec server/tests/mes-core-adapters.test.js | tee adapters.log
           grep -q "^ℹ skipped 0" adapters.log || { echo "::error::an adapter group was skipped"; exit 1; }
 
+  baseline-safety-net:
+    name: baseline safety net (five flows, stable, catches regressions)
+    # Data-model rebuild, phase 1 step 1. Runs server/tests/baseline-flows.test.js twice from a clean database
+    # (the results must be identical), then breaks BOM where-used on purpose and requires the tests to fail.
+    # Make this check required in the branch protection rules for main so a failure blocks the merge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Mark this throwaway server as a FutureForge test environment
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS futureforge_guard;
+          CREATE TABLE IF NOT EXISTS futureforge_guard.environment_identity (environment_name TEXT NOT NULL);
+          DELETE FROM futureforge_guard.environment_identity;
+          INSERT INTO futureforge_guard.environment_identity VALUES ('futureforge_test');
+          SQL
+      - name: Baseline flows, determinism and regression sensitivity
+        run: bash scripts/ci-baseline-check.sh
+
   enterprise-node:
     name: enterprise Node (shard ${{ matrix.shard }}/12)
     runs-on: ubuntu-latest
