@@ -6,6 +6,7 @@ import http from "node:http";
 import { migrate, openTestDatabase, queryAll, queryOne, run } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -302,7 +303,9 @@ describe("Change Management REST APIs", () => {
       const req = await requestInScreening("Tenant isolation");
       raisedBy("change_requests", req.id, otherUserId());
       const other = (await request(port, "POST", "/api/tenants", { token: adminToken, body: { code: `ccb-iso-${Date.now().toString(36)}`, name: "CCB Isolation Co" } })).body;
-      const res = await post(`/requests/${req.request_ref}/screen`, { decision: "APPROVED", notes: "cross" }, `?tenantId=${other.id}`);
+      // Working inside the other customer (selected on the session, as the console does), this tenant's change is not there.
+      const send = (method, path, tok, body) => request(port, method, path, { token: tok, body });
+      const res = await inTenant(send, adminToken, other.id, () => post(`/requests/${req.request_ref}/screen`, { decision: "APPROVED", notes: "cross" }));
       assert.equal(res.status, 404);
       assert.equal(status("change_requests", req.id), "SUBMITTED");
     });

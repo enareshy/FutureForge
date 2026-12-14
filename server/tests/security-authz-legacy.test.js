@@ -7,6 +7,7 @@ import { createApp } from "../app.js";
 import * as orgs from "../services/orgs.js";
 import * as users from "../services/users.js";
 import * as roles from "../services/roles.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -80,6 +81,7 @@ describe("SEC-09 legacy authorization inspection routes", () => {
   let tenantB;
   let tenantBUser;
   let tenantBToken;
+  const send = (method, path, token, body) => request(port, method, path, { token, body });
 
   before(async () => {
     db = openTestDatabase();
@@ -163,11 +165,16 @@ describe("SEC-09 legacy authorization inspection routes", () => {
     );
     assert.equal(crossTenant.status, 404);
 
-    const scoped = await request(
+    // Naming the customer on the request changes nothing; selecting it on the session (as the console does) does.
+    const hinted = await request(
       port,
       "GET",
       `/api/authorization/effective/${tenantBUser.id}`,
       { token: adminToken, headers: { "x-tenant-id": String(tenantB.id) } }
+    );
+    assert.equal(hinted.status, 404);
+    const scoped = await inTenant(send, adminToken, tenantB.id, () =>
+      request(port, "GET", `/api/authorization/effective/${tenantBUser.id}`, { token: adminToken })
     );
     assert.equal(scoped.status, 200);
     assert.equal(scoped.body.principal.id, tenantBUser.id);
@@ -183,14 +190,15 @@ describe("SEC-09 legacy authorization inspection routes", () => {
     assert.equal(response.status, 404);
   });
 
-  test("a non-admin cannot spoof the tenant header", async () => {
+  test("a non-admin cannot spoof the tenant header: it is ignored", async () => {
     const response = await request(
       port,
       "GET",
       `/api/authorization/effective/${tenantBUser.id}`,
       { token: operatorToken, headers: { "x-tenant-id": String(tenantB.id) } }
     );
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 404);
+    assert.equal((await request(port, "POST", `/api/tenants/${tenantB.id}/select`, { token: operatorToken })).status, 403);
   });
 
   test("malformed and missing principal identities fail closed", async () => {
@@ -233,11 +241,12 @@ describe("SEC-09 legacy authorization inspection routes", () => {
     });
     assert.equal(crossTenant.status, 404);
 
-    const scoped = await request(port, "POST", "/api/authorization/check", {
-      token: adminToken,
-      headers: { "x-tenant-id": String(tenantB.id) },
-      body: { userId: tenantBUser.id, resource: "iam.users", action: "read" },
-    });
+    const scoped = await inTenant(send, adminToken, tenantB.id, () =>
+      request(port, "POST", "/api/authorization/check", {
+        token: adminToken,
+        body: { userId: tenantBUser.id, resource: "iam.users", action: "read" },
+      })
+    );
     assert.equal(scoped.status, 200);
     assert.equal(scoped.body.allowed, true);
 

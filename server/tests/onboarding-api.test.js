@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant, selectTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -57,9 +58,12 @@ describe("onboarding API", () => {
   let userToken;
   let acme;
 
-  const q = (path) => `${path}?tenantId=${acme.id}`;
+  // The administrator's session works inside the new customer (selected once in `before`); a customer named on the
+  // request itself would be ignored, so `hinted` only exists to prove that.
+  const hinted = (path) => `${path}?tenantId=${acme.id}`;
+  const send = (method, path, token, body) => request(port, method, path, { token, body });
   const ob = (method, body, token = adminToken) =>
-    request(port, method, q("/api/onboarding"), { token, body });
+    request(port, method, "/api/onboarding", { token, body });
   const step = (res, id) => res.body.steps.find((s) => s.id === id);
 
   before(async () => {
@@ -79,6 +83,7 @@ describe("onboarding API", () => {
     });
     assert.equal(created.status, 201);
     acme = created.body;
+    await selectTenant(send, adminToken, acme.id);
   });
 
   after(() => server?.close());
@@ -103,7 +108,7 @@ describe("onboarding API", () => {
   test("an existing populated organization is recognised from its data, but reviews are still required", async () => {
     const tenants = await request(port, "GET", "/api/tenants", { token: adminToken });
     const helix = tenants.body.items.find((t) => t.code === "helix");
-    const res = await request(port, "GET", `/api/onboarding?tenantId=${helix.id}`, { token: adminToken });
+    const res = await inTenant(send, adminToken, helix.id, () => request(port, "GET", "/api/onboarding", { token: adminToken }));
     assert.equal(res.status, 200);
     assert.equal(res.body.tenant_id, helix.id);
     assert.ok(res.body.facts.top_orgs >= 1);
@@ -119,7 +124,7 @@ describe("onboarding API", () => {
   test("checklist follows real data, not button clicks", async () => {
     const before = await ob("GET");
     assert.equal(step(before, "org_company").done, false);
-    const org = await request(port, "POST", q("/api/organizations"), {
+    const org = await request(port, "POST", "/api/organizations", {
       token: adminToken,
       body: { code: "onboard-ent", name: "Onboard Enterprise", kind: "enterprise", parent_id: acme.id },
     });
@@ -170,7 +175,8 @@ describe("onboarding API", () => {
     const relogin = await request(port, "POST", "/api/auth/login", {
       body: { username: "admin", password: "HelixAdmin!42" },
     });
-    const again = await request(port, "GET", q("/api/onboarding"), { token: relogin.body.token });
+    await selectTenant(send, relogin.body.token, acme.id);
+    const again = await request(port, "GET", "/api/onboarding", { token: relogin.body.token });
     assert.equal(again.status, 200);
     assert.equal(again.body.completed, true);
     assert.equal(step(again, "admin_review").reviewed, true);
@@ -184,7 +190,7 @@ describe("onboarding API", () => {
     const helix = tenants.body.items.find((t) => t.code === "helix");
     const res = await ob("PUT", { action: "start", tenant_id: helix.id, tenantId: helix.id });
     assert.equal(res.body.tenant_id, acme.id);
-    const helixView = await request(port, "GET", `/api/onboarding?tenantId=${helix.id}`, { token: adminToken });
+    const helixView = await inTenant(send, adminToken, helix.id, () => request(port, "GET", "/api/onboarding", { token: adminToken }));
     assert.equal(helixView.status, 200);
     assert.equal(helixView.body.tenant_id, helix.id);
     assert.equal(helixView.body.state.started_at, null);
@@ -192,7 +198,7 @@ describe("onboarding API", () => {
   });
 
   test("non-administrators cannot read or change onboarding in any tenant", async () => {
-    for (const path of ["/api/onboarding", q("/api/onboarding")]) {
+    for (const path of ["/api/onboarding", hinted("/api/onboarding")]) {
       const read = await request(port, "GET", path, { token: userToken });
       assert.equal(read.status, 403, `read ${path}`);
       const write = await request(port, "PUT", path, { token: userToken, body: { action: "complete" } });

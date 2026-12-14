@@ -4,6 +4,7 @@ import http from "node:http";
 import { migrate, openTestDatabase, run, queryOne } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
+import { inTenant } from "./tenant-session.js";
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -67,6 +68,7 @@ describe("My work API", () => {
   let n = 0;
 
   const call = (method, path, token, body) => request(port, method, path, { token, body });
+
   const uid = (p) => `${p}-${Date.now().toString(36)}-${(n += 1)}`;
   const mine = async (token, qs = "") => {
     const res = await call("GET", `/api/my-work${qs}`, token);
@@ -77,19 +79,22 @@ describe("My work API", () => {
 
   async function makeUser(tenantId) {
     const name = uid("usr");
-    const org = await call("POST", `/api/organizations?tenantId=${tenantId}`, admin, {
-      code: uid("o"),
-      name: "Org",
-      kind: "company",
-      parent_id: tenantId,
-    });
-    const res = await call("POST", `/api/users?tenantId=${tenantId}`, admin, {
-      username: name,
-      email: `${name}@example.test`,
-      employee_id: name,
-      display_name: name,
-      password: "Sturdy-Pass-123!",
-      organization_id: org.body.id,
+    // One customer switch for both set-up calls (each switch costs requests against the per-IP limit).
+    const res = await inTenant(call, admin, tenantId, async () => {
+      const org = await call("POST", "/api/organizations", admin, {
+        code: uid("o"),
+        name: "Org",
+        kind: "company",
+        parent_id: tenantId,
+      });
+      return call("POST", "/api/users", admin, {
+        username: name,
+        email: `${name}@example.test`,
+        employee_id: name,
+        display_name: name,
+        password: "Sturdy-Pass-123!",
+        organization_id: org.body.id,
+      });
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     const login = await call("POST", "/api/auth/login", null, { username: name, password: "Sturdy-Pass-123!" });
@@ -159,6 +164,8 @@ describe("My work API", () => {
   const itemOf = (body, source, predicate = () => true) => body.items.find((i) => i.source === source && predicate(i));
 
   before(async () => {
+    // This file makes many set-up calls from one address; the per-IP backstop is not what it tests.
+    process.env.HELIX_API_RATE_PER_IP_PER_MINUTE = "100000";
     db = openTestDatabase();
     migrate(db);
     seedDatabase(db);
@@ -543,9 +550,9 @@ describe("My work API", () => {
       assert.ok(mineBody.items.every((i) => !(i.source === "workflow_task" && theirs.items.some((t) => t.key === i.key))));
     });
 
-    test("a tenant override is a platform-administrator privilege and scopes the view to that tenant", async () => {
-      assert.equal((await call("GET", `/api/my-work?tenantId=${helix.id}`, worker.token)).status, 403);
-      const asAdmin = await call("GET", `/api/my-work?tenantId=${other.id}`, admin);
+    test("switching customer is a platform-administrator privilege and scopes the view to that customer", async () => {
+      assert.equal((await call("POST", `/api/tenants/${helix.id}/select`, otherTenantWorker.token)).status, 403);
+      const asAdmin = await inTenant(call, admin, other.id, () => call("GET", "/api/my-work", admin));
       assert.equal(asAdmin.status, 200);
       assert.ok(asAdmin.body.items.every((i) => i.source !== "quality_action"));
     });
