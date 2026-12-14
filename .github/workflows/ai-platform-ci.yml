@@ -17,20 +17,8 @@ on:
       - ".dockerignore"
       - "infrastructure/**"
       - ".github/workflows/ai-platform-ci.yml"
+  # No path filter on pull requests: main requires every check, so every PR must produce all of them.
   pull_request:
-    paths:
-      - "ops/**"
-      - "ai-platform/**"
-      - "server/**"
-      - "web/**"
-      - "package.json"
-      - "package-lock.json"
-      - "deploy/**"
-      - "Dockerfile"
-      - "Dockerfile.web"
-      - ".dockerignore"
-      - "infrastructure/**"
-      - ".github/workflows/ai-platform-ci.yml"
   workflow_dispatch:
 
 permissions:
