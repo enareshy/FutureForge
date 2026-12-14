@@ -133,7 +133,7 @@ export function listReminders(db, query = {}, tenantId = null) {
   }
   if (query.q) {
     const like = `%${query.q}%`;
-    where.push("(object_name ILIKE ? OR details_json ILIKE ?)");
+    where.push("(object_name ILIKE ? OR details_json::text ILIKE ?)");
     params.push(like, like);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -194,7 +194,7 @@ export async function listRemindersAsync(db, query = {}, tenantId = null) {
   }
   if (query.q) {
     const like = `%${query.q}%`;
-    where.push("(object_name ILIKE ? OR details_json ILIKE ?)");
+    where.push("(object_name ILIKE ? OR details_json::text ILIKE ?)");
     params.push(like, like);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";

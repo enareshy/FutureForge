@@ -123,7 +123,7 @@ function collect(queryOneF, queryAllF, db, tenant) {
   const autoChange = queryOneF(
     db,
     `SELECT COUNT(*) AS c FROM requirement_relationships
-      WHERE tenant_id = ? AND relationship_type = 'CHANGED_BY' AND status = 'ACTIVE' AND attributes_json LIKE '%"auto":true%'`,
+      WHERE tenant_id = ? AND relationship_type = 'CHANGED_BY' AND status = 'ACTIVE' AND attributes_json::text LIKE '%"auto":true%'`,
     [tenant]
   );
   const changeRequests = queryOneF(
@@ -192,7 +192,7 @@ async function collectAsync(db, tenant) {
   const autoChange = await queryOneAsync(
     db,
     `SELECT COUNT(*) AS c FROM requirement_relationships
-      WHERE tenant_id = ? AND relationship_type = 'CHANGED_BY' AND status = 'ACTIVE' AND attributes_json LIKE '%"auto":true%'`,
+      WHERE tenant_id = ? AND relationship_type = 'CHANGED_BY' AND status = 'ACTIVE' AND attributes_json::text LIKE '%"auto":true%'`,
     [tenant]
   );
   const changeRequests = await queryOneAsync(

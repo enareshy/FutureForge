@@ -164,7 +164,7 @@ export async function listObjectRowsAsync(db, query = {}, tenantId) {
     }
   }
   if (query.tag) {
-    where.push("o.tags_json ILIKE ?");
+    where.push("o.tags_json::text ILIKE ?");
     params.push(`%${String(query.tag)}%`);
   }
   if (query.code) {
@@ -309,7 +309,7 @@ export function listObjectRows(db, query = {}, tenantId) {
     }
   }
   if (query.tag) {
-    where.push("o.tags_json ILIKE ?");
+    where.push("o.tags_json::text ILIKE ?");
     params.push(`%${String(query.tag)}%`);
   }
   if (query.code) {

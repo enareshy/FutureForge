@@ -141,11 +141,11 @@ function fetchTargetLinesByProvenance(db, tenantId, sourceRefs, sourceObjects, {
   const clauses = [];
   const extra = [];
   for (const part of chunk(sourceRefs)) {
-    clauses.push(`(NULLIF(l.attributes_json,'')::jsonb ->> 'source_line_ref') IN (${placeholders(part)})`);
+    clauses.push(`(l.attributes_json ->> 'source_line_ref') IN (${placeholders(part)})`);
     extra.push(...part);
   }
   for (const part of chunk(sourceObjects)) {
-    clauses.push(`(NULLIF(l.attributes_json,'')::jsonb ->> 'source_object_id') IN (${placeholders(part)})`);
+    clauses.push(`(l.attributes_json ->> 'source_object_id') IN (${placeholders(part)})`);
     extra.push(...part);
   }
   if (!clauses.length) return isAsync ? Promise.resolve([]) : [];

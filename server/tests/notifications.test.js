@@ -306,7 +306,7 @@ describe("notification framework services", () => {
       assert.equal(reminder.status, "fired");
       const repeat = queryOne(
         db,
-        "SELECT * FROM notification_reminders WHERE status = 'pending' AND level = 1 AND details_json ILIKE '%Overdue task%' ORDER BY id DESC LIMIT 1"
+        "SELECT * FROM notification_reminders WHERE status = 'pending' AND level = 1 AND details_json::text ILIKE '%Overdue task%' ORDER BY id DESC LIMIT 1"
       );
       assert.ok(repeat);
       assert.equal(repeat.level, 1);

@@ -162,7 +162,7 @@ export function listWorkers(db, query = {}) {
     params.push(String(query.status));
   }
   if (query.queue) {
-    where.push("queues_json ILIKE ?");
+    where.push("queues_json::text ILIKE ?");
     params.push(`%${String(query.queue)}%`);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -193,7 +193,7 @@ export async function listWorkersAsync(db, query = {}) {
     params.push(String(query.status));
   }
   if (query.queue) {
-    where.push("queues_json ILIKE ?");
+    where.push("queues_json::text ILIKE ?");
     params.push(`%${String(query.queue)}%`);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";

@@ -179,7 +179,7 @@ function compileTags(tags, state) {
   const expressions = [];
   for (const tag of tags) {
     state.params.push(`%"${normalizeText(tag)}"%`);
-    expressions.push("lower(i.tags_json) ILIKE ?");
+    expressions.push("lower(i.tags_json::text) ILIKE ?");
   }
   return expressions.length ? `(${expressions.join(" AND ")})` : null;
 }

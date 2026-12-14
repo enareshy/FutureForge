@@ -157,7 +157,7 @@ export function listFiles(db, query = {}, actor, tenantId, { platformAll = false
     params.push(query.securityClassification || query.security_classification);
   }
   if (query.tag) {
-    where.push("f.custom_metadata_json ILIKE ?");
+    where.push("f.custom_metadata_json::text ILIKE ?");
     params.push(`%\"${String(query.tag)}\"%`);
   }
   if (query.organizationId || query.organization_id) {
@@ -668,7 +668,7 @@ export async function listFilesAsync(db, query = {}, actor, tenantId, { platform
     params.push(query.securityClassification || query.security_classification);
   }
   if (query.tag) {
-    where.push("f.custom_metadata_json ILIKE ?");
+    where.push("f.custom_metadata_json::text ILIKE ?");
     params.push(`%\"${String(query.tag)}\"%`);
   }
   if (query.organizationId || query.organization_id) {
