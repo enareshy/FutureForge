@@ -83,7 +83,10 @@ describe("inspection history schema (PostgreSQL)", () => {
     const orgs = queryOne(db, "SELECT COUNT(*) AS c FROM organizations").c;
     assert.ok(history.length > 0);
 
-    db.exec(readFileSync(BASELINE, "utf8"));
+    // The baseline is the schema as it stood before the *_json columns became jsonb (migrations 0009-0015). Its text-search
+    // indexes on those columns (gin_trgm_ops cannot index jsonb) were rebuilt by 0010-0015, so leave those statements out.
+    const baseline = readFileSync(BASELINE, "utf8").replace(/^(CREATE INDEX IF NOT EXISTS|DROP INDEX IF EXISTS) idx_trgm_\w*json\w*.*$/gm, "");
+    db.exec(baseline);
 
     assert.match(def().def, /quality_inspection/);
     assert.deepEqual(queryAll(db, "SELECT id, entity_type, entity_id, reason FROM quality_status_history ORDER BY id"), history);

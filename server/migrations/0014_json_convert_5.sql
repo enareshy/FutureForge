@@ -57,14 +57,14 @@ BEGIN
       END IF;
       literal := replace(literal, '''''', '''');
     END IF;
-    empty := CASE WHEN col.nullable THEN 'NULL' ELSE '''{}''::jsonb' END;
+    empty := CASE WHEN col.nullable THEN 'NULL' ELSE '''null''::jsonb' END;
     EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I DROP DEFAULT', current_schema(), col.table_name, col.column_name);
     EXECUTE format(
       'ALTER TABLE %I.%I ALTER COLUMN %I TYPE jsonb USING (CASE WHEN btrim(%I) = '''' THEN %s ELSE btrim(%I)::jsonb END)',
       current_schema(), col.table_name, col.column_name, col.column_name, empty, col.column_name);
     IF literal IS NOT NULL THEN
       EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT %L::jsonb', current_schema(), col.table_name, col.column_name,
-        CASE WHEN btrim(literal) = '' THEN '{}' ELSE literal END);
+        CASE WHEN btrim(literal) = '' THEN 'null' ELSE literal END);
     END IF;
   END LOOP;
 END $$;

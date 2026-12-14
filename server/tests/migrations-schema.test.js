@@ -46,7 +46,7 @@ describe("migration 0001 reproduces today's schema", () => {
     const actual = await snapshotSchema(client, { excludeTables: RUNNER_OWNED });
     const differences = diffSnapshots(expected, actual);
     // Migrations 0002-0015 turn every "*_at" TEXT column into timestamptz and every "*_json" into jsonb (data model phase 1, steps 3b and 3c); nothing else may differ.
-    const unexpected = differences.filter((d) => !/^changed: column \S+\.[a-z0-9_]*_(at|json)$/.test(d));
+    const unexpected = differences.filter((d) => !/^changed: column \S+\.[a-z0-9_]*_(at|json)$|^changed: index \S+\.idx_trgm_\w*json\w*$/.test(d));
     assert.deepEqual(unexpected.slice(0, 20), [], `${unexpected.length} unexpected schema difference(s) from the baseline`);
     assert.equal(actual.length, expected.length);
   });

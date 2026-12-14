@@ -114,7 +114,7 @@ never `left(col, 10)`; never compare a timestamp column with `''`.
 
 Migrations 0009-0015 turned every `*_json` TEXT column (670) into `jsonb`. 0009 only checks: every value must be valid
 JSON or it stops, naming each `table.column` and how many values, before anything is changed. 0010-0015 convert in table
-ranges, one transaction each. An empty string becomes NULL where the column allows it and `{}` where it does not; a text
+ranges, one transaction each. An empty string becomes NULL where the column allows it and the JSON value `null` where it does not; a text
 default becomes the same JSON value. A trigram search index (`gin_trgm_ops`) cannot index jsonb, so it is rebuilt on the
 text form: search with `column::text ILIKE ?` (and `lower(column::text)`).
 

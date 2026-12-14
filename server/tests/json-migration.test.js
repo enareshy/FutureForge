@@ -1,7 +1,7 @@
 // Every "*_json" column is real JSON (data-model phase 1, step 3c). See migrations 0009-0015.
 //
 // 1. The migrated schema has no TEXT column named *_json; each is jsonb and a default is a JSON value.
-// 2. The conversion on data: valid JSON keeps its meaning, an empty string becomes NULL (nullable column) or {} (NOT NULL),
+// 2. The conversion on data: valid JSON keeps its meaning, an empty string becomes NULL (nullable column) or the JSON value null (NOT NULL),
 //    a text default becomes the same JSON, a trigram text-search index is rebuilt on the column's text form, and one value
 //    that is not JSON stops the whole sequence with the offending column named and nothing changed.
 // 3. The application still reads the JSON as text and can search it.
@@ -81,7 +81,7 @@ describe("converting data", () => {
   }
   const rest = () => applyMigrations(client, migrations, { ledgerTable: "ledger" });
 
-  test("values keep their meaning; empty becomes NULL or {}; defaults and a trigram index survive", async () => {
+  test("values keep their meaning; empty becomes NULL or null; defaults and a trigram index survive", async () => {
     await scratch(`
       CREATE TABLE scratch_docs (
         id int PRIMARY KEY,
@@ -98,13 +98,13 @@ describe("converting data", () => {
     const types = (await client.query(`SELECT column_name, data_type, column_default FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'scratch_docs' AND column_name LIKE '%\\_json' ORDER BY 1`)).rows;
     assert.deepEqual(types.map((r) => r.data_type), Array(4).fill("jsonb"));
     assert.equal(types.find((r) => r.column_name === "list_json").column_default, "'[]'::jsonb");
-    assert.equal(types.find((r) => r.column_name === "rule_json").column_default, "'{}'::jsonb", "an empty-string default becomes an empty object");
+    assert.equal(types.find((r) => r.column_name === "rule_json").column_default, "'null'::jsonb", "an empty-string default becomes JSON null");
     assert.equal(types.find((r) => r.column_name === "note_json").column_default, null);
 
     const rows = (await client.query(`SELECT id, body_json, rule_json, note_json FROM scratch_docs ORDER BY id`)).rows;
     assert.deepEqual(rows[0].body_json, { a: [1, 2, { c: null }], b: 2 });
     assert.deepEqual(rows[0].note_json, "text");
-    assert.deepEqual(rows[1].rule_json, {}, "NOT NULL: empty string becomes {}");
+    assert.equal(rows[1].rule_json, null, "NOT NULL: empty string becomes JSON null");
     assert.equal(rows[1].note_json, null, "nullable: empty string becomes NULL");
     assert.deepEqual(rows[2].body_json, { padded: true });
 

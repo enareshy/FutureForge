@@ -1,8 +1,8 @@
 -- 0009: step 3c, part 1 of 7. Check that every "*_json" TEXT value can become JSONB. Changes nothing.
 --
 -- Until now these columns were TEXT, so nothing stopped a value that is not JSON being stored. Parts 2-7 (0010-0015)
--- convert the columns to jsonb. An empty string (which meant "nothing") becomes NULL where the column allows it and an
--- empty object {} where it does not; a text default becomes the same JSON value. This part runs first and stops the
+-- convert the columns to jsonb. An empty string (which meant "nothing") becomes NULL where the column allows it and the
+-- JSON value null where it does not; a text default becomes the same JSON value. This part runs first and stops the
 -- whole sequence, with the list of offending columns, if any value is not valid JSON, so a bad value is found before
 -- anything has been changed.
 

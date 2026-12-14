@@ -34,7 +34,7 @@ export function newUuid() {
 }
 
 function parseJsonObject(value, name) {
-  if (value === undefined || value === null || value === "") return "";
+  if (value === undefined || value === null || value === "") return "null"; // absent: JSON null (these columns are jsonb, not text)
   const parsed = typeof value === "object" ? value : safeParse(value, undefined);
   if (parsed === undefined) throw assertionError(`${name} must be valid JSON`);
   return JSON.stringify(parsed);
