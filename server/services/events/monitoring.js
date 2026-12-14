@@ -37,7 +37,7 @@ export function throughputTimeseries(db, { tenantId = null, windowHours = 24, bu
   const rows = queryAll(
     db,
     `SELECT
-       to_char(created_at::timestamp, 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+       to_char((created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
        COUNT(*) AS published
      FROM event_records
      WHERE created_at >= ? ${clause}
@@ -47,7 +47,7 @@ export function throughputTimeseries(db, { tenantId = null, windowHours = 24, bu
   const deliveryRows = queryAll(
     db,
     `SELECT
-       to_char(updated_at::timestamp, 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+       to_char((updated_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
        SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) AS delivered,
        SUM(CASE WHEN status IN ('failed','dead_letter') THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN status = 'retry' THEN 1 ELSE 0 END) AS retrying
@@ -80,7 +80,7 @@ export async function throughputTimeseriesAsync(db, { tenantId = null, windowHou
   const rows = await queryAllAsync(
     db,
     `SELECT
-       to_char(created_at::timestamp, 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+       to_char((created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
        COUNT(*) AS published
      FROM event_records
      WHERE created_at >= ? ${clause}
@@ -90,7 +90,7 @@ export async function throughputTimeseriesAsync(db, { tenantId = null, windowHou
   const deliveryRows = await queryAllAsync(
     db,
     `SELECT
-       to_char(updated_at::timestamp, 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+       to_char((updated_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
        SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) AS delivered,
        SUM(CASE WHEN status IN ('failed','dead_letter') THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN status = 'retry' THEN 1 ELSE 0 END) AS retrying

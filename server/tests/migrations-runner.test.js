@@ -146,7 +146,7 @@ describe("applying migrations", () => {
     await assert.rejects(applyMigrations(client, migrations, { ledgerTable: table }), (err) => err.code === "MIGRATION_ORDER");
   });
 
-  test("a failing migration rolls the whole run back and names the file", async () => {
+  test("a failing migration rolls back its own file, names it, and leaves earlier files applied so the run can resume", async () => {
     const table = ledger();
     const ok = `mig_ok_${table}`;
     const migrations = make({ "0001_ok.sql": `CREATE TABLE ${ok} (id int);`, "0002_broken.sql": "CREATE TABLE this_is (;" });
@@ -155,8 +155,11 @@ describe("applying migrations", () => {
       assert.match(err.message, /0002_broken\.sql failed and was rolled back/);
       return true;
     });
-    assert.equal(await exists(ok), false, "the first migration was rolled back with the second");
-    assert.equal(await exists(table), false, "so was the ledger");
+    assert.equal(await exists(ok), true, "the first file was committed on its own");
+    assert.deepEqual((await client.query(`SELECT number FROM ${table} ORDER BY number`)).rows.map((r) => r.number), [1], "only the first is recorded");
+    // Fixed file: the next run applies just the one that failed.
+    const fixed = make({ "0001_ok.sql": `CREATE TABLE ${ok} (id int);`, "0002_broken.sql": "SELECT 1;" });
+    assert.deepEqual((await applyMigrations(client, fixed, { ledgerTable: table })).applied, [2]);
   });
 
   test("a database that already has the legacy baseline is adopted, not re-run", async () => {

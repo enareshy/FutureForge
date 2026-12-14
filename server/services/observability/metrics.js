@@ -591,7 +591,7 @@ export function metricHistory(db, tenantId, ref, query = {}) {
   const rows = queryAll(
     db,
     `SELECT * FROM observability_metric_observations
-     WHERE tenant_id = ? AND metric_code = ? AND observed_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')
+     WHERE tenant_id = ? AND metric_code = ? AND observed_at >= (now() + (?::interval))
      ORDER BY observed_at ASC LIMIT ?`,
     [Number(tenantId), metric.code, `-${windowSeconds} seconds`, limit]
   );
@@ -616,7 +616,7 @@ export async function metricHistoryAsync(db, tenantId, ref, query = {}) {
   const rows = await queryAllAsync(
     db,
     `SELECT * FROM observability_metric_observations
-     WHERE tenant_id = ? AND metric_code = ? AND observed_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')
+     WHERE tenant_id = ? AND metric_code = ? AND observed_at >= (now() + (?::interval))
      ORDER BY observed_at ASC LIMIT ?`,
     [Number(tenantId), metric.code, `-${windowSeconds} seconds`, limit]
   );
@@ -643,13 +643,13 @@ export async function countMetricsAsync(db, tenantId) {
 
 export function pruneObservations(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 30);
-  const result = run(db, "DELETE FROM observability_metric_observations WHERE tenant_id = ? AND observed_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_metric_observations WHERE tenant_id = ? AND observed_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
 export async function pruneObservationsAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 30);
-  const result = await runAsync(db, "DELETE FROM observability_metric_observations WHERE tenant_id = ? AND observed_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_metric_observations WHERE tenant_id = ? AND observed_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 

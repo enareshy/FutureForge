@@ -76,7 +76,7 @@ export function createMetrics({ version = process.env.HELIX_VERSION || "dev" } =
         `SELECT queue, EXTRACT(EPOCH FROM ((now() at time zone 'utc') - MIN(COALESCE(scheduled_at, created_at))::timestamp)) AS age
            FROM jobs
           WHERE status IN ('queued', 'scheduled', 'retrying')
-            AND (scheduled_at IS NULL OR scheduled_at <= to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+            AND (scheduled_at IS NULL OR scheduled_at <= (now()))
           GROUP BY queue`
       );
       out.workers = await queryOneAsync(

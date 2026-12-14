@@ -169,7 +169,7 @@ async function testCaseRowsForAsync(db, tenant, ids) {
 function activeWaiverFor(db, tenant, requirementId, testCaseId) {
   return queryOne(
     db,
-    `SELECT id, waiver_ref FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND test_case_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?) ORDER BY id DESC LIMIT 1`,
+    `SELECT id, waiver_ref FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND test_case_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at >= ?) ORDER BY id DESC LIMIT 1`,
     [tenant, requirementId, testCaseId, nowIso()]
   );
 }
@@ -177,7 +177,7 @@ function activeWaiverFor(db, tenant, requirementId, testCaseId) {
 async function activeWaiverForAsync(db, tenant, requirementId, testCaseId) {
   return queryOneAsync(
     db,
-    `SELECT id, waiver_ref FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND test_case_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?) ORDER BY id DESC LIMIT 1`,
+    `SELECT id, waiver_ref FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND test_case_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at >= ?) ORDER BY id DESC LIMIT 1`,
     [tenant, requirementId, testCaseId, nowIso()]
   );
 }

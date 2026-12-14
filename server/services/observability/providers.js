@@ -73,13 +73,13 @@ async function countAsync(db, table, tenantId, extra = null) {
 
 function countSince(db, table, tenantId, { sinceColumn = "created_at", extra = null } = {}) {
   if (!tableExists(db, table)) return 0;
-  const parts = combine([tenantClause(db, table, tenantId), { sql: `${sinceColumn} >= to_char((now() at time zone 'utc') + (${WINDOW_24H})::interval,'YYYY-MM-DD HH24:MI:SS')`, params: [] }, extra]);
+  const parts = combine([tenantClause(db, table, tenantId), { sql: `${sinceColumn} >= (now() + (${WINDOW_24H})::interval)`, params: [] }, extra]);
   return Number(scalar(db, `SELECT COUNT(*) AS value FROM ${table} ${whereSql(parts)}`, parts.params) || 0);
 }
 
 async function countSinceAsync(db, table, tenantId, { sinceColumn = "created_at", extra = null } = {}) {
   if (!(await tableExistsAsync(db, table))) return 0;
-  const parts = combine([await tenantClauseAsync(db, table, tenantId), { sql: `${sinceColumn} >= to_char((now() at time zone 'utc') + (${WINDOW_24H})::interval,'YYYY-MM-DD HH24:MI:SS')`, params: [] }, extra]);
+  const parts = combine([await tenantClauseAsync(db, table, tenantId), { sql: `${sinceColumn} >= (now() + (${WINDOW_24H})::interval)`, params: [] }, extra]);
   return Number((await scalarAsync(db, `SELECT COUNT(*) AS value FROM ${table} ${whereSql(parts)}`, parts.params)) || 0);
 }
 
@@ -87,7 +87,7 @@ function countStatuses(db, table, tenantId, column, values, { sinceColumn = null
   if (!tableExists(db, table) || !columnExists(db, table, column)) return 0;
   const placeholders = values.map(() => "?").join(", ");
   const statusClause = { sql: `${column} IN (${placeholders})`, params: values };
-  const sinceClause = sinceColumn && columnExists(db, table, sinceColumn) ? { sql: `${sinceColumn} >= to_char((now() at time zone 'utc') + (${WINDOW_24H})::interval,'YYYY-MM-DD HH24:MI:SS')`, params: [] } : null;
+  const sinceClause = sinceColumn && columnExists(db, table, sinceColumn) ? { sql: `${sinceColumn} >= (now() + (${WINDOW_24H})::interval)`, params: [] } : null;
   const parts = combine([tenantClause(db, table, tenantId), statusClause, sinceClause, extra]);
   return Number(scalar(db, `SELECT COUNT(*) AS value FROM ${table} ${whereSql(parts)}`, parts.params) || 0);
 }
@@ -96,7 +96,7 @@ async function countStatusesAsync(db, table, tenantId, column, values, { sinceCo
   if (!(await tableExistsAsync(db, table)) || !(await columnExistsAsync(db, table, column))) return 0;
   const placeholders = values.map(() => "?").join(", ");
   const statusClause = { sql: `${column} IN (${placeholders})`, params: values };
-  const sinceClause = sinceColumn && (await columnExistsAsync(db, table, sinceColumn)) ? { sql: `${sinceColumn} >= to_char((now() at time zone 'utc') + (${WINDOW_24H})::interval,'YYYY-MM-DD HH24:MI:SS')`, params: [] } : null;
+  const sinceClause = sinceColumn && (await columnExistsAsync(db, table, sinceColumn)) ? { sql: `${sinceColumn} >= (now() + (${WINDOW_24H})::interval)`, params: [] } : null;
   const parts = combine([await tenantClauseAsync(db, table, tenantId), statusClause, sinceClause, extra]);
   return Number((await scalarAsync(db, `SELECT COUNT(*) AS value FROM ${table} ${whereSql(parts)}`, parts.params)) || 0);
 }
@@ -362,7 +362,7 @@ const IMPLEMENTATIONS = {
           const parts = combine([
             tenantClause(db, "workflow_tasks", tenantId),
             { sql: "status IN ('unassigned', 'assigned', 'in_progress', 'blocked', 'awaiting_approval')", params: [] },
-            { sql: "due_at IS NOT NULL AND due_at < to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "due_at IS NOT NULL AND due_at < (now())", params: [] },
           ]);
           return Number(scalar(db, `SELECT COUNT(*) AS value FROM workflow_tasks ${whereSql(parts)}`, parts.params) || 0);
         }
@@ -384,7 +384,7 @@ const IMPLEMENTATIONS = {
           const parts = combine([
             await tenantClauseAsync(db, "workflow_tasks", tenantId),
             { sql: "status IN ('unassigned', 'assigned', 'in_progress', 'blocked', 'awaiting_approval')", params: [] },
-            { sql: "due_at IS NOT NULL AND due_at < to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "due_at IS NOT NULL AND due_at < (now())", params: [] },
           ]);
           return Number((await scalarAsync(db, `SELECT COUNT(*) AS value FROM workflow_tasks ${whereSql(parts)}`, parts.params)) || 0);
         }
@@ -412,7 +412,7 @@ const IMPLEMENTATIONS = {
           const parts = combine([
             tenantClause(db, "jobs", tenantId),
             { sql: "completed_at IS NOT NULL AND started_at IS NOT NULL", params: [] },
-            { sql: "completed_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "completed_at >= (now() + interval '-24 hours')", params: [] },
           ]);
           const value = scalar(db, `SELECT AVG(EXTRACT(EPOCH FROM (completed_at::timestamp - started_at::timestamp))) AS value FROM jobs ${whereSql(parts)}`, parts.params);
           return value === null ? null : Math.max(0, Number(value.toFixed(2)));
@@ -437,7 +437,7 @@ const IMPLEMENTATIONS = {
           const parts = combine([
             await tenantClauseAsync(db, "jobs", tenantId),
             { sql: "completed_at IS NOT NULL AND started_at IS NOT NULL", params: [] },
-            { sql: "completed_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "completed_at >= (now() + interval '-24 hours')", params: [] },
           ]);
           const value = await scalarAsync(db, `SELECT AVG(EXTRACT(EPOCH FROM (completed_at::timestamp - started_at::timestamp))) AS value FROM jobs ${whereSql(parts)}`, parts.params);
           return value === null ? null : Math.max(0, Number(value.toFixed(2)));
@@ -493,7 +493,7 @@ const IMPLEMENTATIONS = {
         }
         case "IMPORT_THROUGHPUT": {
           if (!tableExists(db, "ie_import_jobs")) return 0;
-          const parts = combine([tenantClause(db, "ie_import_jobs", tenantId), { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+          const parts = combine([tenantClause(db, "ie_import_jobs", tenantId), { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
           return Number(scalar(db, `SELECT COALESCE(SUM(success_count), 0) AS value FROM ie_import_jobs ${whereSql(parts)}`, parts.params) || 0);
         }
         case "EXPORT_THROUGHPUT":
@@ -516,7 +516,7 @@ const IMPLEMENTATIONS = {
         }
         case "IMPORT_THROUGHPUT": {
           if (!(await tableExistsAsync(db, "ie_import_jobs"))) return 0;
-          const parts = combine([await tenantClauseAsync(db, "ie_import_jobs", tenantId), { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+          const parts = combine([await tenantClauseAsync(db, "ie_import_jobs", tenantId), { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
           return Number((await scalarAsync(db, `SELECT COALESCE(SUM(success_count), 0) AS value FROM ie_import_jobs ${whereSql(parts)}`, parts.params)) || 0);
         }
         case "EXPORT_THROUGHPUT":
@@ -550,7 +550,7 @@ const IMPLEMENTATIONS = {
           if (!tableExists(db, "integration_api_usage")) return null;
           const parts = combine([
             tenantClause(db, "integration_api_usage", tenantId),
-            { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "created_at >= (now() + interval '-24 hours')", params: [] },
             { sql: "duration_ms IS NOT NULL", params: [] },
           ]);
           const value = scalar(db, `SELECT AVG(duration_ms) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params);
@@ -573,7 +573,7 @@ const IMPLEMENTATIONS = {
           if (!(await tableExistsAsync(db, "integration_api_usage"))) return null;
           const parts = combine([
             await tenantClauseAsync(db, "integration_api_usage", tenantId),
-            { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] },
+            { sql: "created_at >= (now() + interval '-24 hours')", params: [] },
             { sql: "duration_ms IS NOT NULL", params: [] },
           ]);
           const value = await scalarAsync(db, `SELECT AVG(duration_ms) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params);
@@ -614,7 +614,7 @@ const IMPLEMENTATIONS = {
     measure(db, tenantId, metric) {
       if (metric.code !== "SERVICE_AVAILABILITY") return null;
       if (!tableExists(db, "observability_observation_runs")) return 100;
-      const parts = combine([tenantClause(db, "observability_observation_runs", tenantId), { sql: "started_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+      const parts = combine([tenantClause(db, "observability_observation_runs", tenantId), { sql: "started_at >= (now() + interval '-24 hours')", params: [] }]);
       const row = queryOne(db, `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END), 0) AS errored FROM observability_observation_runs ${whereSql(parts)}`, parts.params);
       const total = Number(row?.total || 0);
       if (!total) return 100;
@@ -623,7 +623,7 @@ const IMPLEMENTATIONS = {
     async measureAsync(db, tenantId, metric) {
       if (metric.code !== "SERVICE_AVAILABILITY") return null;
       if (!(await tableExistsAsync(db, "observability_observation_runs"))) return 100;
-      const parts = combine([await tenantClauseAsync(db, "observability_observation_runs", tenantId), { sql: "started_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+      const parts = combine([await tenantClauseAsync(db, "observability_observation_runs", tenantId), { sql: "started_at >= (now() + interval '-24 hours')", params: [] }]);
       const row = await queryOneAsync(db, `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END), 0) AS errored FROM observability_observation_runs ${whereSql(parts)}`, parts.params);
       const total = Number(row?.total || 0);
       if (!total) return 100;
@@ -636,25 +636,25 @@ const IMPLEMENTATIONS = {
 
 function apiTotal(db, tenantId) {
   if (!tableExists(db, "integration_api_usage")) return 0;
-  const parts = combine([tenantClause(db, "integration_api_usage", tenantId), { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+  const parts = combine([tenantClause(db, "integration_api_usage", tenantId), { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
   return Number(scalar(db, `SELECT COUNT(*) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params) || 0);
 }
 
 async function apiTotalAsync(db, tenantId) {
   if (!(await tableExistsAsync(db, "integration_api_usage"))) return 0;
-  const parts = combine([await tenantClauseAsync(db, "integration_api_usage", tenantId), { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+  const parts = combine([await tenantClauseAsync(db, "integration_api_usage", tenantId), { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
   return Number((await scalarAsync(db, `SELECT COUNT(*) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params)) || 0);
 }
 
 function apiFailures(db, tenantId) {
   if (!tableExists(db, "integration_api_usage") || !columnExists(db, "integration_api_usage", "status_code")) return 0;
-  const parts = combine([tenantClause(db, "integration_api_usage", tenantId), { sql: "status_code >= 500", params: [] }, { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+  const parts = combine([tenantClause(db, "integration_api_usage", tenantId), { sql: "status_code >= 500", params: [] }, { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
   return Number(scalar(db, `SELECT COUNT(*) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params) || 0);
 }
 
 async function apiFailuresAsync(db, tenantId) {
   if (!(await tableExistsAsync(db, "integration_api_usage")) || !(await columnExistsAsync(db, "integration_api_usage", "status_code"))) return 0;
-  const parts = combine([await tenantClauseAsync(db, "integration_api_usage", tenantId), { sql: "status_code >= 500", params: [] }, { sql: "created_at >= to_char((now() at time zone 'utc') + interval '-24 hours','YYYY-MM-DD HH24:MI:SS')", params: [] }]);
+  const parts = combine([await tenantClauseAsync(db, "integration_api_usage", tenantId), { sql: "status_code >= 500", params: [] }, { sql: "created_at >= (now() + interval '-24 hours')", params: [] }]);
   return Number((await scalarAsync(db, `SELECT COUNT(*) AS value FROM integration_api_usage ${whereSql(parts)}`, parts.params)) || 0);
 }
 

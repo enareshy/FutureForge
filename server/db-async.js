@@ -16,6 +16,7 @@
 //     called underneath transparently joins the same transaction (nested calls
 //     become savepoints).
 import pg from "pg";
+import { installTypeParsers } from "./pg-types.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { statementTimeout, poolMax } from "./db-config.js";
 import { analyze, flatten, numberPlaceholders, reviveRow } from "./db.js";
@@ -23,8 +24,7 @@ import { getRequestValue } from "./request-context.js";
 
 // Match the worker's result shaping exactly: int8 (OID 20) and numeric (1700)
 // arrive as strings by default, while the rest of the code base expects numbers.
-pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
-pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+installTypeParsers(pg);
 
 // Holds the current transaction client, if any, for the active async context.
 const txStorage = new AsyncLocalStorage();
@@ -56,7 +56,7 @@ export function poolFor(db) {
     ssl: config.ssl,
     max: poolMax(),
     application_name: "helix-api",
-    options: `-c search_path=${quoteIdent(db.__schema || "public")}`,
+    options: `-c search_path=${quoteIdent(db.__schema || "public")} -c timezone=UTC`,
     ...(timeout > 0 ? { statement_timeout: timeout } : {}),
   });
   // Never let an idle-client error take down the process; a broken connection

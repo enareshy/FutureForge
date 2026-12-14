@@ -454,7 +454,7 @@ export function runSaved(db, reference, input = {}, actor, options = {}) {
     savedSearchId: saved.id,
   };
   const result = searchObjects(db, merged, actor, options);
-  run(db, "UPDATE search_saved_searches SET use_count = use_count + 1, last_used_at = to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS') WHERE id = ?", [
+  run(db, "UPDATE search_saved_searches SET use_count = use_count + 1, last_used_at = (now()) WHERE id = ?", [
     saved.id,
   ]);
   return { savedSearch: saved, ...result };
@@ -471,7 +471,7 @@ export async function runSavedAsync(db, reference, input = {}, actor, options = 
   const result = await searchObjectsAsync(db, merged, actor, options);
   await runAsync(
     db,
-    "UPDATE search_saved_searches SET use_count = use_count + 1, last_used_at = to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS') WHERE id = ?",
+    "UPDATE search_saved_searches SET use_count = use_count + 1, last_used_at = (now()) WHERE id = ?",
     [saved.id]
   );
   return { savedSearch: saved, ...result };

@@ -7,13 +7,13 @@
 // and parameter binding — happens here with `pg`.
 import { parentPort, workerData } from "node:worker_threads";
 import pg from "pg";
+import { installTypeParsers } from "./pg-types.js";
 import { assertTestDatabase, assertTestServer, createDatabaseIfMissing, dropAndCloneDatabase, truncateTestDatabase } from "./db-guard.js";
 import { applyMigrations } from "./migrations/runner.ts";
 
 // bigint (identity ids, COUNT(*)) and numeric must round-trip as JS numbers to
 // preserve the value semantics the application was written against.
-pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
-pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+installTypeParsers(pg);
 
 const { port, signal, config, schema, bootstrap, maintenanceConfig } = workerData;
 const sig = new Int32Array(signal);
@@ -23,7 +23,8 @@ const sig = new Int32Array(signal);
 const statementTimeout =
   Number(workerData.statementTimeout) > 0 ? Number(workerData.statementTimeout) : 0;
 
-const startupOptions = [];
+// Every session reads and writes timestamps in UTC, so a timestamp with no zone in a comparison means UTC.
+const startupOptions = ["-c timezone=UTC"];
 if (schema && schema !== "public") {
   startupOptions.push(`-c search_path=${schema},public`);
 }

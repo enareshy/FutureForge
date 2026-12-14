@@ -195,7 +195,7 @@ export function incidentSummary(db, tenantId) {
 
 export function pruneIncidents(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 730);
-  const result = run(db, "DELETE FROM observability_incidents WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_incidents WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
@@ -355,6 +355,6 @@ export async function incidentSummaryAsync(db, tenantId) {
 
 export async function pruneIncidentsAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 730);
-  const result = await runAsync(db, "DELETE FROM observability_incidents WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_incidents WHERE tenant_id = ? AND status IN ('RESOLVED', 'CLOSED') AND updated_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }

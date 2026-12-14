@@ -267,7 +267,7 @@ export function auditSummary(db, filters = {}, scope = {}) {
   );
   const byDay = queryAll(
     db,
-    `SELECT left(created_at, 10) AS day, COUNT(*) AS count FROM audit_logs ${clause}
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS count FROM audit_logs ${clause}
      GROUP BY day ORDER BY day DESC LIMIT 30`,
     params
   );
@@ -339,7 +339,7 @@ export async function auditSummaryAsync(db, filters = {}, scope = {}) {
     queryAllAsync(db, `SELECT source, COUNT(*) AS count FROM audit_logs ${clause} GROUP BY source ORDER BY count DESC`, params),
     queryAllAsync(db, `SELECT actor_id, actor_username, COUNT(*) AS count FROM audit_logs ${clause} GROUP BY actor_id, actor_username ORDER BY count DESC LIMIT 10`, params),
     queryAllAsync(db, `SELECT resource_type, resource_id, object_name, COUNT(*) AS count FROM audit_logs ${clause} GROUP BY resource_type, resource_id, object_name ORDER BY count DESC LIMIT 10`, params),
-    queryAllAsync(db, `SELECT left(created_at, 10) AS day, COUNT(*) AS count FROM audit_logs ${clause} GROUP BY day ORDER BY day DESC LIMIT 30`, params),
+    queryAllAsync(db, `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS count FROM audit_logs ${clause} GROUP BY day ORDER BY day DESC LIMIT 30`, params),
   ]);
   return {
     total: totals.total || 0,
@@ -476,20 +476,20 @@ export function auditMetrics(db, filters = {}, scope = {}) {
     params
   );
   const byDayClause = where.length
-    ? `WHERE ${where.join(" AND ")} AND created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS')`
-    : "WHERE created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS')";
+    ? `WHERE ${where.join(" AND ")} AND created_at >= (now() + interval '-30 days')`
+    : "WHERE created_at >= (now() + interval '-30 days')";
   const byDay = queryAll(
     db,
-    `SELECT left(created_at, 10) AS day, COUNT(*) AS count FROM audit_logs ${byDayClause}
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS count FROM audit_logs ${byDayClause}
      GROUP BY day ORDER BY day ASC`,
     params
   );
   const growth = queryAll(
     db,
     `SELECT
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_24h,
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-7 days','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_7d,
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_30d
+        SUM(CASE WHEN created_at >= (now() + interval '-1 day') THEN 1 ELSE 0 END) AS last_24h,
+        SUM(CASE WHEN created_at >= (now() + interval '-7 days') THEN 1 ELSE 0 END) AS last_7d,
+        SUM(CASE WHEN created_at >= (now() + interval '-30 days') THEN 1 ELSE 0 END) AS last_30d
      FROM audit_logs ${clause}`,
     params
   )[0] || {};
@@ -653,20 +653,20 @@ export async function auditMetricsAsync(db, filters = {}, scope = {}) {
     params
   );
   const byDayClause = where.length
-    ? `WHERE ${where.join(" AND ")} AND created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS')`
-    : "WHERE created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS')";
+    ? `WHERE ${where.join(" AND ")} AND created_at >= (now() + interval '-30 days')`
+    : "WHERE created_at >= (now() + interval '-30 days')";
   const byDay = await queryAllAsync(
     db,
-    `SELECT left(created_at, 10) AS day, COUNT(*) AS count FROM audit_logs ${byDayClause}
+    `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS count FROM audit_logs ${byDayClause}
      GROUP BY day ORDER BY day ASC`,
     params
   );
   const growth = (await queryAllAsync(
     db,
     `SELECT
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-1 day','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_24h,
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-7 days','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_7d,
-        SUM(CASE WHEN created_at >= to_char((now() at time zone 'utc') + interval '-30 days','YYYY-MM-DD HH24:MI:SS') THEN 1 ELSE 0 END) AS last_30d
+        SUM(CASE WHEN created_at >= (now() + interval '-1 day') THEN 1 ELSE 0 END) AS last_24h,
+        SUM(CASE WHEN created_at >= (now() + interval '-7 days') THEN 1 ELSE 0 END) AS last_7d,
+        SUM(CASE WHEN created_at >= (now() + interval '-30 days') THEN 1 ELSE 0 END) AS last_30d
      FROM audit_logs ${clause}`,
     params
   ))[0] || {};

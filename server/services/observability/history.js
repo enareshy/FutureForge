@@ -82,12 +82,12 @@ export async function listHistoryAsync(db, tenantId, query = {}) {
 
 export function pruneHistory(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 180);
-  const result = run(db, "DELETE FROM observability_history WHERE tenant_id = ? AND created_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = run(db, "DELETE FROM observability_history WHERE tenant_id = ? AND created_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }
 
 export async function pruneHistoryAsync(db, tenantId, retainDays) {
   const days = Math.max(1, Number(retainDays) || 180);
-  const result = await runAsync(db, "DELETE FROM observability_history WHERE tenant_id = ? AND created_at < to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')", [Number(tenantId), `-${days} days`]);
+  const result = await runAsync(db, "DELETE FROM observability_history WHERE tenant_id = ? AND created_at < (now() + (?::interval))", [Number(tenantId), `-${days} days`]);
   return Number(result.changes || 0);
 }

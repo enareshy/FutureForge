@@ -443,7 +443,7 @@ export async function typeScoresAsync(db, { tenantId, objectType } = {}) {
 }
 
 export function trend(db, { tenantId, objectType = null, days = 30 } = {}) {
-  const clauses = ["tenant_id = ?", `evaluated_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')`];
+  const clauses = ["tenant_id = ?", `evaluated_at >= (now() + (?::interval))`];
   const params = [Number(tenantId), `-${Number(days) || 30} days`];
   if (objectType) {
     clauses.push("object_type = ?");
@@ -452,7 +452,7 @@ export function trend(db, { tenantId, objectType = null, days = 30 } = {}) {
   const where = `WHERE ${clauses.join(" AND ")}`;
   return queryAll(
     db,
-    `SELECT left(evaluated_at, 10) AS day, COUNT(*) AS evaluations, AVG(overall_score) AS average_score,
+    `SELECT to_char(evaluated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS evaluations, AVG(overall_score) AS average_score,
             SUM(CASE WHEN violation_count > 0 THEN 1 ELSE 0 END) AS failed
        FROM dg_quality_results ${where} GROUP BY day ORDER BY day`,
     params
@@ -460,7 +460,7 @@ export function trend(db, { tenantId, objectType = null, days = 30 } = {}) {
 }
 
 export async function trendAsync(db, { tenantId, objectType = null, days = 30 } = {}) {
-  const clauses = ["tenant_id = ?", `evaluated_at >= to_char((now() at time zone 'utc') + (?::interval),'YYYY-MM-DD HH24:MI:SS')`];
+  const clauses = ["tenant_id = ?", `evaluated_at >= (now() + (?::interval))`];
   const params = [Number(tenantId), `-${Number(days) || 30} days`];
   if (objectType) {
     clauses.push("object_type = ?");
@@ -469,7 +469,7 @@ export async function trendAsync(db, { tenantId, objectType = null, days = 30 } 
   const where = `WHERE ${clauses.join(" AND ")}`;
   return await queryAllAsync(
     db,
-    `SELECT left(evaluated_at, 10) AS day, COUNT(*) AS evaluations, AVG(overall_score) AS average_score,
+    `SELECT to_char(evaluated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS evaluations, AVG(overall_score) AS average_score,
             SUM(CASE WHEN violation_count > 0 THEN 1 ELSE 0 END) AS failed
        FROM dg_quality_results ${where} GROUP BY day ORDER BY day`,
     params

@@ -113,7 +113,7 @@ export function waiverFilters({ tenantId, status, requirement_id, test_case_id, 
   if (valid_only) {
     clauses.push(`status IN (${ACTIVE_WAIVER_STATUSES.map(() => "?").join(", ")})`);
     params.push(...ACTIVE_WAIVER_STATUSES);
-    clauses.push("(expires_at IS NULL OR expires_at = '' OR expires_at >= ?)");
+    clauses.push("(expires_at IS NULL OR expires_at >= ?)");
     params.push(nowIso());
   }
   return { where: `WHERE ${clauses.join(" AND ")}`, params };
@@ -375,7 +375,7 @@ export const revokeWaiverAsync = (db, tenantId, ref, opts = {}) => transitionWai
 export function expireOverdueWaivers(db, tenantId, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const now = nowIso();
-  const rows = queryAll(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at != '' AND expires_at < ?`, [tenant, now]);
+  const rows = queryAll(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at < ?`, [tenant, now]);
   for (const row of rows) {
     updateRow(db, "vv_waivers", row.id, { status: "EXPIRED", version: bumpVersion(row), updated_by: actor?.id ?? null });
     writeAudit(db, { actor, action: "verification-validation.waiver.expired", resourceType: "vv_waiver", resourceId: row.waiver_ref, details: { expires_at: row.expires_at }, ip });
@@ -388,7 +388,7 @@ export function expireOverdueWaivers(db, tenantId, actor = null, ip = null) {
 export async function expireOverdueWaiversAsync(db, tenantId, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const now = nowIso();
-  const rows = await queryAllAsync(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at != '' AND expires_at < ?`, [tenant, now]);
+  const rows = await queryAllAsync(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at < ?`, [tenant, now]);
   for (const row of rows) {
     await updateRowAsync(db, "vv_waivers", row.id, { status: "EXPIRED", version: bumpVersion(row), updated_by: actor?.id ?? null });
     await writeAuditAsync(db, { actor, action: "verification-validation.waiver.expired", resourceType: "vv_waiver", resourceId: row.waiver_ref, details: { expires_at: row.expires_at }, ip });
@@ -415,12 +415,12 @@ export async function listWaiversAsync(db, tenantId, opts = {}) {
 }
 
 export function listActiveWaiversForRequirement(db, tenantId, requirementId) {
-  const rows = queryAll(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?) ORDER BY id DESC`, [Number(tenantId), Number(requirementId), nowIso()]);
+  const rows = queryAll(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at >= ?) ORDER BY id DESC`, [Number(tenantId), Number(requirementId), nowIso()]);
   return rows.map(publicWaiver);
 }
 
 export async function listActiveWaiversForRequirementAsync(db, tenantId, requirementId) {
-  const rows = await queryAllAsync(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at = '' OR expires_at >= ?) ORDER BY id DESC`, [Number(tenantId), Number(requirementId), nowIso()]);
+  const rows = await queryAllAsync(db, `SELECT * FROM vv_waivers WHERE tenant_id = ? AND requirement_id = ? AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at >= ?) ORDER BY id DESC`, [Number(tenantId), Number(requirementId), nowIso()]);
   return rows.map(publicWaiver);
 }
 
