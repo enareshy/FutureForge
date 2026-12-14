@@ -1,0 +1,120 @@
+// Numbered migrations: the schema they build is today's schema, and start-up refuses a changed migration
+// (data-model phase 1, step 2). See docs/MIGRATIONS.md.
+//
+// The test database is built by the same runner as production: the schema template is created from an EMPTY database by
+// applying every migration. Its catalogue is compared, object by object, with a snapshot captured from a database built
+// by the old "re-apply schema.sql" code (server/tests/fixtures/schema-baseline-postgres_069.snapshot).
+// REQUIRES the dedicated PostgreSQL test instance (openTestDatabase refuses anything else).
+process.env.FILE_STORAGE_PROVIDER = "memory";
+
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import pg from "pg";
+import { openTestDatabase, queryOne, queryAll } from "../db.js";
+import { databaseConfig } from "../db-config.js";
+import { loadMigrations } from "../migrations/runner.ts";
+import { snapshotSchema, diffSnapshots } from "./schema-snapshot.js";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const BASELINE = fileURLToPath(new URL("./fixtures/schema-baseline-postgres_069.snapshot", import.meta.url));
+// The runner's own ledger is the one table migration 0001 does not (and cannot) contain.
+const RUNNER_OWNED = ["schema_migration_files"];
+
+describe("migration 0001 reproduces today's schema", () => {
+  let db;
+  let client;
+
+  before(async () => {
+    db = openTestDatabase();
+    const name = queryOne(db, "SELECT current_database() AS d").d;
+    client = new pg.Client(databaseConfig(name));
+    await client.connect();
+  });
+
+  after(async () => {
+    await client?.end();
+    db?.close();
+  });
+
+  test("an empty database plus all migrations has no schema difference from the baseline", async () => {
+    const expected = readFileSync(BASELINE, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+    const actual = await snapshotSchema(client, { excludeTables: RUNNER_OWNED });
+    const differences = diffSnapshots(expected, actual);
+    assert.deepEqual(differences.slice(0, 20), [], `${differences.length} schema difference(s) from the baseline`);
+    assert.equal(actual.length, expected.length);
+  });
+
+  test("the runner recorded every migration file with its checksum", () => {
+    const files = loadMigrations(fileURLToPath(new URL("../migrations/", import.meta.url)));
+    const rows = queryAll(db, "SELECT number, name, checksum, adopted FROM schema_migration_files ORDER BY number");
+    assert.deepEqual(rows.map((r) => [r.number, r.name, r.checksum]), files.map((m) => [m.number, m.name, m.checksum]));
+    assert.equal(rows[0].adopted, false, "a database built from empty runs 0001; it does not adopt it");
+  });
+
+  test("the legacy ledger and start-up sentinels are still in place for backups and tools", () => {
+    assert.ok(queryOne(db, "SELECT 1 AS ok FROM schema_migrations WHERE name = 'postgres_069'"));
+    assert.equal(queryOne(db, "SELECT count(*)::int AS c FROM password_policy").c, 1);
+  });
+
+  test("the baseline snapshot itself is not empty or truncated", () => {
+    const text = readFileSync(BASELINE, "utf8");
+    assert.match(text, /^# schema snapshot \(PostgreSQL \d+\)/);
+    const lines = text.split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+    assert.ok(lines.length > 18000, `only ${lines.length} objects`);
+    assert.ok(lines.some((l) => l.startsWith("table\tpdm_items\t")));
+    assert.ok(lines.some((l) => l.startsWith("table\tbom_lines\t")));
+  });
+});
+
+describe("start-up refuses a changed migration", () => {
+  let db;
+  let name;
+  let admin;
+
+  before(async () => {
+    db = openTestDatabase();
+    name = queryOne(db, "SELECT current_database() AS d").d;
+    admin = new pg.Client(databaseConfig(name));
+    await admin.connect();
+  });
+
+  after(async () => {
+    await admin?.query("UPDATE schema_migration_files SET checksum = $1 WHERE number = 1", [loadMigrations(fileURLToPath(new URL("../migrations/", import.meta.url)))[0].checksum]).catch(() => {});
+    await admin?.end();
+    db?.close();
+  });
+
+  // The same two calls the server makes on start-up (server/index.js bootstrap), in a separate process pointed at the clone.
+  // A script file, not `node -e`: the database worker thread does not start under eval.
+  const scriptDir = mkdtempSync(join(tmpdir(), "ff-startup-"));
+  const script = join(scriptDir, "start.mjs");
+  writeFileSync(
+    script,
+    [
+      `import { openDatabase, migrate } from ${JSON.stringify(pathToFileURL(join(ROOT, "server", "db.js")).href)};`,
+      'const db = openDatabase(); migrate(db); console.log("STARTED"); db.close();',
+    ].join("\n")
+  );
+  after(() => rmSync(scriptDir, { recursive: true, force: true }));
+  const start = () =>
+    spawnSync(process.execPath, [script], { cwd: ROOT, env: { ...process.env, PGDATABASE: name, FILE_STORAGE_PROVIDER: "memory" }, encoding: "utf8", timeout: 120000 });
+
+  test("an untouched database starts", () => {
+    const result = start();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /STARTED/);
+  });
+
+  test("a database whose applied 0001 was recorded with a different checksum does not start", async () => {
+    await admin.query("UPDATE schema_migration_files SET checksum = 'tampered' WHERE number = 1");
+    const result = start();
+    assert.notEqual(result.status, 0, "start-up must fail");
+    assert.doesNotMatch(result.stdout, /STARTED/);
+    assert.match(result.stderr, /0001_baseline\.sql was changed after it was applied/);
+  });
+});

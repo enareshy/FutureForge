@@ -1,0 +1,93 @@
+# Database migrations
+
+The database schema is a set of numbered SQL files in [server/migrations/](../server/migrations/). A small runner
+([runner.ts](../server/migrations/runner.ts)) applies the ones a database has not seen and records each in a ledger.
+Every deployment (SaaS, dedicated, air-gapped) runs the same files in the same order.
+
+## The rules
+
+1. **Forward-only.** There is no "down". To undo a change, write a new migration that does it.
+2. **Never edit an applied migration.** Once a file has merged to `main`, it is frozen. The runner stores a checksum of
+   every applied file and **refuses to start** if one differs. Fix mistakes with a new migration.
+3. **Expand, then contract.** Add the new column, table or index in one migration and ship code that works with both
+   shapes. Remove the old one in a later migration, after nothing reads it.
+4. **One file, one number.** Files are named `NNNN_what_it_does.sql`: four digits, then lower-case words joined by
+   underscores (`0002_add_record_header.sql`). Numbers run 1, 2, 3 with no gap and no duplicate; a misnamed `.sql` file
+   in the folder is an error, so it can never be silently skipped.
+5. **Plain SQL, one transaction.** A run applies all pending files in a single transaction: either all of them are applied
+   and recorded, or none. That means statements PostgreSQL cannot run inside a transaction (`CREATE INDEX CONCURRENTLY`,
+   `VACUUM`) do not work in a migration yet. Do not use them; raise it if you need one.
+
+## Adding a migration
+
+1. Create `server/migrations/000N_short_description.sql` with the next number. Write idempotent-safe, plain SQL.
+2. Run the server tests. The test databases are rebuilt automatically when the migration files change.
+3. Commit the file with the change that needs it. Never reuse or renumber a number that is on `main`.
+
+If two branches both add `0002`, the second one to merge renumbers its file to `0003` **before** it merges. A number is
+only final once it is on `main`.
+
+## What the runner does
+
+At server, worker and script start-up (`migrate(db)` in [db.js](../server/db.js)), and when the test harness builds its
+template databases, the runner:
+
+1. Takes an advisory lock, so any number of processes can start together; the first applies, the rest find nothing to do.
+2. Creates the ledger table `schema_migration_files` if it is missing: `number`, `name`, `checksum`, `adopted`, `applied_at`.
+3. **Checks the ledger against the files** and stops with a `MigrationError` before touching anything if:
+   - `MIGRATION_CHANGED`: an applied file's checksum differs from the one recorded (or its name differs);
+   - `MIGRATION_MISSING`: an applied migration's file is gone;
+   - `MIGRATION_ORDER`: a lower-numbered migration is unapplied while a higher one is applied.
+4. Applies each pending file in order and records its checksum, then runs the start-up sentinel rows, then commits.
+   If any file fails, everything rolls back and the error names the file (`MIGRATION_FAILED`).
+
+The checksum is a SHA-256 of the file with `\r\n` changed to `\n`, so a Windows checkout and a Linux checkout agree.
+
+A refused start looks like this and the process exits:
+
+```
+Migration 0001_baseline.sql was changed after it was applied (recorded checksum 3f2a..., file checksum 91bc...).
+Applied migrations are never edited; put the change in a new migration.
+```
+
+## Migration 0001 and databases that already exist
+
+`0001_baseline.sql` is the whole schema exactly as it stood before numbered migrations existed (the old `schema.sql`,
+`schema-indexes.sql` and `schema-search-indexes.sql`, joined). It is written to be re-runnable, as it always was.
+
+- **Empty database:** 0001 runs and builds the schema.
+- **Database built by the old code at the last old version (`postgres_069`):** it already has that schema. The runner
+  records 0001 as `adopted = true` without running it.
+- **Database from an older version:** 0001 runs over it, as the old code did on every version bump, and brings it up to
+  the baseline.
+
+The old ledger table `schema_migrations` and its start-up rows are kept as they were, because backups and tools read
+them. The constant `LEGACY_BASELINE_VERSION` in `db.js` is frozen at `postgres_069` for this; do not change it.
+
+## Checking a schema
+
+[server/tests/schema-snapshot.js](../server/tests/schema-snapshot.js) reads the catalogue and produces one line per
+object (`kind`, `name`, hash of the definition), so two schemas can be compared and a difference names the exact
+object. The committed baseline
+[schema-baseline-postgres_069.snapshot](../server/tests/fixtures/schema-baseline-postgres_069.snapshot) was captured from
+a database built by the old code; `migrations-schema.test.js` proves that an empty database plus the migrations has no
+difference from it. The only table not in the comparison is the runner's own ledger.
+
+To snapshot any database by hand:
+
+```
+PGHOST=... PGPORT=... PGUSER=... PGPASSWORD=... node scripts/schema-snapshot.js <database> <output-file> [excluded-table ...]
+```
+
+## Looking at what is applied
+
+```sql
+SELECT number, name, adopted, applied_at, left(checksum, 12) AS checksum FROM schema_migration_files ORDER BY number;
+```
+
+## Tests
+
+| File | What it proves |
+|---|---|
+| `server/tests/migrations-runner.test.js` | file loading and naming rules; ordering; atomic rollback; a changed or missing file is refused; adoption; two processes at once |
+| `server/tests/migrations-schema.test.js` | empty database + migrations = the baseline schema; a changed migration stops a real start-up |
