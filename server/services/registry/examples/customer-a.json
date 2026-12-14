@@ -1,0 +1,23 @@
+{
+  "namespace": { "key": "customer-a", "name": "Customer A" },
+  "licences": ["mod-pdm"],
+  "definitions": [
+    { "kind": "value_list", "key": "a_material_grades", "name": "Material grades (A)", "body": { "values": [
+      { "key": "s235", "label": "S235", "sequence": 1 }, { "key": "s355", "label": "S355", "sequence": 2 } ] } },
+    { "kind": "attribute", "key": "a_material_grade", "name": "Material grade", "body": { "data_type": "string", "value_list": "a_material_grades" } },
+    { "kind": "lifecycle", "key": "a_part_flow", "name": "Part flow (A)", "body": {
+      "initial": "sketched",
+      "states": [
+        { "key": "sketched", "name": "Sketched", "category": "in_work" },
+        { "key": "peer_checked", "name": "Peer-checked", "category": "in_review" },
+        { "key": "cleared_for_use", "name": "Cleared for use", "category": "released" },
+        { "key": "replaced_by_newer", "name": "Replaced by newer", "category": "superseded" },
+        { "key": "scrapped_a", "name": "Scrapped", "category": "obsolete" } ],
+      "transitions": [
+        { "from": "sketched", "to": "peer_checked" }, { "from": "peer_checked", "to": "cleared_for_use" },
+        { "from": "cleared_for_use", "to": "replaced_by_newer" }, { "from": "replaced_by_newer", "to": "scrapped_a" } ] } },
+    { "kind": "type", "key": "a_part", "parent_key": "part", "name": "Part (A)", "body": { "attributes": [ { "key": "a_material_grade", "required": true } ], "lifecycle": "a_part_flow" } },
+    { "kind": "type", "key": "a_drawing", "parent_key": "drawing", "name": "Drawing (A)", "body": { "attributes": [] } },
+    { "kind": "overlay", "key": "a_part_tuning", "name": "Part tuning (A)", "body": { "target_type": "part", "add_attributes": [ "a_material_grade" ], "hide": [], "rename": { "description": "Remarks" } } }
+  ]
+}
