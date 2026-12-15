@@ -242,7 +242,8 @@ describe("async requirements write twins mirror the synchronous service", () => 
     const syncReleased = Baselines.releaseBaseline(syncDb, TENANT, syncBaseline.id, null, null);
     assert.deepEqual(stripTimestamps(asyncReleased), stripTimestamps(syncReleased));
 
-    assert.deepEqual(await Baselines.compareBaselineAsync(asyncDb, TENANT, asyncBaseline.id), Baselines.compareBaseline(syncDb, TENANT, syncBaseline.id));
+    // the two databases were written a moment apart, so timestamps (created_at, updated_at, ...) differ by a second now and then
+    assert.deepEqual(stripTimestamps(await Baselines.compareBaselineAsync(asyncDb, TENANT, asyncBaseline.id)), stripTimestamps(Baselines.compareBaseline(syncDb, TENANT, syncBaseline.id)));
   });
 
   test("validation rule create/update/delete match", async () => {
@@ -261,8 +262,8 @@ describe("async requirements write twins mirror the synchronous service", () => 
   test("configuration set/list matches", async () => {
     const asyncValue = await Configuration.setConfigAsync(asyncDb, TENANT, "history_retention_days", 30, null, null);
     const syncValue = Configuration.setConfig(syncDb, TENANT, "history_retention_days", 30, null, null);
-    assert.deepEqual(asyncValue, syncValue);
-    assert.deepEqual(await Configuration.listConfigAsync(asyncDb, TENANT), Configuration.listConfig(syncDb, TENANT));
+    assert.deepEqual(stripTimestamps(asyncValue), stripTimestamps(syncValue));
+    assert.deepEqual(stripTimestamps(await Configuration.listConfigAsync(asyncDb, TENANT)), stripTimestamps(Configuration.listConfig(syncDb, TENANT)));
   });
 
   test("requirement type create matches", async () => {
