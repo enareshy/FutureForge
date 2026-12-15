@@ -266,6 +266,7 @@ export const registryLimits = {
 export const personas = {
   list: () => api("/api/personas"),
   me: () => api("/api/personas/me"),
+  shell: () => api("/api/personas/shell"),
   homes: () => api("/api/personas/homes"),
   roles: () => api("/api/personas/roles"),
   unassigned: () => api("/api/personas/people/unassigned"),

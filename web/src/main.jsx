@@ -5,7 +5,7 @@ import App from "./App.jsx";
 import PortalApp from "./portal/PortalApp.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { FeedbackProvider } from "./feedback/FeedbackProvider.jsx";
-import "./styles.css";
+import "./ui/theme.css";
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

@@ -97,3 +97,14 @@ command reports both).
 
 `--reset` removes every row of the sample customer (by tenant, and by foreign key for tables without one). The audit trail is
 append-only, so what it recorded about the sample customer stays.
+
+## D2 — The simple shell
+
+People with a persona see a calm app: a short menu and a front page of cards. People without a persona keep the full menu.
+
+- **Data, not code.** `server/services/personas/shell.json` holds, per `home_key`, at most 7 menu entries and at most 5 cards (limits are in the same file). Card counters live in `cards.ts`; `GET /api/v1/personas/shell` returns the person's menu, cards (only those they may read and the customer's modules allow), "My missions", "Alerts" and the customer's look.
+- **All apps.** A person who may open the full menu gets an "All apps" button; "Simple menu" returns. The old pages are unchanged.
+- **Customer look.** Settings `ui.brand_name`, `ui.logo_url`, `ui.accent_color` (edit in the scoped-config screen).
+- **Design system.** `web/src/ui` (Tailwind v4, Radix, shadcn-style components, light/dark from `--ui-*` variables, plain-words glossary in `words.ts`). Old pages keep their own styles (layer `legacy`).
+- **Layouts.** Laptop (≥1100 px): sidebar. Tablet (640–1099): rail with large touch targets. Phone (<640): bottom tab bar, four tabs plus More.
+- **Tests.** `server/tests/personas-shell.test.js`, `web/src/ui/PersonaShell.test.jsx`, `web/src/App.simple-shell.test.jsx`.
