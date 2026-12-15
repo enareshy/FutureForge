@@ -10,6 +10,7 @@ import { writeAudit, writeAuditAsync } from "../audit.js";
 import { publicHistory } from "./repository.js";
 import { normalizeText, normalizeUpper, paginate } from "./validation.js";
 import { SOURCE_MODULE } from "./constants.js";
+import { mirrorItemAsync } from "../records/legacy-items.ts";
 
 export function recordChange(db, input = {}) {
   const ts = nowIso();
@@ -163,7 +164,22 @@ export async function recordChangeAsync(db, input = {}) {
       // Auditing must never fail the business write.
     }
   }
+  await mirrorToRecords(db, input);
   return Number(result.lastInsertId);
+}
+
+// Every item and revision write passes through recordChangeAsync: keep the shared record header (records) in step, in the
+// same transaction. A mirror failure is counted and logged inside mirrorItemAsync; it never fails the old save.
+async function mirrorToRecords(db, input) {
+  const type = String(input.entityType || "").toUpperCase();
+  if (type !== "ITEM" && type !== "REVISION") return;
+  const tenant = Number(input.tenantId);
+  const id = Number(input.entityId);
+  if (!Number.isFinite(id)) return;
+  if (type === "ITEM") return mirrorItemAsync(db, tenant, id);
+  const row = await queryOneAsync(db, "SELECT item_id FROM pdm_item_revisions WHERE id = ?", [id]);
+  const itemId = Number(row?.item_id ?? input.before?.item_id ?? input.after?.item_id);
+  if (Number.isFinite(itemId)) await mirrorItemAsync(db, tenant, itemId, [id]);
 }
 
 export async function listHistoryAsync(db, { tenantId, entityType, entityId, entityRef, action, from, to, page, pageSize } = {}) {

@@ -56,8 +56,8 @@ describe("meta-model registry", () => {
       const kinds = await queryAllAsync(db, "SELECT DISTINCT kind FROM registry_definitions WHERE namespace_key = 'core' ORDER BY kind");
       assert.deepEqual(kinds.map((k) => k.kind), ["attribute", "extension_point", "lifecycle", "numbering", "relationship_type", "type", "value_list", "view"]);
       const part = await registry.effectiveType(db, a, "part");
-      assert.deepEqual(part.ancestors, ["record"]);
-      assert.deepEqual(part.attributes.map((x) => [x.key, x.required]), [["description", false], ["unit", true]]);
+      assert.deepEqual(part.ancestors, ["item", "record"]);
+      assert.deepEqual(part.attributes.map((x) => [x.key, x.required]), [["description", false], ["item_type", false], ["classification_code", false], ["unit", true]]);
       assert.equal(part.lifecycle, "basic");
       const drawing = await registry.effectiveType(db, a, "drawing");
       assert.deepEqual(drawing.ancestors, ["document", "record"]);
@@ -99,7 +99,7 @@ describe("meta-model registry", () => {
 
     test("inheritance, overlays and extensions resolve", async () => {
       const aPart = await registry.effectiveType(db, a, "a_part");
-      assert.deepEqual(aPart.ancestors, ["part", "record"]);
+      assert.deepEqual(aPart.ancestors, ["part", "item", "record"]);
       assert.equal(aPart.lifecycle, "a_part_flow");
       assert.equal(aPart.attributes.find((x) => x.key === "description").label, "Remarks");
       assert.equal(aPart.attributes.find((x) => x.key === "a_material_grade").required, true);

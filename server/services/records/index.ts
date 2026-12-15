@@ -11,7 +11,7 @@ import { effectiveType, getDefinition, stateCategory } from "../registry/index.t
 
 type Db = any;
 
-export const PILOT_ROOTS = ["part", "document"];
+export const PILOT_ROOTS = ["item", "part", "document"];
 
 export class RecordError extends Error {
   code: string;
@@ -30,6 +30,7 @@ export interface RecordRow {
   name: string;
   master_id: string;
   revision: string;
+  revision_seq: number;
   lifecycle_key: string;
   state: string;
   state_category: string;
@@ -42,10 +43,10 @@ export interface RecordRow {
 }
 
 const parse = (v: unknown): any => (typeof v === "string" ? JSON.parse(v) : v);
-const COLUMNS = "tenant_id, id, type_key, number, name, master_id, revision, lifecycle_key, state, state_category, ext, row_version, created_at, created_by, updated_at, updated_by";
+const COLUMNS = "tenant_id, id, type_key, number, name, master_id, revision, revision_seq, lifecycle_key, state, state_category, ext, row_version, created_at, created_by, updated_at, updated_by";
 
 function toRecord(r: any): RecordRow {
-  return { ...r, tenant_id: Number(r.tenant_id), row_version: Number(r.row_version), ext: parse(r.ext) };
+  return { ...r, tenant_id: Number(r.tenant_id), row_version: Number(r.row_version), revision_seq: Number(r.revision_seq), ext: parse(r.ext) };
 }
 
 function eventPayload(r: RecordRow) {
@@ -111,7 +112,7 @@ export async function createRecord(
         [tenantId, id, input.type_key, number, input.name, type.lifecycle, initial, category, JSON.stringify(ext), input.by ?? ""]
       );
     } catch (err: any) {
-      if (/records_number_uq|tenant_id_number_key/.test(String(err?.message))) throw new RecordError("NUMBER_TAKEN", `number ${number} is already used by this customer`);
+      if (/records_number_revision_uq|tenant_id_number_revision_key/.test(String(err?.message))) throw new RecordError("NUMBER_TAKEN", `number ${number} is already used by this customer`);
       throw err;
     }
     const rec = toRecord(row);
@@ -201,9 +202,51 @@ export async function getRecord(db: Db, tenantId: number, id: string): Promise<R
   return row ? toRecord(row) : null;
 }
 
+/** The newest revision with this display number. */
 export async function findByNumber(db: Db, tenantId: number, number: string): Promise<RecordRow | null> {
-  const row = await queryOneAsync(db, `SELECT ${COLUMNS} FROM records WHERE tenant_id = $1 AND number = $2`, [tenantId, number]);
+  const row = await queryOneAsync(db, `SELECT ${COLUMNS} FROM records WHERE tenant_id = $1 AND number = $2 ORDER BY revision_seq DESC LIMIT 1`, [tenantId, number]);
   return row ? toRecord(row) : null;
+}
+
+/** All revisions of a record's master, oldest first. */
+export async function listRevisions(db: Db, tenantId: number, masterId: string): Promise<RecordRow[]> {
+  const rows = await queryAllAsync(db, `SELECT ${COLUMNS} FROM records WHERE tenant_id = $1 AND master_id = $2 ORDER BY revision_seq`, [tenantId, masterId]);
+  return rows.map(toRecord);
+}
+
+/** A, B, ... Z, AA, AB ...; a numeric label counts up. */
+export function nextRevisionLabel(label: string): string {
+  if (/^\d+$/.test(label)) return String(Number(label) + 1);
+  const chars = label.toUpperCase().split("");
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (chars[i] !== "Z") {
+      chars[i] = String.fromCharCode(chars[i].charCodeAt(0) + 1);
+      return chars.join("");
+    }
+    chars[i] = "A";
+  }
+  return "A" + chars.join("");
+}
+
+/** Start the next revision: a new record that shares the master, in the initial state of the lifecycle. */
+export async function createRevision(db: Db, tenantId: number, id: string, opts: { by?: string } = {}): Promise<RecordRow> {
+  return transactionAsync(db, async () => {
+    const src = await lockRecord(db, tenantId, id);
+    await pilotType(db, tenantId, src.type_key);
+    const last = await queryOneAsync(db, "SELECT revision, revision_seq FROM records WHERE tenant_id = $1 AND master_id = $2 ORDER BY revision_seq DESC LIMIT 1", [tenantId, src.master_id]);
+    const lifecycle = (await getDefinition(db, tenantId, "lifecycle", src.lifecycle_key))!;
+    const initial = lifecycle.body.initial as string;
+    const category = await stateCategory(db, tenantId, src.lifecycle_key, initial);
+    const row = await queryOneAsync(
+      db,
+      `INSERT INTO records (tenant_id, id, type_key, number, name, master_id, revision, revision_seq, lifecycle_key, state, state_category, ext, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $13) RETURNING ${COLUMNS}`,
+      [tenantId, uuidv7(), src.type_key, src.number, src.name, src.master_id, nextRevisionLabel(last.revision), Number(last.revision_seq) + 1, src.lifecycle_key, initial, category, JSON.stringify(src.ext), opts.by ?? ""]
+    );
+    const rec = toRecord(row);
+    await appendEvent(db, { tenant_id: tenantId, event_type: "record.created", type_key: rec.type_key, record_id: rec.id, row_version: 1, payload: eventPayload(rec) });
+    return rec;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
