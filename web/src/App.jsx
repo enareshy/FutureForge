@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -13,6 +13,8 @@ const UsersPage = React.lazy(() => import("./pages/UsersPage.jsx"));
 const UserDetailPage = React.lazy(() => import("./pages/UserDetailPage.jsx"));
 const GroupsPage = React.lazy(() => import("./pages/GroupsPage.jsx"));
 const PersonasPage = React.lazy(() => import("./pages/PersonasPage.jsx"));
+import { PersonaShell } from "./ui/PersonaShell.tsx";
+import { PersonaHome } from "./ui/PersonaHome.tsx";
 const GroupDetailPage = React.lazy(() => import("./pages/GroupDetailPage.jsx"));
 const RolesPage = React.lazy(() => import("./pages/RolesPage.jsx"));
 const RoleDetailPage = React.lazy(() => import("./pages/RoleDetailPage.jsx"));
@@ -412,7 +414,7 @@ function EntitlementGate({ deployment, children }) {
   return children;
 }
 
-function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, children }) {
+function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, onSimple, children }) {
   const location = useLocation();
   const roles = access?.roles || [];
   const canPlatform = roles.some((r) => r.code === "platform.admin");
@@ -550,6 +552,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, ch
         </div>
         <NotificationBell />
         <div className="mono">{me.display_name}</div>
+        {onSimple ? <button className="btn ghost" onClick={onSimple}>Simple menu</button> : null}
         <button className="btn ghost" onClick={onLogout}>Sign out</button>
       </aside>
       <main className="main" ref={mainRef}>{children}</main>
@@ -565,6 +568,16 @@ export default function App() {
   const [deployment, setDeployment] = useState(null);
   const [ready, setReady] = useState(!getToken());
   const navigate = useNavigate();
+  // The simple shell (D2): a person with a persona gets the short menu and a front page of cards; "All apps" opens the full menu.
+  const [shell, setShell] = useState(null);
+  const [fullMenu, setFullMenu] = useState(() => {
+    try { return window.localStorage.getItem("ff.fullMenu") === "1"; } catch { return false; }
+  });
+  const chooseFullMenu = (on) => {
+    setFullMenu(on);
+    try { window.localStorage.setItem("ff.fullMenu", on ? "1" : "0"); } catch { /* ignore */ }
+    navigate("/");
+  };
 
   function applyMe(res) {
     setMe(res.user);
@@ -606,24 +619,23 @@ export default function App() {
       .catch(() => {});
   }, [me, access, tenant]);
 
-  // Each person starts on their persona's home screen: once per sign-in, and only when they arrive at the front page.
-  const homeChecked = useRef(false);
   useEffect(() => {
-    if (!me) {
-      homeChecked.current = false;
-      return;
+    if (!me || !tenant) {
+      setShell(null);
+      return undefined;
     }
-    if (!tenant || homeChecked.current) return;
-    homeChecked.current = true;
-    if (location.pathname !== "/") return;
-    iam
-      .workspace()
-      .then((ws) => {
-        const path = ws?.home?.persona ? ws.home.home_path : null;
-        if (path && path !== "/") navigate(path, { replace: true });
-      })
-      .catch(() => {});
-  }, [me, tenant]);
+    let live = true;
+    try {
+      Promise.resolve(personasApi.shell())
+        .then((s) => live && setShell(s?.persona ? s : null))
+        .catch(() => live && setShell(null));
+    } catch {
+      setShell(null); // no personas interface (an older server): the full menu, as before
+    }
+    return () => {
+      live = false;
+    };
+  }, [me?.id, tenant?.id]);
 
   async function switchTenant(id) {
     if (!id || id === tenant?.id) return;
@@ -660,13 +672,30 @@ export default function App() {
     );
   }
 
-  return (
-    <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout}>
+  const simple = Boolean(shell) && !fullMenu;
+  const isAdmin = (access?.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
+  const modulesOff = (path) => {
+    const feature = featureForPath(path, FEATURE_ROUTES);
+    return Boolean(feature) && deployment?.features?.[feature] === false;
+  };
+  const frame = (children) =>
+    simple ? (
+      <PersonaShell shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
+        {children}
+      </PersonaShell>
+    ) : (
+      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
+        {children}
+      </Shell>
+    );
+
+  return frame(
+    <>
       <ErrorBoundary>
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
       <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={<DashboardPage me={me} />} />
+        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} /> : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
@@ -811,6 +840,6 @@ export default function App() {
       </EntitlementGate>
       </React.Suspense>
       </ErrorBoundary>
-    </Shell>
+    </>
   );
 }

@@ -1,0 +1,455 @@
+{
+ "note": "What each home screen shows, by the persona's home_key (personas.home_key). menu: at most limits.menu entries (path and plain label); cards: at most limits.cards card keys (see cards.ts). A customer's own persona uses the profile of its home_key. The limits are the design's, kept here so a test can hold every profile to them. My missions and Alerts are on every home and are not counted among the cards.",
+ "limits": {
+  "menu": 7,
+  "cards": 5
+ },
+ "profiles": {
+  "home": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/my-work",
+     "label": "My work"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": []
+  },
+  "my_work": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/my-work",
+     "label": "My work"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": []
+  },
+  "analytics": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/analytics",
+     "label": "How we are doing"
+    },
+    {
+     "to": "/planning/workbench",
+     "label": "Plan"
+    },
+    {
+     "to": "/procurement",
+     "label": "Buying"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/manufacturing-quality",
+     "label": "Quality"
+    },
+    {
+     "to": "/workflows",
+     "label": "Approvals"
+    }
+   ],
+   "cards": [
+    "late_deliveries",
+    "work_orders_open",
+    "quality_issues_open",
+    "demand_open"
+   ]
+  },
+  "engineering": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/pdm",
+     "label": "Products"
+    },
+    {
+     "to": "/bom",
+     "label": "Bills of material"
+    },
+    {
+     "to": "/change",
+     "label": "Changes"
+    },
+    {
+     "to": "/my-work",
+     "label": "My work"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "items_in_work",
+    "changes_open"
+   ]
+  },
+  "planning": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/planning/workbench",
+     "label": "Plan"
+    },
+    {
+     "to": "/planning/demand",
+     "label": "Customer orders"
+    },
+    {
+     "to": "/planning/orders",
+     "label": "Planned orders"
+    },
+    {
+     "to": "/procurement",
+     "label": "Buying"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    }
+   ],
+   "cards": [
+    "demand_open",
+    "planned_orders_proposed",
+    "late_deliveries",
+    "work_orders_open"
+   ]
+  },
+  "demand": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/planning/demand",
+     "label": "Customer orders"
+    },
+    {
+     "to": "/dispatch",
+     "label": "Shipping"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "demand_open",
+    "dispatch_open"
+   ]
+  },
+  "buying": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/procurement",
+     "label": "Buying"
+    },
+    {
+     "to": "/procurement/receiving",
+     "label": "Receiving"
+    },
+    {
+     "to": "/procurement/invoices",
+     "label": "Invoices"
+    },
+    {
+     "to": "/planning/workbench",
+     "label": "Plan"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "purchase_orders_open",
+    "late_deliveries",
+    "requisitions_open"
+   ]
+  },
+  "receiving": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/procurement/receiving",
+     "label": "Receiving"
+    },
+    {
+     "to": "/procurement",
+     "label": "Orders"
+    },
+    {
+     "to": "/stock",
+     "label": "Stock"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "deliveries_expected",
+    "inspections_waiting"
+   ]
+  },
+  "invoices": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/procurement/invoices",
+     "label": "Invoices"
+    },
+    {
+     "to": "/procurement",
+     "label": "Orders"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "invoices_to_match"
+   ]
+  },
+  "stock": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/stock",
+     "label": "Stock"
+    },
+    {
+     "to": "/procurement/receiving",
+     "label": "Receiving"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "stock_lines",
+    "material_requests_waiting"
+   ]
+  },
+  "production": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/shop-floor",
+     "label": "Shop floor"
+    },
+    {
+     "to": "/planning/workbench",
+     "label": "Plan"
+    },
+    {
+     "to": "/manufacturing-quality",
+     "label": "Quality"
+    },
+    {
+     "to": "/stock",
+     "label": "Stock"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    }
+   ],
+   "cards": [
+    "work_orders_open",
+    "jobs_in_progress",
+    "material_requests_waiting"
+   ]
+  },
+  "shop_floor": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/shop-floor",
+     "label": "My jobs"
+    },
+    {
+     "to": "/notifications",
+     "label": "Alerts"
+    }
+   ],
+   "cards": [
+    "my_machine",
+    "next_job"
+   ]
+  },
+  "quality": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/manufacturing-quality",
+     "label": "Quality"
+    },
+    {
+     "to": "/procurement/receiving",
+     "label": "Incoming parts"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "quality_issues_open",
+    "inspections_waiting"
+   ]
+  },
+  "dispatch": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/dispatch",
+     "label": "Shipping"
+    },
+    {
+     "to": "/stock",
+     "label": "Stock"
+    },
+    {
+     "to": "/planning/demand",
+     "label": "Customer orders"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "dispatch_open",
+    "demand_open"
+   ]
+  },
+  "service": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/service",
+     "label": "Service"
+    },
+    {
+     "to": "/production",
+     "label": "Production"
+    },
+    {
+     "to": "/workflows",
+     "label": "Tasks"
+    },
+    {
+     "to": "/notifications",
+     "label": "Inbox"
+    }
+   ],
+   "cards": [
+    "service_open"
+   ]
+  }
+ }
+}

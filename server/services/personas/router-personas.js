@@ -2,6 +2,7 @@
 // personas: the tenant comes from the session, never from the request. Managing personas and their people needs the
 // iam.personas permission (a customer's administrator has it); /me is for everybody signed in.
 import * as personas from "./index.ts";
+import * as shell from "./shell.ts";
 import { HttpError } from "../../validation.js";
 
 const RESOURCE = "iam.personas";
@@ -24,6 +25,13 @@ export function createPersonasRouter({ express, db, authAsync, canAsync, wrap })
   router.get("/me", authAsync, wrap(async (req, res) => {
     if (req.tenantId) await personas.ensureStandardPersonas(db, Number(req.tenantId), req.actor);
     res.json(req.tenantId ? await personas.homeOf(db, Number(req.tenantId), Number(req.actor.id)) : { persona: null, home_key: "home", home_path: "/", plan_owner: false });
+  }));
+
+  // The front page and menu of the signed-in person (D2): at most 5 cards and 7 menu entries, their customer's look.
+  router.get("/shell", authAsync, wrap(async (req, res) => {
+    if (!req.tenantId) return res.json({ persona: null, home_key: "home", home_path: "/", menu: [], cards: [], missions: { count: 0, to: "/workflows" }, alerts: { count: 0, to: "/notifications" }, brand: { name: "", logo_url: "", accent_color: "" } });
+    await personas.ensureStandardPersonas(db, Number(req.tenantId), req.actor);
+    res.json(await shell.shellOf(db, Number(req.tenantId), req.actor));
   }));
 
   router.get("/homes", ...read, wrap(async (_req, res) => res.json({ items: personas.homes() })));

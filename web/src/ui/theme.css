@@ -1,0 +1,71 @@
+/* The design system of the new and reworked screens (D2): Tailwind utilities (no preflight, so the older pages keep their look)
+   over CSS variables. Light and dark are two sets of variables; the customer's colour replaces --ui-accent at run time. */
+/* The cascade, lowest first: the older stylesheet, then the design system. Putting the old styles in a layer is what lets a utility
+   class on a new screen win over an old rule such as `.grid` or `a { color }`, while the old pages look exactly as before. */
+@layer legacy, theme, base, components, utilities;
+@import "../styles.css" layer(legacy);
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root,
+[data-theme="light"] {
+  --ui-bg: #f5f7fb;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #eef1f7;
+  --ui-border: #d9dfeb;
+  --ui-text: #14203a;
+  --ui-muted: #5b6987;
+  --ui-accent: #2f5fe3;
+  --ui-accent-fg: #ffffff;
+  --ui-danger: #c62f43;
+  --ui-warn: #a86a00;
+  --ui-ok: #0f8a6e;
+  --ui-ring: #2f5fe3;
+  --ui-radius: 14px;
+}
+[data-theme="dark"] {
+  --ui-bg: #0b1020;
+  --ui-surface: #121a2f;
+  --ui-surface-2: #161f38;
+  --ui-border: #243154;
+  --ui-text: #e8eefc;
+  --ui-muted: #93a0c0;
+  --ui-accent: #5b8cff;
+  --ui-accent-fg: #0b1020;
+  --ui-danger: #ff6b7a;
+  --ui-warn: #f5c15a;
+  --ui-ok: #3ee0c0;
+  --ui-ring: #5b8cff;
+}
+
+@theme inline {
+  --color-background: var(--ui-bg);
+  --color-surface: var(--ui-surface);
+  --color-surface-2: var(--ui-surface-2);
+  --color-border: var(--ui-border);
+  --color-foreground: var(--ui-text);
+  --color-muted: var(--ui-muted);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-fg);
+  --color-danger: var(--ui-danger);
+  --color-warn: var(--ui-warn);
+  --color-ok: var(--ui-ok);
+  --color-ring: var(--ui-ring);
+  --radius-ui: var(--ui-radius);
+}
+
+/* The new shell's frame. Everything inside uses utilities; these few rules are the frame itself. */
+@layer base {
+.ui-shell { background: var(--ui-bg); color: var(--ui-text); font-family: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif; min-height: 100%; }
+.ui-shell a { color: inherit; }
+/* Older pages keep their own (dark) look inside the new frame. */
+.legacy-surface { background: var(--bg); color: var(--text); border-radius: var(--ui-radius); min-height: 100%; }
+.legacy-surface a { color: var(--accent); }
+}
+
+/* Large touch mode: every control is at least 48px, text is larger, spacing opens up. */
+.ui-touch { font-size: 1.0625rem; }
+.ui-touch :is(button, a, select, input) { min-height: 48px; }
+@media (prefers-reduced-motion: reduce) { .ui-shell * { transition: none !important; animation: none !important; } }
