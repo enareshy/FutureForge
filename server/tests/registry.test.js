@@ -61,7 +61,7 @@ describe("meta-model registry", () => {
       assert.equal(part.lifecycle, "basic");
       const drawing = await registry.effectiveType(db, a, "drawing");
       assert.deepEqual(drawing.ancestors, ["document", "record"]);
-      assert.deepEqual(drawing.attributes.map((x) => x.key), ["description", "drawing_sheet"]);
+      assert.deepEqual(drawing.attributes.map((x) => x.key), ["description", "classification_code", "drawing_sheet"]);
     });
   });
 

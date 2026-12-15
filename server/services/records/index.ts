@@ -11,7 +11,7 @@ import { effectiveType, getDefinition, stateCategory } from "../registry/index.t
 
 type Db = any;
 
-export const PILOT_ROOTS = ["item", "part", "document"];
+export const PILOT_ROOTS = ["item", "part", "document", "process"];
 
 export class RecordError extends Error {
   code: string;

@@ -3,7 +3,8 @@
 import { emitDomainEventAsync } from "../events/emit.js";
 import { createEventType, getEventTypeRow } from "../events/registry.js";
 import { emitObjectIndexChangeAsync } from "../search/hooks.js";
-import { MES_CORE_EVENT_TYPES, SOURCE_MODULE } from "./constants.js";
+import { MES_CORE_EVENT_TYPES, SOURCE_MODULE, OBJECT_TYPES } from "./constants.js";
+import { mirrorProcessAsync } from "../records/legacy-processes.ts";
 
 export function ensureMesCoreEventTypes(db) {
   let created = 0;
@@ -27,6 +28,8 @@ async function touchIndex(db, { eventType, objectType, objectId, tenantId }) {
 
 export async function publishMesEvent(db, { eventType, objectType, objectId, tenantId, organizationId = null, payload = {} }, actor = null) {
   await touchIndex(db, { eventType, objectType, objectId, tenantId });
+  // Every process plan write passes here: keep the shared record header in step (it never fails the plan write).
+  if (objectType === OBJECT_TYPES.plan && payload.code) await mirrorProcessAsync(db, Number(tenantId), String(payload.code), [Number(objectId)]);
   try {
     return await emitDomainEventAsync(
       db,

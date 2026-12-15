@@ -5,7 +5,7 @@ Step 7 moves the product data (Item, Document, Process, BOM) onto the shared rec
 | Part | Content | Status |
 |---|---|---|
 | 7a | Item and revisions on `records`; row-level security on the new tables | this document |
-| 7b | Document and Process | not started |
+| 7b | Document and Process | see "7b" below |
 | 7c | BOM on `record_bom_lines` and where-used as one recursive query service | not started |
 | 7d | The six extension points in the create, save and status paths; PDM as a module that is read-only when switched off | not started |
 
@@ -35,6 +35,22 @@ logic never reads the old names. An item without a revision is one placeholder r
   the next backfill.
 * Not mirrored in 7a: the old free-form `attributes_json` / `metadata_json`, owners, organizations, effectivity and
   datasets. They stay in the old tables; the registry will carry the ones that become core attributes.
+
+## 7b. Document and Process
+
+Both use the same mirror engine as the item (`records/legacy-mirror.ts`): the old tables stay the writable source, one hook
+per source keeps the records in step in the same transaction, one outbox event per record created, changed or deleted, an
+idempotent backfill, and a failure that is counted and logged and never fails the old save.
+
+* **Document.** A document is an old PDM item of type `DOCUMENT` (the same `pdm/history.js` hook as the item). It becomes a
+  `document` record (core type; attributes `description`, `classification_code`; numbering `D-{seq:6}`), its revisions
+  sharing a master. Changing an item's type changes the record's `type_key` (one change event). The stored file itself
+  (`content`, its versions, scans and renditions) stays in the file store; linking a document record to its files is later.
+* **Process.** A process is an old MES process plan (`mes_process_plans`): code = display number, revision 1, 2, ... =
+  `revision`, all revisions of a code sharing a master. The hook is `publishMesEvent` in `mes-core/events.js`, which every plan
+  create, update, delete, release, revise and obsolete already passes. Status: DRAFT = in work, RELEASED = released,
+  SUPERSEDED = superseded, OBSOLETE = obsolete (core type `process`, numbering `PR-{seq:6}`). Operations, resources and
+  steps stay in the old tables; they are not part of the header.
 
 ## Row-level security on the new tables
 
