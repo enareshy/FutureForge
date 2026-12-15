@@ -52,6 +52,14 @@ idempotent backfill, and a failure that is counted and logged and never fails th
   SUPERSEDED = superseded, OBSOLETE = obsolete (core type `process`, numbering `PR-{seq:6}`). Operations, resources and
   steps stay in the old tables; they are not part of the header.
 
+## 7c. BOM and where-used
+
+- Old BOM headers and revisions mirror to `bom` records (one per revision; a header with no revision gets a placeholder). Lines mirror to typed `record_bom_lines` keyed by `legacy_line_id`; parent and child are text keys (old lines use free-form keys) with optional links to records by display number.
+- Same mirror pattern as 7a/7b: same transaction, failures counted and logged, never fail the old save; `RECORDS_MIRROR=off` disables; `backfillBomsAsync` is idempotent and picks up sync-written data.
+- Where-used: `records/where-used.ts` answers with one `WITH RECURSIVE` query. `multiLevelWhereUsedAsync` uses it and shapes the old result; the per-node walk stays as `multiLevelWhereUsedLegacyAsync` and answers when `WHEREUSED_ENGINE=legacy`, when the user's BOM access is restricted, or when typed lines are not current (a cheap max-id check; it does not detect updates or deletes made outside the mirror).
+- Order inside one level may differ from the old walk; the results are equal as sets per level (tested on seeded data and a diamond).
+- Tests: `bom-records.test.js`.
+
 ## Row-level security on the new tables
 
 Migration 0018 enables and forces row-level security with the tenant wall's rule on every table added in steps 5 to 7

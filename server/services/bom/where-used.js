@@ -9,6 +9,7 @@ import { publicLine } from "./repository.js";
 import { paginate, normalizeUpper } from "./validation.js";
 import { SOURCE_MODULE } from "./constants.js";
 import { accessibleIds } from "../access-control/engine.js";
+import { whereUsedTree, typedLinesCurrent } from "../records/where-used.ts";
 
 // Where-used shows lines of BOMs: only those of headers the user may read, with a count of what was left out.
 const WHEREUSED_RESOURCE = "iam.bom.whereused";
@@ -218,7 +219,51 @@ export async function usesAsync(db, { tenantId, bomId = null, bomRef = null, rev
   };
 }
 
+// Multi-level where-used as ONE recursive query over the typed BOM lines (records/where-used.ts). The old walk, one query
+// per node, is kept as multiLevelWhereUsedLegacyAsync: it answers when the customer's typed lines are not up to date (BOMs
+// never mirrored), the user's BOM access is restricted, or WHEREUSED_ENGINE=legacy. Same result, same shape.
 export async function multiLevelWhereUsedAsync(db, tenantId, objectId, { objectType = null, maxDepth = 5 } = {}) {
+  const engine = String(process.env.WHEREUSED_ENGINE || "records").toLowerCase();
+  // A user who may read only some BOMs gets the walk that filters every node by header access; the recursive query is
+  // for callers with full read access (the common case, and system contexts).
+  if (engine === "legacy" || (await visibleHeaders(db, tenantId)) || !(await typedLinesCurrent(db, Number(tenantId)))) {
+    return multiLevelWhereUsedLegacyAsync(db, tenantId, objectId, { objectType, maxDepth });
+  }
+  const used = await whereUsedTree(db, Number(tenantId), String(objectId), { objectType, maxDepth });
+  const ids = used.map((u) => u.legacy_line_id).filter((id) => id != null);
+  const rows = ids.length
+    ? await queryAllAsync(
+        db,
+        `SELECT l.*, r.revision_number, r.status AS revision_status, r.revision_ref, r.bom_id, h.bom_number, h.name AS bom_name, h.bom_type, h.status AS bom_status, h.bom_ref
+           FROM bom_lines l JOIN bom_revisions r ON r.id = l.bom_revision_id JOIN bom_headers h ON h.id = r.bom_id
+          WHERE l.tenant_id = ? AND l.id = ANY(?::bigint[])`,
+        [Number(tenantId), ids]
+      )
+    : [];
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  const levels = [];
+  for (const entry of used) {
+    const row = byId.get(entry.legacy_line_id);
+    if (!row) continue;
+    const line = publicLine(row);
+    const record = {
+      depth: entry.depth,
+      line,
+      bom: { id: row.bom_id, bom_ref: row.bom_ref, bom_number: row.bom_number, name: row.bom_name, bom_type: row.bom_type, status: row.bom_status },
+      revision: { id: row.bom_revision_id, revision_ref: row.revision_ref, revision_number: row.revision_number, status: row.revision_status, bom_id: row.bom_id },
+      parent_object_id: line.parent_object_id ?? null,
+    };
+    let level = levels[levels.length - 1];
+    if (!level || level.depth !== entry.depth) {
+      level = { depth: entry.depth, items: [] };
+      levels.push(level);
+    }
+    level.items.push(record);
+  }
+  return { object_id: String(objectId), levels, total: levels.reduce((sum, l) => sum + l.items.length, 0) };
+}
+
+export async function multiLevelWhereUsedLegacyAsync(db, tenantId, objectId, { objectType = null, maxDepth = 5 } = {}) {
   const visited = new Set();
   const levels = [];
   let frontier = [{ object_id: String(objectId), parent_object_id: null, line_id: null, bom_id: null, revision_id: null }];

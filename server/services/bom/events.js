@@ -6,6 +6,7 @@
 import { emitDomainEvent, emitDomainEventAsync } from "../events/emit.js";
 import { createEventType, getEventTypeRow, createEventTypeAsync, getEventTypeRowAsync } from "../events/registry.js";
 import { BOM_EVENT_TYPES, SOURCE_MODULE } from "./constants.js";
+import { mirrorBomHeaderAsync, mirrorBomRevisionAsync, mirrorBomLineAsync } from "../records/legacy-boms.ts";
 
 export function ensureBomEventTypes(db) {
   let created = 0;
@@ -87,6 +88,7 @@ export async function publishBomEventAsync(
 ) {
   const eventTypeCode = eventType || code;
   if (!eventTypeCode) return null;
+  await mirrorToRecords(db, { objectType, objectId, tenantId, payload });
   return emitDomainEventAsync(
     db,
     {
@@ -101,6 +103,17 @@ export async function publishBomEventAsync(
     },
     actor
   );
+}
+
+// Every BOM, revision and line write passes through publishBomEventAsync: keep the BOM records and the typed BOM lines in
+// step, in the same transaction. A mirror failure is counted and logged inside the mirror; it never fails the BOM write.
+async function mirrorToRecords(db, { objectType, objectId, tenantId, payload }) {
+  const tenant = Number(tenantId);
+  const id = Number(objectId);
+  if (!Number.isFinite(tenant) || !Number.isFinite(id)) return;
+  if (objectType === "bom") await mirrorBomHeaderAsync(db, tenant, id);
+  else if (objectType === "bom_revision") await mirrorBomRevisionAsync(db, tenant, id);
+  else if (objectType === "bom_line") await mirrorBomLineAsync(db, tenant, id, payload?.revision_id != null ? Number(payload.revision_id) : null);
 }
 
 export const BOM_EVENT_MAP = Object.freeze({
