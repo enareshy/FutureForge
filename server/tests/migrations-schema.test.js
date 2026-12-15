@@ -46,10 +46,10 @@ describe("migration 0001 reproduces today's schema", () => {
     const actual = await snapshotSchema(client, { excludeTables: RUNNER_OWNED });
     const differences = diffSnapshots(expected, actual);
     // Migrations 0002-0015 turn every "*_at" TEXT column into timestamptz and every "*_json" into jsonb (data model phase 1, steps 3b and 3c); nothing else may differ.
-    // Migration 0016 (step 5) adds the meta-model registry: every object it adds is named registry_* and nothing existing changes.
-    const unexpected = differences.filter((d) => !/^changed: column \S+\.[a-z0-9_]*_(at|json)$|^changed: index \S+\.idx_trgm_\w*json\w*$|^extra: .*registry_/.test(d));
+    // Migrations 0016 and 0017 (steps 5 and 6) add the meta-model registry (registry_*) and records, relations, BOM lines and the outbox (record*): every object they add is named that way and nothing existing changes.
+    const unexpected = differences.filter((d) => !/^changed: column \S+\.[a-z0-9_]*_(at|json)$|^changed: index \S+\.idx_trgm_\w*json\w*$|^extra: .*(registry_|record)/.test(d));
     assert.deepEqual(unexpected.slice(0, 20), [], `${unexpected.length} unexpected schema difference(s) from the baseline`);
-    const added = differences.filter((d) => /^extra: .*registry_/.test(d)).length;
+    const added = differences.filter((d) => /^extra: .*(registry_|record)/.test(d)).length;
     assert.ok(added > 0);
     assert.equal(actual.length, expected.length + added);
   });
