@@ -75,12 +75,14 @@ export function createRegistryRouter({ express, db, authAsync, canAsync, wrap })
 
   router.post("/validate", ...write("update"), guarded(async (req, res) => {
     const problems = await registry.validateSandbox(db, tenantOf(req));
-    res.json({ ok: problems.length === 0, problems });
+    // warnings never make the draft invalid: they say what is allowed but worth a second look (for example too many heavy fields)
+    res.json({ ok: problems.length === 0, problems, warnings: await registry.sandboxWarnings(db, tenantOf(req)) });
   }));
 
   router.post("/publish", ...write("update"), guarded(async (req, res) => {
     const version = await registry.publish(db, tenantOf(req), { by: by(req), notes: String(req.body?.notes ?? "") });
-    res.json({ version, ...(await registry.overview(db, tenantOf(req))) });
+    const overview = await registry.overview(db, tenantOf(req));
+    res.json({ version, warnings: overview.versions.find((v) => v.version === version)?.warnings ?? [], ...overview });
   }));
 
   router.post("/rollback", ...write("update"), guarded(async (req, res) => {

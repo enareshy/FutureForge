@@ -67,8 +67,8 @@ For each search that filters on a customer's ext field, the report proposes a **
 like every index of the model and holds only rows that carry the field, so only customers that define the field pay for it on write.
 A first form, `... ((ext->>'key')) WHERE tenant_id = n`, was built and measured on the audit data and **the planner did not use it**
 (it has no statistics for the expression: 54 ms before, 47 ms after); the form above takes the same search from 54 ms to 0.3 ms. At most
-`MAX_EXPRESSION_INDEXES_PER_CUSTOMER` (5, a number set in `profiles.js`; the repository defines no other limit) per customer, slowest
-search first. Each proposal is **tested**: the index is built, the search repeated, and the index dropped again, so the database ends as
+the customer's **index limit** (set by its size class, see `docs/REGISTRY.md`: S 3, M 5, L 8, XL 12, or an own number for one customer's plan),
+slowest search first. Each profile customer names its size class; the loader stores it. Each proposal is **tested**: the index is built, the search repeated, and the index dropped again, so the database ends as
 it began. Only proposals that measurably help (p95 down by at least 30%) are recommended; the others are listed as tested and not
 worth adding at that size. Slow searches no expression index can fix (a `%text%` search over `name`) get a separate suggestion
 (a trigram index), which is not counted against the limit and is not measured.

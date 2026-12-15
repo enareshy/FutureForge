@@ -60,3 +60,18 @@ A has its own five-state part flow, a material-grade attribute with a value list
 drawing type and an overlay that relabels `description`. B has a different five-state flow, a cost-centre attribute flagged
 `heavy` (a candidate for an expression index), its own numbering, no module, and an overlay that hides `description`.
 `loadBundle` loads them through the same sandbox and publish path a customer admin uses.
+
+## Index limit and warnings
+
+An attribute flagged `heavy` is a candidate for an expression index on `records.ext` (each index slows every write of that customer's records), so the number is limited **per customer**, and it varies:
+
+| Size class | Default limit |
+| --- | ---: |
+| S | 3 |
+| M | 5 |
+| L | 8 |
+| XL | 12 |
+
+A customer's size class is stored on `registry_tenant_state.size_class` (default S; migration 0022), and an operator may give one customer its own number (`expression_index_limit`, the plan) that overrides the class. Both are set by the operator through `setSizeClass`; there is no customer-admin route for it, because a customer must not raise its own limit. `GET /registry/overview` shows the limit in force (`index_limit`).
+
+Going over is a **warning, never a block**: `POST /registry/validate` returns `warnings` next to `problems` (the draft stays valid), `POST /registry/publish` returns the warnings and **records them with the version** (`registry_versions.warnings`, shown in the admin screen), and the admin screen lists them. Only the customer's own `heavy` attributes count. The load test proposes at most the customer's limit of indexes, and each is measured before it is recommended (`docs/LOAD_TEST_DATA.md`).

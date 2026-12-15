@@ -75,6 +75,8 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
   const existing = Number((await pool.query("SELECT count(*) AS n FROM records WHERE tenant_id = $1", [tenant])).rows[0].n);
   if (existing > 0) throw new Error(`customer ${customer.code} already has ${existing} records; load into an empty database (or reset it)`);
   if (customer.bundle) await registry.loadBundle(db, tenant, example(customer.bundle));
+  else await registry.ensureCustomerNamespace(db, tenant, customer.code, customer.code);
+  const indexLimit = await registry.setSizeClass(db, tenant, customer.size_class ?? "S"); // the expression-index limit comes from the class
 
   const typeKey = customer.bundle === "customer-a" ? "a_part" : customer.bundle === "customer-b" ? "b_part" : "part";
   const lifecycleKey = customer.bundle === "customer-a" ? "a_part_flow" : customer.bundle === "customer-b" ? "b_item_flow" : "basic";
@@ -181,6 +183,8 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
     tenant_id: tenant,
     code: customer.code,
     org: customer.org ?? null,
+    size_class: indexLimit.size_class,
+    index_limit: indexLimit.limit,
     type_key: typeKey,
     rows,
     expected_rows: expected.total,

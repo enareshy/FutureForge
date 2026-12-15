@@ -84,6 +84,22 @@ describe("RegistryAdminPage", () => {
     expect(registry.saveDefinition).toHaveBeenCalledWith("attribute", "tolerance_class", expect.objectContaining({ name: "Tolerance class" }));
   });
 
+  it("shows the index limit and warns, without blocking, when too many fields are flagged heavy", async () => {
+    const limit = { size_class: "S", limit: 3, source: "size_class" };
+    registry.overview.mockResolvedValue(overview({ sandbox_open: true, index_limit: limit }));
+    const warning = { code: "INDEX_LIMIT_EXCEEDED", kind: "attribute", key: "a, b, c, d", message: "4 fields are flagged heavy but the limit is 3 (size class S)" };
+    registry.validate.mockResolvedValue({ ok: true, problems: [], warnings: [warning] });
+    registry.publish.mockImplementation(async () => { registry.overview.mockResolvedValue(overview({ current_version: 2, index_limit: limit })); return { version: 2, warnings: [warning] }; });
+    render(<RegistryAdminPage />);
+    expect(await screen.findByText(/up to 3 per customer \(size class S\)/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    expect(await screen.findByText("The sandbox is valid.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Warnings")).toHaveTextContent("limit is 3");
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByText(/Published version 2\. With 1 warning/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Warnings")).toHaveTextContent("4 fields are flagged heavy");
+  });
+
   it("lists what is wrong when publish is refused, and rolls back", async () => {
     registry.overview.mockResolvedValue(overview({ sandbox_open: true }));
     const err = Object.assign(new Error("the sandbox has 1 problem(s)"), { details: { problems: [{ kind: "overlay", key: "bad", message: "unknown type no_such" }] } });

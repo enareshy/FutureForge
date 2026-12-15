@@ -3,7 +3,8 @@
 // ASSUMPTIONS (the repository holds no "audit" size table; change these numbers here and everything follows):
 //   * the sizes of the `audit` profile are derived from docs/PLATFORM_SIZING_AND_ORCHESTRATION.md: one L customer, one M
 //     customer and three S customers on one shared database, 360,000 items and 1.4 million rows in all (run it with --scale 3 for 4 million);
-//   * MAX_EXPRESSION_INDEXES_PER_CUSTOMER bounds the expression indexes the report may propose for one customer.
+//   * the expression-index limit per customer comes from the customer's size class (server/services/registry/limits.ts: S 3, M 5, L 8, XL 12);
+//     each profile customer names its size class, and the loader stores it.
 
 /** The speed targets of step 9. */
 export const SPEED_TARGETS = Object.freeze({
@@ -14,8 +15,8 @@ export const SPEED_TARGETS = Object.freeze({
   loader_rows_per_min: 50000, // bulk loader throughput
 });
 
-/** Expression indexes the report may propose per customer (each one costs write time on every save of that customer). */
-export const MAX_EXPRESSION_INDEXES_PER_CUSTOMER = 5;
+/** The default limit of a size class: how many expression indexes the report may propose for such a customer. */
+export { DEFAULT_INDEX_LIMITS } from "../../server/services/registry/limits.ts";
 
 /** The database the load tests share. It sits in the helix_test_ namespace so the test-database guard accepts it. */
 export const LOADTEST_DATABASE = "helix_test_loadtest";
@@ -30,8 +31,8 @@ export const PROFILES = Object.freeze({
   smoke: {
     description: "CI size: seconds",
     customers: [
-      { code: "lt-a", org: "helix", bundle: "customer-a", items: 1500 },
-      { code: "lt-b", bundle: "customer-b", items: 1000 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", size_class: "M", items: 1500 },
+      { code: "lt-b", bundle: "customer-b", size_class: "S", items: 1000 },
     ],
     chain_depth: 12,
     chain_width: 3,
@@ -42,9 +43,9 @@ export const PROFILES = Object.freeze({
   quick: {
     description: "a laptop run of a few minutes",
     customers: [
-      { code: "lt-a", org: "helix", bundle: "customer-a", items: 40000 },
-      { code: "lt-b", bundle: "customer-b", items: 20000 },
-      { code: "lt-c", bundle: null, items: 5000 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", size_class: "L", items: 40000 },
+      { code: "lt-b", bundle: "customer-b", size_class: "M", items: 20000 },
+      { code: "lt-c", bundle: null, size_class: "S", items: 5000 },
     ],
     chain_depth: 12,
     chain_width: 40,
@@ -55,11 +56,11 @@ export const PROFILES = Object.freeze({
   audit: {
     description: "the test sizes: one L, one M and three S customers on one database",
     customers: [
-      { code: "lt-a", org: "helix", bundle: "customer-a", items: 200000 },
-      { code: "lt-b", bundle: "customer-b", items: 100000 },
-      { code: "lt-c", bundle: null, items: 30000 },
-      { code: "lt-d", bundle: null, items: 20000 },
-      { code: "lt-e", bundle: null, items: 10000 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", size_class: "L", items: 200000 },
+      { code: "lt-b", bundle: "customer-b", size_class: "M", items: 100000 },
+      { code: "lt-c", bundle: null, size_class: "S", items: 30000 },
+      { code: "lt-d", bundle: null, size_class: "S", items: 20000 },
+      { code: "lt-e", bundle: null, size_class: "S", items: 10000 },
     ],
     chain_depth: 12,
     chain_width: 40,

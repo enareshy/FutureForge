@@ -7,9 +7,13 @@
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { validateDefinition, STATUS_CATEGORIES } from "./validate.ts";
 import type { Definition, Resolved, Resolver, Problem } from "./validate.ts";
+import { effectiveIndexLimit, indexLimitWarnings, isSizeClass, SIZE_CLASSES } from "./limits.ts";
+import type { IndexLimit, RegistryWarning, SizeClass } from "./limits.ts";
 
 export { STATUS_CATEGORIES } from "./validate.ts";
 export type { Definition, Problem } from "./validate.ts";
+export { SIZE_CLASSES, DEFAULT_INDEX_LIMITS } from "./limits.ts";
+export type { IndexLimit, RegistryWarning, SizeClass } from "./limits.ts";
 
 export class RegistryError extends Error {
   code: string;
@@ -198,6 +202,33 @@ export async function validateSandbox(db: Db, tenantId: number): Promise<Problem
   return problems;
 }
 
+/** The expression-index limit in force for a customer: its own number if an operator set one, else the size-class default. */
+export async function indexLimit(db: Db, tenantId: number): Promise<IndexLimit> {
+  const row = await queryOneAsync(db, "SELECT size_class, expression_index_limit FROM registry_tenant_state WHERE tenant_id = $1", [tenantId]);
+  const cls: SizeClass = row && isSizeClass(row.size_class) ? row.size_class : "S";
+  return effectiveIndexLimit(cls, row?.expression_index_limit === null || row?.expression_index_limit === undefined ? null : Number(row.expression_index_limit));
+}
+
+/** Operator setting: the customer's size class and, optionally, its own limit (null = the class default). Not for customer admins. */
+export async function setSizeClass(db: Db, tenantId: number, sizeClass: SizeClass, ownLimit: number | null = null): Promise<IndexLimit> {
+  if (!isSizeClass(sizeClass)) throw new RegistryError("BAD_SIZE_CLASS", `size class must be one of ${SIZE_CLASSES.join(", ")}`);
+  if (ownLimit !== null && (!Number.isInteger(ownLimit) || ownLimit < 0)) throw new RegistryError("BAD_LIMIT", "the index limit must be a whole number, 0 or more");
+  const res = await runAsync(db, "UPDATE registry_tenant_state SET size_class = $2, expression_index_limit = $3, updated_at = now() WHERE tenant_id = $1", [tenantId, sizeClass, ownLimit]);
+  if (!res || (res.changes ?? res.rowCount ?? 1) === 0) throw new RegistryError("NO_NAMESPACE", "this customer has no registry namespace yet");
+  return indexLimit(db, tenantId);
+}
+
+/**
+ * What the sandbox would do that is allowed but worth a second look. Never blocks: the sandbox's customer attributes flagged `heavy`
+ * against the customer's index limit.
+ */
+export async function sandboxWarnings(db: Db, tenantId: number): Promise<RegistryWarning[]> {
+  await requireSandbox(db, tenantId);
+  const rows = await visible(db, tenantId, "draft");
+  const heavy = rows.filter((r) => r.namespace_kind === "customer" && r.kind === "attribute" && r.body?.heavy === true).map((r) => r.key);
+  return indexLimitWarnings(heavy, await indexLimit(db, tenantId));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Publish and rollback
 // ---------------------------------------------------------------------------------------------------------------
@@ -239,6 +270,7 @@ export async function publish(db: Db, tenantId: number, opts: { by?: string; not
     if (!state.sandboxOpen) throw new RegistryError("NO_SANDBOX", "nothing to publish: no sandbox is open");
     const problems = await validateSandbox(db, tenantId);
     if (problems.length) throw new RegistryError("INVALID_DRAFT", `the sandbox has ${problems.length} problem(s); first: ${problems[0].kind} ${problems[0].key}: ${problems[0].message}`, problems);
+    const warnings = await sandboxWarnings(db, tenantId); // recorded with the version; a warning never stops a publish
 
     const draft = await queryAllAsync(
       db,
@@ -254,8 +286,8 @@ export async function publish(db: Db, tenantId: number, opts: { by?: string; not
     const next = Number((await queryOneAsync(db, "SELECT coalesce(max(version), 0) + 1 AS v FROM registry_versions WHERE tenant_id = $1", [tenantId])).v);
     await runAsync(
       db,
-      "INSERT INTO registry_versions (tenant_id, version, based_on, snapshot, notes, published_by) VALUES ($1, $2, $3, $4::jsonb, $5, $6)",
-      [tenantId, next, state.current, JSON.stringify(snapshot), opts.notes ?? "", opts.by ?? ""]
+      "INSERT INTO registry_versions (tenant_id, version, based_on, snapshot, notes, published_by, warnings) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb)",
+      [tenantId, next, state.current, JSON.stringify(snapshot), opts.notes ?? "", opts.by ?? "", JSON.stringify(warnings)]
     );
     await runAsync(db, "DELETE FROM registry_definitions WHERE tenant_id = $1 AND stage = 'draft'", [tenantId]);
     await runAsync(db, "UPDATE registry_tenant_state SET current_version = $2, sandbox_open = false, updated_at = now() WHERE tenant_id = $1", [tenantId, next]);
@@ -293,10 +325,11 @@ export async function currentVersion(db: Db, tenantId: number): Promise<number> 
 export async function loadBundle(
   db: Db,
   tenantId: number,
-  bundle: { namespace: { key: string; name: string }; licences?: string[]; definitions: Definition[] },
+  bundle: { namespace: { key: string; name: string }; licences?: string[]; size_class?: SizeClass; definitions: Definition[] },
   opts: { by?: string; notes?: string } = {}
 ): Promise<number> {
   await ensureCustomerNamespace(db, tenantId, bundle.namespace.key, bundle.namespace.name);
+  if (bundle.size_class) await setSizeClass(db, tenantId, bundle.size_class);
   for (const m of bundle.licences ?? []) await setLicence(db, tenantId, m, true, opts.by);
   await openSandbox(db, tenantId);
   try {
@@ -417,19 +450,21 @@ export interface Overview {
   namespace: string | null;
   current_version: number;
   sandbox_open: boolean;
-  versions: Array<{ version: number; based_on: number; notes: string; published_by: string; published_at: string }>;
+  versions: Array<{ version: number; based_on: number; notes: string; published_by: string; published_at: string; warnings: RegistryWarning[] }>;
   licences: Array<{ module_key: string; enabled: boolean }>;
+  index_limit: IndexLimit;
 }
 
 export async function overview(db: Db, tenantId: number): Promise<Overview> {
   const ns = await queryOneAsync(db, "SELECT key FROM registry_namespaces WHERE tenant_id = $1", [tenantId]);
   const licences = (await queryAllAsync(db, "SELECT module_key, enabled FROM registry_licences WHERE tenant_id = $1 ORDER BY module_key", [tenantId])).map((r: any) => ({ module_key: r.module_key, enabled: Boolean(r.enabled) }));
-  if (!ns) return { has_namespace: false, namespace: null, current_version: 0, sandbox_open: false, versions: [], licences };
+  const index_limit = await indexLimit(db, tenantId);
+  if (!ns) return { has_namespace: false, namespace: null, current_version: 0, sandbox_open: false, versions: [], licences, index_limit };
   const st = await stateOf(db, tenantId);
-  const versions = (await queryAllAsync(db, "SELECT version, based_on, notes, published_by, published_at FROM registry_versions WHERE tenant_id = $1 ORDER BY version DESC", [tenantId])).map((r: any) => ({
-    version: Number(r.version), based_on: Number(r.based_on), notes: r.notes, published_by: r.published_by, published_at: String(r.published_at),
+  const versions = (await queryAllAsync(db, "SELECT version, based_on, notes, published_by, published_at, warnings FROM registry_versions WHERE tenant_id = $1 ORDER BY version DESC", [tenantId])).map((r: any) => ({
+    version: Number(r.version), based_on: Number(r.based_on), notes: r.notes, published_by: r.published_by, published_at: String(r.published_at), warnings: parse(r.warnings) ?? [],
   }));
-  return { has_namespace: true, namespace: ns.key, current_version: st.current, sandbox_open: st.sandboxOpen, versions, licences };
+  return { has_namespace: true, namespace: ns.key, current_version: st.current, sandbox_open: st.sandboxOpen, versions, licences, index_limit };
 }
 
 /** The customer's own definitions: the sandbox copy while one is open (stage "draft"), else the live set. */
