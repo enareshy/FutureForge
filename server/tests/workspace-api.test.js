@@ -141,7 +141,7 @@ describe("workspace capabilities API", () => {
     assert.equal(res.status, 200);
     assert.deepEqual(Object.keys(res.body.capabilities).sort(), Object.keys(CAPABILITIES).sort());
     for (const value of Object.values(res.body.capabilities)) assert.equal(typeof value, "boolean");
-    assert.deepEqual(Object.keys(res.body).sort(), ["capabilities", "tenant", "user"]);
+    assert.deepEqual(Object.keys(res.body).sort(), ["capabilities", "home", "tenant", "user"]);
     assert.doesNotMatch(JSON.stringify(res.body), /password|token|hash/i);
   });
 

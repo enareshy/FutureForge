@@ -12,6 +12,7 @@ import { featureForPath, featureRoutes } from "./entitlements/model.js";
 const UsersPage = React.lazy(() => import("./pages/UsersPage.jsx"));
 const UserDetailPage = React.lazy(() => import("./pages/UserDetailPage.jsx"));
 const GroupsPage = React.lazy(() => import("./pages/GroupsPage.jsx"));
+const PersonasPage = React.lazy(() => import("./pages/PersonasPage.jsx"));
 const GroupDetailPage = React.lazy(() => import("./pages/GroupDetailPage.jsx"));
 const RolesPage = React.lazy(() => import("./pages/RolesPage.jsx"));
 const RoleDetailPage = React.lazy(() => import("./pages/RoleDetailPage.jsx"));
@@ -337,6 +338,7 @@ const NAV_SECTIONS = [
           { to: "/configuration", label: "Scoped config", platformOrAdmin: true },
           { to: "/metadata", label: "Metadata", platformOrAdmin: true },
           { to: "/properties", label: "Custom properties", platformOrAdmin: true },
+          { to: "/personas", label: "People & roles", platformOrAdmin: true },
           { to: "/registry", label: "Types & lifecycles", platformOrAdmin: true },
           { to: "/relationship-types", label: "Relationship types", platformOrAdmin: true },
           { to: "/lifecycles", label: "Lifecycles", platformOrAdmin: true },
@@ -604,6 +606,25 @@ export default function App() {
       .catch(() => {});
   }, [me, access, tenant]);
 
+  // Each person starts on their persona's home screen: once per sign-in, and only when they arrive at the front page.
+  const homeChecked = useRef(false);
+  useEffect(() => {
+    if (!me) {
+      homeChecked.current = false;
+      return;
+    }
+    if (!tenant || homeChecked.current) return;
+    homeChecked.current = true;
+    if (location.pathname !== "/") return;
+    iam
+      .workspace()
+      .then((ws) => {
+        const path = ws?.home?.persona ? ws.home.home_path : null;
+        if (path && path !== "/") navigate(path, { replace: true });
+      })
+      .catch(() => {});
+  }, [me, tenant]);
+
   async function switchTenant(id) {
     if (!id || id === tenant?.id) return;
     try {
@@ -734,6 +755,7 @@ export default function App() {
         <Route path="/workflows/templates" element={<WorkflowPage mode="config" />} />
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/deployment" element={<DeploymentPage />} />
+        <Route path="/personas" element={<PersonasPage />} />
         <Route path="/registry" element={<RegistryAdminPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />

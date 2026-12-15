@@ -13,7 +13,8 @@
     "worker": "node scripts/job-worker.js",
     "ai-sync": "node scripts/ai-sync.js",
     "tenant-wall": "node scripts/tenant-wall.js",
-    "seed": "node server/seed.js"
+    "seed": "node server/seed.js",
+    "sample:seed": "node scripts/sample/cli.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1182.0",
