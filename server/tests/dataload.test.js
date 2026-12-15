@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { queryOneAsync, queryAllAsync } from "../db-async.js";
-import { PROFILES, profileNamed, expectedRows, customerRowCounts, SPEED_TARGETS, MAX_EXPRESSION_INDEXES_PER_CUSTOMER } from "../../ops/dataload/profiles.js";
+import { PROFILES, profileNamed, expectedRows, customerRowCounts, SPEED_TARGETS, DEFAULT_INDEX_LIMITS } from "../../ops/dataload/profiles.js";
 import { prng, nameOf, itemNumber, childrenOf, relationTargets } from "../../ops/dataload/generate.js";
 import { loadProfile } from "../../ops/dataload/loader.js";
 import { runLoadTest } from "../../ops/dataload/run.js";
@@ -170,7 +170,11 @@ describe("loader and load test (smoke profile)", () => {
       assert.equal(typeof p.before_p95_ms, "number");
       assert.equal(typeof p.after_p95_ms, "number");
     }
-    for (const n of Object.values(perCustomer)) assert.ok(n <= MAX_EXPRESSION_INDEXES_PER_CUSTOMER);
+    for (const [code, n] of Object.entries(perCustomer)) {
+      const c = loaded.customers.find((x) => x.code === code);
+      assert.equal(c.index_limit, DEFAULT_INDEX_LIMITS[c.size_class], "the limit in force is the size class's");
+      assert.ok(n <= c.index_limit, `${code}: ${n} proposals within its limit of ${c.index_limit}`);
+    }
     assert.ok(report.proposals.length > 0, "the customers' ext searches yield proposals");
   });
 
@@ -182,8 +186,10 @@ describe("loader and load test (smoke profile)", () => {
   test("the limit is enforced even when more searches filter on ext", () => {
     const flows = {};
     for (let i = 0; i < 9; i += 1) flows[`search.ext_k${i}`] = { p95_ms: 100 + i, ext_key: `k${i}` };
-    const out = proposeIndexes({ measured: { customers: [{ code: "x", tenant_id: 1, flows }] }, slowest: [], limit: MAX_EXPRESSION_INDEXES_PER_CUSTOMER });
-    assert.equal(out.length, MAX_EXPRESSION_INDEXES_PER_CUSTOMER);
+    const measured = (index_limit) => ({ customers: [{ code: "x", tenant_id: 1, size_class: "S", index_limit, flows }] });
+    const out = proposeIndexes({ measured: measured(DEFAULT_INDEX_LIMITS.S), slowest: [] });
+    assert.equal(out.length, DEFAULT_INDEX_LIMITS.S);
+    assert.equal(proposeIndexes({ measured: measured(8), slowest: [] }).length, 8, "a larger class gets more");
     assert.equal(out[0].key, "k8", "the slowest search first");
   });
 

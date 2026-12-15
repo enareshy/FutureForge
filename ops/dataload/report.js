@@ -4,7 +4,7 @@
 import { performance } from "node:perf_hooks";
 import { poolFor } from "../../server/db-async.js";
 import { percentile } from "../loadtest/lib.js";
-import { SPEED_TARGETS, MAX_EXPRESSION_INDEXES_PER_CUSTOMER } from "./profiles.js";
+import { SPEED_TARGETS, DEFAULT_INDEX_LIMITS } from "./profiles.js";
 
 const worst = (customers, pick) => {
   let top = null;
@@ -71,19 +71,20 @@ const plansWithSeqScan = (plan) => /Seq Scan on records|Seq Scan on records_p\d/
 
 /**
  * Expression indexes worth proposing: for each search that filters on a customer's ext key, ranked by its p95, at most
- * MAX_EXPRESSION_INDEXES_PER_CUSTOMER per customer. Each is (tenant_id, (ext->>'key')) WHERE ext->>'key' IS NOT NULL: it leads
+ * the customer's own limit (its size class: `index_limit` on the measured customer; `limit` is the fallback). Each is (tenant_id, (ext->>'key')) WHERE ext->>'key' IS NOT NULL: it leads
  * with tenant_id like every index of the model, and holds only the rows that carry the field, so only customers that define the
  * field pay for it on write. (A partial index on `WHERE tenant_id = n` was tried first and measured: the planner does not use it,
  * because it has no statistics for the expression.) A search whose plan already uses an expression index is not proposed.
  */
-export function proposeIndexes({ measured, slowest = [], limit = MAX_EXPRESSION_INDEXES_PER_CUSTOMER }) {
+export function proposeIndexes({ measured, slowest = [], limit = DEFAULT_INDEX_LIMITS.S }) {
   const proposals = [];
   for (const c of measured?.customers ?? []) {
     const candidates = Object.entries(c.flows)
       .filter(([name, f]) => name.startsWith("search.") && f.ext_key)
       .map(([name, f]) => ({ name, key: f.ext_key, p95_ms: f.p95_ms }))
       .sort((a, b) => b.p95_ms - a.p95_ms);
-    const take = candidates.slice(0, limit);
+    const cap = c.index_limit ?? limit;
+    const take = candidates.slice(0, cap);
     for (const cand of take) {
       const plan = slowest.find((s) => s.sql.includes(`ext->>'${cand.key}'`))?.plan ?? "";
       if (/Index (Only )?Scan using \S*expr\S*/.test(plan)) continue;
@@ -96,7 +97,8 @@ export function proposeIndexes({ measured, slowest = [], limit = MAX_EXPRESSION_
         seq_scan: plansWithSeqScan(plan),
         ddl: `CREATE INDEX records_ext_${cand.key} ON records (tenant_id, (ext->>'${cand.key}')) WHERE ext->>'${cand.key}' IS NOT NULL;`,
         count_for_customer: take.indexOf(cand) + 1,
-        limit,
+        limit: cap,
+        size_class: c.size_class ?? null,
       });
     }
   }
@@ -165,7 +167,8 @@ export function buildReport({ profile, load, measured, measuredRls = null, measu
     slowest,
     proposals,
     other_suggestions: otherSuggestions({ measured: measuredRls ?? measured, slowest }),
-    expression_index_limit_per_customer: MAX_EXPRESSION_INDEXES_PER_CUSTOMER,
+    expression_index_limits: DEFAULT_INDEX_LIMITS,
+    customer_limits: (measuredRls ?? measured)?.customers?.map((c) => ({ code: c.code, size_class: c.size_class ?? null, limit: c.index_limit ?? null })) ?? [],
   };
 }
 
@@ -204,7 +207,7 @@ export function renderMarkdown(report) {
     if (scans.length) L.push("", "   Plan: " + scans.join("; "));
     L.push("");
   });
-  L.push(`## Proposed expression indexes (limit ${report.expression_index_limit_per_customer} per customer)`, "");
+  L.push(`## Proposed expression indexes (limit by size class: ${Object.entries(report.expression_index_limits).map(([k, v]) => `${k} ${v}`).join(", ")})`, "", "Limits in force: " + report.customer_limits.map((c) => `${c.code} ${c.size_class ?? "?"} = ${c.limit ?? "?"}`).join(", ") + ".", "");
   const helps = report.proposals.filter((p) => p.helps || !p.checked);
   const noGain = report.proposals.filter((p) => p.checked && !p.helps);
   if (!helps.length) L.push("None recommended: no search on a customer's ext field gained enough from an index at this size.");

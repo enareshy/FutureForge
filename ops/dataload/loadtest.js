@@ -134,7 +134,7 @@ export async function measureFlows(handle, loaded, profile, { rls = false, seed 
       const n = profile.samples;
       const pickNumber = () => itemNumber(customer.code, 1 + Math.floor(rnd() * customer.numbers.items));
       const run = (fn) => inTenant(tenant, fn);
-      const m = { code: customer.code, tenant_id: tenant, flows: {} };
+      const m = { code: customer.code, tenant_id: tenant, size_class: customer.size_class, index_limit: customer.index_limit, flows: {} };
 
       // the item screen: random items, then assemblies (more lines, more links)
       m.flows.item_screen = stats(await sample(n, () => run(() => itemScreen(handle, tenant, pickNumber()))));

@@ -14,6 +14,7 @@ export default function RegistryAdminPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [problems, setProblems] = useState([]);
+  const [warnings, setWarnings] = useState([]); // allowed, but worth a second look: they never stop a publish
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState("");
   const [rename, setRename] = useState({ type: "", label: "" });
@@ -98,10 +99,10 @@ export default function RegistryAdminPage() {
                 <button disabled={busy} onClick={() => act(() => registry.openSandbox(), "Sandbox opened: changes stay private until you publish.")}>Open sandbox</button>
               ) : (
                 <>
-                  <button disabled={busy} onClick={() => act(async () => { const r = await registry.validate(); setProblems(r.problems || []); return r; }, (r) => (r.ok ? "The sandbox is valid." : `${r.problems.length} problem(s) to fix.`))}>Validate</button>
+                  <button disabled={busy} onClick={() => act(async () => { const r = await registry.validate(); setProblems(r.problems || []); setWarnings(r.warnings || []); return r; }, (r) => (r.ok ? "The sandbox is valid." : `${r.problems.length} problem(s) to fix.`))}>Validate</button>
                   <input aria-label="Publish notes" placeholder="What changed (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-                  <button disabled={busy} onClick={() => act(() => registry.publish(notes), (r) => `Published version ${r.version}.`).then((r) => { if (r) { setNotes(""); setProblems([]); } })}>Publish</button>
-                  <button disabled={busy} onClick={() => act(() => registry.discardSandbox(), "Sandbox discarded.").then((r) => { if (r) setProblems([]); })}>Discard sandbox</button>
+                  <button disabled={busy} onClick={() => act(() => registry.publish(notes), (r) => `Published version ${r.version}.${r.warnings?.length ? ` With ${r.warnings.length} warning(s).` : ""}`).then((r) => { if (r) { setNotes(""); setProblems([]); setWarnings(r.warnings || []); } })}>Publish</button>
+                  <button disabled={busy} onClick={() => act(() => registry.discardSandbox(), "Sandbox discarded.").then((r) => { if (r) { setProblems([]); setWarnings([]); } })}>Discard sandbox</button>
                 </>
               )}
               <button disabled={busy || sandbox || ov.current_version === 0} onClick={() => act(() => registry.rollback(), (r) => `Rolled back: version ${r.version} is live.`)}>Roll back</button>
@@ -111,12 +112,18 @@ export default function RegistryAdminPage() {
                 {problems.map((p, i) => <li key={i} className="error">{p.kind} {p.key}: {p.message}</li>)}
               </ul>
             ) : null}
+            {warnings.length ? (
+              <ul aria-label="Warnings">
+                {warnings.map((w, i) => <li key={i} className="warn-text">{w.message}</li>)}
+              </ul>
+            ) : null}
+            {ov.index_limit ? <p className="muted">Fields flagged heavy get an index up to {ov.index_limit.limit} per customer ({ov.index_limit.source === "plan" ? "your plan" : `size class ${ov.index_limit.size_class}`}).</p> : null}
             {ov.versions.length ? (
               <table>
-                <thead><tr><th>Version</th><th>Replaced</th><th>By</th><th>Notes</th></tr></thead>
+                <thead><tr><th>Version</th><th>Replaced</th><th>By</th><th>Notes</th><th>Warnings</th></tr></thead>
                 <tbody>
                   {ov.versions.map((v) => (
-                    <tr key={v.version}><td>{v.version}</td><td>{v.based_on || "-"}</td><td>{v.published_by}</td><td>{v.notes}</td></tr>
+                    <tr key={v.version}><td>{v.version}</td><td>{v.based_on || "-"}</td><td>{v.published_by}</td><td>{v.notes}</td><td>{(v.warnings || []).length || "-"}</td></tr>
                   ))}
                 </tbody>
               </table>

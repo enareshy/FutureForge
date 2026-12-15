@@ -997,6 +997,7 @@ textarea { width: 100%; background: #0f1730; border: 1px solid var(--line); bord
 .toast p { margin: 4px 0 0; font-size: 13px; }
 .toast-body { flex: 1; min-width: 0; }
 .toast-success { border-color: var(--ok); }
+.warn-text { color: var(--warn); }
 .toast-warning { border-color: var(--warn); }
 .toast-error { border-color: var(--danger); }
 .toast-info { border-color: var(--accent); }
