@@ -78,7 +78,6 @@ import { createClassificationRouter } from "./services/classification/router-cla
 import * as bom from "./services/bom/index.js";
 import { createBomRouter } from "./services/bom/router-bom.js";
 import * as pdm from "./services/pdm/index.js";
-import { readOnlyWhenOff } from "./services/records/modules.ts";
 import { ensureMesCoreFoundation } from "./services/mes-core/foundation.js";
 import { createPdmRouter } from "./services/pdm/router-pdm.js";
 import { createAccessRouter } from "./services/access-control/router-access.js";
@@ -10821,9 +10820,8 @@ export function createApp(db) {
 
   // ── P1 PDM domain ─────────────────────────────────────────────────────────
   const pdmRouter = createPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap });
-  // PDM data is read-only for a customer whose PDM module is switched off (records/modules.ts); reads stay open.
-  app.use("/api/pdm", ...entitled("pdm"), readOnlyWhenOff(db, "mod-pdm"), pdmRouter);
-  app.use("/api/v1/pdm", ...entitled("pdm"), readOnlyWhenOff(db, "mod-pdm"), pdmRouter);
+  app.use("/api/pdm", ...entitled("pdm"), pdmRouter);
+  app.use("/api/v1/pdm", ...entitled("pdm"), pdmRouter);
 
   // ── Change Management (ECR/ECO/ECN) ──────────────────────────────────────
   const changeRouter = createChangeRouter({ express, db, auth, can, authAsync, canAsync, wrap });
