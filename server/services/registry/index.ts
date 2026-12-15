@@ -7,12 +7,12 @@
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { validateDefinition, STATUS_CATEGORIES } from "./validate.ts";
 import type { Definition, Resolved, Resolver, Problem } from "./validate.ts";
-import { effectiveIndexLimit, indexLimitWarnings, isSizeClass, SIZE_CLASSES } from "./limits.ts";
-import type { IndexLimit, RegistryWarning, SizeClass } from "./limits.ts";
+import { indexLimit, indexLimitWarnings, setTenantLimits } from "./limits.ts";
+import type { IndexLimit, RegistryWarning } from "./limits.ts";
 
 export { STATUS_CATEGORIES } from "./validate.ts";
 export type { Definition, Problem } from "./validate.ts";
-export { SIZE_CLASSES, DEFAULT_INDEX_LIMITS } from "./limits.ts";
+export { indexLimit, setTenantLimits, listSizeClasses, saveSizeClass, deleteSizeClass, tenantSetting, LimitsError } from "./limits.ts";
 export type { IndexLimit, RegistryWarning, SizeClass } from "./limits.ts";
 
 export class RegistryError extends Error {
@@ -202,22 +202,6 @@ export async function validateSandbox(db: Db, tenantId: number): Promise<Problem
   return problems;
 }
 
-/** The expression-index limit in force for a customer: its own number if an operator set one, else the size-class default. */
-export async function indexLimit(db: Db, tenantId: number): Promise<IndexLimit> {
-  const row = await queryOneAsync(db, "SELECT size_class, expression_index_limit FROM registry_tenant_state WHERE tenant_id = $1", [tenantId]);
-  const cls: SizeClass = row && isSizeClass(row.size_class) ? row.size_class : "S";
-  return effectiveIndexLimit(cls, row?.expression_index_limit === null || row?.expression_index_limit === undefined ? null : Number(row.expression_index_limit));
-}
-
-/** Operator setting: the customer's size class and, optionally, its own limit (null = the class default). Not for customer admins. */
-export async function setSizeClass(db: Db, tenantId: number, sizeClass: SizeClass, ownLimit: number | null = null): Promise<IndexLimit> {
-  if (!isSizeClass(sizeClass)) throw new RegistryError("BAD_SIZE_CLASS", `size class must be one of ${SIZE_CLASSES.join(", ")}`);
-  if (ownLimit !== null && (!Number.isInteger(ownLimit) || ownLimit < 0)) throw new RegistryError("BAD_LIMIT", "the index limit must be a whole number, 0 or more");
-  const res = await runAsync(db, "UPDATE registry_tenant_state SET size_class = $2, expression_index_limit = $3, updated_at = now() WHERE tenant_id = $1", [tenantId, sizeClass, ownLimit]);
-  if (!res || (res.changes ?? res.rowCount ?? 1) === 0) throw new RegistryError("NO_NAMESPACE", "this customer has no registry namespace yet");
-  return indexLimit(db, tenantId);
-}
-
 /**
  * What the sandbox would do that is allowed but worth a second look. Never blocks: the sandbox's customer attributes flagged `heavy`
  * against the customer's index limit.
@@ -325,11 +309,11 @@ export async function currentVersion(db: Db, tenantId: number): Promise<number> 
 export async function loadBundle(
   db: Db,
   tenantId: number,
-  bundle: { namespace: { key: string; name: string }; licences?: string[]; size_class?: SizeClass; definitions: Definition[] },
+  bundle: { namespace: { key: string; name: string }; licences?: string[]; size_class?: string; definitions: Definition[] },
   opts: { by?: string; notes?: string } = {}
 ): Promise<number> {
   await ensureCustomerNamespace(db, tenantId, bundle.namespace.key, bundle.namespace.name);
-  if (bundle.size_class) await setSizeClass(db, tenantId, bundle.size_class);
+  if (bundle.size_class) await setTenantLimits(db, tenantId, bundle.size_class);
   for (const m of bundle.licences ?? []) await setLicence(db, tenantId, m, true, opts.by);
   await openSandbox(db, tenantId);
   try {

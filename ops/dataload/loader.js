@@ -76,7 +76,7 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
   if (existing > 0) throw new Error(`customer ${customer.code} already has ${existing} records; load into an empty database (or reset it)`);
   if (customer.bundle) await registry.loadBundle(db, tenant, example(customer.bundle));
   else await registry.ensureCustomerNamespace(db, tenant, customer.code, customer.code);
-  const indexLimit = await registry.setSizeClass(db, tenant, customer.size_class ?? "S"); // the expression-index limit comes from the class
+  const indexLimit = await registry.setTenantLimits(db, tenant, customer.size_class ?? null); // the limit comes from the class row an operator edits (null = the default class)
 
   const typeKey = customer.bundle === "customer-a" ? "a_part" : customer.bundle === "customer-b" ? "b_part" : "part";
   const lifecycleKey = customer.bundle === "customer-a" ? "a_part_flow" : customer.bundle === "customer-b" ? "b_item_flow" : "basic";

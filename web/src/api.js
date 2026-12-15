@@ -253,6 +253,15 @@ export const registry = {
   rollback: () => api("/api/registry/rollback", { method: "POST" }),
 };
 
+// Platform administrators: the registry's size classes (name, expression-index limit, default) and one customer's class and own limit.
+export const registryLimits = {
+  classes: () => api("/api/registry-limits/classes"),
+  saveClass: (key, body) => api(`/api/registry-limits/classes/${encodeURIComponent(key)}`, { method: "PUT", body }),
+  removeClass: (key) => api(`/api/registry-limits/classes/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  tenant: (tenantId) => api(`/api/registry-limits/tenants/${tenantId}`),
+  saveTenant: (tenantId, body) => api(`/api/registry-limits/tenants/${tenantId}`, { method: "PUT", body }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),
