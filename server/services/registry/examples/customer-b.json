@@ -5,6 +5,7 @@
     { "kind": "value_list", "key": "b_cost_centres", "name": "Cost centres (B)", "body": { "values": [
       { "key": "cc100", "label": "CC 100", "sequence": 1 }, { "key": "cc200", "label": "CC 200", "sequence": 2 } ] } },
     { "kind": "attribute", "key": "b_cost_centre", "name": "Cost centre", "body": { "data_type": "string", "value_list": "b_cost_centres", "heavy": true } },
+    { "kind": "attribute", "key": "b_brand", "name": "Brand", "body": { "data_type": "string" } },
     { "kind": "lifecycle", "key": "b_item_flow", "name": "Item flow (B)", "body": {
       "initial": "work_in_progress",
       "states": [
@@ -17,7 +18,8 @@
         { "from": "work_in_progress", "to": "on_qa_hold" }, { "from": "on_qa_hold", "to": "in_service" },
         { "from": "in_service", "to": "phased_out" }, { "from": "phased_out", "to": "retired_b" } ] } },
     { "kind": "numbering", "key": "b_part_no", "name": "Part number (B)", "body": { "pattern": "B{seq:5}", "scope": "tenant" } },
-    { "kind": "type", "key": "b_part", "parent_key": "part", "name": "Part (B)", "body": { "attributes": [ { "key": "b_cost_centre" } ], "lifecycle": "b_item_flow", "numbering": "b_part_no" } },
+    { "kind": "type", "key": "b_part", "parent_key": "part", "name": "Part (B)", "body": { "attributes": [ { "key": "b_cost_centre" }, { "key": "b_brand" } ], "lifecycle": "b_item_flow", "numbering": "b_part_no" } },
+    { "kind": "overlay", "key": "b_item_names", "name": "What B calls Item", "body": { "target_type": "item", "type_label": "Product", "add_attributes": [], "hide": [], "rename": {} } },
     { "kind": "overlay", "key": "b_part_tuning", "name": "Part tuning (B)", "body": { "target_type": "part", "add_attributes": [], "hide": [ "description" ], "rename": {} } }
   ]
 }

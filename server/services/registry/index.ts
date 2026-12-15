@@ -321,6 +321,7 @@ export interface EffectiveAttribute {
 }
 
 export interface EffectiveType {
+  label: string; // what the customer calls this type: a type_label overlay on the type or an ancestor, else the definition name
   key: string;
   ancestors: string[];
   lifecycle: string | null;
@@ -366,7 +367,16 @@ export async function effectiveType(db: Db, tenantId: number, key: string): Prom
       if (a) a.label = String(label);
     }
   }
-  return { key, ancestors: chain.slice(1).map((t) => t.key), lifecycle, numbering, attributes: [...attrs.values()] };
+  let label = chain[0].name;
+  for (const t of chain) {
+    const labelled = rows.filter((r) => r.kind === "overlay" && r.body.target_type === t.key && typeof r.body.type_label === "string");
+    const pick = labelled.find((r) => r.namespace_kind === "customer") ?? labelled[0];
+    if (pick) {
+      label = pick.body.type_label;
+      break;
+    }
+  }
+  return { key, label, ancestors: chain.slice(1).map((t) => t.key), lifecycle, numbering, attributes: [...attrs.values()] };
 }
 
 /**
@@ -396,6 +406,45 @@ export const EXTENSION_POINTS = ["before_create", "after_create", "before_save",
 export async function extensionPoints(db: Db): Promise<Array<{ key: string; contract_version: number; phase: string; event: string; can_refuse: boolean }>> {
   const rows = await queryAllAsync(db, "SELECT key, body FROM registry_definitions WHERE kind = 'extension_point' AND namespace_key = 'core' AND stage = 'live' ORDER BY key");
   return rows.map((r: any) => ({ key: r.key, ...parse(r.body) }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Admin view (the registry screen): what a customer admin reads before and after sandbox, publish and rollback
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface Overview {
+  has_namespace: boolean;
+  namespace: string | null;
+  current_version: number;
+  sandbox_open: boolean;
+  versions: Array<{ version: number; based_on: number; notes: string; published_by: string; published_at: string }>;
+  licences: Array<{ module_key: string; enabled: boolean }>;
+}
+
+export async function overview(db: Db, tenantId: number): Promise<Overview> {
+  const ns = await queryOneAsync(db, "SELECT key FROM registry_namespaces WHERE tenant_id = $1", [tenantId]);
+  const licences = (await queryAllAsync(db, "SELECT module_key, enabled FROM registry_licences WHERE tenant_id = $1 ORDER BY module_key", [tenantId])).map((r: any) => ({ module_key: r.module_key, enabled: Boolean(r.enabled) }));
+  if (!ns) return { has_namespace: false, namespace: null, current_version: 0, sandbox_open: false, versions: [], licences };
+  const st = await stateOf(db, tenantId);
+  const versions = (await queryAllAsync(db, "SELECT version, based_on, notes, published_by, published_at FROM registry_versions WHERE tenant_id = $1 ORDER BY version DESC", [tenantId])).map((r: any) => ({
+    version: Number(r.version), based_on: Number(r.based_on), notes: r.notes, published_by: r.published_by, published_at: String(r.published_at),
+  }));
+  return { has_namespace: true, namespace: ns.key, current_version: st.current, sandbox_open: st.sandboxOpen, versions, licences };
+}
+
+/** The customer's own definitions: the sandbox copy while one is open (stage "draft"), else the live set. */
+export async function listOwnDefinitions(db: Db, tenantId: number, stage?: Stage): Promise<Array<{ kind: string; key: string; parent_key: string | null; name: string; body: Record<string, any>; stage: string }>> {
+  const use: Stage = stage ?? ((await queryOneAsync(db, "SELECT sandbox_open FROM registry_tenant_state WHERE tenant_id = $1", [tenantId]))?.sandbox_open ? "draft" : "live");
+  const rows = await queryAllAsync(db, "SELECT kind, key, parent_key, name, body, stage FROM registry_definitions WHERE tenant_id = $1 AND stage = $2 ORDER BY kind, key", [tenantId, use]);
+  return rows.map((r: any) => ({ ...r, body: parse(r.body) }));
+}
+
+/** Every type the customer can use, resolved: label, parents, lifecycle and attributes with their hidden flag. */
+export async function listEffectiveTypes(db: Db, tenantId: number): Promise<EffectiveType[]> {
+  const rows = await visible(db, tenantId, "live");
+  const out: EffectiveType[] = [];
+  for (const r of rows.filter((x) => x.kind === "type")) out.push(await effectiveType(db, tenantId, r.key));
+  return out;
 }
 
 void STATUS_CATEGORIES;

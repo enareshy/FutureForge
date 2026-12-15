@@ -125,6 +125,7 @@ export function validateDefinition(def: Definition, resolve: Resolver, licensed:
       for (const k of Array.isArray(body.add_attributes) ? body.add_attributes : []) need("attribute", k, "attribute");
       if (body.hide !== undefined && !Array.isArray(body.hide)) bad("hide must be a list of attribute keys");
       if (body.rename !== undefined && !isObject(body.rename)) bad("rename must map attribute keys to labels");
+      if (body.type_label !== undefined && (typeof body.type_label !== "string" || !body.type_label.trim())) bad("type_label must be a non-empty text: what this customer calls the target type");
       break;
     }
     case "numbering": {

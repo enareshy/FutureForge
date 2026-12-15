@@ -5,6 +5,7 @@
     { "kind": "value_list", "key": "a_material_grades", "name": "Material grades (A)", "body": { "values": [
       { "key": "s235", "label": "S235", "sequence": 1 }, { "key": "s355", "label": "S355", "sequence": 2 } ] } },
     { "kind": "attribute", "key": "a_material_grade", "name": "Material grade", "body": { "data_type": "string", "value_list": "a_material_grades" } },
+    { "kind": "attribute", "key": "a_tolerance_class", "name": "Tolerance class", "body": { "data_type": "string" } },
     { "kind": "lifecycle", "key": "a_part_flow", "name": "Part flow (A)", "body": {
       "initial": "sketched",
       "states": [
@@ -16,8 +17,9 @@
       "transitions": [
         { "from": "sketched", "to": "peer_checked" }, { "from": "peer_checked", "to": "cleared_for_use" },
         { "from": "cleared_for_use", "to": "replaced_by_newer" }, { "from": "replaced_by_newer", "to": "scrapped_a" } ] } },
-    { "kind": "type", "key": "a_part", "parent_key": "part", "name": "Part (A)", "body": { "attributes": [ { "key": "a_material_grade", "required": true } ], "lifecycle": "a_part_flow" } },
+    { "kind": "type", "key": "a_part", "parent_key": "part", "name": "Part (A)", "body": { "attributes": [ { "key": "a_material_grade", "required": true }, { "key": "a_tolerance_class" } ], "lifecycle": "a_part_flow" } },
     { "kind": "type", "key": "a_drawing", "parent_key": "drawing", "name": "Drawing (A)", "body": { "attributes": [] } },
+    { "kind": "overlay", "key": "a_item_names", "name": "What A calls Item", "body": { "target_type": "item", "type_label": "Part", "add_attributes": [], "hide": [], "rename": {} } },
     { "kind": "overlay", "key": "a_part_tuning", "name": "Part tuning (A)", "body": { "target_type": "part", "add_attributes": [ "a_material_grade" ], "hide": [], "rename": { "description": "Remarks" } } }
   ]
 }
