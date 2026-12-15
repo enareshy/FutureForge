@@ -8,8 +8,8 @@ import { readFileSync } from "node:fs";
 import { poolFor } from "../../server/db-async.js";
 import { uuidv7 } from "../../server/services/ids/uuidv7.ts";
 import * as registry from "../../server/services/registry/index.ts";
-import { customerRowCounts, ASSEMBLY_EVERY } from "./profiles.js";
-import { prng, nameOf, itemNumber, chainNumber, BIG_ASSEMBLY, BIG_BOM, extOf, pickState, childrenOf, relationTargets, isAssembly } from "./generate.js";
+import { customerRowCounts, ASSEMBLY_EVERY, chainFan } from "./profiles.js";
+import { prng, nameOf, itemNumber, chainNumber, BIG_ASSEMBLY, BIG_BOM, COMMON_PART, extOf, pickState, childrenOf, relationTargets, isAssembly } from "./generate.js";
 
 export const BATCH = 5000;
 
@@ -71,7 +71,7 @@ const chunks = (list, n) => {
  */
 export async function loadCustomer(db, customer, profile, { seed = 1, log = () => {} } = {}) {
   const pool = poolFor(db);
-  const tenant = await ensureTenant(pool, customer.code);
+  const tenant = await ensureTenant(pool, customer.org ?? customer.code); // `org`: load into an existing organisation (the HTTP pass signs in to it)
   const existing = Number((await pool.query("SELECT count(*) AS n FROM records WHERE tenant_id = $1", [tenant])).rows[0].n);
   if (existing > 0) throw new Error(`customer ${customer.code} already has ${existing} records; load into an empty database (or reset it)`);
   if (customer.bundle) await registry.loadBundle(db, tenant, example(customer.bundle));
@@ -114,7 +114,8 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
   }
   const bigId = uuidv7();
   const bomId = uuidv7();
-  const extra = [...chain, core(bigId, "part", BIG_ASSEMBLY(customer.code), "Big assembly"), core(bomId, "bom", BIG_BOM(customer.code), "Big BOM")];
+  const commonId = uuidv7();
+  const extra = [...chain, core(bigId, "part", BIG_ASSEMBLY(customer.code), "Big assembly"), core(bomId, "bom", BIG_BOM(customer.code), "Big BOM"), core(commonId, "part", COMMON_PART(customer.code), "Common part used everywhere")];
   await insertRecords(pool, tenant, extra);
   rows += extra.length * 2;
 
@@ -146,13 +147,23 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
     childrenOf(i, customer.items, rnd).forEach((c, pos) => lineBatch.push({ bom_id: null, parent_id: ids[i], child_id: ids[c], parent_key: keyOf(i), child_key: keyOf(c), find_number: String(pos + 1), position: pos + 1 }));
     if (lineBatch.length >= BATCH) await flush();
   }
-  // the deep structure: a node of level k is used by two nodes of level k+1
+  // the deep structure: a node of level k is used by `fan` nodes of level k+1
+  const fan = chainFan(profile);
   for (let level = 0; level < profile.chain_depth - 1; level += 1) {
     for (let k = 0; k < profile.chain_width; k += 1) {
-      for (const up of new Set([k, (k + 1) % profile.chain_width])) {
+      for (let j = 0; j < fan; j += 1) {
+        const up = (k + j) % profile.chain_width;
         lineBatch.push({ bom_id: null, parent_id: chainIds[level + 1][up], child_id: chainIds[level][k], parent_key: chainNumber(customer.code, level + 1, up), child_key: chainNumber(customer.code, level, k), find_number: String(k + 1), position: k + 1 });
       }
     }
+  }
+  await flush();
+  // the common part: used by the first `common_uses` assemblies, which are themselves used further up
+  let usedBy = 0;
+  for (let i = ASSEMBLY_EVERY; i <= customer.items && usedBy < profile.common_uses; i += ASSEMBLY_EVERY) {
+    lineBatch.push({ bom_id: null, parent_id: ids[i], child_id: commonId, parent_key: keyOf(i), child_key: COMMON_PART(customer.code), find_number: "99", position: 99 });
+    usedBy += 1;
+    if (lineBatch.length >= BATCH) await flush();
   }
   await flush();
   // the big BOM
@@ -169,6 +180,7 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
   return {
     tenant_id: tenant,
     code: customer.code,
+    org: customer.org ?? null,
     type_key: typeKey,
     rows,
     expected_rows: expected.total,
@@ -178,6 +190,7 @@ export async function loadCustomer(db, customer, profile, { seed = 1, log = () =
       last_item: keyOf(customer.items),
       leaf: chainNumber(customer.code, 0, 0),
       top: chainNumber(customer.code, profile.chain_depth - 1, 0),
+      common: COMMON_PART(customer.code),
       big_assembly: BIG_ASSEMBLY(customer.code),
       big_bom: BIG_BOM(customer.code),
       big_bom_lines: bigLines,

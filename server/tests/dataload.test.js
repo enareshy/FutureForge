@@ -9,6 +9,7 @@ process.env.FILE_STORAGE_PROVIDER = "memory";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrate, openTestDatabase } from "../db.js";
+import { seedDatabase } from "../seed.js";
 import { queryOneAsync, queryAllAsync } from "../db-async.js";
 import { PROFILES, profileNamed, expectedRows, customerRowCounts, SPEED_TARGETS, MAX_EXPRESSION_INDEXES_PER_CUSTOMER } from "../../ops/dataload/profiles.js";
 import { prng, nameOf, itemNumber, childrenOf, relationTargets } from "../../ops/dataload/generate.js";
@@ -55,9 +56,10 @@ describe("loader and load test (smoke profile)", () => {
   before(async () => {
     db = openTestDatabase();
     migrate(db);
+    seedDatabase(db); // the HTTP pass signs in to the seeded Helix organisation, where customer lt-a is loaded
     profile = profileNamed("smoke");
     loaded = await loadProfile(db, profile);
-    report = await runLoadTest(db, profile, loaded, { rls: true, checkProposals: true });
+    report = await runLoadTest(db, profile, loaded, { rls: true, http: true, checkProposals: true });
   });
   after(async () => {
     await db.close();
@@ -87,7 +89,7 @@ describe("loader and load test (smoke profile)", () => {
       for (const cat of cats) assert.ok(["in_work", "in_review", "released", "superseded", "obsolete"].includes(cat), cat);
     }
     // A and B use their own types and lifecycles
-    const types = (await queryAllAsync(db, "SELECT DISTINCT type_key, lifecycle_key FROM records r JOIN organizations o ON o.id = r.tenant_id WHERE o.code = 'lt-a' ORDER BY 1")).map((r) => `${r.type_key}/${r.lifecycle_key}`);
+    const types = (await queryAllAsync(db, "SELECT DISTINCT type_key, lifecycle_key FROM records r JOIN organizations o ON o.id = r.tenant_id WHERE o.code = 'helix' AND r.type_key LIKE 'a\_%' ORDER BY 1")).map((r) => `${r.type_key}/${r.lifecycle_key}`);
     assert.ok(types.includes("a_part/a_part_flow"));
   });
 
@@ -104,7 +106,7 @@ describe("loader and load test (smoke profile)", () => {
   });
 
   test("each speed target is measured and judged", () => {
-    assert.deepEqual(report.targets.map((t) => t.key), ["item_screen", "search", "where_used_10", "bom_5000", "loader"]);
+    assert.deepEqual(report.targets.map((t) => t.key), ["item_screen", "search", "where_used_10", "bom_5000", "loader"], "a clean run has no extra rows");
     for (const t of report.targets) {
       assert.equal(typeof t.measured, "number", `${t.key} has a measured value`);
       assert.equal(typeof t.met, "boolean", `${t.key} is met or missed`);
@@ -113,6 +115,40 @@ describe("loader and load test (smoke profile)", () => {
     assert.ok(report.basis.includes("row-level security on"), "the verdicts come from the application-role pass");
     const lines = report.measured_rls.customers.every((c) => c.bom_lines === profile.big_bom_lines && c.where_used_chain_lines > 0);
     assert.ok(lines, "the application role, with the tenant wall on, reads the same data");
+  });
+
+  test("the where-used structures are wide: a whole level within a few steps, and a part used by many assemblies", async () => {
+    const c = loaded.customers.find((x) => x.code === "lt-b");
+    const spec = profile.customers.find((x) => x.code === "lt-b");
+    const used = await whereUsedTree(db, c.tenant_id, c.numbers.leaf, { maxDepth: 10 });
+    assert.ok(used.length >= (10 - 1) * profile.chain_width, `climbing ten levels reaches whole levels (${used.length} lines)`);
+    const common = await whereUsedTree(db, c.tenant_id, c.numbers.common, { maxDepth: 10 });
+    assert.ok(common.filter((u) => u.depth === 1).length === Math.min(profile.common_uses, Math.floor(spec.items / c.numbers.assembly_every)));
+    for (const key of ["where_used_10_chain", "where_used_10_wide"]) assert.ok(report.measured_rls.customers.every((x) => x.flows[key]), key);
+  });
+
+  test("the flows are also measured through HTTP, with the limiter on and nothing refused, and the wall holds", () => {
+    const h = report.measured_http;
+    assert.ok(h, "an HTTP pass ran");
+    assert.equal(h.refused, 0);
+    assert.deepEqual(h.failures, []);
+    assert.equal(h.wall_status_for_other_customer, 404, "another customer's item is not found over HTTP");
+    const flows = h.customers[0].flows;
+    for (const k of ["item_screen", "item_screen_assembly", "search.number_prefix", "search.name_contains", "where_used_10_chain", "where_used_10_wide", "bom_read"]) assert.ok(flows[k]?.p95_ms > 0, k);
+    assert.ok(flows.bom_read.response_kb > 10, "the BOM response carries its lines");
+    for (const t of report.targets.filter((x) => x.key !== "loader")) assert.equal(typeof t.http, "number", `${t.key} has an HTTP figure`);
+    assert.ok(report.basis.includes("through HTTP"));
+  });
+
+  test("a target is judged on the worse of the service and the HTTP figure", () => {
+    const mk = (p95) => ({ customers: [{ code: "x", flows: { item_screen: { p95_ms: p95, n: 1 }, "search.a": { p95_ms: p95 }, where_used_10_chain: { p95_ms: p95 }, bom_read: { p95_ms: p95 } }, bom_lines: 5000 }] });
+    const rows = judgeTargets({ load: { rows: 1, ms: 1, rows_per_min: 60000 }, measured: mk(100), http: mk(1500) });
+    assert.equal(rows.find((t) => t.key === "item_screen").met, false, "slow over HTTP is a miss though fast in the service");
+    assert.equal(rows.find((t) => t.key === "item_screen").service, 100);
+    assert.equal(rows.find((t) => t.key === "item_screen").http, 1500);
+    assert.equal(rows.find((t) => t.key === "bom_5000").met, true);
+    const refused = judgeTargets({ load: null, measured: mk(100), http: { ...mk(100), refused: 3, failures: [] } });
+    assert.equal(refused.find((t) => t.key === "http_clean").met, false, "refused calls make the HTTP pass unusable");
   });
 
   test("the report names the slowest queries, with their plans", () => {

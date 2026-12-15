@@ -21,42 +21,49 @@ export const MAX_EXPRESSION_INDEXES_PER_CUSTOMER = 5;
 export const LOADTEST_DATABASE = "helix_test_loadtest";
 
 // customers: bundle = registry example to load (a customer type and lifecycle); null = core `part` and the `basic` lifecycle.
-// chain_depth: levels of the deep structure that the 10-level where-used climbs. big_bom_lines: lines in the big BOM.
+// chain_depth x chain_width: the deep structure the 10-level where-used climbs (each node is used by CHAIN_FAN nodes of the next
+// level, so the climb widens to the whole level within a few steps). common_uses: assemblies that use one common part (a screw
+// used everywhere), the wide where-used. big_bom_lines: lines in the big BOM.
+export const CHAIN_FAN = 3;
+export const chainFan = (profile) => Math.min(CHAIN_FAN, profile.chain_width);
 export const PROFILES = Object.freeze({
   smoke: {
     description: "CI size: seconds",
     customers: [
-      { code: "lt-a", bundle: "customer-a", items: 1500 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", items: 1500 },
       { code: "lt-b", bundle: "customer-b", items: 1000 },
     ],
     chain_depth: 12,
     chain_width: 3,
+    common_uses: 50,
     big_bom_lines: 500,
     samples: 15,
   },
   quick: {
     description: "a laptop run of a few minutes",
     customers: [
-      { code: "lt-a", bundle: "customer-a", items: 40000 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", items: 40000 },
       { code: "lt-b", bundle: "customer-b", items: 20000 },
       { code: "lt-c", bundle: null, items: 5000 },
     ],
     chain_depth: 12,
-    chain_width: 3,
+    chain_width: 40,
+    common_uses: 1000,
     big_bom_lines: 5000,
     samples: 50,
   },
   audit: {
     description: "the test sizes: one L, one M and three S customers on one database",
     customers: [
-      { code: "lt-a", bundle: "customer-a", items: 200000 },
+      { code: "lt-a", org: "helix", bundle: "customer-a", items: 200000 },
       { code: "lt-b", bundle: "customer-b", items: 100000 },
       { code: "lt-c", bundle: null, items: 30000 },
       { code: "lt-d", bundle: null, items: 20000 },
       { code: "lt-e", bundle: null, items: 10000 },
     ],
     chain_depth: 12,
-    chain_width: 3,
+    chain_width: 40,
+    common_uses: 2000,
     big_bom_lines: 5000,
     samples: 100,
   },
@@ -85,13 +92,14 @@ export const RELATIONS_PER_ITEM = 1;
 
 export function customerRowCounts(customer, profile) {
   const chainNodes = profile.chain_depth * profile.chain_width;
-  const records = customer.items + chainNodes + 2; // + the big assembly and its BOM record
+  const records = customer.items + chainNodes + 3; // + the big assembly, its BOM record and the common part
   let assemblyLines = 0;
   // an assembly uses later items only, so the last ones have fewer than CHILDREN_PER_ASSEMBLY to choose from
   for (let i = ASSEMBLY_EVERY; i <= customer.items; i += ASSEMBLY_EVERY) assemblyLines += Math.min(CHILDREN_PER_ASSEMBLY, customer.items - i);
-  const chainLines = (profile.chain_depth - 1) * profile.chain_width * (profile.chain_width > 1 ? 2 : 1);
+  const chainLines = (profile.chain_depth - 1) * profile.chain_width * chainFan(profile);
   const bigLines = Math.min(profile.big_bom_lines, customer.items);
-  const lines = assemblyLines + chainLines + bigLines;
+  const commonLines = Math.min(profile.common_uses, Math.floor(customer.items / ASSEMBLY_EVERY));
+  const lines = assemblyLines + chainLines + bigLines + commonLines;
   let relations = 0;
   for (let i = 1; i <= customer.items; i += 1) relations += Math.min(RELATIONS_PER_ITEM, customer.items - i);
   const outbox = records;

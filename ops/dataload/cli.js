@@ -45,6 +45,9 @@ async function openLoadDb({ migrate: doMigrate = false } = {}) {
   if (doMigrate) {
     log("applying migrations");
     migrate(db);
+    log("seeding the base data (users, roles, the Helix organisation: the HTTP pass signs in to it)");
+    const { seedDatabase } = await import("../../server/seed.js");
+    seedDatabase(db);
   }
   return db;
 }

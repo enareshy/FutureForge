@@ -86,6 +86,10 @@ When the licence `mod-pdm` is switched off for a customer (`registry.setLicence(
 
 Tests: `extension-points.test.js`, `pdm-module-switch.test.js`, `product-core-isolation.test.js` (now also `record_hook_cursors` and a service-API isolation test).
 
+## Read API for records (step 9)
+
+`/api/v1/records` (also `/api/records`), read only, resource `iam.records.items` (platform and customer administrators): `GET /search?mode=number|name|type_state|ext`, `GET /:number` (the item screen: item, revisions, links, BOM lines, where-used, events), `GET /:number/where-used?depth=` and `GET /:number/bom`. The tenant is the signed-in customer's; another customer's number is 404. The statements live in `services/records/search.ts`; an `ext` search takes a field key the registry defines. Writes stay in the services. Tests: `records-api.test.js`; the load test reads it over HTTP (`docs/LOAD_TEST_DATA.md`).
+
 ## Row-level security on the new tables
 
 Migration 0018 enables and forces row-level security with the tenant wall's rule on every table added in steps 5 to 7

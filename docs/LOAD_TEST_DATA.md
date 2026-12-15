@@ -31,8 +31,9 @@ and everything follows; use `--scale` for more.
 
 Per customer: items on the shared record header (A and B use their registry types `a_part` / `b_part`, their own lifecycles and
 ext fields from the pilot examples; the others use core `part`), one outbox event per record, one relation per item, an assembly
-every 10th item using 8 later items, a **deep structure** (12 levels x 3 nodes, each node used by two nodes of the next level, for the
-10-level where-used) and a **big assembly with a 5,000-line BOM**. "Rows" counts records, outbox events, relations and BOM lines.
+every 10th item using 8 later items, a **deep structure** (12 levels; 40 nodes per level in `quick` and `audit`, each node used by three nodes of the
+next level, so a 10-level where-used climb widens to whole levels of 40 and returns about 400 lines), a **common part** used by 1,000 (`quick`)
+or 2,000 (`audit`) assemblies (the wide where-used: a screw used everywhere) and a **big assembly with a 5,000-line BOM**. "Rows" counts records, outbox events, relations and BOM lines.
 
 The loader writes with `INSERT ... SELECT FROM unnest(arrays)` in batches of 5,000, straight into the core tables. It does not go through
 the services (those are what the load test measures). A customer that already has records is refused, so a profile always means one exact
@@ -40,14 +41,20 @@ size. Deterministic: the same profile loads the same rows.
 
 ## What is measured
 
-Through the real services, per customer, as the **database owner** and again as a plain **application role with row-level security on**
-(the tenant is set per request as in production). The verdicts use the second pass.
+Three passes. Per customer through the real services, as the **database owner** and again as a plain **application role with
+row-level security on** (the tenant is set per request as in production); and **through HTTP**: the real application is started over the
+same database as the application role with the wall on, the seeded administrator signs in, and one customer (`lt-a`, loaded into the seeded
+`helix` organisation) is read through `/api/v1/records` (item screen, search, where-used, BOM). Sign-in, permission checks, JSON and the
+fairness limiter are in the HTTP figures; the limiter stays ON and only its allowances are raised (`HELIX_API_RATE_PER_IP_PER_MINUTE`,
+`HELIX_TENANT_RATE_PER_MINUTE`), because one test client would otherwise be refused after 300 calls a minute. Every 429 is counted; a run
+with a refused or failed call has an extra failing row. A target is judged on the **worse** of the service pass and the HTTP pass, and the
+report shows both. The HTTP pass also reads another customer's item number and expects 404 (the wall holds over HTTP).
 
 | Target | What is timed | Limit |
 | --- | --- | --- |
 | Item screen | `findByNumber`, `listRevisions`, `related` out and in, `bomLines`, 1-level where-used, the record's events, one after the other (random items and assemblies) | p95 under 1 s |
-| Search | four to five statements: number prefix, name contains, type + state, and a customer's ext field (`b_brand`, `b_cost_centre`, `a_tolerance_class`); there is no records search service yet, so the statements are owned by the load test | each p95 under 1 s |
-| 10-level where-used | `whereUsedTree(..., maxDepth 10)` from the leaf of the deep structure (and from random items) | p95 under 2 s |
+| Search | four to five statements: number prefix, name contains, type + state, and a customer's ext field (`b_brand`, `b_cost_centre`, `a_tolerance_class`); the statements are owned by `server/services/records/search.ts`, the same code the API runs | each p95 under 1 s |
+| 10-level where-used | `whereUsedTree(..., maxDepth 10)` from the leaf of the wide deep structure, from the common part (and from random items); the worse of the first two counts | p95 under 2 s |
 | 5,000-line BOM | `bomLines` of the big assembly (and `usesOfBom`) | p95 under 3 s |
 | Bulk loader | rows written per minute by the loader, over the whole profile | at least 50,000 rows/min |
 
@@ -69,5 +76,8 @@ worth adding at that size. Slow searches no expression index can fix (a `%text%`
 ## Limits of these numbers
 
 One machine, the load generator beside a local PostgreSQL 16 test instance, single connection pool of 5: they show shape and
-defects, not cell capacity (see `docs/LOAD_AND_FAILOVER_TEST.md` for the HTTP-level tool). The services are called directly, not
-through HTTP, so JSON, authentication and the fairness limiter are not in these figures. Row-level security is in the second pass.
+defects, not cell capacity (see `docs/LOAD_AND_FAILOVER_TEST.md` for the HTTP load tool). One client at a time: concurrency and a network
+between the client and the server are not in these figures, and the HTTP pass covers one customer. The where-used structures are wide
+(40 nodes per level, 2,000 users of one part) but they are still synthetic; a real structure with far more than about 400 distinct
+assemblies inside ten levels, or a part used by tens of thousands, is not covered and its result is not known. Row-level security is in
+the second and third pass.

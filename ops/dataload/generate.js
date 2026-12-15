@@ -22,6 +22,7 @@ export const itemNumber = (code, i) => `${code.toUpperCase()}-${pad(i, 7)}`;
 export const chainNumber = (code, level, k) => `${code.toUpperCase()}-CH${pad(level, 2)}-${k}`;
 export const BIG_ASSEMBLY = (code) => `${code.toUpperCase()}-BIG-ASSY`;
 export const BIG_BOM = (code) => `${code.toUpperCase()}-BIG-BOM`;
+export const COMMON_PART = (code) => `${code.toUpperCase()}-COMMON`;
 
 /** ext of an item of a customer's bundle; heavy fields have many distinct values, the others few. */
 export function extOf(bundle, i, rnd) {

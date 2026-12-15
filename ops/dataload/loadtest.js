@@ -9,7 +9,7 @@ import { poolFor } from "../../server/db-async.js";
 import { runWithRequestContext, setRequestValue } from "../../server/request-context.js";
 import * as records from "../../server/services/records/index.ts";
 import { whereUsedTree, usesOfBom } from "../../server/services/records/where-used.ts";
-import { readEvents } from "../../server/services/outbox/index.ts";
+import { itemScreen as readItemScreen, searchStatement } from "../../server/services/records/search.ts";
 import { queryAllAsync } from "../../server/db-async.js";
 import { percentile } from "../loadtest/lib.js";
 import { prng, itemNumber } from "./generate.js";
@@ -84,37 +84,37 @@ async function sample(n, fn) {
 const stats = (times) => ({ n: times.length, p50_ms: round(percentile(times, 50)), p95_ms: round(percentile(times, 95)), max_ms: round(times[times.length - 1] ?? 0) });
 const round = (x) => (x == null ? null : Math.round(x * 10) / 10);
 
-/** What one item screen reads: the item, its revisions, links both ways, its BOM, where it is used, its history. */
+/** What one item screen reads (the same function the records API calls). */
 export async function itemScreen(db, tenant, number) {
-  const rec = await records.findByNumber(db, tenant, number);
-  if (!rec) throw new Error(`item ${number} not found`);
-  await records.listRevisions(db, tenant, rec.master_id);
-  await records.related(db, tenant, rec.id, "out");
-  await records.related(db, tenant, rec.id, "in");
-  await records.bomLines(db, tenant, rec.id);
-  await whereUsedTree(db, tenant, rec.number, { maxDepth: 1 });
-  await readEvents(db, tenant, { recordId: rec.id, limit: 20 });
-  return rec;
+  const screen = await readItemScreen(db, tenant, number);
+  if (!screen) throw new Error(`item ${number} not found`);
+  return screen;
 }
 
-/** The search statements of the pilot flows, per customer. `heavy` = ext keys worth an expression index. */
+/**
+ * The searches of the pilot flows, per customer. Each names its mode and the arguments of one call; the statement comes from
+ * the records service, so the load test, the API and the screens send the same SQL. `ext_key` marks a search an expression index
+ * could serve.
+ */
 export function searchQueries(customer, rnd) {
   const items = customer.numbers.items;
   const number = () => itemNumber(customer.code, 1 + Math.floor(rnd() * items));
-  const prefix = () => number().slice(0, -2) + "%";
   const q = [
-    { name: "search.number_prefix", sql: "SELECT id, number, name, state_category FROM records WHERE tenant_id = $1 AND number LIKE $2 ORDER BY number LIMIT 50", params: () => [prefix()] },
-    { name: "search.name_contains", sql: "SELECT id, number, name, state_category FROM records WHERE tenant_id = $1 AND name ILIKE $2 ORDER BY number LIMIT 50", params: () => [`%${["bracket", "shaft", "gasket", "flange"][Math.floor(rnd() * 4)]} ${1 + Math.floor(rnd() * items)}%`] },
-    { name: "search.type_state", sql: "SELECT id, number, name FROM records WHERE tenant_id = $1 AND type_key = $2 AND state_category = 'released' ORDER BY updated_at DESC LIMIT 50", params: () => [customer.type_key] },
+    { name: "search.number_prefix", mode: "number", args: () => ({ q: number().slice(0, -2) }) },
+    { name: "search.name_contains", mode: "name", args: () => ({ q: `${["bracket", "shaft", "gasket", "flange"][Math.floor(rnd() * 4)]} ${1 + Math.floor(rnd() * items)}` }) },
+    { name: "search.type_state", mode: "type_state", args: () => ({ type_key: customer.type_key }) },
   ];
   if (customer.type_key === "b_part") {
-    q.push({ name: "search.ext_brand", sql: "SELECT id, number, name FROM records WHERE tenant_id = $1 AND ext->>'b_brand' = $2 ORDER BY number LIMIT 50", params: () => [`Brand-${Math.floor(rnd() * 2000)}`], ext_key: "b_brand" });
-    q.push({ name: "search.ext_cost_centre", sql: "SELECT id, number, name FROM records WHERE tenant_id = $1 AND ext->>'b_cost_centre' = $2 ORDER BY number LIMIT 50", params: () => ["cc100"], ext_key: "b_cost_centre" });
+    q.push({ name: "search.ext_brand", mode: "ext", args: () => ({ key: "b_brand", q: `Brand-${Math.floor(rnd() * 2000)}` }), ext_key: "b_brand" });
+    q.push({ name: "search.ext_cost_centre", mode: "ext", args: () => ({ key: "b_cost_centre", q: "cc100" }), ext_key: "b_cost_centre" });
   } else if (customer.type_key === "a_part") {
-    q.push({ name: "search.ext_tolerance", sql: "SELECT id, number, name FROM records WHERE tenant_id = $1 AND ext->>'a_tolerance_class' = $2 ORDER BY number LIMIT 50", params: () => [`IT${6 + Math.floor(rnd() * 5)}`], ext_key: "a_tolerance_class" });
+    q.push({ name: "search.ext_tolerance", mode: "ext", args: () => ({ key: "a_tolerance_class", q: `IT${6 + Math.floor(rnd() * 5)}` }), ext_key: "a_tolerance_class" });
   }
   return q;
 }
+
+/** The statement and parameters of one call of a search from `searchQueries`. */
+export const statementOf = (customer, s) => searchStatement(s.mode, customer.tenant_id, s.args());
 
 /**
  * Run the pilot flows for every loaded customer. `handle` is the database handle the services use (the owner's, or the
@@ -144,12 +144,17 @@ export async function measureFlows(handle, loaded, profile, { rls = false, seed 
       // searches
       const searches = searchQueries(customer, rnd);
       for (const s of searches) {
-        m.flows[s.name] = { ...stats(await sample(n, () => run(() => queryAllAsync(handle, s.sql, [tenant, ...s.params()])))), ext_key: s.ext_key ?? null };
+        m.flows[s.name] = { ...stats(await sample(n, () => run(() => { const st = statementOf(customer, s); return queryAllAsync(handle, st.sql, st.params); }))), ext_key: s.ext_key ?? null };
       }
 
-      // 10-level where-used: the deep structure's leaf, and random items
+      // 10-level where-used: the deep structure's leaf (it widens to a whole level within a few steps), a part used by many
+      // assemblies, and random items
       m.flows.where_used_10_chain = stats(await sample(Math.max(5, Math.floor(n / 2)), () => run(() => whereUsedTree(handle, tenant, customer.numbers.leaf, { maxDepth: 10 }))));
       m.where_used_chain_lines = (await run(() => whereUsedTree(handle, tenant, customer.numbers.leaf, { maxDepth: 10 }))).length;
+      if (customer.numbers.common) {
+        m.flows.where_used_10_wide = stats(await sample(Math.max(5, Math.floor(n / 2)), () => run(() => whereUsedTree(handle, tenant, customer.numbers.common, { maxDepth: 10 }))));
+        m.where_used_wide_lines = (await run(() => whereUsedTree(handle, tenant, customer.numbers.common, { maxDepth: 10 }))).length;
+      }
       m.flows.where_used_10_random = stats(await sample(n, () => run(() => whereUsedTree(handle, tenant, pickNumber(), { maxDepth: 10 }))));
 
       // 5,000-line BOM

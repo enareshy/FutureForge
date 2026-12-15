@@ -15,28 +15,55 @@ const worst = (customers, pick) => {
   return top;
 };
 
-/** Each target with its measured value (the worst p95 over customers) and whether it was met. */
-export function judgeTargets({ load, measured }) {
-  const rows = [];
-  const add = (key, label, target, unit, m, higherIsBetter = false) => {
-    if (m === null || m === undefined || m.value === null || m.value === undefined) rows.push({ key, label, target, unit, measured: null, met: null, detail: "not measured" });
-    else rows.push({ key, label, target, unit, measured: m.value, met: higherIsBetter ? m.value >= target : m.value <= target, detail: m.detail });
-  };
+/** The measured value (worst p95 over customers) of each response-time target in one pass. */
+function valuesOf(measured) {
   const cs = measured?.customers ?? [];
+  const out = {};
   const screen = worst(cs, (c) => (c.flows.item_screen_assembly?.p95_ms > c.flows.item_screen?.p95_ms ? c.flows.item_screen_assembly : c.flows.item_screen));
-  add("item_screen", "Item screen", SPEED_TARGETS.item_screen_ms, "ms (p95)", screen && { value: screen.p95_ms, detail: `${screen.customer}, ${screen.n} screens` });
+  if (screen) out.item_screen = { value: screen.p95_ms, detail: `${screen.customer}, ${screen.n} screens` };
   let search = null;
   for (const c of cs) {
     for (const [name, f] of Object.entries(c.flows)) {
       if (name.startsWith("search.") && (search === null || f.p95_ms > search.value)) search = { value: f.p95_ms, detail: `${c.code}: ${name}` };
     }
   }
-  add("search", "Search (slowest query)", SPEED_TARGETS.search_ms, "ms (p95)", search);
-  const wu = worst(cs, (c) => c.flows.where_used_10_chain);
-  add("where_used_10", "10-level where-used", SPEED_TARGETS.where_used_10_ms, "ms (p95)", wu && { value: wu.p95_ms, detail: `${wu.customer}, deep structure` });
+  if (search) out.search = search;
+  // the deep structure (each level used by three nodes of the next) and the part used by many assemblies: the worse counts
+  const chain = worst(cs, (c) => c.flows.where_used_10_chain);
+  const wide = worst(cs, (c) => c.flows.where_used_10_wide);
+  const wu = wide && (!chain || wide.p95_ms > chain.p95_ms) ? { ...wide, what: "part used by many assemblies" } : chain && { ...chain, what: "wide deep structure" };
+  if (wu) out.where_used_10 = { value: wu.p95_ms, detail: `${wu.customer}, ${wu.what}` };
   const bom = worst(cs, (c) => c.flows.bom_read);
-  add("bom_5000", "5,000-line BOM", SPEED_TARGETS.bom_5000_ms, "ms (p95)", bom && { value: bom.p95_ms, detail: `${bom.customer}, ${cs.find((c) => c.code === bom.customer)?.bom_lines ?? "?"} lines` });
-  add("loader", "Bulk loader", SPEED_TARGETS.loader_rows_per_min, "rows/min", load && { value: load.rows_per_min, detail: `${load.rows} rows in ${(load.ms / 1000).toFixed(1)} s` }, true);
+  if (bom) out.bom_5000 = { value: bom.p95_ms, detail: `${bom.customer}, ${cs.find((c) => c.code === bom.customer)?.bom_lines ?? "?"} lines` };
+  return out;
+}
+
+/**
+ * Each target with its measured value and whether it was met. A response-time target is judged on the worse of the passes:
+ * `measured` (the services, one database) and `http` (the whole request path); both values are kept on the row.
+ */
+export function judgeTargets({ load, measured, http = null }) {
+  const rows = [];
+  const service = valuesOf(measured);
+  const over = http ? valuesOf(http) : {};
+  const add = (key, label, target, unit) => {
+    const s = service[key];
+    const h = over[key];
+    if (!s && !h) {
+      rows.push({ key, label, target, unit, measured: null, met: null, service: null, http: null, detail: "not measured" });
+      return;
+    }
+    const top = h && (!s || h.value > s.value) ? h : s;
+    rows.push({ key, label, target, unit, measured: top.value, met: top.value <= target, service: s?.value ?? null, http: h?.value ?? null, detail: `${top.detail}${h && top === h ? " (HTTP)" : ""}` });
+  };
+  add("item_screen", "Item screen", SPEED_TARGETS.item_screen_ms, "ms (p95)");
+  add("search", "Search (slowest query)", SPEED_TARGETS.search_ms, "ms (p95)");
+  add("where_used_10", "10-level where-used", SPEED_TARGETS.where_used_10_ms, "ms (p95)");
+  add("bom_5000", "5,000-line BOM", SPEED_TARGETS.bom_5000_ms, "ms (p95)");
+  if (load?.rows_per_min === undefined || load?.rows_per_min === null) rows.push({ key: "loader", label: "Bulk loader", target: SPEED_TARGETS.loader_rows_per_min, unit: "rows/min", measured: null, met: null, service: null, http: null, detail: "not measured" });
+  else rows.push({ key: "loader", label: "Bulk loader", target: SPEED_TARGETS.loader_rows_per_min, unit: "rows/min", measured: load.rows_per_min, met: load.rows_per_min >= SPEED_TARGETS.loader_rows_per_min, service: null, http: null, detail: `${load.rows} rows in ${(load.ms / 1000).toFixed(1)} s` });
+  // a request the limiter refused, or one that failed, is not a measurement
+  if (http && (http.refused > 0 || (http.failures ?? []).length)) rows.push({ key: "http_clean", label: "HTTP pass without refused or failed calls", target: 0, unit: "calls", measured: http.refused + (http.failures ?? []).length, met: false, service: null, http: null, detail: `${http.refused} refused (429), ${(http.failures ?? []).length} failed` });
   return rows;
 }
 
@@ -123,17 +150,18 @@ export function otherSuggestions({ measured, slowest = [] }) {
   return out;
 }
 
-export function buildReport({ profile, load, measured, measuredRls = null, slowest = [], proposals = [] }) {
-  const judged = measuredRls ? judgeTargets({ load, measured: measuredRls }) : judgeTargets({ load, measured });
+export function buildReport({ profile, load, measured, measuredRls = null, measuredHttp = null, slowest = [], proposals = [] }) {
+  const judged = judgeTargets({ load, measured: measuredRls ?? measured, http: measuredHttp });
   return {
     generated_at: new Date().toISOString(),
     profile: { name: profile.name, description: profile.description, customers: profile.customers.map((c) => ({ code: c.code, items: c.items, bundle: c.bundle })), chain_depth: profile.chain_depth, big_bom_lines: profile.big_bom_lines, samples: profile.samples },
-    basis: measuredRls ? "application role with row-level security on (production-like)" : "database owner (row-level security bypassed)",
+    basis: `${measuredRls ? "services as the application role with row-level security on (production-like)" : "services as the database owner (row-level security bypassed)"}${measuredHttp ? "; and through HTTP (sign-in, JSON, permission checks and the fairness limiter included), judged on the worse of the two" : "; NOT through HTTP in this run"}`,
     targets: judged,
     all_met: judged.every((t) => t.met === true),
     load,
     measured_owner: measured,
     measured_rls: measuredRls,
+    measured_http: measuredHttp,
     slowest,
     proposals,
     other_suggestions: otherSuggestions({ measured: measuredRls ?? measured, slowest }),
@@ -150,10 +178,10 @@ export function renderMarkdown(report) {
   L.push("## Data", "", "| Customer | Items | Registry bundle |", "| --- | ---: | --- |");
   for (const c of report.profile.customers) L.push(`| ${c.code} | ${fmt(c.items)} | ${c.bundle ?? "core only"} |`);
   if (report.load) L.push("", `Loaded ${fmt(report.load.rows)} rows (records, outbox events, relations, BOM lines) in ${(report.load.ms / 1000).toFixed(1)} s: **${fmt(report.load.rows_per_min)} rows/min**.`);
-  L.push("", "## Speed targets", "", "| Target | Limit | Measured | Verdict | Where |", "| --- | ---: | ---: | --- | --- |");
+  L.push("", "## Speed targets", "", "| Target | Limit | Measured (worst) | Services | HTTP | Verdict | Where |", "| --- | ---: | ---: | ---: | ---: | --- | --- |");
   for (const t of report.targets) {
     const verdict = t.met === null ? "not measured" : t.met ? "**met**" : "**MISSED**";
-    L.push(`| ${t.label} | ${t.target < 0 ? "" : t.unit.startsWith("rows") ? "at least " : "under "}${fmt(t.target)} ${t.unit} | ${t.measured == null ? "-" : fmt(t.measured)} | ${verdict} | ${t.detail} |`);
+    L.push(`| ${t.label} | ${t.target < 0 ? "" : t.unit.startsWith("rows") ? "at least " : "under "}${fmt(t.target)} ${t.unit} | ${t.measured == null ? "-" : fmt(t.measured)} | ${t.service == null ? "-" : fmt(t.service)} | ${t.http == null ? "-" : fmt(t.http)} | ${verdict} | ${t.detail} |`);
   }
   L.push("", report.all_met ? "All targets met." : `Missed or not measured: ${report.targets.filter((t) => t.met !== true).map((t) => t.label).join(", ")}.`);
   const pass = report.measured_rls ?? report.measured_owner;
@@ -161,6 +189,12 @@ export function renderMarkdown(report) {
     const names = [...new Set(pass.customers.flatMap((c) => Object.keys(c.flows)))];
     L.push("", "## Flows (p95 ms)", "", "| Customer | " + names.join(" | ") + " |", "| --- |" + names.map(() => " ---: |").join(""));
     for (const c of pass.customers) L.push(`| ${c.code} | ` + names.map((k) => c.flows[k]?.p95_ms ?? "-").join(" | ") + " |");
+  }
+  const h = report.measured_http;
+  if (h) {
+    const names = [...new Set(h.customers.flatMap((c) => Object.keys(c.flows)))];
+    L.push("", "## Through HTTP (p95 ms, response size KB)", "", `Signed in as the seeded administrator; ${h.refused} calls refused by the limiter, ${(h.failures ?? []).length} failed. Another customer's item over HTTP answered ${h.wall_status_for_other_customer ?? "-"} (404 means the wall holds).`, "", "| Customer | " + names.join(" | ") + " |", "| --- |" + names.map(() => " ---: |").join(""));
+    for (const c of h.customers) L.push(`| ${c.code} | ` + names.map((k) => (c.flows[k] ? `${c.flows[k].p95_ms} (${c.flows[k].response_kb})` : "-")).join(" | ") + " |");
   }
   L.push("", "## Slowest queries", "");
   if (!report.slowest.length) L.push("None captured.");

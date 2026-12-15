@@ -102,6 +102,7 @@ import { migrateProcurementGrants } from "./services/procurement/migrate-grants.
 import { ensureProcurementEventTypes, ensureProcurementThreadTypes } from "./services/procurement/events.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
 import { createRegistryRouter } from "./services/registry/router-registry.js";
+import { createRecordsRouter } from "./services/records/router-records.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
 import { createPortalRouter } from "./services/procurement/router-portal.js";
@@ -10895,6 +10896,11 @@ export function createApp(db) {
   const registryRouter = createRegistryRouter({ express, db, authAsync, canAsync, wrap });
   app.use("/api/registry", registryRouter);
   app.use("/api/v1/registry", registryRouter);
+
+  // Read-only records API: item screen, search, where-used, BOM lines (data model phase 1, step 9)
+  const recordsRouter = createRecordsRouter({ express, db, authAsync, canAsync, wrap });
+  app.use("/api/records", recordsRouter);
+  app.use("/api/v1/records", recordsRouter);
 
   app.use("/api/integration", integrationRouter);
   app.use("/api/v1/integration", integrationRouter);
