@@ -4,6 +4,7 @@
 //
 // Every route is authorized against an IAM permission resource; the client is
 // never trusted to declare its own authorization.
+import { readOnlyWhenOff } from "../records/modules.ts";
 import {
   Constants,
   Validation,
@@ -36,6 +37,9 @@ const R = Constants.PDM_RESOURCES;
 
 export function createPdmRouter({ express, db, auth, can, authAsync, canAsync, wrap }) {
   const router = express.Router();
+  // Runs after the mount's authentication and entitlement gate: a customer whose PDM module is switched off
+  // (registry licence mod-pdm) keeps reading, but every write is refused (records/modules.ts).
+  router.use(readOnlyWhenOff(db, "mod-pdm"));
   const tenantOf = (req) => req.tenantId ?? null;
   const idem = (req) => req.get("Idempotency-Key") || req.body?.idempotency_key || req.body?.idempotencyKey || "";
   const query = (req) => ({ tenantId: tenantOf(req), ...req.query });

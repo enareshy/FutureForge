@@ -19,6 +19,9 @@ import { createBaseline } from "./baselines.js";
 import { validateItem, validateRevision, validateDataset, validateTenant } from "./validator.js";
 import { invalidate, bumpEpoch, cacheStats } from "./cache.js";
 import { publishPdmEvent, pdmEventCode } from "./events.js";
+import { isExplicitlyOff } from "../records/modules.ts";
+
+const PDM_MODULE = "mod-pdm";
 
 const PDM_QUEUE = "pdm";
 
@@ -228,8 +231,24 @@ export function bulkValidate(db, tenantId, { itemIds = [], revisionIds = [], dat
 
 // ── Handler registration ─────────────────────────────────────────────────────
 
-export function registerPdmHandlers() {
+// When the customer's PDM module is switched off (registry licence mod-pdm), PDM jobs stop for that customer: the handler
+// returns without touching data, the job ends as skipped. Other customers' jobs run as before.
+function registerGuarded(code, handler, options) {
   registerHandler(
+    code,
+    async (context) => {
+      const tenantId = Number(context.input?.tenant_id ?? context.tenant_id);
+      if (Number.isFinite(tenantId) && (await isExplicitlyOff(context.db, tenantId, PDM_MODULE))) {
+        return { message: "PDM module is switched off for this customer; job not run", result: { skipped: true, reason: "module_off" } };
+      }
+      return handler(context);
+    },
+    options
+  );
+}
+
+export function registerPdmHandlers() {
+  registerGuarded(
     PDM_HANDLER_CODES.STRUCTURE,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -242,7 +261,7 @@ export function registerPdmHandlers() {
     { description: "Resolve a PDM structure with revision and configuration context" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.WHERE_USED,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -254,7 +273,7 @@ export function registerPdmHandlers() {
     { description: "Resolve PDM where-used parents for an item" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.WHERE_REFERENCED,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -266,7 +285,7 @@ export function registerPdmHandlers() {
     { description: "Resolve PDM where-referenced consumers for an object" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.BASELINE,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -278,7 +297,7 @@ export function registerPdmHandlers() {
     { description: "Create a controlled PDM baseline snapshot" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.VALIDATE,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -295,7 +314,7 @@ export function registerPdmHandlers() {
     { description: "Run configurable PDM validation rules" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.REINDEX,
     async (context) => {
       const tenantId = Number(context.input.tenant_id ?? context.tenant_id);
@@ -312,7 +331,7 @@ export function registerPdmHandlers() {
     { description: "Reindex PDM search object types and rebuild the reference index" }
   );
 
-  registerHandler(
+  registerGuarded(
     PDM_HANDLER_CODES.MAINTENANCE,
     async (context) => {
       const tenantId = context.input.tenant_id ? Number(context.input.tenant_id) : null;

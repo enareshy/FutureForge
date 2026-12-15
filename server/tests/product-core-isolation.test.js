@@ -9,9 +9,10 @@ import pg from "pg";
 import { migrate, openTestDatabase, queryOne, run } from "../db.js";
 import * as registry from "../services/registry/index.ts";
 import * as records from "../services/records/index.ts";
+import { dispatchAfterHooks, registerHook } from "../services/records/hooks.ts";
 
 // Tables of steps 5 to 7 that carry a tenant_id, and a filter for the rows we created.
-const TABLES = ["records", "record_relations", "record_bom_lines", "record_outbox", "record_counters", "record_legacy_map", "registry_definitions", "registry_versions", "registry_tenant_state", "registry_licences"];
+const TABLES = ["records", "record_relations", "record_bom_lines", "record_outbox", "record_counters", "record_legacy_map", "record_hook_cursors", "registry_definitions", "registry_versions", "registry_tenant_state", "registry_licences"];
 
 describe("isolation on the new tables (direct SQL, ordinary role)", () => {
   let db;
@@ -34,6 +35,7 @@ describe("isolation on the new tables (direct SQL, ordinary role)", () => {
       await records.relate(db, t, { type_key: "bom_usage", source_id: p.id, target_id: c.id });
       await records.addBomLine(db, t, { parent_id: p.id, child_id: c.id, quantity: 2 });
       run(db, "INSERT INTO record_legacy_map (tenant_id, legacy_kind, legacy_id, record_id) VALUES (?, 'pdm_item', ?, ?)", [t, t * 1000, p.id]);
+      await dispatchAfterHooks(db, t);
     }
 
     const config = db.__config;
@@ -96,6 +98,22 @@ describe("isolation on the new tables (direct SQL, ordinary role)", () => {
       assert.deepEqual((await probe.query(`SELECT DISTINCT tenant_id FROM ${table} ORDER BY 1`)).rows.map((r) => Number(r.tenant_id)).filter((t) => t === a || t === b), [a, b], "no tenant on the session (jobs, scripts) sees all");
     });
   }
+
+  test("through the service API: one customer cannot read, change, move or fire hooks on another's records", async () => {
+    const bRec = await records.createRecord(db, b, { type_key: "plain_part", name: "B only", ext: { unit: "each" } });
+    assert.equal(await records.getRecord(db, a, bRec.id), null);
+    assert.equal(await records.findByNumber(db, a, bRec.number).then((r) => (r && r.id === bRec.id ? r : null)), null);
+    await assert.rejects(() => records.updateRecord(db, a, bRec.id, { name: "stolen" }), (e) => e.code === "NOT_FOUND");
+    await assert.rejects(() => records.changeState(db, a, bRec.id, "in_review"), (e) => e.code === "NOT_FOUND");
+    await assert.rejects(() => records.deleteRecord(db, a, bRec.id), (e) => e.code === "NOT_FOUND");
+    assert.deepEqual(await records.related(db, a, bRec.id, "out"), []);
+    const seen = [];
+    const off = registerHook("after_create", "iso", (ctx) => void seen.push(ctx.tenant_id));
+    await dispatchAfterHooks(db, a);
+    off();
+    assert.ok(!seen.includes(b));
+    assert.equal((await records.getRecord(db, b, bRec.id)).name, "B only");
+  });
 
   test("registry_definitions: shared core rows plus only the session's own customer definitions", async () => {
     await as(a);
