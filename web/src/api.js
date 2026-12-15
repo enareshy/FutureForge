@@ -238,6 +238,21 @@ export const iam = {
 
 // Deployment & Edition framework: the deployment posture (Cloud SaaS / Private
 // Cloud / Local), the licensed edition and the feature entitlement ledger.
+// Customer registry admin: types, fields, lifecycles of the signed-in customer (sandbox -> publish -> rollback).
+export const registry = {
+  overview: () => api("/api/registry/overview"),
+  types: () => api("/api/registry/types"),
+  definitions: (stage) => api(`/api/registry/definitions${stage ? `?stage=${stage}` : ""}`),
+  createNamespace: (body) => api("/api/registry/namespace", { method: "POST", body: body || {} }),
+  openSandbox: () => api("/api/registry/sandbox", { method: "POST" }),
+  discardSandbox: () => api("/api/registry/sandbox", { method: "DELETE" }),
+  saveDefinition: (kind, key, body) => api(`/api/registry/definitions/${encodeURIComponent(kind)}/${encodeURIComponent(key)}`, { method: "PUT", body }),
+  removeDefinition: (kind, key) => api(`/api/registry/definitions/${encodeURIComponent(kind)}/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  validate: () => api("/api/registry/validate", { method: "POST" }),
+  publish: (notes) => api("/api/registry/publish", { method: "POST", body: { notes: notes || "" } }),
+  rollback: () => api("/api/registry/rollback", { method: "POST" }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),

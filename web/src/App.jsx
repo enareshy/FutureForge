@@ -77,6 +77,7 @@ const OrganizationsPage = React.lazy(() => import("./pages/OrganizationsPage.jsx
 const OrganizationDetailPage = React.lazy(() => import("./pages/OrganizationDetailPage.jsx"));
 const PlatformPage = React.lazy(() => import("./pages/PlatformPage.jsx"));
 const DeploymentPage = React.lazy(() => import("./pages/DeploymentPage.jsx"));
+const RegistryAdminPage = React.lazy(() => import("./pages/RegistryAdminPage.jsx"));
 const TenantsPage = React.lazy(() => import("./pages/TenantsPage.jsx"));
 const ConfigurationPage = React.lazy(() => import("./pages/ConfigurationPage.jsx"));
 const MetadataPage = React.lazy(() => import("./pages/MetadataPage.jsx"));
@@ -336,6 +337,7 @@ const NAV_SECTIONS = [
           { to: "/configuration", label: "Scoped config", platformOrAdmin: true },
           { to: "/metadata", label: "Metadata", platformOrAdmin: true },
           { to: "/properties", label: "Custom properties", platformOrAdmin: true },
+          { to: "/registry", label: "Types & lifecycles", platformOrAdmin: true },
           { to: "/relationship-types", label: "Relationship types", platformOrAdmin: true },
           { to: "/lifecycles", label: "Lifecycles", platformOrAdmin: true },
           { to: "/workflows/templates", label: "Workflow Engine", platformOrAdmin: true },
@@ -732,6 +734,7 @@ export default function App() {
         <Route path="/workflows/templates" element={<WorkflowPage mode="config" />} />
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/deployment" element={<DeploymentPage />} />
+        <Route path="/registry" element={<RegistryAdminPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/notifications/admin" element={<NotificationAdminPage />} />

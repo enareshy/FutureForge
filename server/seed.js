@@ -1269,11 +1269,13 @@ function seedMissingCatalog(db) {
     { applicationCode: "iam", code: "iam.deployment.profile", name: "Deployment profile, topology & edition", parentCode: "iam.deployment" },
     { applicationCode: "iam", code: "iam.deployment.features", name: "Feature entitlements & editions", parentCode: "iam.deployment" },
     { applicationCode: "iam", code: "iam.deployment.history", name: "Deployment change history", parentCode: "iam.deployment" },
+    { applicationCode: "iam", code: "iam.registry", name: "Customer registry service", kind: "module" },
+    { applicationCode: "iam", code: "iam.registry.definitions", name: "Customer types, fields and lifecycles (sandbox, publish, rollback)", parentCode: "iam.registry" },
   ];
   const created = extra.map((item) => ensureResource(db, item)).filter(Boolean);
   const platform = roleByCode(db, "platform.admin");
   const platformRes = queryOne(db, "SELECT * FROM resources WHERE code = 'iam.platform'");
-  for (const code of ["iam.tenants", "iam.config", "iam.metadata", "iam.deployment.profile", "iam.deployment.features", "iam.deployment.history"]) {
+  for (const code of ["iam.tenants", "iam.config", "iam.metadata", "iam.deployment.profile", "iam.deployment.features", "iam.deployment.history", "iam.registry.definitions"]) {
     const res = queryOne(db, "SELECT * FROM resources WHERE code = ?", [code]);
     if (platform && res) {
       const grantRes = code === "iam.metadata" ? res : res;
@@ -1286,6 +1288,9 @@ function seedMissingCatalog(db) {
       );
       if (!existingGrant) grantAll(db, platform.id, grantRes);
     }
+    // A customer's administrator manages that customer's own types, fields and lifecycles (the registry screen).
+    const customerAdmin = code === "iam.registry.definitions" ? roleByCode(db, "iam.admin") : null;
+    if (customerAdmin && res) grantAll(db, customerAdmin.id, res);
   }
   // Dedicated role for approval reassignment. Created once (never changed if an operator edited it) and given
   // only `execute` on the parentless reassignment resource.

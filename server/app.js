@@ -101,6 +101,7 @@ import { ensureModuleResources } from "./modules/bootstrap.js";
 import { migrateProcurementGrants } from "./services/procurement/migrate-grants.js";
 import { ensureProcurementEventTypes, ensureProcurementThreadTypes } from "./services/procurement/events.js";
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
+import { createRegistryRouter } from "./services/registry/router-registry.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
 import { createPortalRouter } from "./services/procurement/router-portal.js";
@@ -10889,6 +10890,11 @@ export function createApp(db) {
   const deploymentRouter = createDeploymentRouter({ express, db, auth, authAsync, can, canAsync, wrap });
   app.use("/api/deployment", deploymentRouter);
   app.use("/api/v1/deployment", deploymentRouter);
+
+  // Customer registry admin (data model phase 1, step 8)
+  const registryRouter = createRegistryRouter({ express, db, authAsync, canAsync, wrap });
+  app.use("/api/registry", registryRouter);
+  app.use("/api/v1/registry", registryRouter);
 
   app.use("/api/integration", integrationRouter);
   app.use("/api/v1/integration", integrationRouter);
