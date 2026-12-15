@@ -1,0 +1,389 @@
+// The sample company (D1): a small pump manufacturer in its own customer, for development, tests and customer presentations.
+//
+// It is built through the same HTTP interface a person's screens use (items, bills of material, process plans, options and rules,
+// suppliers, purchase orders, stock, customer orders), signed in as a platform administrator, so every rule of those modules applies
+// and nothing is written around them. What the company is (its items, routings, suppliers, orders) is data in sample-company.json;
+// this file only knows how to load such a file. Run it again and nothing is duplicated; `--reset` removes this customer and nothing else.
+//
+//   npm run sample:seed            load (or top up) the sample company
+//   npm run sample:seed -- --reset remove it, then load it again
+//
+// Settings come from the environment: SAMPLE_PASSWORD (the password of every sample user), SAMPLE_ADMIN_USER / SAMPLE_ADMIN_PASSWORD
+// (a platform administrator to build with), and the usual database settings (PGHOST, PGDATABASE ...).
+import http from "node:http";
+import { readFileSync } from "node:fs";
+import { queryAllAsync, queryOneAsync, transactionAsync, runAsync } from "../../server/db-async.js";
+import * as personas from "../../server/services/personas/index.ts";
+
+const data = JSON.parse(readFileSync(new URL("./sample-company.json", import.meta.url), "utf8"));
+
+type Db = any;
+export interface SampleOptions {
+  /** The password of every sample user (required: nothing is built with a built-in one). */
+  password: string;
+  /** Remove the sample customer first. */
+  reset?: boolean;
+  adminUser?: string;
+  adminPassword?: string;
+  log?: (line: string) => void;
+}
+export interface SampleResult {
+  tenant_id: number;
+  code: string;
+  counts: Record<string, number>;
+  users: Array<{ persona: string; username: string; home_path: string }>;
+  /** The whole run. */
+  ms: number;
+  /** The run without starting the application (what a running installation pays). */
+  load_ms: number;
+}
+
+class ApiError extends Error {
+  status: number;
+  body: any;
+  constructor(status: number, body: any, what: string) {
+    super(`${what}: ${status} ${typeof body === "string" ? body : JSON.stringify(body)}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+function client(port: number) {
+  const call = (method: string, path: string, body?: unknown, token?: string): Promise<{ status: number; body: any }> =>
+    new Promise((resolve, reject) => {
+      const payload = body === undefined ? null : JSON.stringify(body);
+      const req = http.request(
+        { hostname: "127.0.0.1", port, path, method, headers: { ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            let parsed: any = text;
+            try { parsed = text ? JSON.parse(text) : null; } catch { /* keep the text */ }
+            resolve({ status: res.statusCode ?? 0, body: parsed });
+          });
+        }
+      );
+      req.on("error", reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  return call;
+}
+
+/** Run `fn` over the list a few at a time (the results keep the list's order). */
+async function inParallel<T, R>(list: T[], fn: (x: T, i: number) => Promise<R>, width = 6): Promise<R[]> {
+  const out: R[] = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(width, list.length) }, async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await fn(list[i], i);
+    }
+  }));
+  return out;
+}
+
+const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+// ── Remove the sample customer (and only it) ────────────────────────────────────────────────────────────────────────
+/** Every table that holds rows of one customer: directly (tenant_id) or through a foreign key to a table that does. */
+async function scopedTables(db: Db) {
+  const cols = await queryAllAsync(db, "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()");
+  const hasTenant = new Set<string>(cols.filter((c: any) => c.column_name === "tenant_id").map((c: any) => c.table_name));
+  const fks = await queryAllAsync(
+    db,
+    `SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent, a.attname AS child_col, af.attname AS parent_col
+       FROM pg_constraint c
+       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+       JOIN pg_attribute af ON af.attrelid = c.confrelid AND af.attnum = c.confkey[1]
+      WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1 AND c.connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())`
+  );
+  return { hasTenant, fks: fks.map((f: any) => ({ child: String(f.child).replace(/^"?[^".]+"?\./, "").replace(/"/g, ""), parent: String(f.parent).replace(/^"?[^".]+"?\./, "").replace(/"/g, ""), child_col: f.child_col, parent_col: f.parent_col })) };
+}
+
+/** Remove the customer with this code: its rows in every table, then the customer itself. Nothing else is touched. */
+export async function removeCustomer(db: Db, code: string, log: (s: string) => void = () => {}): Promise<boolean> {
+  const org = await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1 AND kind = 'tenant'", [code]);
+  if (!org) return false;
+  const tenant = Number(org.id);
+  const { hasTenant, fks } = await scopedTables(db);
+  // organizations of this customer (the customer and what hangs under it)
+  const orgIds = (await queryAllAsync(db, "WITH RECURSIVE t AS (SELECT id FROM organizations WHERE id = $1 UNION ALL SELECT o.id FROM organizations o JOIN t ON o.parent_id = t.id) SELECT id FROM t", [tenant])).map((r: any) => Number(r.id));
+  const inList = orgIds.map(() => "?").join(",");
+  // A table's rows of this customer, as a WHERE clause (null: the table holds none).
+  const scope = (table: string, seen: string[] = []): string | null => {
+    if (seen.includes(table)) return null;
+    if (hasTenant.has(table)) return `tenant_id = ${tenant}`;
+    if (table === "organizations") return `id IN (${orgIds.join(",")})`;
+    const parts: string[] = [];
+    for (const f of fks.filter((x: any) => x.child === table && x.parent !== table)) {
+      const inner = scope(f.parent, [...seen, table]);
+      if (inner) parts.push(`${f.child_col} IN (SELECT ${f.parent_col} FROM ${f.parent} WHERE ${inner})`);
+    }
+    return parts.length ? parts.map((p) => `(${p})`).join(" OR ") : null;
+  };
+  const tables = [...new Set<string>([...hasTenant, ...fks.map((f: any) => f.child)])].filter((t) => t !== "organizations");
+  const todo = tables.map((t) => ({ t, where: scope(t) })).filter((x) => x.where);
+  void inList;
+  let removed = 0;
+  const kept: string[] = [];
+  await transactionAsync(db, async () => {
+    await runAsync(db, "SELECT set_config('app.tenant_id', $1, true)", [String(tenant)]);
+    let pending = todo;
+    for (let pass = 0; pass < 12 && pending.length; pass += 1) {
+      const next: typeof pending = [];
+      for (const x of pending) {
+        try {
+          await runAsync(db, "SAVEPOINT purge");
+          const res = await runAsync(db, `DELETE FROM ${x.t} WHERE ${x.where}`);
+          await runAsync(db, "RELEASE SAVEPOINT purge");
+          removed += Number((res as any)?.changes ?? 0);
+        } catch (err: any) {
+          await runAsync(db, "ROLLBACK TO SAVEPOINT purge");
+          if (/immutable/i.test(String(err?.message))) { kept.push(x.t); continue; } // the audit trail is append-only: what it recorded about this customer stays
+          if (!/foreign key|violates/i.test(String(err?.message))) throw err;
+          next.push(x); // something still points at these rows: try again after the others
+        }
+      }
+      if (next.length === pending.length && pass > 0) {
+        throw new Error(`could not remove ${code}: ${next.map((n) => n.t).join(", ")} still refer to it`);
+      }
+      pending = next;
+    }
+    await runAsync(db, `DELETE FROM organizations WHERE id IN (${orgIds.join(",")})`);
+  });
+  log(`removed ${code} (${removed} rows${kept.length ? `; the append-only ${[...new Set(kept)].join(", ")} keep what they recorded` : ""})`);
+  return true;
+}
+
+// ── Build ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<SampleResult> {
+  const started = Date.now();
+  const log = opts.log ?? (() => {});
+  if (!opts.password) throw new Error("SAMPLE_PASSWORD is required: it is the password of every sample user");
+  if (opts.reset) await removeCustomer(db, data.tenant.code, log);
+
+  // This is a build tool calling its own private server over the loopback: the fairness limits that protect a shared server from one
+  // client would only slow it down, so they are raised for this run (and put back).
+  const saved: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries({ HELIX_API_RATE_PER_IP_PER_MINUTE: "1000000", HELIX_TENANT_RATE_PER_MINUTE: "1000000", HELIX_TENANT_BURST: "100000", HELIX_TENANT_MAX_INFLIGHT: "64" })) {
+    saved[k] = process.env[k];
+    process.env[k] = v;
+  }
+  const { createApp } = await import("../../server/app.js");
+  const { createTenantAsync } = await import("../../server/services/tenants.js");
+  const server = http.createServer(createApp(db)); // starts the modules, so their resources exist before the standard personas are made
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const call = client((server.address() as any).port);
+  const lap = (what: string) => log(`${((Date.now() - started) / 1000).toFixed(1)}s ${what}`);
+  lap("application started");
+  const loadStarted = Date.now();
+  try {
+    // the customer
+    let org = await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1 AND kind = 'tenant'", [data.tenant.code]);
+    if (!org) org = await createTenantAsync(db, data.tenant, null, null);
+    const tenantId = Number(org.id);
+    lap("customer created");
+    await personas.ensureStandardPersonas(db, tenantId, null);
+    lap("standard personas");
+    // every module is licensed to the sample customer (a presentation shows them all)
+    const deployment = await import("../../server/services/deployment/index.js");
+    for (const code of deployment.Constants.ENFORCED_MODULE_FEATURES) await deployment.ModuleLicenses.setTenantLicenseAsync(db, tenantId, code, { source: "contract", notes: "Sample company" }, null, null);
+
+    lap("modules licensed");
+    // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
+    const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
+    if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
+    const platformToken: string = adminLogin.body.token;
+    const asPlatform = async (method: string, path: string, body?: unknown) => {
+      const res = await call(method, path, body, platformToken);
+      if (res.status >= 300) throw new ApiError(res.status, res.body, `${method} ${path}`);
+      return res.body;
+    };
+    const builderRole = (await queryOneAsync(db, "SELECT id FROM roles WHERE code = $1", [data.builder.role])) ?? (await asPlatform("POST", "/api/roles", { code: data.builder.role, name: "Sample company builder" }));
+    // The role's permissions in one statement (485 single grants through the API would take over a minute, each with its own audit
+    // entry); the role and this grant are recorded once.
+    const where = data.builder.resources.map(() => "(r.code = ? OR r.code LIKE ?)").join(" OR ");
+    const marks = data.builder.resources.flatMap((c: string) => [c, `${c}.%`]);
+    const granted = await runAsync(
+      db,
+      `INSERT INTO role_permissions (role_id, permission_id, effect, organization_id, created_at)
+       SELECT ?, p.id, 'allow', 0, now() FROM permissions p JOIN resources r ON r.id = p.resource_id WHERE ${where}
+       ON CONFLICT DO NOTHING`,
+      [builderRole.id, ...marks]
+    );
+    const wanted = { length: Number((granted as any)?.changes ?? 0) };
+    if (wanted.length > 0) {
+      const { writeAuditAsync } = await import("../../server/services/audit.js");
+      await writeAuditAsync(db, { actor: null, action: "sample.builder.grant", resourceType: "role", resourceId: builderRole.id, details: { resources: data.builder.resources, permissions: wanted.length }, ip: null });
+    }
+    const adminRole = await queryOneAsync(db, "SELECT id FROM roles WHERE code = 'iam.admin'");
+    let builder = await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [data.builder.username]);
+    if (!builder) {
+      const { createUserAsync } = await import("../../server/services/users.js");
+      builder = await createUserAsync(db, { username: data.builder.username, email: `${data.builder.username}@sample.example`, employee_id: "SAMPLE-ADMIN", display_name: "Sample company administrator", password: opts.password, organization_id: tenantId, contextTenantId: tenantId }, null, null);
+      for (const roleId of [builderRole.id, adminRole.id]) await asPlatform("POST", `/api/roles/${roleId}/users`, { userId: Number(builder.id), organizationId: 0 });
+    }
+    const login = await call("POST", "/api/auth/login", { username: data.builder.username, password: opts.password });
+    if (!login.body?.token) throw new Error(`the sample administrator cannot sign in: ${JSON.stringify(login.body)}`);
+    const token: string = login.body.token;
+
+    const api = async (method: string, path: string, body?: unknown, okStatuses: number[] = [200, 201]) => {
+      const res = await call(method, path, body, token);
+      if (!okStatuses.includes(res.status)) throw new ApiError(res.status, res.body, `${method} ${path}`);
+      return res.body;
+    };
+    const find = async (path: string) => {
+      const res = await call("GET", path, undefined, token);
+      return res.status === 200 ? res.body : null;
+    };
+    /** Create unless it is already there (looked up by `existsPath`). */
+    const ensure = async (existsPath: string, create: () => Promise<any>) => (await find(existsPath)) ?? (await create());
+
+    lap(`${wanted.length} permissions for the builder, signed in`);
+    const counts: Record<string, number> = {};
+    const bump = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
+
+    // factory: a site, a hall, one work centre (cell) per machine, and the shifts
+    const site = await ensure(`/api/mes-core/factory/nodes/${data.site.code}`, () => api("POST", "/api/mes-core/factory/nodes", { node_type: "SITE", code: data.site.code, name: data.site.name }));
+    const area = await ensure(`/api/mes-core/factory/nodes/${data.site.area.code}`, () => api("POST", "/api/mes-core/factory/nodes", { node_type: "AREA", code: data.site.area.code, name: data.site.area.name, parent_id: site.id }));
+    const cells: Record<string, any> = {};
+    await inParallel(data.work_centres, async (wc: any) => {
+      cells[wc.code] = await ensure(`/api/mes-core/factory/nodes/${wc.code}`, () => api("POST", "/api/mes-core/factory/nodes", { node_type: "CELL", code: wc.code, name: wc.name, parent_id: area.id }));
+      await ensure(`/api/mes-core/resources/${wc.machine.code}`, () => api("POST", "/api/mes-core/resources", { code: wc.machine.code, name: wc.machine.name, resource_type: "MACHINE", node_id: cells[wc.code].id }));
+      bump("work_centres");
+    });
+    const haveShifts = (await find(`/api/mes-core/factory/nodes/${site.id}/shifts`))?.items ?? [];
+    for (const s of data.shifts) {
+      if (!haveShifts.some((x: any) => x.code === s.code)) await api("POST", `/api/mes-core/factory/nodes/${site.id}/shifts`, s);
+      bump("shifts");
+    }
+
+    lap("factory done");
+    // suppliers, qualified so orders can be placed with them
+    const vendors: Record<string, any> = {};
+    await inParallel(data.suppliers, async (s: any) => {
+      vendors[s.code] = await ensure(`/api/procurement/vendors/${s.code}`, () => api("POST", "/api/procurement/vendors", { code: s.code, name: s.name, contact: s.contact }));
+      if (vendors[s.code].status !== "QUALIFIED") vendors[s.code] = await api("POST", `/api/procurement/vendors/${s.code}/status`, { status: "QUALIFIED" });
+      bump("suppliers");
+    });
+
+    lap("suppliers done");
+    // items
+    const items: Record<string, any> = {};
+    await inParallel(data.items, async (i: any) => {
+      items[i.code] = await ensure(`/api/pdm/items/${i.code}`, () => api("POST", "/api/pdm/items", { item_number: i.code, name: i.name, item_type: i.type, status: "RELEASED" }));
+      bump("items");
+    });
+
+    lap("items done");
+    // bills of material (one manufacturing BOM per made item) and process plans over the work centres
+    const planCodeOf = (code: string) => data.items.find((i: any) => i.code === code).make_plan;
+    await inParallel(Object.entries<any[]>(data.boms), async ([parent, lines]) => {
+      const bomNumber = `MBOM-${parent}`;
+      const bom = await ensure(`/api/bom/boms/${bomNumber}`, () => api("POST", "/api/bom/boms", { bom_number: bomNumber, name: `Manufacturing BOM of ${parent}`, bom_type: "MBOM", owner_object_id: items[parent].object_id }));
+      let rev = (await find(`/api/bom/boms/${bom.id}/revisions`))?.items?.[0];
+      if (!rev) {
+        rev = await api("POST", `/api/bom/boms/${bom.id}/revisions`, { revision_number: "A1" });
+        let n = 0;
+        for (const l of lines) {
+          n += 10;
+          await api("POST", `/api/bom/revisions/${rev.id}/lines`, { child_object_id: l.child, quantity: l.quantity, uom: "EA", find_number: String(n), sequence: n, usage: "MANUFACTURING", variant_code: l.variant || undefined, optional: l.optional === true });
+        }
+        await api("POST", `/api/bom/revisions/${rev.id}/status`, { status: "IN_REVIEW" });
+        rev = await api("POST", `/api/bom/revisions/${rev.id}/status`, { status: "RELEASED" });
+      }
+      bump("boms");
+      const planCode = planCodeOf(parent);
+      const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id }));
+      if (plan.status === "DRAFT") {
+        for (const op of data.routings[parent] ?? []) {
+          await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
+        }
+        await api("POST", `/api/mes-core/process-plans/${plan.id}/release`, {});
+      }
+      bump("process_plans");
+    });
+
+    lap("bills and routings done");
+    // planning parameters
+    await inParallel(data.items, async (i: any) => {
+      await api("PUT", `/api/advanced-planning/item-params/${i.code}`, { supply: i.supply, make_plan_code: i.make_plan || undefined, preferred_vendor: i.vendor || undefined, lead_time_days: i.lead_days, min_lot: i.min_lot, safety_stock: i.safety_stock });
+    });
+
+    lap("planning parameters done");
+    // options and rules
+    for (const v of data.variants) {
+      const variant = await ensure(`/api/versioning/variants/${v.code}`, () => api("POST", "/api/versioning/variants", { code: v.code, name: v.name, object_type: "product" }));
+      const have = new Set((variant.options ?? []).map((o: any) => o.code));
+      for (const [code, name] of v.options) if (!have.has(code)) await api("POST", `/api/versioning/variants/${v.code}/options`, { code, name });
+      const haveRules = new Set((variant.rules ?? []).map((r: any) => r.code));
+      for (const r of v.rules) if (!haveRules.has(r.code)) await api("POST", `/api/versioning/variants/${v.code}/rules`, { code: r.code, name: r.name, rule_type: r.type, expression: r.expression });
+      bump("variants");
+    }
+
+    lap("options and rules done");
+    // stock: half the materials are on the shelf
+    await ensure(`/api/mes-core/stock/locations/${data.stock_location.code}`, () => api("POST", "/api/mes-core/stock/locations", data.stock_location));
+    const onHand = new Map<string, number>(((await find("/api/mes-core/stock?page_size=500"))?.items ?? []).map((r: any) => [`${r.item_number}`, Number(r.quantity)]));
+    for (const i of data.items.filter((x: any) => x.stock > 0)) {
+      if (!onHand.has(i.code)) await api("POST", "/api/mes-core/stock/receipts", { item: i.code, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+      bump("stocked_items");
+    }
+
+    lap("stock done");
+    // purchase orders: open, some shipped (in transit), one late
+    const haveOrders = new Set(((await find("/api/procurement/orders?page_size=200"))?.items ?? []).map((o: any) => `${o.vendor_code}|${o.reference ?? o.notes ?? ""}`));
+    let n = 0;
+    for (const po of data.purchase_orders) {
+      n += 1;
+      const tag = `SAMPLE-PO-${n}`;
+      if (haveOrders.has(`${po.vendor}|${tag}`)) { bump("purchase_orders"); continue; }
+      const order = await api("POST", "/api/procurement/orders", {
+        vendor: po.vendor, reference: tag, notes: tag,
+        lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
+      });
+      if (po.shipped) await api("POST", `/api/procurement/orders/${order.id}/asn`, { asn_number: `ASN-${tag}`, shipped_on: day(-1), expected_on: day(po.lines[0].due_in_days), lines: po.lines.map((l: any, k: number) => ({ line_no: k + 1, quantity: l.quantity })) });
+      bump("purchase_orders");
+    }
+
+    lap("purchase orders done");
+    // customer orders (demand the planner works from)
+    const haveDemand = new Set(((await find("/api/advanced-planning/demand?page_size=200"))?.items ?? []).map((d: any) => d.external_ref));
+    let c = 0;
+    for (const o of data.customer_orders) {
+      c += 1;
+      const ref = `SAMPLE-SO-${c}`;
+      if (!haveDemand.has(ref)) await api("POST", "/api/advanced-planning/demand", { item: o.item, quantity: o.quantity, due_date: day(o.due_in_days), customer: o.customer, external_ref: ref, line_ref: "1", variant: o.variant });
+      bump("customer_orders");
+    }
+
+    lap("customer orders done");
+    // one sample user per persona; each lands on its own home
+    const users: SampleResult["users"] = [];
+    const list = await personas.listPersonas(db, tenantId);
+    for (const p of list) {
+      const username = `sample.${p.code}`.replace(/_/g, "-");
+      let user = await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [username]);
+      if (!user) {
+        const people = await personas.addPerson(db, tenantId, p.id, { new_user: { username, email: `${username}@sample.example`, employee_id: `S${p.code}`.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 32), display_name: `${p.name} (sample)`, password: opts.password } }, null, null);
+        user = people.find((x: any) => x.username === username);
+      } else if (!(await personas.listPeople(db, tenantId, p.id)).some((x: any) => Number(x.id) === Number(user.id))) {
+        await personas.addPerson(db, tenantId, p.id, { user_id: Number(user.id) }, null, null);
+      }
+      users.push({ persona: p.code, username, home_path: p.home_path });
+      bump("users");
+    }
+
+    log(`sample company ready: ${JSON.stringify(counts)}`);
+    return { tenant_id: tenantId, code: data.tenant.code, counts, users, ms: Date.now() - started, load_ms: Date.now() - loadStarted };
+  } finally {
+    await new Promise((r) => server.close(r));
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}

@@ -103,6 +103,8 @@ import { ensureProcurementEventTypes, ensureProcurementThreadTypes } from "./ser
 import { createDeploymentRouter } from "./services/deployment/router-deployment.js";
 import { createRegistryRouter } from "./services/registry/router-registry.js";
 import { createRegistryLimitsRouter } from "./services/registry/router-registry-limits.js";
+import { createPersonasRouter } from "./services/personas/router-personas.js";
+import * as personas from "./services/personas/index.ts";
 import { createRecordsRouter } from "./services/records/router-records.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
 import { createProcurementRouter } from "./services/procurement/router-procurement.js";
@@ -958,6 +960,8 @@ export function createApp(db) {
         user: { id: req.actor.id, username: req.actor.username, display_name: req.actor.display_name },
         tenant: tenant ? { id: tenant.id, code: tenant.code, name: tenant.name } : null,
         capabilities,
+        // the person's persona and home screen (D1); the general workspace when they have none
+        home: req.tenantId ? await personas.homeOf(db, Number(req.tenantId), Number(req.actor.id)) : { persona: null, home_key: "home", home_path: "/", plan_owner: false },
       });
     })
   );
@@ -10897,6 +10901,11 @@ export function createApp(db) {
   const registryRouter = createRegistryRouter({ express, db, authAsync, canAsync, wrap });
   app.use("/api/registry", registryRouter);
   app.use("/api/v1/registry", registryRouter);
+  // Personas: who is what in the customer's company, with their access and home (D1)
+  const personasRouter = createPersonasRouter({ express, db, authAsync, canAsync, wrap });
+  app.use("/api/personas", personasRouter);
+  app.use("/api/v1/personas", personasRouter);
+
   // Size classes and per-customer index limits: platform administrators only
   const registryLimitsRouter = createRegistryLimitsRouter({ express, db, authAsync, canAsync, wrap });
   app.use("/api/registry-limits", registryLimitsRouter);

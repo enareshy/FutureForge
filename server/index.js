@@ -62,6 +62,13 @@ function startServer({ seed }) {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Helix IAM API listening on http://0.0.0.0:${PORT}`);
   });
+  // Customers that existed before personas get their standard starting set once (later also on first use of the personas screen)
+  if (seed) {
+    import("./services/personas/index.ts")
+      .then((m) => m.ensureAllTenants(db))
+      .then((n) => n && console.log(`Personas: standard set given to ${n} customer(s)`))
+      .catch((err) => console.error("Personas: starting set failed", err.message));
+  }
 }
 
 // Cluster primary: bootstrap once, then fork workers that only serve traffic.

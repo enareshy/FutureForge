@@ -1,0 +1,20 @@
+{
+  "note": "The home screens a persona can land on. key is what a persona stores; path is the web route. A customer picks one per persona; nothing else in the product depends on a particular key.",
+  "homes": [
+    { "key": "home", "label": "My workspace", "path": "/" },
+    { "key": "my_work", "label": "My work (tasks and approvals)", "path": "/my-work" },
+    { "key": "analytics", "label": "Factory analytics", "path": "/analytics" },
+    { "key": "engineering", "label": "Products and BOMs", "path": "/pdm" },
+    { "key": "planning", "label": "Planning workbench", "path": "/planning/workbench" },
+    { "key": "demand", "label": "Customer demand", "path": "/planning/demand" },
+    { "key": "buying", "label": "Buying", "path": "/procurement" },
+    { "key": "receiving", "label": "Receiving", "path": "/procurement/receiving" },
+    { "key": "invoices", "label": "Supplier invoices", "path": "/procurement/invoices" },
+    { "key": "stock", "label": "Stock", "path": "/stock" },
+    { "key": "production", "label": "Production board", "path": "/production" },
+    { "key": "shop_floor", "label": "Operator terminal", "path": "/shop-floor" },
+    { "key": "quality", "label": "Quality", "path": "/manufacturing-quality" },
+    { "key": "dispatch", "label": "Dispatch", "path": "/dispatch" },
+    { "key": "service", "label": "Maintenance and service", "path": "/service" }
+  ]
+}

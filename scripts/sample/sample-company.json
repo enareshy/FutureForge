@@ -1,0 +1,1470 @@
+{
+ "tenant": {
+  "code": "sample-pumps",
+  "name": "Sample Pumps",
+  "description": "A sample pump manufacturer for development, tests and presentations. Everything here is made up."
+ },
+ "site": {
+  "code": "MAIN",
+  "name": "Main plant",
+  "area": {
+   "code": "HALL",
+   "name": "Production hall"
+  }
+ },
+ "shifts": [
+  {
+   "code": "S1",
+   "name": "Early shift",
+   "weekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "start_time": "06:00",
+   "end_time": "14:00",
+   "break_minutes": 30
+  },
+  {
+   "code": "S2",
+   "name": "Late shift",
+   "weekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "start_time": "14:00",
+   "end_time": "22:00",
+   "break_minutes": 30
+  }
+ ],
+ "work_centres": [
+  {
+   "code": "SAW",
+   "name": "Saw",
+   "machine": {
+    "code": "SAW-1",
+    "name": "Band saw"
+   }
+  },
+  {
+   "code": "LATHE1",
+   "name": "CNC lathe 1",
+   "machine": {
+    "code": "CNC-L1",
+    "name": "CNC lathe 1"
+   }
+  },
+  {
+   "code": "LATHE2",
+   "name": "CNC lathe 2",
+   "machine": {
+    "code": "CNC-L2",
+    "name": "CNC lathe 2"
+   }
+  },
+  {
+   "code": "MC",
+   "name": "Machining centre",
+   "machine": {
+    "code": "MC-1",
+    "name": "Machining centre"
+   }
+  },
+  {
+   "code": "WELD",
+   "name": "Weld",
+   "machine": {
+    "code": "WELD-1",
+    "name": "Welding bay"
+   }
+  },
+  {
+   "code": "PAINT",
+   "name": "Paint",
+   "machine": {
+    "code": "PAINT-1",
+    "name": "Paint booth"
+   }
+  },
+  {
+   "code": "ASSY",
+   "name": "Assembly",
+   "machine": {
+    "code": "ASSY-1",
+    "name": "Assembly bench"
+   }
+  },
+  {
+   "code": "TEST",
+   "name": "Test",
+   "machine": {
+    "code": "TEST-1",
+    "name": "Test rig"
+   }
+  }
+ ],
+ "suppliers": [
+  {
+   "code": "STEELCO",
+   "name": "Steelco Metals",
+   "lead_days": 5,
+   "contact": "sales@steelco.example"
+  },
+  {
+   "code": "MOTORX",
+   "name": "MotorX Drives",
+   "lead_days": 30,
+   "contact": "orders@motorx.example"
+  },
+  {
+   "code": "SEALTEC",
+   "name": "SealTec Industrial",
+   "lead_days": 14,
+   "contact": "info@sealtec.example"
+  },
+  {
+   "code": "CASTWELL",
+   "name": "Castwell Foundry",
+   "lead_days": 21,
+   "contact": "orders@castwell.example"
+  }
+ ],
+ "items": [
+  {
+   "code": "PX-100",
+   "name": "PX-100 end-suction pump",
+   "type": "PRODUCT",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 3,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-PX-100"
+  },
+  {
+   "code": "PX-200",
+   "name": "PX-200 end-suction pump",
+   "type": "PRODUCT",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 3,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-PX-200"
+  },
+  {
+   "code": "PX-300",
+   "name": "PX-300 high-flow pump",
+   "type": "PRODUCT",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 3,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-PX-300"
+  },
+  {
+   "code": "WE-100",
+   "name": "Wet end 100",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-WE-100"
+  },
+  {
+   "code": "BF-100",
+   "name": "Base frame 100",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-BF-100"
+  },
+  {
+   "code": "SHF-100",
+   "name": "Shaft 100",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-SHF-100"
+  },
+  {
+   "code": "IMP-100",
+   "name": "Impeller 100",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-IMP-100"
+  },
+  {
+   "code": "WE-200",
+   "name": "Wet end 200",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-WE-200"
+  },
+  {
+   "code": "BF-200",
+   "name": "Base frame 200",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-BF-200"
+  },
+  {
+   "code": "SHF-200",
+   "name": "Shaft 200",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-SHF-200"
+  },
+  {
+   "code": "IMP-200",
+   "name": "Impeller 200",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-IMP-200"
+  },
+  {
+   "code": "WE-300",
+   "name": "Wet end 300",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-WE-300"
+  },
+  {
+   "code": "BF-300",
+   "name": "Base frame 300",
+   "type": "ASSEMBLY",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-BF-300"
+  },
+  {
+   "code": "SHF-300",
+   "name": "Shaft 300",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-SHF-300"
+  },
+  {
+   "code": "IMP-300",
+   "name": "Impeller 300",
+   "type": "PART",
+   "supply": "MAKE",
+   "vendor": "",
+   "lead_days": 2,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": "MP-IMP-300"
+  },
+  {
+   "code": "MOT-55",
+   "name": "Motor 5.5 kW",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "MOTORX",
+   "lead_days": 30,
+   "min_lot": 2,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "MOT-75",
+   "name": "Motor 7.5 kW",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "MOTORX",
+   "lead_days": 30,
+   "min_lot": 2,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "MOT-110",
+   "name": "Motor 11 kW",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "MOTORX",
+   "lead_days": 30,
+   "min_lot": 1,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "SEAL-MECH",
+   "name": "Mechanical seal",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "SEALTEC",
+   "lead_days": 14,
+   "min_lot": 10,
+   "safety_stock": 0,
+   "stock": 6,
+   "make_plan": ""
+  },
+  {
+   "code": "SEAL-PACK",
+   "name": "Packed gland seal",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "SEALTEC",
+   "lead_days": 14,
+   "min_lot": 10,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "CAS-CI",
+   "name": "Casing, cast iron",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "CASTWELL",
+   "lead_days": 21,
+   "min_lot": 5,
+   "safety_stock": 0,
+   "stock": 4,
+   "make_plan": ""
+  },
+  {
+   "code": "CAS-SS",
+   "name": "Casing, stainless",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "CASTWELL",
+   "lead_days": 21,
+   "min_lot": 5,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "BRG-6205",
+   "name": "Bearing 6205",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 50,
+   "safety_stock": 0,
+   "stock": 40,
+   "make_plan": ""
+  },
+  {
+   "code": "BRG-6308",
+   "name": "Bearing 6308",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 50,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "CPL-A",
+   "name": "Coupling",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 10,
+   "safety_stock": 0,
+   "stock": 12,
+   "make_plan": ""
+  },
+  {
+   "code": "BOLT-M12",
+   "name": "Bolt M12",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 200,
+   "safety_stock": 0,
+   "stock": 300,
+   "make_plan": ""
+  },
+  {
+   "code": "GASKET",
+   "name": "Casing gasket",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "SEALTEC",
+   "lead_days": 14,
+   "min_lot": 50,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "PAINT-BLUE",
+   "name": "Paint, blue (litre)",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 20,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "BAR-EN8",
+   "name": "Steel bar EN8",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 30,
+   "make_plan": ""
+  },
+  {
+   "code": "BAR-SS",
+   "name": "Steel bar, stainless",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "PLATE-MS",
+   "name": "Plate, mild steel",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 20,
+   "make_plan": ""
+  },
+  {
+   "code": "TUBE-MS",
+   "name": "Tube, mild steel",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  },
+  {
+   "code": "WELD-WIRE",
+   "name": "Welding wire",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "STEELCO",
+   "lead_days": 5,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 15,
+   "make_plan": ""
+  },
+  {
+   "code": "CAST-IMP",
+   "name": "Impeller casting",
+   "type": "PART",
+   "supply": "BUY",
+   "vendor": "CASTWELL",
+   "lead_days": 21,
+   "min_lot": 0,
+   "safety_stock": 0,
+   "stock": 0,
+   "make_plan": ""
+  }
+ ],
+ "boms": {
+  "PX-100": [
+   {
+    "child": "WE-100",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BF-100",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CPL-A",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "MOT-55",
+    "quantity": 1,
+    "variant": "M55",
+    "optional": false
+   },
+   {
+    "child": "MOT-75",
+    "quantity": 1,
+    "variant": "M75",
+    "optional": false
+   },
+   {
+    "child": "SEAL-MECH",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "SEAL-PACK",
+    "quantity": 1,
+    "variant": "PACKED",
+    "optional": true
+   },
+   {
+    "child": "PAINT-BLUE",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "WE-100": [
+   {
+    "child": "SHF-100",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "IMP-100",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-CI",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-SS",
+    "quantity": 1,
+    "variant": "STAINLESS",
+    "optional": true
+   },
+   {
+    "child": "BRG-6205",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "GASKET",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BOLT-M12",
+    "quantity": 8,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "BF-100": [
+   {
+    "child": "PLATE-MS",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "TUBE-MS",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "WELD-WIRE",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "SHF-100": [
+   {
+    "child": "BAR-EN8",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "IMP-100": [
+   {
+    "child": "CAST-IMP",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "PX-200": [
+   {
+    "child": "WE-200",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BF-200",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CPL-A",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "MOT-55",
+    "quantity": 1,
+    "variant": "M55",
+    "optional": false
+   },
+   {
+    "child": "MOT-75",
+    "quantity": 1,
+    "variant": "M75",
+    "optional": false
+   },
+   {
+    "child": "SEAL-MECH",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "SEAL-PACK",
+    "quantity": 1,
+    "variant": "PACKED",
+    "optional": true
+   },
+   {
+    "child": "PAINT-BLUE",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "WE-200": [
+   {
+    "child": "SHF-200",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "IMP-200",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-CI",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-SS",
+    "quantity": 1,
+    "variant": "STAINLESS",
+    "optional": true
+   },
+   {
+    "child": "BRG-6205",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "GASKET",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BOLT-M12",
+    "quantity": 8,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "BF-200": [
+   {
+    "child": "PLATE-MS",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "TUBE-MS",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "WELD-WIRE",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "SHF-200": [
+   {
+    "child": "BAR-EN8",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "IMP-200": [
+   {
+    "child": "CAST-IMP",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "PX-300": [
+   {
+    "child": "WE-300",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BF-300",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CPL-A",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "MOT-55",
+    "quantity": 1,
+    "variant": "M55",
+    "optional": false
+   },
+   {
+    "child": "MOT-75",
+    "quantity": 1,
+    "variant": "M75",
+    "optional": false
+   },
+   {
+    "child": "MOT-110",
+    "quantity": 1,
+    "variant": "M110",
+    "optional": false
+   },
+   {
+    "child": "SEAL-MECH",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "SEAL-PACK",
+    "quantity": 1,
+    "variant": "PACKED",
+    "optional": true
+   },
+   {
+    "child": "PAINT-BLUE",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "WE-300": [
+   {
+    "child": "SHF-300",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "IMP-300",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-CI",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "CAS-SS",
+    "quantity": 1,
+    "variant": "STAINLESS",
+    "optional": true
+   },
+   {
+    "child": "BRG-6308",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "GASKET",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "BOLT-M12",
+    "quantity": 8,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "BF-300": [
+   {
+    "child": "PLATE-MS",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "TUBE-MS",
+    "quantity": 2,
+    "variant": "",
+    "optional": false
+   },
+   {
+    "child": "WELD-WIRE",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "SHF-300": [
+   {
+    "child": "BAR-EN8",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ],
+  "IMP-300": [
+   {
+    "child": "CAST-IMP",
+    "quantity": 1,
+    "variant": "",
+    "optional": false
+   }
+  ]
+ },
+ "routings": {
+  "SHF-100": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut bar",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 2
+   },
+   {
+    "work_centre": "LATHE1",
+    "name": "Turn shaft",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 8
+   },
+   {
+    "work_centre": "MC",
+    "name": "Mill keyway",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 4
+   }
+  ],
+  "IMP-100": [
+   {
+    "work_centre": "LATHE2",
+    "name": "Turn impeller",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 10
+   },
+   {
+    "work_centre": "MC",
+    "name": "Balance and bore",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 5
+   }
+  ],
+  "BF-100": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut plate and tube",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 3
+   },
+   {
+    "work_centre": "WELD",
+    "name": "Weld frame",
+    "setup_minutes": 25,
+    "run_minutes_per_unit": 14
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Paint frame",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 6
+   }
+  ],
+  "WE-100": [
+   {
+    "work_centre": "MC",
+    "name": "Machine casing",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 6
+   },
+   {
+    "work_centre": "ASSY",
+    "name": "Assemble wet end",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 12
+   }
+  ],
+  "PX-100": [
+   {
+    "work_centre": "ASSY",
+    "name": "Final assembly",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 25
+   },
+   {
+    "work_centre": "TEST",
+    "name": "Pressure and flow test",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 15
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Touch-up paint",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 5
+   }
+  ],
+  "SHF-200": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut bar",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 2.6
+   },
+   {
+    "work_centre": "LATHE1",
+    "name": "Turn shaft",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 10.4
+   },
+   {
+    "work_centre": "MC",
+    "name": "Mill keyway",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 5.2
+   }
+  ],
+  "IMP-200": [
+   {
+    "work_centre": "LATHE2",
+    "name": "Turn impeller",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 13.0
+   },
+   {
+    "work_centre": "MC",
+    "name": "Balance and bore",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 6.5
+   }
+  ],
+  "BF-200": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut plate and tube",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 3.9
+   },
+   {
+    "work_centre": "WELD",
+    "name": "Weld frame",
+    "setup_minutes": 25,
+    "run_minutes_per_unit": 18.2
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Paint frame",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 7.8
+   }
+  ],
+  "WE-200": [
+   {
+    "work_centre": "MC",
+    "name": "Machine casing",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 7.8
+   },
+   {
+    "work_centre": "ASSY",
+    "name": "Assemble wet end",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 15.6
+   }
+  ],
+  "PX-200": [
+   {
+    "work_centre": "ASSY",
+    "name": "Final assembly",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 32.5
+   },
+   {
+    "work_centre": "TEST",
+    "name": "Pressure and flow test",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 19.5
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Touch-up paint",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 6.5
+   }
+  ],
+  "SHF-300": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut bar",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 3.4
+   },
+   {
+    "work_centre": "LATHE2",
+    "name": "Turn shaft",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 13.6
+   },
+   {
+    "work_centre": "MC",
+    "name": "Mill keyway",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 6.8
+   }
+  ],
+  "IMP-300": [
+   {
+    "work_centre": "LATHE2",
+    "name": "Turn impeller",
+    "setup_minutes": 30,
+    "run_minutes_per_unit": 17.0
+   },
+   {
+    "work_centre": "MC",
+    "name": "Balance and bore",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 8.5
+   }
+  ],
+  "BF-300": [
+   {
+    "work_centre": "SAW",
+    "name": "Cut plate and tube",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 5.1
+   },
+   {
+    "work_centre": "WELD",
+    "name": "Weld frame",
+    "setup_minutes": 25,
+    "run_minutes_per_unit": 23.8
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Paint frame",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 10.2
+   }
+  ],
+  "WE-300": [
+   {
+    "work_centre": "MC",
+    "name": "Machine casing",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 10.2
+   },
+   {
+    "work_centre": "ASSY",
+    "name": "Assemble wet end",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 20.4
+   }
+  ],
+  "PX-300": [
+   {
+    "work_centre": "ASSY",
+    "name": "Final assembly",
+    "setup_minutes": 20,
+    "run_minutes_per_unit": 42.5
+   },
+   {
+    "work_centre": "TEST",
+    "name": "Pressure and flow test",
+    "setup_minutes": 10,
+    "run_minutes_per_unit": 25.5
+   },
+   {
+    "work_centre": "PAINT",
+    "name": "Touch-up paint",
+    "setup_minutes": 15,
+    "run_minutes_per_unit": 8.5
+   }
+  ]
+ },
+ "variants": [
+  {
+   "code": "MOTOR-PX100",
+   "name": "Motor options for PX-100",
+   "options": [
+    [
+     "M55",
+     "Motor 5.5 kW"
+    ],
+    [
+     "M75",
+     "Motor 7.5 kW"
+    ]
+   ],
+   "rules": [
+    {
+     "code": "MODEL",
+     "name": "Only on PX-100",
+     "type": "constraint",
+     "expression": {
+      "dimension": "model",
+      "operator": "equals",
+      "value": "PX-100"
+     }
+    }
+   ]
+  },
+  {
+   "code": "MOTOR-PX200",
+   "name": "Motor options for PX-200",
+   "options": [
+    [
+     "M55",
+     "Motor 5.5 kW"
+    ],
+    [
+     "M75",
+     "Motor 7.5 kW"
+    ]
+   ],
+   "rules": [
+    {
+     "code": "MODEL",
+     "name": "Only on PX-200",
+     "type": "constraint",
+     "expression": {
+      "dimension": "model",
+      "operator": "equals",
+      "value": "PX-200"
+     }
+    }
+   ]
+  },
+  {
+   "code": "MOTOR-PX300",
+   "name": "Motor options for PX-300",
+   "options": [
+    [
+     "M55",
+     "Motor 5.5 kW"
+    ],
+    [
+     "M75",
+     "Motor 7.5 kW"
+    ],
+    [
+     "M110",
+     "Motor 11 kW"
+    ]
+   ],
+   "rules": [
+    {
+     "code": "MODEL",
+     "name": "11 kW is for PX-300 only",
+     "type": "constraint",
+     "expression": {
+      "dimension": "model",
+      "operator": "equals",
+      "value": "PX-300"
+     }
+    }
+   ]
+  },
+  {
+   "code": "SEAL",
+   "name": "Shaft seal",
+   "options": [
+    [
+     "MECH",
+     "Mechanical"
+    ],
+    [
+     "PACKED",
+     "Packed gland"
+    ]
+   ],
+   "rules": []
+  },
+  {
+   "code": "CASING-CAST-IRON",
+   "name": "Casing, cast iron",
+   "options": [
+    [
+     "CI",
+     "Cast iron"
+    ]
+   ],
+   "rules": []
+  },
+  {
+   "code": "CASING-STAINLESS",
+   "name": "Casing, stainless",
+   "options": [
+    [
+     "SS",
+     "Stainless"
+    ]
+   ],
+   "rules": [
+    {
+     "code": "SEAL",
+     "name": "Stainless needs a mechanical seal",
+     "type": "constraint",
+     "expression": {
+      "dimension": "seal",
+      "operator": "equals",
+      "value": "MECH"
+     }
+    }
+   ]
+  }
+ ],
+ "stock_location": {
+  "code": "STORES",
+  "name": "Main stores"
+ },
+ "purchase_orders": [
+  {
+   "vendor": "STEELCO",
+   "lines": [
+    {
+     "item": "BAR-EN8",
+     "quantity": 200,
+     "due_in_days": 4
+    }
+   ]
+  },
+  {
+   "vendor": "STEELCO",
+   "lines": [
+    {
+     "item": "PLATE-MS",
+     "quantity": 80,
+     "due_in_days": 6
+    },
+    {
+     "item": "TUBE-MS",
+     "quantity": 120,
+     "due_in_days": 6
+    }
+   ],
+   "shipped": true
+  },
+  {
+   "vendor": "MOTORX",
+   "lines": [
+    {
+     "item": "MOT-75",
+     "quantity": 12,
+     "due_in_days": 20
+    }
+   ],
+   "shipped": true
+  },
+  {
+   "vendor": "SEALTEC",
+   "lines": [
+    {
+     "item": "SEAL-MECH",
+     "quantity": 60,
+     "due_in_days": -3
+    }
+   ]
+  },
+  {
+   "vendor": "CASTWELL",
+   "lines": [
+    {
+     "item": "CAS-CI",
+     "quantity": 30,
+     "due_in_days": 12
+    }
+   ]
+  },
+  {
+   "vendor": "MOTORX",
+   "lines": [
+    {
+     "item": "MOT-55",
+     "quantity": 10,
+     "due_in_days": 25
+    },
+    {
+     "item": "MOT-110",
+     "quantity": 4,
+     "due_in_days": 28
+    }
+   ]
+  }
+ ],
+ "customer_orders": [
+  {
+   "customer": "Northern Water Board",
+   "item": "PX-100",
+   "quantity": 6,
+   "due_in_days": 14,
+   "variant": "M55"
+  },
+  {
+   "customer": "Coastal Irrigation",
+   "item": "PX-200",
+   "quantity": 4,
+   "due_in_days": 21,
+   "variant": "M75"
+  },
+  {
+   "customer": "Delta Chemicals",
+   "item": "PX-300",
+   "quantity": 2,
+   "due_in_days": 28,
+   "variant": "M110"
+  },
+  {
+   "customer": "Hillside Farms",
+   "item": "PX-100",
+   "quantity": 8,
+   "due_in_days": 35,
+   "variant": "M75"
+  },
+  {
+   "customer": "Metro Works",
+   "item": "PX-300",
+   "quantity": 3,
+   "due_in_days": 42,
+   "variant": "M55"
+  }
+ ],
+ "builder": {
+  "username": "sample.admin",
+  "role": "sample.builder",
+  "resources": [
+   "iam.mes-core",
+   "iam.procurement",
+   "iam.pdm",
+   "iam.bom",
+   "iam.advanced-planning",
+   "iam.versioning"
+  ]
+ }
+}

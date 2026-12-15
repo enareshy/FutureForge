@@ -262,6 +262,23 @@ export const registryLimits = {
   saveTenant: (tenantId, body) => api(`/api/registry-limits/tenants/${tenantId}`, { method: "PUT", body }),
 };
 
+// Personas: the kinds of person in a customer's company (Buyer, Planner, Operator ...). Each gives its people their access and home screen.
+export const personas = {
+  list: () => api("/api/personas"),
+  me: () => api("/api/personas/me"),
+  homes: () => api("/api/personas/homes"),
+  roles: () => api("/api/personas/roles"),
+  unassigned: () => api("/api/personas/people/unassigned"),
+  create: (body) => api("/api/personas", { method: "POST", body }),
+  copy: (id, body) => api(`/api/personas/${id}/copy`, { method: "POST", body }),
+  update: (id, body) => api(`/api/personas/${id}`, { method: "PUT", body }),
+  setRoles: (id, role_ids) => api(`/api/personas/${id}/roles`, { method: "PUT", body: { role_ids } }),
+  remove: (id) => api(`/api/personas/${id}`, { method: "DELETE" }),
+  people: (id) => api(`/api/personas/${id}/people`),
+  addPerson: (id, body) => api(`/api/personas/${id}/people`, { method: "POST", body }),
+  removePerson: (id, userId) => api(`/api/personas/${id}/people/${userId}`, { method: "DELETE" }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),

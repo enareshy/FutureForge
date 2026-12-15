@@ -1,0 +1,796 @@
+{
+  "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped.",
+  "version": 1,
+  "common_grants": [
+    {
+      "resource": "iam.workflow.tasks",
+      "actions": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "resource": "iam.notifications.inbox",
+      "actions": [
+        "read"
+      ]
+    },
+    {
+      "resource": "iam.notifications.preferences",
+      "actions": [
+        "read",
+        "update"
+      ]
+    },
+    {
+      "resource": "iam.search.global",
+      "actions": [
+        "read"
+      ]
+    }
+  ],
+  "personas": [
+    {
+      "code": "executive",
+      "name": "Executive",
+      "description": "Sees how the company is doing: plan, buying, production, quality.",
+      "home_key": "analytics",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.reporting",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.advanced-planning.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.analytics",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.metrics",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.workflow.approvals",
+          "actions": [
+            "read",
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "product_engineer",
+      "name": "Product engineer",
+      "description": "Designs products, BOMs and options; raises engineering changes.",
+      "home_key": "engineering",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.pdm",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.bom",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.change.requests",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.change.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.versioning",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.requirement-manufacturing",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.files",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "planner",
+      "name": "Planner",
+      "description": "Owns the plan: demand, planned orders, what to make and what to buy.",
+      "home_key": "planning",
+      "plan_owner": true,
+      "grants": [
+        {
+          "resource": "iam.advanced-planning",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.planning",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.plans",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.factory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.inventory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.bom",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "buyer",
+      "name": "Buyer",
+      "description": "Buys materials: requests, orders, suppliers and their prices.",
+      "home_key": "buying",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.procurement.sourcing",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.agreements",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.vendors",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.receipts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.returns",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.analytics",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.procurement",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "purchasing_approver",
+      "name": "Purchasing approver",
+      "description": "Approves purchase requests, orders and new suppliers.",
+      "home_key": "buying",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.procurement",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.requisition-approval",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.order-approval",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.sourcing-approval",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.vendor-approval",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.procurement-approval",
+          "actions": [
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "receiving",
+      "name": "Receiving clerk",
+      "description": "Receives deliveries at the dock and sends them to inspection or stock.",
+      "home_key": "receiving",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.procurement.receipts",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.inspection",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.inventory",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.intake",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "storekeeper",
+      "name": "Storekeeper",
+      "description": "Keeps the stores: stock, locations, moves and material requests.",
+      "home_key": "stock",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.mes-core.inventory",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.material-requests",
+          "actions": [
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.receipts",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "supervisor",
+      "name": "Production supervisor",
+      "description": "Runs the shop floor: work orders, dispatching work to machines, quality book.",
+      "home_key": "production",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.mes-core.supervision",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.dispatch",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.execution",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.tracking",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.planning",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.factory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.material-requests",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.quality-book",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "operator",
+      "name": "Machine operator",
+      "description": "Works at a machine: starts and finishes jobs, reports output and problems.",
+      "home_key": "shop_floor",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.mes-core.execution",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.tracking",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.material-requests",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "quality_inspector",
+      "name": "Quality inspector",
+      "description": "Inspects parts and records results.",
+      "home_key": "quality",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.manufacturing-quality.inspections",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.quality-book",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.tracking",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "quality_manager",
+      "name": "Quality manager",
+      "description": "Owns quality: sign-off, issues, corrective actions.",
+      "home_key": "quality",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.manufacturing-quality",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.quality-signoff",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.quality-book",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.change.requests",
+          "actions": [
+            "create",
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "dispatcher",
+      "name": "Dispatcher",
+      "description": "Ships finished goods to customers.",
+      "home_key": "dispatch",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.mes-core.dispatch",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.inventory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.tracking",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "sales",
+      "name": "Sales coordinator",
+      "description": "Takes customer orders and promises delivery dates.",
+      "home_key": "demand",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.advanced-planning.demand",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.advanced-planning.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.dispatch",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.versioning.variants",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.versioning.configurations",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "maintenance",
+      "name": "Maintenance technician",
+      "description": "Keeps machines running: service requests and downtime.",
+      "home_key": "service",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.mes-core.service",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.resources",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.factory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "finance",
+      "name": "Accounts payable",
+      "description": "Matches supplier invoices to orders and receipts.",
+      "home_key": "invoices",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.procurement.invoices",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.receipts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.analytics",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "finance.ledger",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    }
+  ]
+}

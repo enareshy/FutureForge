@@ -5,6 +5,7 @@ import { writeAudit, writeAuditAsync } from "./audit.js";
 import * as orgs from "./orgs.js";
 import { checkPermission, checkPermissionAsync } from "./authorization.js";
 import { hashSessionToken } from "../session-tokens.js";
+import { ensureStandardPersonas } from "./personas/index.ts";
 
 export function isPlatformAdmin(db, userId) {
   if (!userId) return false;
@@ -395,6 +396,7 @@ export async function createTenantAsync(db, body, actor, ip) {
     details: { code: org.code },
     ip,
   });
+  await ensureStandardPersonas(db, Number(org.id), actor); // every new customer starts with the standard personas
   return getTenantAsync(db, org.id);
 }
 
