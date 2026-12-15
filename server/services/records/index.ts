@@ -8,6 +8,8 @@ import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../
 import { uuidv7 } from "../ids/uuidv7.ts";
 import { appendEvent } from "../outbox/index.ts";
 import { effectiveType, getDefinition, stateCategory } from "../registry/index.ts";
+import { runBefore } from "./hooks.ts";
+import { assertTypeWritable } from "./modules.ts";
 
 type Db = any;
 
@@ -49,8 +51,8 @@ function toRecord(r: any): RecordRow {
   return { ...r, tenant_id: Number(r.tenant_id), row_version: Number(r.row_version), revision_seq: Number(r.revision_seq), ext: parse(r.ext) };
 }
 
-function eventPayload(r: RecordRow) {
-  return { number: r.number, name: r.name, revision: r.revision, state: r.state, state_category: r.state_category, lifecycle_key: r.lifecycle_key };
+function eventPayload(r: RecordRow, change?: "save" | "status") {
+  return { ...(change ? { change } : {}), number: r.number, name: r.name, revision: r.revision, state: r.state, state_category: r.state_category, lifecycle_key: r.lifecycle_key };
 }
 
 async function pilotType(db: Db, tenantId: number, typeKey: string) {
@@ -95,6 +97,7 @@ export async function createRecord(
 ): Promise<RecordRow> {
   if (!input.name || !String(input.name).trim()) throw new RecordError("NAME_REQUIRED", "name is required");
   return transactionAsync(db, async () => {
+    await assertTypeWritable(db, tenantId, input.type_key);
     const type = await pilotType(db, tenantId, input.type_key);
     const ext = input.ext ?? {};
     checkExt(type, ext, true);
@@ -102,6 +105,10 @@ export async function createRecord(
     const initial = lifecycle.body.initial as string;
     const category = await stateCategory(db, tenantId, type.lifecycle as string, initial);
     const number = input.number ?? (await nextNumber(db, tenantId, type.numbering));
+    await runBefore(db, "before_create", {
+      tenant_id: tenantId, type_key: input.type_key, record_id: null, before: null,
+      after: { type_key: input.type_key, number, name: input.name, state: initial, state_category: category, lifecycle_key: type.lifecycle, ext },
+    });
     const id = uuidv7();
     let row;
     try {
@@ -141,9 +148,13 @@ export async function updateRecord(
   return transactionAsync(db, async () => {
     const cur = await lockRecord(db, tenantId, id);
     checkVersion(cur, input.expected_version);
+    await assertTypeWritable(db, tenantId, cur.type_key, `record ${cur.number}`);
     const type = await pilotType(db, tenantId, cur.type_key);
     const ext = { ...cur.ext, ...(input.ext ?? {}) };
     checkExt(type, input.ext ?? {}, false);
+    await runBefore(db, "before_save", {
+      tenant_id: tenantId, type_key: cur.type_key, record_id: id, before: cur, after: { ...cur, name: input.name ?? cur.name, ext },
+    });
     const row = await queryOneAsync(
       db,
       `UPDATE records SET name = $3, ext = $4::jsonb, row_version = row_version + 1, updated_at = now(), updated_by = $5
@@ -151,7 +162,7 @@ export async function updateRecord(
       [tenantId, id, input.name ?? cur.name, JSON.stringify(ext), input.by ?? ""]
     );
     const rec = toRecord(row);
-    await appendEvent(db, { tenant_id: tenantId, event_type: "record.changed", type_key: rec.type_key, record_id: rec.id, row_version: rec.row_version, payload: eventPayload(rec) });
+    await appendEvent(db, { tenant_id: tenantId, event_type: "record.changed", type_key: rec.type_key, record_id: rec.id, row_version: rec.row_version, payload: eventPayload(rec, "save") });
     return rec;
   });
 }
@@ -161,12 +172,16 @@ export async function changeState(db: Db, tenantId: number, id: string, toState:
   return transactionAsync(db, async () => {
     const cur = await lockRecord(db, tenantId, id);
     checkVersion(cur, opts.expected_version);
+    await assertTypeWritable(db, tenantId, cur.type_key, `record ${cur.number}`);
     const lifecycle = await getDefinition(db, tenantId, "lifecycle", cur.lifecycle_key);
     if (!lifecycle) throw new RecordError("UNKNOWN_LIFECYCLE", `lifecycle ${cur.lifecycle_key} is not defined`);
     if (!(lifecycle.body.transitions ?? []).some((t: any) => t.from === cur.state && t.to === toState)) {
       throw new RecordError("TRANSITION_NOT_ALLOWED", `the lifecycle does not allow ${cur.state} -> ${toState}`);
     }
     const category = await stateCategory(db, tenantId, cur.lifecycle_key, toState);
+    await runBefore(db, "before_status_change", {
+      tenant_id: tenantId, type_key: cur.type_key, record_id: id, before: cur, after: { ...cur, state: toState, state_category: category },
+    });
     const row = await queryOneAsync(
       db,
       `UPDATE records SET state = $3, state_category = $4, row_version = row_version + 1, updated_at = now(), updated_by = $5
@@ -174,7 +189,7 @@ export async function changeState(db: Db, tenantId: number, id: string, toState:
       [tenantId, id, toState, category, opts.by ?? ""]
     );
     const rec = toRecord(row);
-    await appendEvent(db, { tenant_id: tenantId, event_type: "record.changed", type_key: rec.type_key, record_id: rec.id, row_version: rec.row_version, payload: eventPayload(rec) });
+    await appendEvent(db, { tenant_id: tenantId, event_type: "record.changed", type_key: rec.type_key, record_id: rec.id, row_version: rec.row_version, payload: eventPayload(rec, "status") });
     return rec;
   });
 }
@@ -184,6 +199,7 @@ export async function deleteRecord(db: Db, tenantId: number, id: string, opts: {
   await transactionAsync(db, async () => {
     const cur = await lockRecord(db, tenantId, id);
     checkVersion(cur, opts.expected_version);
+    await assertTypeWritable(db, tenantId, cur.type_key, `record ${cur.number}`);
     const used = await queryOneAsync(
       db,
       `SELECT (SELECT count(*) FROM record_relations WHERE tenant_id = $1 AND (source_id = $2 OR target_id = $2))

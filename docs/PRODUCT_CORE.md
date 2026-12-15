@@ -60,6 +60,32 @@ idempotent backfill, and a failure that is counted and logged and never fails th
 - Order inside one level may differ from the old walk; the results are equal as sets per level (tested on seeded data and a diamond).
 - Tests: `bom-records.test.js`.
 
+## 7d. Extension points and the PDM module
+
+**Six extension points** (`records/hooks.ts`, contract version 1, defined in the registry core namespace):
+
+| point | when | can refuse |
+| --- | --- | --- |
+| before_create, before_save, before_status_change | inside the write's transaction, after validation, before the row is written | yes: throw, or return `{ refuse: "reason" }`; the whole write rolls back (no row, no number used, no outbox event) |
+| after_create, after_save, after_status_change | from the outbox, after commit, by `dispatchAfterHooks(db, tenantId)` | no; a failing hook is counted in `record_hook_cursors.failed` and logged |
+
+- `registerHook(point, name, fn, { module })` returns an unregister function; `clearHooks()` is the test hook. A hook with `module` runs only for customers with that module switched on.
+- After-hooks read the outbox past a per-customer cursor (`record_hook_cursors`, row-level security like the other tables). The cursor row is locked while dispatching, so an event fires once. `record.changed` events carry `change: "save" | "status"` to pick the point; `record.deleted` has no point in contract version 1.
+- Before-hooks run in the native save path (`records.createRecord / updateRecord / changeState`). Writes that still go through the old services (PDM, MES, BOM) reach the record header through the mirror after the old write is done, so they cannot be refused by a before-hook; their events do fire the after-hooks.
+- `dispatchAfterHooks` is called by whoever owns the schedule (a worker, a job, a test). Nothing in the server calls it on a timer yet; no hooks are registered by the product itself.
+
+**PDM module** (`mod-pdm`): the PDM extension of Item is the type `pdm_part` (extends `part`, adds `material` and `cad_model_ref`), packaged in the module namespace next to `drawing`. Core `part` stays unchanged.
+
+When the licence `mod-pdm` is switched off for a customer (`registry.setLicence(db, tenant, "mod-pdm", false)`):
+
+- that customer's records of module types are **read-only**: create, save, status change and delete throw `MODULE_READ_ONLY`; reads, lookups and listing still work;
+- links stay open: relations and BOM lines are core data, so they can still be read and created, and a core record can still point to a PDM record and be followed;
+- **PDM jobs stop** for that customer: each PDM job handler returns `{ skipped: true, reason: "module_off" }` without touching data;
+- the **old PDM HTTP API** (`/api/pdm`, `/api/v1/pdm`) refuses writes with 403 `MODULE_READ_ONLY` and keeps answering reads. Only a customer with an explicit switched-off row is affected; a customer with no row keeps the old behaviour (PDM included);
+- other customers are unchanged; switching back on restores editing. Nothing is deleted.
+
+Tests: `extension-points.test.js`, `pdm-module-switch.test.js`, `product-core-isolation.test.js` (now also `record_hook_cursors` and a service-API isolation test).
+
 ## Row-level security on the new tables
 
 Migration 0018 enables and forces row-level security with the tenant wall's rule on every table added in steps 5 to 7
