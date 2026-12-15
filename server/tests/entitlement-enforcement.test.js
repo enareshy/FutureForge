@@ -563,7 +563,7 @@ describe("edition entitlement enforcement (PDM, BOM, Change Management)", () => 
       await setFeature("pdm", false);
       try {
         const body = (await call("GET", "/api/workspace", entitledUser)).body;
-        assert.deepEqual(Object.keys(body).sort(), ["capabilities", "tenant", "user"]);
+        assert.deepEqual(Object.keys(body).sort(), ["capabilities", "home", "tenant", "user"]); // home: the person's persona and start screen (D1), no module data
         assert.equal(body.capabilities.pdm_metrics, false);
       } finally {
         await setFeature("pdm", true);
