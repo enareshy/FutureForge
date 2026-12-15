@@ -3,8 +3,8 @@
 // ASSUMPTIONS (the repository holds no "audit" size table; change these numbers here and everything follows):
 //   * the sizes of the `audit` profile are derived from docs/PLATFORM_SIZING_AND_ORCHESTRATION.md: one L customer, one M
 //     customer and three S customers on one shared database, 360,000 items and 1.4 million rows in all (run it with --scale 3 for 4 million);
-//   * the expression-index limit per customer comes from the customer's size class (server/services/registry/limits.ts: S 3, M 5, L 8, XL 12);
-//     each profile customer names its size class, and the loader stores it.
+//   * the expression-index limit per customer is DATA: it comes from the customer's size class, a row of registry_size_classes that an
+//     operator edits in Super Admin. Each profile customer names its class key (null = the default class); the loader stores it.
 
 /** The speed targets of step 9. */
 export const SPEED_TARGETS = Object.freeze({
@@ -15,8 +15,6 @@ export const SPEED_TARGETS = Object.freeze({
   loader_rows_per_min: 50000, // bulk loader throughput
 });
 
-/** The default limit of a size class: how many expression indexes the report may propose for such a customer. */
-export { DEFAULT_INDEX_LIMITS } from "../../server/services/registry/limits.ts";
 
 /** The database the load tests share. It sits in the helix_test_ namespace so the test-database guard accepts it. */
 export const LOADTEST_DATABASE = "helix_test_loadtest";

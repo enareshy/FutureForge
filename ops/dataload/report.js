@@ -4,7 +4,7 @@
 import { performance } from "node:perf_hooks";
 import { poolFor } from "../../server/db-async.js";
 import { percentile } from "../loadtest/lib.js";
-import { SPEED_TARGETS, DEFAULT_INDEX_LIMITS } from "./profiles.js";
+import { SPEED_TARGETS } from "./profiles.js";
 
 const worst = (customers, pick) => {
   let top = null;
@@ -76,7 +76,7 @@ const plansWithSeqScan = (plan) => /Seq Scan on records|Seq Scan on records_p\d/
  * field pay for it on write. (A partial index on `WHERE tenant_id = n` was tried first and measured: the planner does not use it,
  * because it has no statistics for the expression.) A search whose plan already uses an expression index is not proposed.
  */
-export function proposeIndexes({ measured, slowest = [], limit = DEFAULT_INDEX_LIMITS.S }) {
+export function proposeIndexes({ measured, slowest = [], limit = 0 }) {
   const proposals = [];
   for (const c of measured?.customers ?? []) {
     const candidates = Object.entries(c.flows)
@@ -152,7 +152,7 @@ export function otherSuggestions({ measured, slowest = [] }) {
   return out;
 }
 
-export function buildReport({ profile, load, measured, measuredRls = null, measuredHttp = null, slowest = [], proposals = [] }) {
+export function buildReport({ profile, load, measured, measuredRls = null, measuredHttp = null, slowest = [], proposals = [], sizeClasses = [] }) {
   const judged = judgeTargets({ load, measured: measuredRls ?? measured, http: measuredHttp });
   return {
     generated_at: new Date().toISOString(),
@@ -167,7 +167,7 @@ export function buildReport({ profile, load, measured, measuredRls = null, measu
     slowest,
     proposals,
     other_suggestions: otherSuggestions({ measured: measuredRls ?? measured, slowest }),
-    expression_index_limits: DEFAULT_INDEX_LIMITS,
+    size_classes: sizeClasses.map((c) => ({ class_key: c.class_key, limit: c.expression_index_limit })),
     customer_limits: (measuredRls ?? measured)?.customers?.map((c) => ({ code: c.code, size_class: c.size_class ?? null, limit: c.index_limit ?? null })) ?? [],
   };
 }
@@ -207,7 +207,7 @@ export function renderMarkdown(report) {
     if (scans.length) L.push("", "   Plan: " + scans.join("; "));
     L.push("");
   });
-  L.push(`## Proposed expression indexes (limit by size class: ${Object.entries(report.expression_index_limits).map(([k, v]) => `${k} ${v}`).join(", ")})`, "", "Limits in force: " + report.customer_limits.map((c) => `${c.code} ${c.size_class ?? "?"} = ${c.limit ?? "?"}`).join(", ") + ".", "");
+  L.push(`## Proposed expression indexes (limit by size class: ${report.size_classes.map((c) => `${c.class_key} ${c.limit}`).join(", ")})`, "", "Limits in force: " + report.customer_limits.map((c) => `${c.code} ${c.size_class ?? "?"} = ${c.limit ?? "?"}`).join(", ") + ".", "");
   const helps = report.proposals.filter((p) => p.helps || !p.checked);
   const noGain = report.proposals.filter((p) => p.checked && !p.helps);
   if (!helps.length) L.push("None recommended: no search on a customer's ext field gained enough from an index at this size.");

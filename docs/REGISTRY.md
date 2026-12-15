@@ -63,15 +63,9 @@ drawing type and an overlay that relabels `description`. B has a different five-
 
 ## Index limit and warnings
 
-An attribute flagged `heavy` is a candidate for an expression index on `records.ext` (each index slows every write of that customer's records), so the number is limited **per customer**, and it varies:
+An attribute flagged `heavy` is a candidate for an expression index on `records.ext` (each index slows every write of that customer's records), so the number is limited **per customer**. The limit is **data an operator edits, not code**:
 
-| Size class | Default limit |
-| --- | ---: |
-| S | 3 |
-| M | 5 |
-| L | 8 |
-| XL | 12 |
-
-A customer's size class is stored on `registry_tenant_state.size_class` (default S; migration 0022), and an operator may give one customer its own number (`expression_index_limit`, the plan) that overrides the class. Both are set by the operator through `setSizeClass`; there is no customer-admin route for it, because a customer must not raise its own limit. `GET /registry/overview` shows the limit in force (`index_limit`).
-
-Going over is a **warning, never a block**: `POST /registry/validate` returns `warnings` next to `problems` (the draft stays valid), `POST /registry/publish` returns the warnings and **records them with the version** (`registry_versions.warnings`, shown in the admin screen), and the admin screen lists them. Only the customer's own `heavy` attributes count. The load test proposes at most the customer's limit of indexes, and each is measured before it is recommended (`docs/LOAD_TEST_DATA.md`).
+- **Size classes** are rows of `registry_size_classes` (key, name, index limit, order, one default; migration 0023 only seeds S 3, M 5, L 8, XL 12 as starting values). A customer's class is `registry_tenant_state.size_class` (NULL = the default class); an operator may also give one customer its **own limit** (its plan), which overrides the class.
+- **Where an operator sets it:** Super Admin > Tenants. The *Size classes and index limits* panel adds, edits, orders and removes classes and picks the default (a class in use or the default cannot be removed); a customer's panel picks its class and own limit. API: `/api/v1/registry-limits` (`classes`, `tenants/:id`), resource `iam.registry.limits`, granted to platform administrators only (a customer must not raise its own limit); every change is audited.
+- **Going over is a warning, never a block:** `POST /registry/validate` returns `warnings` next to `problems` (the draft stays valid), `POST /registry/publish` returns them and **records them with the version** (`registry_versions.warnings`), and the customer's registry screen shows the limit in force and the warnings. Only the customer's own `heavy` attributes count.
+- The load test proposes at most the customer's limit of indexes, and each is measured before it is recommended (`docs/LOAD_TEST_DATA.md`).

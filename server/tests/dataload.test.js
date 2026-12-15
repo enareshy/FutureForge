@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { migrate, openTestDatabase } from "../db.js";
 import { seedDatabase } from "../seed.js";
 import { queryOneAsync, queryAllAsync } from "../db-async.js";
-import { PROFILES, profileNamed, expectedRows, customerRowCounts, SPEED_TARGETS, DEFAULT_INDEX_LIMITS } from "../../ops/dataload/profiles.js";
+import { PROFILES, profileNamed, expectedRows, customerRowCounts, SPEED_TARGETS } from "../../ops/dataload/profiles.js";
 import { prng, nameOf, itemNumber, childrenOf, relationTargets } from "../../ops/dataload/generate.js";
 import { loadProfile } from "../../ops/dataload/loader.js";
 import { runLoadTest } from "../../ops/dataload/run.js";
@@ -162,7 +162,7 @@ describe("loader and load test (smoke profile)", () => {
     assert.deepEqual(report.slowest.map((s) => s.sql), sorted, "slowest first");
   });
 
-  test("expression indexes are proposed within the per-customer limit, and each was measured", () => {
+  test("expression indexes are proposed within the per-customer limit, and each was measured", async () => {
     const perCustomer = {};
     for (const p of report.proposals) {
       perCustomer[p.customer] = (perCustomer[p.customer] ?? 0) + 1;
@@ -172,7 +172,8 @@ describe("loader and load test (smoke profile)", () => {
     }
     for (const [code, n] of Object.entries(perCustomer)) {
       const c = loaded.customers.find((x) => x.code === code);
-      assert.equal(c.index_limit, DEFAULT_INDEX_LIMITS[c.size_class], "the limit in force is the size class's");
+      const row = (await queryAllAsync(db, "SELECT expression_index_limit FROM registry_size_classes WHERE class_key = $1", [c.size_class]))[0];
+      assert.equal(c.index_limit, Number(row.expression_index_limit), "the limit in force is the size class's row");
       assert.ok(n <= c.index_limit, `${code}: ${n} proposals within its limit of ${c.index_limit}`);
     }
     assert.ok(report.proposals.length > 0, "the customers' ext searches yield proposals");
@@ -187,8 +188,8 @@ describe("loader and load test (smoke profile)", () => {
     const flows = {};
     for (let i = 0; i < 9; i += 1) flows[`search.ext_k${i}`] = { p95_ms: 100 + i, ext_key: `k${i}` };
     const measured = (index_limit) => ({ customers: [{ code: "x", tenant_id: 1, size_class: "S", index_limit, flows }] });
-    const out = proposeIndexes({ measured: measured(DEFAULT_INDEX_LIMITS.S), slowest: [] });
-    assert.equal(out.length, DEFAULT_INDEX_LIMITS.S);
+    const out = proposeIndexes({ measured: measured(3), slowest: [] });
+    assert.equal(out.length, 3);
     assert.equal(proposeIndexes({ measured: measured(8), slowest: [] }).length, 8, "a larger class gets more");
     assert.equal(out[0].key, "k8", "the slowest search first");
   });

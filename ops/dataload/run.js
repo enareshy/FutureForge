@@ -1,6 +1,7 @@
 // Orchestration shared by the command line and the tests: measure, name the slowest queries, check index proposals, report.
 import { measureFlows, slowestStatements, appRoleHandle, searchQueries, statementOf } from "./loadtest.js";
 import { measureHttp } from "./http.js";
+import { listSizeClasses } from "../../server/services/registry/limits.ts";
 import { buildReport, proposeIndexes, proposeAndCheck } from "./report.js";
 import { prng } from "./generate.js";
 
@@ -25,6 +26,7 @@ export async function runLoadTest(db, profile, loaded, { rls = true, http = true
   const slowest = await slowestStatements(db, statements);
   const { statements: _o, ...ownerSummary } = owner;
   const appSummary = app ? (({ statements: _s, ...rest }) => rest)(app) : null;
+  const sizeClasses = await listSizeClasses(db); // the limits are what an operator set, read now
   let proposals = proposeIndexes({ measured: appSummary ?? ownerSummary, slowest });
   if (checkProposals && proposals.length) {
     const byCode = new Map(loaded.customers.map((c) => [c.code, c]));
@@ -34,5 +36,5 @@ export async function runLoadTest(db, profile, loaded, { rls = true, http = true
       return s ? statementOf(customer, s) : null;
     });
   }
-  return buildReport({ profile, load: { rows: loaded.rows, ms: loaded.ms, rows_per_min: loaded.rows_per_min }, measured: ownerSummary, measuredRls: appSummary, measuredHttp: overHttp, slowest, proposals });
+  return buildReport({ profile, load: { rows: loaded.rows, ms: loaded.ms, rows_per_min: loaded.rows_per_min }, measured: ownerSummary, measuredRls: appSummary, measuredHttp: overHttp, slowest, proposals, sizeClasses });
 }

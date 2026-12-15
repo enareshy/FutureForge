@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { iam } from "../api.js";
 import TenantModules from "../components/TenantModules.jsx";
+import { TenantIndexLimit, SizeClasses } from "../components/RegistryLimits.jsx";
 
 const empty = { name: "", code: "", description: "" };
 
@@ -152,6 +153,8 @@ export default function TenantsPage() {
         </form>
       </div>
 
+      <SizeClasses />
+
       {selected ? (
         <div className="panel">
           <h3>{selected.name} — tenant administration</h3>
@@ -185,6 +188,7 @@ export default function TenantsPage() {
               <button className="btn" style={{ marginTop: 12 }}>Save overrides</button>
             </form>
           ) : null}
+          <TenantIndexLimit tenant={selected} />
           <TenantModules tenant={selected} />
         </div>
       ) : null}
