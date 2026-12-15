@@ -1,0 +1,45 @@
+# Unified product core (data model phase 1, step 7)
+
+Step 7 moves the product data (Item, Document, Process, BOM) onto the shared record header and the registry, in four parts:
+
+| Part | Content | Status |
+|---|---|---|
+| 7a | Item and revisions on `records`; row-level security on the new tables | this document |
+| 7b | Document and Process | not started |
+| 7c | BOM on `record_bom_lines` and where-used as one recursive query service | not started |
+| 7d | The six extension points in the create, save and status paths; PDM as a module that is read-only when switched off | not started |
+
+The old tables (`pdm_items`, `pdm_item_revisions`, `bom_lines`, ...) stay readable and writable until a later contract step.
+
+## 7a. Item and revisions
+
+**Registry.** `item` is a core type (parent `record`; attributes `description`, `item_type`, `classification_code`; numbering
+`part`). `part` is now an item. A customer extends `item` or `part` as it extends any core type.
+
+**Revisions on the header.** A revision is a record of its own. All revisions of one item share `master_id`; `revision` is the
+label (A, B, ... Z, AA ...), `revision_seq` orders them. The display number is the same for every revision and unique per
+customer and revision (`UNIQUE (tenant_id, number, revision)`). `createRevision` starts the next revision in the initial state
+of the lifecycle; `findByNumber` returns the newest revision; `listRevisions` returns all of them.
+
+**Mirror of the old tables.** `pdm_items` and `pdm_item_revisions` are still what the PDM screens and APIs write. Every item
+and revision write already records a PDM change (`pdm/history.js`, `recordChangeAsync`); that one place now also calls
+`mirrorItemAsync`, which brings the item's records in line inside the same transaction and writes one outbox event per record
+created, changed or deleted (no event when nothing the record carries changed). Mapping: old status DRAFT or IN_WORK = in
+work, IN_REVIEW = in review, RELEASED = released, OBSOLETE = obsolete; the record carries the status **category**, core
+logic never reads the old names. An item without a revision is one placeholder record (revision A) until its first revision.
+`record_legacy_map` says which old row each record mirrors.
+
+* A mirror failure is counted (`mirrorStats`), logged, and never fails the old save; `backfillItemsAsync(db, tenantId?)`
+  mirrors every item again and is safe to repeat. `RECORDS_MIRROR=off` switches the mirror off.
+* The synchronous twins (`Items.createItem`, used by seeders and scripts) cannot call the async mirror; their rows appear on
+  the next backfill.
+* Not mirrored in 7a: the old free-form `attributes_json` / `metadata_json`, owners, organizations, effectivity and
+  datasets. They stay in the old tables; the registry will carry the ones that become core attributes.
+
+## Row-level security on the new tables
+
+Migration 0018 enables and forces row-level security with the tenant wall's rule on every table added in steps 5 to 7
+(`records` and its partitions, `record_*`, `registry_*`): a session without a tenant (jobs, scripts, migrations) sees every
+row, a session that carries `app.tenant_id` sees only its own customer's rows (registry core rows, which have no tenant,
+stay shared) and cannot write another's. The server puts the tenant on every transaction (step 4); with `DB_TENANT_RLS=on`
+also on every statement. `product-core-isolation.test.js` checks each table in direct SQL under an ordinary role.
