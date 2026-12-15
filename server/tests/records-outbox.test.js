@@ -280,7 +280,7 @@ describe("global ids, relations, outbox", () => {
       assert.deepEqual(lines.map((l) => [l.child_id, Number(l.quantity), l.find_number]), [[c.id, 4, "10"]]);
       assert.deepEqual(await records.bomLines(db, b, p.id), []);
       await assert.rejects(() => records.addBomLine(db, a, { parent_id: p.id, child_id: c.id, quantity: 0 }), /quantity_check|check constraint|CHECK/i);
-      await assert.rejects(() => records.addBomLine(db, a, { parent_id: p.id, child_id: foreign.id, quantity: 1 }), /foreign key|FOREIGN KEY|_fk/i);
+      await assert.rejects(() => records.addBomLine(db, a, { parent_id: p.id, child_id: foreign.id, quantity: 1 }), /foreign key|FOREIGN KEY|_fk|child record was not found/i);
       await rejectsWith(() => records.deleteRecord(db, a, p.id), "IN_USE");
     });
   });

@@ -283,14 +283,18 @@ export async function related(db: Db, tenantId: number, id: string, direction: "
 export async function addBomLine(
   db: Db,
   tenantId: number,
-  input: { parent_id: string; child_id: string; quantity: number; uom?: string; find_number?: string; position?: number; by?: string }
+  input: { parent_id: string; child_id: string; quantity: number; uom?: string; find_number?: string; position?: number; bom_id?: string; by?: string }
 ): Promise<string> {
   const id = uuidv7();
+  // the keys a BOM line is known by are the records' display numbers (what where-used recurses over)
+  const keys = await queryAllAsync(db, "SELECT id, number FROM records WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [tenantId, [input.parent_id, input.child_id]]);
+  const keyOf = (rid: string) => keys.find((k: any) => k.id === rid)?.number ?? null;
+  if (!keyOf(input.child_id)) throw new RecordError("NOT_FOUND", "the child record was not found");
   await runAsync(
     db,
-    `INSERT INTO record_bom_lines (tenant_id, id, parent_id, child_id, quantity, uom, find_number, position, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [tenantId, id, input.parent_id, input.child_id, input.quantity, input.uom ?? "each", input.find_number ?? "", input.position ?? 0, input.by ?? ""]
+    `INSERT INTO record_bom_lines (tenant_id, id, bom_id, parent_id, child_id, parent_key, child_key, quantity, uom, find_number, position, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [tenantId, id, input.bom_id ?? null, input.parent_id, input.child_id, keyOf(input.parent_id), keyOf(input.child_id), input.quantity, input.uom ?? "each", input.find_number ?? "", input.position ?? 0, input.by ?? ""]
   );
   return id;
 }
