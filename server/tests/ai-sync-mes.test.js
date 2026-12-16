@@ -62,8 +62,9 @@ describe("AI sync of MES objects (enterprise side)", () => {
     const left = MES_CORE_EVENT_TYPES.map((t) => t.code).filter((c) => !mes.includes(c)).sort();
     // Calendars and bookings are planning detail; lots, serials and the executions that made and used them are synced (genealogy). A work order's own status
     // changes (started, completed, an operation completed) are synced, so the AI copy does not show a stale status.
+    // The shop floor's live progress events (started, done, blocked: D7) tell the screens; the AI copy follows the work order's own status events.
     // Tracking, lots and serials follow the same way: they enter the thread, search and the AI copy with genealogy.
-    assert.deepEqual(left, ["MesActivityKindChanged", "MesCalendarChanged", "MesExecutionPaused", "MesExecutionResumed", "MesItemTrackingChanged", "MesMaterialIssued", "MesMaterialRequestDecided", "MesMaterialRequested", "MesMaterialReturned", "MesMeasurementRecorded", "MesNonConformanceRaised", "MesQualityBookCreated", "MesResourceBooked", "MesResourceBookingRemoved", "MesScheduleRunApplied", "MesStockMoved"]);
+    assert.deepEqual(left, ["MesActivityKindChanged", "MesCalendarChanged", "MesExecutionPaused", "MesExecutionResumed", "MesItemTrackingChanged", "MesMaterialIssued", "MesMaterialRequestDecided", "MesMaterialRequested", "MesMaterialReturned", "MesMeasurementRecorded", "MesNonConformanceRaised", "MesOperationBlocked", "MesOperationDone", "MesOperationStarted", "MesQualityBookCreated", "MesResourceBooked", "MesResourceBookingRemoved", "MesScheduleRunApplied", "MesStockMoved"]);
   });
 
   test("a tenant is subscribed to every MES event type", () => {
