@@ -14,6 +14,7 @@ import { cancelPlannedOrder, createPlanRun, getPlannedOrder, listPlannedOrders, 
 import { releasePlannedOrder } from "./release.js";
 import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
+import { commitPreview, comparePreviews, createPreview, discardPreview, getPreview, listInputs, listPreviews, saveItemInputs, saveShiftsRunning } from "./previews.ts";
 import { HttpError } from "../../validation.js";
 
 export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
@@ -80,6 +81,18 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.post("/planned-orders/:ref/split", ...gate(R.runs, "update"), wrap(async (req, res) => res.json(await splitPlannedOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/planned-orders/:ref/schedule-check", ...gate(R.runs, "read"), wrap(async (req, res) => res.json(await checkSchedule(...A(req), req.params.ref))));
   router.post("/planned-orders/:ref/release", ...gate(R.release, "execute"), wrap(async (req, res) => res.json(await releasePlannedOrder(...A(req), req.params.ref, req.actor, req.ip))));
+
+  // Plan previews and commit (D4): anyone with the previews right sees them; committing is for the plan owner (checked again inside).
+  router.get("/plan-previews", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listPreviews(...A(req), { status: req.query.status }))));
+  router.post("/plan-previews", ...gate(R.previews, "create"), wrap(async (req, res) => res.status(201).json(await createPreview(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/plan-previews/compare", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await comparePreviews(...A(req), String(req.query.ids || "").split(",")))));
+  router.get("/plan-previews/:id", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await getPreview(...A(req), req.params.id))));
+  router.post("/plan-previews/:id/discard", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await discardPreview(...A(req), req.params.id, req.actor, req.ip))));
+  router.post("/plan-previews/:id/commit", ...gate(R.commit, "execute"), wrap(async (req, res) => res.json(await commitPreview(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  // The inputs: plain fields; saving one plans again in the background (the answer carries the new preview, still building).
+  router.get("/plan-inputs", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listInputs(...A(req), { q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.put("/plan-inputs/items/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveItemInputs(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
+  router.put("/plan-inputs/work-centres/:node", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await saveShiftsRunning(...A(req), req.params.node, req.body || {}, req.actor, req.ip))));
 
   return router;
 }

@@ -10,6 +10,8 @@ export const ADVANCED_PLANNING_RESOURCES = Object.freeze({
   runs: "iam.advanced-planning.runs",
   release: "iam.advanced-planning.release",
   settings: "iam.advanced-planning.settings",
+  previews: "iam.advanced-planning.previews", // seeing and building plan previews, changing planning inputs
+  commit: "iam.advanced-planning.commit", // turning a preview into the plan (the plan owner)
 });
 
 // { code, description } each. Register them with the event framework when the module publishes events.
@@ -19,6 +21,7 @@ export const ADVANCED_PLANNING_EVENT_TYPES = [
   { code: "ApForecastChanged", description: "A forecast line was saved, imported or deleted." },
   { code: "ApPlannedOrderChanged", description: "A planned order was proposed, changed, firmed, merged, split or cancelled." },
   { code: "ApPlannedOrderReleased", description: "A planned order was released as a work order or a requisition." },
+  { code: "PlanCommitted", description: "The plan owner turned a plan preview into the plan (plan.committed)." },
 ];
 
 // { code, name, description } each. Also register the search type in access-control/registry.js for protected records.

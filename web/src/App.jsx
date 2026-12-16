@@ -62,6 +62,8 @@ const ProcurementApprovalSetupPage = React.lazy(() => import("./pages/Procuremen
 const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPage.jsx"));
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
+const PlanPreviews = React.lazy(() => import("./planning/PlanPreviews.tsx").then((m) => ({ default: m.PlanPreviews })));
+const PlanInputs = React.lazy(() => import("./planning/PlanInputs.tsx").then((m) => ({ default: m.PlanInputs })));
 const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
 const QuoteBuilder = React.lazy(() => import("./quotes/QuoteBuilder.tsx").then((m) => ({ default: m.QuoteBuilder })));
 const AdvancedPlanningForecastPage = React.lazy(() => import("./pages/AdvancedPlanningForecastPage.jsx"));
@@ -253,6 +255,8 @@ const NAV_SECTIONS = [
       { to: "/planning/workbench", label: "Planning workbench", feature: "advanced_planning" },
       { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning" },
       { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning" },
+      { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning" },
+      { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
       { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning" },
     ],
@@ -767,6 +771,8 @@ export default function App() {
         <Route path="/quotes" element={<QuoteList />} />
         <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
+        <Route path="/planning/previews" element={<PlanPreviews />} />
+        <Route path="/planning/inputs" element={<PlanInputs />} />
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />

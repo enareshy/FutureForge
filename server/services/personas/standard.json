@@ -160,9 +160,9 @@
     {
       "code": "planner",
       "name": "Planner",
-      "description": "Owns the plan: demand, planned orders, what to make and what to buy.",
+      "description": "Builds plan previews and compares them; the planning head turns one into the plan.",
       "home_key": "planning",
-      "plan_owner": true,
+      "plan_owner": false,
       "grants": [
         {
           "resource": "iam.advanced-planning",
@@ -197,6 +197,84 @@
         {
           "resource": "iam.mes-core.work-orders",
           "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.inventory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.bom",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "planning_head",
+      "name": "Planning head",
+      "description": "Owns the plan: looks at the previews and turns the chosen one into the plan, releasing its work orders and requisitions.",
+      "home_key": "planning",
+      "plan_owner": true,
+      "grants": [
+        {
+          "resource": "iam.advanced-planning",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.planning",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.plans",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.factory",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "create",
             "read"
           ]
         },

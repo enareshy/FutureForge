@@ -33,6 +33,8 @@ export const CARDS: CardDef[] = [
     value: (c) => count(c, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status IN ('DRAFT','SENT')") },
   { key: "quotes_to_approve", title: "Quotes to approve", feature: "sales", resource: "iam.sales.quote-approval", unit: "quotes", action: { label: "Approve quotes", to: "/quotes" },
     value: (c) => count(c, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status IN ('DRAFT','SENT') AND needs_head_approval") },
+  { key: "previews_open", title: "Plan previews waiting", feature: "advanced_planning", resource: "iam.advanced-planning.previews", unit: "previews", action: { label: "Compare previews", to: "/planning/previews" },
+    value: (c) => count(c, "SELECT count(*) AS n FROM plan_previews WHERE tenant_id = ? AND status = 'Preview'") },
   { key: "planned_orders_proposed", title: "Planned orders to review", feature: "advanced_planning", resource: "iam.advanced-planning.runs", unit: "orders", action: { label: "Review the plan", to: "/planning/workbench" },
     value: (c) => count(c, "SELECT count(*) AS n FROM ap_planned_orders WHERE tenant_id = ? AND status IN ('PROPOSED','FIRM')") },
   { key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "Open buying", to: "/procurement" },
