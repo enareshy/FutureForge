@@ -161,6 +161,7 @@ export function mrp(problem) {
 
   const orders = [];
   const skipped = [];
+  const atRisk = []; // lines covered, but by supply that is late or undated: the plan holds only if that supply arrives
   let unplanned = 0;
   let n = 0;
   for (let L = 0; L <= maxLevel; L += 1) {
@@ -172,6 +173,7 @@ export function mrp(problem) {
       demand: here.map((l) => ({ id: l.uid, number: l.number, item: l.item, quantity: l.quantity, due_date: l.due_date, priority: l.priority, variant: l.variant || "" })),
       supply: Object.fromEntries(items.map((i) => [i, supplyOf(i)])),
     });
+    for (const cl of cov.lines) if (cl.status === "AT_RISK") atRisk.push({ item: cl.item, due_date: cl.due_date, quantity: cl.quantity, reasons: cl.reasons || [], roots: (lines.get(cl.demandId).root || []).map((r) => r.number).filter(Boolean) });
     const stockUsed = {};
     for (const cl of cov.lines) for (const c of cl.covered) if (c.source === "STOCK") stockUsed[cl.item] = (stockUsed[cl.item] || 0) + num(c.quantity);
     const shorts = cov.lines.filter((l) => l.status === "SHORT" && l.shortfall > EPS && !lines.get(l.demandId).skip); // lines flagged plan:false are netted but not planned
@@ -205,7 +207,7 @@ export function mrp(problem) {
     }
   }
   return {
-    orders, skipped, warnings: [...warnings],
+    orders, skipped, warnings: [...warnings], at_risk: atRisk,
     kpis: {
       orders: orders.length, make: orders.filter((o) => o.kind === "MAKE").length, buy: orders.filter((o) => o.kind === "BUY").length,
       late_starts: orders.filter((o) => o.warnings.includes("starts in the past")).length, warnings: orders.reduce((t, o) => t + o.warnings.length, 0), unplanned, levels: maxLevel + 1,

@@ -15,7 +15,7 @@ A **persona** is a kind of person in a customer's company: Buyer, Planner, Opera
 - The standard roles are global roles named `persona.<code>`, created once by the first customer to need them. A persona's access
   is only ever the roles bound to it; editing a persona's roles changes that persona alone.
 - A person who is in several personas has all their access; their home is the persona with the lowest order.
-- `plan_owner` marks the persona whose people own the plan (the planner by default). Read it with `isPlanOwner(db, tenantId, userId)`
+- `plan_owner` marks the persona whose people own the plan (the planning head by default; the planner prepares and compares previews). Read it with `isPlanOwner(db, tenantId, userId)`
   (server) or `GET /api/personas/me` (screen); D4 uses it.
 
 ### The standard set
@@ -27,7 +27,8 @@ the file and new customers get the change; customers that already have the set k
 |---|---|---|---|
 | Executive (`executive`) | Sees how the company is doing: plan, buying, production, quality. | `/analytics` |  |
 | Product engineer (`product_engineer`) | Designs products, BOMs and options; raises engineering changes. | `/pdm` |  |
-| Planner (`planner`) | Owns the plan: demand, planned orders, what to make and what to buy. | `/planning/workbench` | yes |
+| Planner (`planner`) | Prepares the plan: demand, planned orders, previews and alerts. May not commit. | `/planning/workbench` | no |
+| Planning head (`planning_head`) | Owns the plan: commits a preview, including the fix an alert prepared. | `/planning/workbench` | yes |
 | Buyer (`buyer`) | Buys materials: requests, orders, suppliers and their prices. | `/procurement` |  |
 | Purchasing approver (`purchasing_approver`) | Approves purchase requests, orders and new suppliers. | `/procurement` |  |
 | Receiving clerk (`receiving`) | Receives deliveries at the dock and sends them to inspection or stock. | `/procurement/receiving` |  |

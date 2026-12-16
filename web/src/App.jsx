@@ -62,6 +62,8 @@ const ProcurementApprovalSetupPage = React.lazy(() => import("./pages/Procuremen
 const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPage.jsx"));
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
+import { LiveAlerts } from "./live/LiveAlerts.tsx";
+const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
 const PlanPreviews = React.lazy(() => import("./planning/PlanPreviews.tsx").then((m) => ({ default: m.PlanPreviews })));
 const PlanInputs = React.lazy(() => import("./planning/PlanInputs.tsx").then((m) => ({ default: m.PlanInputs })));
 const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
@@ -256,6 +258,7 @@ const NAV_SECTIONS = [
       { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning" },
       { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning" },
       { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning" },
+      { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
       { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
       { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning" },
@@ -567,6 +570,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
         <button className="btn ghost" onClick={onLogout}>Sign out</button>
       </aside>
       <main className="main" ref={mainRef}>{children}</main>
+      <LiveAlerts />
     </div>
   );
 }
@@ -693,6 +697,7 @@ export default function App() {
     simple ? (
       <PersonaShell shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
         {children}
+        <LiveAlerts />
       </PersonaShell>
     ) : (
       <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
@@ -772,6 +777,7 @@ export default function App() {
         <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
         <Route path="/planning/previews" element={<PlanPreviews />} />
+        <Route path="/planning/alerts" element={<AlertCentre />} />
         <Route path="/planning/inputs" element={<PlanInputs />} />
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />

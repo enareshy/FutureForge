@@ -68,7 +68,7 @@ export async function listPlannedOrders(db, tenantId, { status, kind, item, run,
 }
 
 /** The orders of a single-level run (multi-level off): the stage 2 behaviour, with each order's pegging in the common shape. */
-async function computeSingle(db, tenant, scope, settings) {
+export async function computeSingle(db, tenant, scope, settings) {
   const cov = await runCoverage(db, tenant, scope);
   const itemKeys = [...new Set(cov.lines.map((l) => String(l.item).toLowerCase()))];
   const itemRows = itemKeys.length ? await queryAllAsync(db, `SELECT id, item_number FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${itemKeys.map(() => "?").join(",")})`, [tenant, ...itemKeys]) : [];
@@ -87,7 +87,7 @@ async function computeSingle(db, tenant, scope, settings) {
 }
 
 /** The orders of a multi-level run: all open demand is netted, only the lines in scope (and visible) are planned, forecast of the active version is added. */
-async function computeMulti(db, tenant, scope, settings) {
+export async function computeMulti(db, tenant, scope, settings) {
   const { problem, purchasing, shown, details } = await buildCoverageProblem(db, tenant, scope);
   const today = problem.today;
   const demand = problem.demand.map((d) => ({ ...d, plan: shown.has(d.id) }));
@@ -131,7 +131,7 @@ async function computeMulti(db, tenant, scope, settings) {
   const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, coproducts: model.coproducts, firm });
   for (const o of result.orders) for (const w of model.warnings[o.item] || []) if (!o.warnings.includes(w)) o.warnings.push(w);
   result.kpis.warnings = result.orders.reduce((t, o) => t + o.warnings.length, 0);
-  return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };
+  return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, at_risk: result.at_risk, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };
 }
 
 /**

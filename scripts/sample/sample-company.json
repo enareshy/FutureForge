@@ -1364,6 +1364,16 @@
  },
  "purchase_orders": [
   {
+   "vendor": "CASTWELL",
+   "lines": [
+    {
+     "item": "CAST-IMP",
+     "quantity": 30,
+     "due_in_days": 7
+    }
+   ]
+  },
+  {
    "vendor": "STEELCO",
    "lines": [
     {

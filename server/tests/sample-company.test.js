@@ -73,7 +73,7 @@ describe("sample company", { timeout: 900000 }, () => {
     assert.equal(queryOne(db, "SELECT count(DISTINCT node_id)::int AS n FROM mes_operations WHERE tenant_id = ?", [tenantId]).n, 8, "routings over 8 work centres");
     assert.equal(r.shifts, 2);
     assert.equal(r.vendors, 4);
-    assert.equal(r.orders, 6);
+    assert.equal(r.orders, 7);
     assert.equal(r.asns, 2, "two orders are shipped (in transit)");
     assert.equal(r.demand, 5);
     assert.equal(r.personas, 17);

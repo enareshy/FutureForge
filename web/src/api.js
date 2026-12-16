@@ -318,6 +318,10 @@ export const planPreviews = {
     return api(`${PREVIEWS}/plan-inputs${q.toString() ? `?${q}` : ""}`);
   },
   saveItem: (item, body) => api(`${PREVIEWS}/plan-inputs/items/${encodeURIComponent(item)}`, { method: "PUT", body }),
+  alerts: (status = "open") => api(`${PREVIEWS}/alerts?status=${encodeURIComponent(status)}`),
+  dismissAlert: (id) => api(`${PREVIEWS}/alerts/${encodeURIComponent(id)}/dismiss`, { method: "POST", body: {} }),
+  testEvents: () => api(`${PREVIEWS}/test-events`),
+  runTestEvent: (path, body = {}) => api(`${PREVIEWS}${path}`, { method: "POST", body }),
   saveShifts: (node, body) => api(`${PREVIEWS}/plan-inputs/work-centres/${encodeURIComponent(node)}`, { method: "PUT", body }),
 };
 
