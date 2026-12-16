@@ -145,6 +145,20 @@ export function judge(characteristic, value) {
   return n >= characteristic.min && n <= characteristic.max ? "ok" : "out";
 }
 
+/** How much of a material the BOM says the rest of this operation needs: per unit times what is still to make (the whole order when the balance is not known). */
+export function suggestedQuantity(item, material) {
+  const m = (item?.raw_material || []).find((x) => x.item === material);
+  if (!m) return null;
+  const left = Number(item?.balance?.available ?? item?.quantity);
+  const q = Number(m.per_unit) * (Number.isFinite(left) ? left : 0);
+  return q > 0 ? Math.round(q * 1000) / 1000 : null;
+}
+
+/** The first step still not done that holds the ones after it (steps are done in order once one is marked not done). */
+export function heldStep(steps) {
+  return (steps || []).find((s) => s.not_done && !s.done) || null;
+}
+
 /** The raw material of an operation as options for what to record: the items it consumes. */
 export function materialItems(item) {
   return [...new Set((item?.raw_material || []).map((m) => m.item))];

@@ -25,6 +25,7 @@ import { fromStore, parseInstant, toIso, toStore, windowsBetween } from "./time.
 import { getWorkOrderRow } from "./work-orders.js";
 import { captureProducedIdentities, finishSerials } from "./identities.js";
 import { nonconformingCount, unmeasuredMandatory } from "./quality.js";
+import { announceProgress } from "./progress.ts";
 import { incompleteMandatory, stepsForOperation } from "./steps.js";
 import { trackingModeOf } from "./tracking.js";
 import { recordSignature, verifyOwnPassword } from "./signature.js";
@@ -282,6 +283,7 @@ export async function startExecution(db, tenantId, woRef, opRef, body = {}, acto
   const row = await queryOneAsync(db, `${SELECT_EXECUTION} WHERE e.id = ?`, [id]);
   await writeAuditAsync(db, { actor, action: override ? "mes.execution.start_override" : "mes.execution.start", resourceType: OBJECT_TYPE, resourceId: id, ip, details: { work_order: wo.number, operation: op.code, kind, override: override || undefined, blockers: override ? blockers : undefined, time_source: internal.timeSource || undefined, entry_reason: internal.entryReason || undefined } });
   await publishMesEvent(db, { eventType: EVENT_CODES.EXECUTION_STARTED, objectType: OBJECT_TYPE, objectId: id, tenantId: tenant, organizationId: wo.organization_id, payload: { work_order: wo.number, operation: op.code, kind, operator: actor.id } }, actor);
+  await announceProgress(db, tenant, "started", { workOrderId: Number(wo.id), organizationId: wo.organization_id, workOrder: wo.number, operation: op.code, operationName: op.name, operator: Number(actor.id) }, { kind }, actor);
   if (wo.status === "RELEASED") await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_STARTED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number } }, actor);
   return { execution: (await withResources(db, [row]))[0], balance: publicBalance(await balanceOf(db, wo, op)) };
 }
@@ -443,6 +445,7 @@ export async function endExecution(db, tenantId, executionId, body = {}, actor =
   await writeAuditAsync(db, { actor, action: override ? "mes.execution.end_override" : "mes.execution.end", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { work_order: wo.number, operation: op.code, accepted, rejected, completed: outcome.complete, override: override || undefined } });
   await publishMesEvent(db, { eventType: EVENT_CODES.EXECUTION_ENDED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { work_order: wo.number, operation: op.code, accepted, rejected } }, actor);
   if (outcome.complete) await publishMesEvent(db, { eventType: EVENT_CODES.OPERATION_COMPLETED, objectType: OBJECT_TYPES.workOrder, objectId: wo.id, tenantId: tenant, organizationId: wo.organization_id, payload: { number: wo.number, operation: op.code } }, actor);
+  if (outcome.complete) await announceProgress(db, tenant, "done", { workOrderId: Number(wo.id), organizationId: wo.organization_id, workOrder: wo.number, operation: op.code, operationName: op.name, operator: actor?.id ? Number(actor.id) : null }, { accepted, rejected, work_order_done: Boolean(outcome.workOrderDone) }, actor);
   for (const s of outcome.identities.serials || []) await publishMesEvent(db, { eventType: EVENT_CODES.SERIAL_CREATED, objectType: OBJECT_TYPES.serial, objectId: s.id, tenantId: tenant, organizationId: wo.organization_id, payload: { serial: s.serial_number, work_order: wo.number } }, actor);
   for (const l of outcome.identities.lots || []) await publishMesEvent(db, { eventType: EVENT_CODES.LOT_CREATED, objectType: OBJECT_TYPES.lot, objectId: l.id, tenantId: tenant, organizationId: wo.organization_id, payload: { lot: l.lot_number, source: "PRODUCED", work_order: wo.number } }, actor);
   if (outcome.workOrderDone) {

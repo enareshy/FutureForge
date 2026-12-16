@@ -20,6 +20,7 @@
     { "kind": "numbering", "key": "b_part_no", "name": "Part number (B)", "body": { "pattern": "B{seq:5}", "scope": "tenant" } },
     { "kind": "type", "key": "b_part", "parent_key": "part", "name": "Part (B)", "body": { "attributes": [ { "key": "b_cost_centre" }, { "key": "b_brand" } ], "lifecycle": "b_item_flow", "numbering": "b_part_no" } },
     { "kind": "overlay", "key": "b_item_names", "name": "What B calls Item", "body": { "target_type": "item", "type_label": "Product", "add_attributes": [], "hide": [], "rename": {} } },
-    { "kind": "overlay", "key": "b_part_tuning", "name": "Part tuning (B)", "body": { "target_type": "part", "add_attributes": [], "hide": [ "description" ], "rename": {} } }
+    { "kind": "overlay", "key": "b_part_tuning", "name": "Part tuning (B)", "body": { "target_type": "part", "add_attributes": [], "hide": [ "description" ], "rename": {} } },
+    {"kind": "form", "key": "b_dispatch_form", "name": "Dispatch form (B)", "body": {"target": "dispatch", "title": "Customer B delivery form", "customers": ["Customer B"], "sections": [{"title": "Delivery", "fields": [{"key": "delivery_note_no", "label": "Delivery note number", "type": "text", "required": true}, {"key": "ship_to", "label": "Ship to", "source": "list.ship_to"}]}, {"title": "Traceability", "fields": [{"key": "serial_list", "label": "Serial numbers", "source": "lines.serials"}, {"key": "test_certificate", "label": "Test certificate", "type": "text", "required": true}]}]}}
   ]
 }

@@ -20,6 +20,7 @@
     { "kind": "type", "key": "a_part", "parent_key": "part", "name": "Part (A)", "body": { "attributes": [ { "key": "a_material_grade", "required": true }, { "key": "a_tolerance_class" } ], "lifecycle": "a_part_flow" } },
     { "kind": "type", "key": "a_drawing", "parent_key": "drawing", "name": "Drawing (A)", "body": { "attributes": [] } },
     { "kind": "overlay", "key": "a_item_names", "name": "What A calls Item", "body": { "target_type": "item", "type_label": "Part", "add_attributes": [], "hide": [], "rename": {} } },
-    { "kind": "overlay", "key": "a_part_tuning", "name": "Part tuning (A)", "body": { "target_type": "part", "add_attributes": [ "a_material_grade" ], "hide": [], "rename": { "description": "Remarks" } } }
+    { "kind": "overlay", "key": "a_part_tuning", "name": "Part tuning (A)", "body": { "target_type": "part", "add_attributes": [ "a_material_grade" ], "hide": [], "rename": { "description": "Remarks" } } },
+    {"kind": "form", "key": "a_dispatch_form", "name": "Dispatch form (A)", "body": {"target": "dispatch", "title": "Customer A delivery form", "customers": ["Customer A"], "sections": [{"title": "Order", "fields": [{"key": "po_number", "label": "PO number", "source": "list.customer_ref", "required": true}, {"key": "list_number", "label": "Dispatch list", "source": "list.number"}]}, {"title": "Packing", "fields": [{"key": "pallet_labels", "label": "Pallet labels", "type": "list", "required": true}, {"key": "net_weight", "label": "Net weight (kg)", "type": "number", "required": true}]}, {"title": "Shipment", "fields": [{"key": "ship_to", "label": "Ship to", "source": "list.ship_to"}, {"key": "carrier", "label": "Carrier", "source": "list.carrier"}]}]}}
   ]
 }

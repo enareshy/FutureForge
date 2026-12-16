@@ -59,6 +59,7 @@ export function createTerminal({ api, storage, userId, onChange = () => {}, onli
     consume: (execution, body) => act("CONSUME", { execution, ...body }, () => api.consume(execution, body)),
     measure: (execution, body) => act("MEASURE", { execution, ...body }, () => api.measure(execution, body)),
     step: (execution, body) => act("STEP", { execution, ...body }, () => api.completeStep(execution, body.step, { acknowledged: body.acknowledged })),
+    stepNotDone: (execution, body) => act("STEP_NOT_DONE", { execution, ...body }, () => api.stepNotDone(execution, body.step, { reason: body.reason })),
     end: (execution, body) => act("END", { execution, ...body }, () => api.end(execution, body)),
     dismiss(clientId) {
       store(queue().filter((a) => a.client_id !== clientId));

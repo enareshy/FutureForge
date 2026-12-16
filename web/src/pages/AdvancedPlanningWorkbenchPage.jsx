@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useFloorLive } from "../live/useLive.ts";
 import { Link } from "react-router-dom";
 import { advancedPlanning } from "../api.js";
 
@@ -29,6 +30,7 @@ export default function AdvancedPlanningWorkbenchPage() {
     advancedPlanning.capacity("").then(setCapacity).catch((e) => setError(e.message));
   }, [scope]);
   const loadRuns = useCallback(() => advancedPlanning.runs().then((d) => setRuns(d.items || [])).catch((e) => setError(e.message)), []);
+  useFloorLive(() => load(filter)); // the plan follows the floor
   useEffect(() => { load(filter); loadRuns(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   const set = (key) => (e) => setFilter((f) => ({ ...f, [key]: e.target.value }));

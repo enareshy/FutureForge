@@ -7,6 +7,7 @@ vi.mock("../api.js", () => ({
   mes: { myWork: vi.fn(), start: vi.fn(), pause: vi.fn(), resume: vi.fn(), consume: vi.fn(), measure: vi.fn(), end: vi.fn(), record: vi.fn(), sign: vi.fn(), raiseNonConformance: vi.fn(), terminalBatch: vi.fn() },
 }));
 
+vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
 import { mes } from "../api.js";
 import { saveCachedList } from "../shopfloor/offline.js";
 import ShopFloorPage from "./ShopFloorPage.jsx";

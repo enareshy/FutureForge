@@ -7,6 +7,7 @@ vi.mock("../api.js", () => ({
   mes: { factoryTree: vi.fn(), resources: vi.fn(), analytics: vi.fn(), availability: vi.fn(), createNode: vi.fn(), createResource: vi.fn(), updateNode: vi.fn(), updateResource: vi.fn() },
 }));
 
+vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
 import { mes } from "../api.js";
 import FactoryPage from "./FactoryPage.jsx";
 

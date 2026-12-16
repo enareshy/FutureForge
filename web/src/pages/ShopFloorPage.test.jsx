@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { myWork: vi.fn(), start: vi.fn(), record: vi.fn(), end: vi.fn(), pause: vi.fn(), resume: vi.fn(), consume: vi.fn(), measure: vi.fn(), sign: vi.fn(), raiseNonConformance: vi.fn(), completeStep: vi.fn() },
+  mes: { myWork: vi.fn(), start: vi.fn(), record: vi.fn(), end: vi.fn(), pause: vi.fn(), resume: vi.fn(), consume: vi.fn(), measure: vi.fn(), sign: vi.fn(), raiseNonConformance: vi.fn(), completeStep: vi.fn(), stepNotDone: vi.fn() },
 }));
 
+vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
 import { mes } from "../api.js";
 import ShopFloorPage from "./ShopFloorPage.jsx";
 
@@ -215,6 +216,48 @@ describe("ShopFloorPage: work instruction steps", () => {
     await user.type(screen.getByLabelText("Accepted"), "10");
     await user.click(screen.getByRole("button", { name: /^End/ }));
     expect(await screen.findByText(/Mandatory work instruction steps are not completed yet/)).toBeInTheDocument();
+  });
+});
+
+describe("ShopFloorPage: a step that cannot be done", () => {
+  const steps = (over = []) => [
+    { id: 1, seq: 1, text: "Load the bar", safety: false, mandatory: true, document: null, done: false, ...(over[0] || {}) },
+    { id: 2, seq: 2, text: "Finish turn and measure", safety: false, mandatory: true, quality_check: true, document: null, done: false, ...(over[1] || {}) },
+  ];
+
+  it("asks for the reason and sends it", async () => {
+    mes.stepNotDone.mockResolvedValue({ blocked: true });
+    loaded(make({ open_execution: running(), instructions: { text: "", description: "", inspection_required: false, steps: steps() } }));
+    const user = userEvent.setup();
+    render(<ShopFloorPage />);
+    const list = await screen.findByRole("region", { name: "Steps" });
+    expect(within(list).getByRole("img", { name: "Quality check" })).toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: "Step 1 not done" }));
+    const confirm = within(list).getByRole("button", { name: "Confirm step 1 not done" });
+    expect(confirm).toBeDisabled(); // the reason is required
+    await user.type(within(list).getByLabelText("Why can step 1 not be done?"), "No bar in the cell");
+    await user.click(confirm);
+    await waitFor(() => expect(mes.stepNotDone).toHaveBeenCalledWith(77, 1, { reason: "No bar in the cell" }));
+    await waitFor(() => expect(within(list).queryByLabelText("Why can step 1 not be done?")).toBeNull()); // the question closes once it is sent
+  });
+
+  it("shows a step not done with its reason and holds the steps after it", async () => {
+    loaded(make({ open_execution: running(), instructions: { text: "", description: "", inspection_required: false, steps: steps([{ not_done: true, reason: "Bar is bent" }]) } }));
+    render(<ShopFloorPage />);
+    const list = await screen.findByRole("region", { name: "Steps" });
+    expect(within(list).getByText(/Not done: Bar is bent/)).toBeInTheDocument();
+    expect(within(list).getByText("Waiting for step 1.")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: "Mark step 2 done" })).toBeNull();
+    expect(within(list).getByRole("button", { name: "Mark step 1 done" })).toBeEnabled(); // doing it later clears the hold
+  });
+
+  it("suggests the quantity of a material from the bill of material", async () => {
+    mes.consume.mockResolvedValue({ item_number: "NUT-M8", lot_number: "L1", quantity: 20 });
+    loaded(make({ open_execution: running() }));
+    const user = userEvent.setup();
+    render(<ShopFloorPage />);
+    await user.click(await screen.findByRole("button", { name: "Use the suggested quantity 20" }));
+    expect(screen.getByLabelText("Quantity")).toHaveValue("20");
   });
 });
 

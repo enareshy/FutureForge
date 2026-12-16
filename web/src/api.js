@@ -472,6 +472,7 @@ export const mes = {
   consume: (id, body) => api(`${MES}/executions/${seg(id)}/consume`, { method: "POST", body }),
   measure: (id, body) => api(`${MES}/executions/${seg(id)}/measurements`, { method: "POST", body }),
   completeStep: (id, step, body = {}) => api(`${MES}/executions/${seg(id)}/steps/${seg(step)}/complete`, { method: "POST", body }),
+  stepNotDone: (id, step, body = {}) => api(`${MES}/executions/${seg(id)}/steps/${seg(step)}/not-done`, { method: "POST", body }),
   planSteps: (plan, op) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps`),
   addPlanStep: (plan, op, body) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps`, { method: "POST", body }),
   deletePlanStep: (plan, op, id) => api(`${MES}/process-plans/${seg(plan)}/operations/${seg(op)}/steps/${seg(id)}`, { method: "DELETE" }),
@@ -548,6 +549,8 @@ export const mes = {
   // Dispatch lists (FR-026): finished goods leaving for a customer, and what an order has made and sent.
   dispatchLists: (qs) => api(`${MES}/dispatch-lists${qs || ""}`),
   dispatchList: (ref) => api(`${MES}/dispatch-lists/${seg(ref)}`),
+  dispatchForm: (ref, customer) => api(`${MES}/dispatch-lists/${seg(ref)}/form${customer ? `?customer=${encodeURIComponent(customer)}` : ""}`),
+  setDispatchFormValues: (ref, values) => api(`${MES}/dispatch-lists/${seg(ref)}/form-values`, { method: "PUT", body: { values } }),
   createDispatchList: (body) => api(`${MES}/dispatch-lists`, { method: "POST", body }),
   updateDispatchList: (ref, body) => api(`${MES}/dispatch-lists/${seg(ref)}`, { method: "PATCH", body }),
   addDispatchLines: (ref, lines) => api(`${MES}/dispatch-lists/${seg(ref)}/lines`, { method: "POST", body: { lines } }),

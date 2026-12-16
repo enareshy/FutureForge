@@ -100,6 +100,11 @@ export function applyQueue(items, queue) {
     if (a.type === "STEP") {
       s.stepsDone = s.stepsDone || new Set();
       s.stepsDone.add(Number(a.payload.step)); // a step ticked on the device counts as done
+      s.stepsNotDone?.delete(Number(a.payload.step));
+    }
+    if (a.type === "STEP_NOT_DONE") {
+      s.stepsNotDone = s.stepsNotDone || new Map();
+      s.stepsNotDone.set(Number(a.payload.step), a.payload.reason || ""); // a step marked not done on the device holds the steps after it
     }
     if (a.type === "PAUSE") s.paused = true;
     else if (a.type === "RESUME") s.paused = false;
@@ -116,7 +121,7 @@ export function applyQueue(items, queue) {
     if (s.ended) continue; // done on the device; it leaves the list
     const open = s.open ? { ...s.open, paused: s.paused, paused_minutes: 0, run_minutes: 0, machine_counts: null, offline: true } : { ...item.open_execution, paused: s.paused, offline: true };
     const characteristics = (item.characteristics || []).map((c) => (s.measured?.[c.ref] ? { ...c, measured: Number(c.measured) + s.measured[c.ref] } : c));
-    const steps = item.instructions?.steps?.length && s.stepsDone ? item.instructions.steps.map((st) => (s.stepsDone.has(Number(st.id)) ? { ...st, done: true, offline: true } : st)) : item.instructions?.steps;
+    const steps = item.instructions?.steps?.length && (s.stepsDone || s.stepsNotDone) ? item.instructions.steps.map((st) => (s.stepsDone?.has(Number(st.id)) ? { ...st, done: true, not_done: false, offline: true } : s.stepsNotDone?.has(Number(st.id)) ? { ...st, done: false, not_done: true, reason: s.stepsNotDone.get(Number(st.id)), offline: true } : st)) : item.instructions?.steps;
     out.push({ ...item, characteristics, ...(steps ? { instructions: { ...item.instructions, steps } } : {}), open_execution: open, ready: true, blockers: [] });
   }
   return out;
@@ -128,7 +133,7 @@ export function queueSummary(queue) {
   return { waiting: queue.length - failed.length, failed: failed.length, total: queue.length };
 }
 
-const LABEL = { START: "Start", PAUSE: "Pause", RESUME: "Resume", CONSUME: "Material", MEASURE: "Measurement", STEP: "Step", END: "End" };
+const LABEL = { START: "Start", PAUSE: "Pause", RESUME: "Resume", CONSUME: "Material", MEASURE: "Measurement", STEP: "Step", STEP_NOT_DONE: "Step not done", END: "End" };
 /** One line for the list of what is waiting. */
 export function describeAction(a) {
   const p = a.payload || {};

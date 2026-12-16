@@ -61,6 +61,10 @@ drawing type and an overlay that relabels `description`. B has a different five-
 `heavy` (a candidate for an expression index), its own numbering, no module, and an overlay that hides `description`.
 `loadBundle` loads them through the same sandbox and publish path a customer admin uses.
 
+## Dispatch forms (kind `form`)
+
+A customer's delivery form is a definition of kind `form` with `target: "dispatch"`: the customers it is for and sections of fields, each taken from the dispatch list or typed in. It is validated like every definition and published through the sandbox. See `docs/SHOPFLOOR_DISPATCH.md`.
+
 ## Index limit and warnings
 
 An attribute flagged `heavy` is a candidate for an expression index on `records.ext` (each index slows every write of that customer's records), so the number is limited **per customer**. The limit is **data an operator edits, not code**:

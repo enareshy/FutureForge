@@ -1,5 +1,5 @@
 // Offline capture (docs/MES_EXECUTION_PROPOSAL.md, AR-10): shop floors lose their network. The terminal keeps what the operator does on the device and
-// sends it in order when it is back: Start, Pause, Resume, record material, record a measurement, End. Each action carries the time on the device when
+// sends it in order when it is back: Start, Pause, Resume, record material, record a measurement, do a step or mark it not done, End. Each action carries the time on the device when
 // it happened and the batch carries the device's clock when it was sent; the server works out how far the device clock is from its own and corrects
 // every time by that difference (so a device that is ten minutes slow still gets the right times, as long as the clock ran at the right speed).
 //
@@ -19,14 +19,14 @@ import { invalidExecution } from "./errors.js";
 import { endExecution, startExecution } from "./execution.js";
 import { consume } from "./genealogy.js";
 import { pause, resume } from "./pauses.js";
-import { completeStep } from "./steps.js";
+import { completeStep, markStepNotDone } from "./steps.js";
 import { recordMeasurement } from "./quality.js";
 import { fromStore, parseInstant, toStore } from "./time.js";
 import * as v from "./validation.js";
 
 const bad = (message, details) => invalidExecution(message, details);
 const isUniqueViolation = v.isUniqueViolation;
-const TYPES = ["START", "PAUSE", "RESUME", "CONSUME", "MEASURE", "STEP", "END"];
+const TYPES = ["START", "PAUSE", "RESUME", "CONSUME", "MEASURE", "STEP", "STEP_NOT_DONE", "END"];
 const MAX_ACTIONS = 200;
 const MAX_AGE_MS = 7 * 86_400_000;
 const FUTURE_MS = 60_000;
@@ -142,6 +142,7 @@ export async function applyBatch(db, tenantId, body = {}, actor = null, ip = nul
         else if (a.type === "CONSUME") await consume(db, tenant, executionId, payload, actor, ip, internal);
         else if (a.type === "MEASURE") await recordMeasurement(db, tenant, executionId, payload, actor, ip, internal);
         else if (a.type === "STEP") await completeStep(db, tenant, executionId, payload.step, payload, actor, ip, internal);
+        else if (a.type === "STEP_NOT_DONE") await markStepNotDone(db, tenant, executionId, payload.step, payload, actor, ip, internal);
         else {
           result = await endExecution(db, tenant, executionId, payload, actor, ip, { endedAt: corrected });
           out.accepted = result.execution.qty_accepted;

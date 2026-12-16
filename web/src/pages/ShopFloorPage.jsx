@@ -8,6 +8,7 @@ import { TerminalContext } from "../shopfloor/TerminalContext.js";
 import { STATE_LABEL, formatMinutes, stateOf } from "../shopfloor/model.js";
 import { applyQueue, describeAction, isNetworkError, loadCachedList, loadQueue, queueSummary, saveCachedList } from "../shopfloor/offline.js";
 import { createTerminal } from "../shopfloor/terminal.js";
+import { useFloorLive } from "../live/useLive.ts";
 
 // The operator's terminal: the operations assigned to the signed-in user, and for the one they open, what they need to do it and the
 // buttons for where it stands (start, pause, record material and measurements, end). It works on a shared terminal because signing in is
@@ -227,6 +228,7 @@ export default function ShopFloorPage({ me }) {
   const [queue, setQueue] = useState(() => (storage && userId != null ? loadQueue(storage, userId) : []));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
+  useFloorLive((d) => { if (Number(d?.operator) !== Number(me?.id)) reloadRef.current(); }); // someone else's change to the floor; the operator's own are already on screen
   const feedbackRef = useRef(feedback);
   feedbackRef.current = feedback; // the sender must not change when the toast list does
 
