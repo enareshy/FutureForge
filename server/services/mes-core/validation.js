@@ -105,7 +105,7 @@ export function withValidLayout(metadata, { fail = defaultFail } = {}) {
   const layout = metadata?.layout;
   if (layout === undefined || layout === null) return metadata;
   if (typeof layout !== "object" || Array.isArray(layout)) throw fail("layout must be { x, y, w, d }");
-  const unknown = Object.keys(layout).filter((k) => !["x", "y", "w", "d", "h"].includes(k));
+  const unknown = Object.keys(layout).filter((k) => !["x", "y", "w", "d", "h", "r", "model"].includes(k));
   if (unknown.length) throw fail(`layout has unknown fields: ${unknown.join(", ")}`);
   const out = {};
   for (const key of ["x", "y", "w", "d"]) {
@@ -118,6 +118,15 @@ export function withValidLayout(metadata, { fail = defaultFail } = {}) {
   if (layout.h !== undefined) {
     if (typeof layout.h !== "number" || !(layout.h > 0 && layout.h <= 1000)) throw fail("layout.h must be above 0 and at most 1000");
     out.h = layout.h;
+  }
+  // D8: how the plant world draws it: a quarter turn (0, 90, 180, 270) and the key of the model in the kit (lathe, mill, rack ...)
+  if (layout.r !== undefined) {
+    if (![0, 90, 180, 270].includes(layout.r)) throw fail("layout.r must be 0, 90, 180 or 270");
+    out.r = layout.r;
+  }
+  if (layout.model !== undefined) {
+    if (typeof layout.model !== "string" || !/^[a-z][a-z0-9_]{0,39}$/.test(layout.model)) throw fail("layout.model must be a model key such as lathe");
+    out.model = layout.model;
   }
   return { ...metadata, layout: out };
 }

@@ -9,6 +9,7 @@ import { writeAuditAsync } from "../audit.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
 import { EVENT_CODES, MES_CORE_RESOURCES, OBJECT_TYPES, RESOURCE_STATUSES, RESOURCE_TYPES, SOURCE_MODULE } from "./constants.js";
 import { invalidResource, resourceConflict, resourceInUse, resourceNotFound } from "./errors.js";
+import { floorPersonaIds } from "./progress.ts";
 import { publishMesEvent } from "./events.js";
 import { requireNode, subtreeIds } from "./factory.js";
 import * as v from "./validation.js";
@@ -221,7 +222,7 @@ export async function updateResource(db, tenantId, ref, body = {}, actor = null,
   await publishMesEvent(
     db,
     { eventType: statusChanged ? EVENT_CODES.RESOURCE_STATUS_CHANGED : EVENT_CODES.RESOURCE_UPDATED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: owner,
-      payload: { code: row.code, ...(statusChanged ? { from: before.status, to: after.status } : {}) } },
+      payload: { code: row.code, ...(statusChanged ? { from: before.status, to: after.status, event: "machine.state", resource_id: Number(row.id), persona_ids: await floorPersonaIds(db, tenant).catch(() => []) } : {}) } },
     actor
   );
   return after;

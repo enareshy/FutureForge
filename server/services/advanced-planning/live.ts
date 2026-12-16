@@ -16,6 +16,7 @@ export const TOPICS: Record<string, string> = {
   PlanPreviewReady: "preview.ready",
   PlanCommitted: "plan.committed",
   ProcStockReceived: "stock.received",
+  MesResourceStatusChanged: "machine.state",
   MesOperationStarted: "operation.started",
   MesOperationDone: "operation.done",
   MesOperationBlocked: "operation.blocked",

@@ -39,6 +39,8 @@ export default defineConfig({
         // returning users keep the vendor chunk cached across deploys.
         manualChunks(id) {
           if (id.includes("node_modules")) {
+            // the 3D plant world and what it needs are their own chunk, loaded only on /world (before the "react" rule, which would catch @react-three)
+            if (/node_modules[\\/](three|@react-three|three-stdlib|three-mesh-bvh|troika-[a-z-]+|maath|meshline|camera-controls|stats-gl|suspend-react|its-fine|react-use-measure|detect-gpu|hls\.js|@mediapipe|@monogrid|tunnel-rat|utility-types|webgl-sdf-generator|bidi-js|zustand)[\\/]/.test(id)) return "vendor-three";
             if (id.includes("react-router")) return "vendor-router";
             if (id.includes("react")) return "vendor-react";
             return "vendor";
