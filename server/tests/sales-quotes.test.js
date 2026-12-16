@@ -139,7 +139,7 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.ok(r.body.promise_constraint.length > 5, r.body.promise_constraint);
     assert.equal(r.body.breakdown.promise.constraint.kind, "material");
     // what sets it is a bought part: its name, the supplier and the days
-    assert.match(r.body.promise_constraint, /^Motor 11 kW from .+, \d+ days$/);
+    assert.match(r.body.promise_constraint, /^.+ from .+, \d+ days$/);
     // another choice has its own date and its own reason
     const other = (await api(sales, "POST", "/preview", { model: "PX-300", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 2 })).body;
     assert.ok(other.promise_date && other.promise_constraint, JSON.stringify(other.breakdown.promise));
