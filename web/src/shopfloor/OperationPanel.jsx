@@ -10,11 +10,13 @@ import {
   buildEndBody,
   buildManualBody,
   formatMinutes,
+  heldStep,
   judge,
   materialItems,
   pauseNeedsReason,
   runMinutes,
   stateOf,
+  suggestedQuantity,
   unmeasured,
 } from "./model.js";
 
@@ -85,6 +87,7 @@ function Material({ item, execution, run, terminal }) {
   const items = materialItems(item);
   const [form, setForm] = useState({ item: items[0] || "", kind: "lot", number: "", quantity: "" });
   const [done, setDone] = useState([]);
+  const suggested = suggestedQuantity(item, form.item);
   const record = () =>
     run(
       async () => {
@@ -124,8 +127,13 @@ function Material({ item, execution, run, terminal }) {
         {form.kind === "lot" ? (
           <label className="field">
             <span>Quantity</span>
-            <input inputMode="decimal" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            <input inputMode="decimal" value={form.quantity} placeholder={suggested ? String(suggested) : ""} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
           </label>
+        ) : null}
+        {form.kind === "lot" && suggested ? (
+          <button type="button" className="btn ghost" aria-label={`Use the suggested quantity ${suggested}`} onClick={() => setForm({ ...form, quantity: String(suggested) })}>
+            Suggested from the BOM: {suggested}
+          </button>
         ) : null}
         <button type="button" className="btn secondary" disabled={!form.item || !form.number} onClick={record}>
           Record material
@@ -197,49 +205,97 @@ function Measurements({ item, execution, run, terminal }) {
 }
 
 // The steps of the operation: a safety step carries a warning and is completed only with an explicit acknowledgement; a step done stays done.
+// A step the operator cannot do is marked Not done with the reason; the steps after it wait (the server holds them too) and planning is told.
 function Steps({ steps, execution, run, terminal }) {
   const [ack, setAck] = useState({});
+  const [asking, setAsking] = useState(null);
+  const [reason, setReason] = useState("");
   const mandatoryLeft = steps.filter((s) => s.mandatory && !s.done).length;
+  const held = heldStep(steps);
   return (
     <section className="sf-section" aria-label="Steps">
       <h4>Steps</h4>
       <ol className="sf-steps">
-        {steps.map((s) => (
-          <li key={s.id} className={s.done ? "done" : ""}>
-            <p>
-              {s.safety ? <span className="badge locked" role="img" aria-label="Safety step">⚠ Safety</span> : null}{" "}
-              <strong>{s.seq}.</strong> {s.text} {s.mandatory ? null : <span className="muted">(optional)</span>}
-            </p>
-            {s.document ? (
-              s.document.missing ? (
-                <p className="sf-out">The document for this step is missing. Tell your supervisor.</p>
-              ) : (
-                <p className="muted">Document: {s.document.item_number} {s.document.name}</p>
-              )
-            ) : null}
-            {s.done ? (
-              <p className="sf-ok">Done{s.offline ? " (saved on this device)" : ""}</p>
-            ) : execution ? (
-              <div className="row">
-                {s.safety ? (
-                  <label className="field">
-                    <span>I have read and understood the warning in step {s.seq}</span>
-                    <input type="checkbox" checked={Boolean(ack[s.id])} onChange={(e) => setAck({ ...ack, [s.id]: e.target.checked })} />
-                  </label>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn secondary"
-                  disabled={s.safety && !ack[s.id]}
-                  aria-label={`Mark step ${s.seq} done`}
-                  onClick={() => run(() => terminal.step(execution.id, { step: s.id, seq: s.seq, ...(s.safety ? { acknowledged: true } : {}) }), `Step ${s.seq} done.`)}
-                >
-                  Mark done
-                </button>
-              </div>
-            ) : null}
-          </li>
-        ))}
+        {steps.map((s) => {
+          const waiting = held && !s.done && s.seq > held.seq;
+          return (
+            <li key={s.id} className={s.done ? "done" : s.not_done ? "not-done" : waiting ? "waiting" : ""}>
+              <p>
+                {s.safety ? <span className="badge locked" role="img" aria-label="Safety step">⚠ Safety</span> : null}{" "}
+                {s.quality_check ? <span className="badge" role="img" aria-label="Quality check">✔ Quality check</span> : null}{" "}
+                <strong>{s.seq}.</strong> {s.text} {s.mandatory ? null : <span className="muted">(optional)</span>}
+              </p>
+              {s.document ? (
+                s.document.missing ? (
+                  <p className="sf-out">The document for this step is missing. Tell your supervisor.</p>
+                ) : (
+                  <p className="muted">Document: {s.document.item_number} {s.document.name}</p>
+                )
+              ) : null}
+              {s.done ? (
+                <p className="sf-ok">Done{s.offline ? " (saved on this device)" : ""}</p>
+              ) : s.not_done ? (
+                <p className="sf-out" role="status">
+                  Not done: {s.reason || "no reason given"}
+                  {s.offline ? " (saved on this device)" : ""}. The steps after it wait.
+                </p>
+              ) : null}
+              {execution && !s.done && !waiting ? (
+                asking === s.id ? (
+                  <div className="row">
+                    <label className="field grow">
+                      <span>Why can step {s.seq} not be done?</span>
+                      <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={!reason.trim()}
+                      aria-label={`Confirm step ${s.seq} not done`}
+                      onClick={() =>
+                        run(async () => {
+                          const res = await terminal.stepNotDone(execution.id, { step: s.id, seq: s.seq, reason: reason.trim() });
+                          setAsking(null);
+                          setReason("");
+                          return res;
+                        }, `Step ${s.seq} marked not done; planning has been told.`)
+                      }
+                    >
+                      Mark not done
+                    </button>
+                    <button type="button" className="btn ghost" onClick={() => setAsking(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    {s.safety ? (
+                      <label className="field">
+                        <span>I have read and understood the warning in step {s.seq}</span>
+                        <input type="checkbox" checked={Boolean(ack[s.id])} onChange={(e) => setAck({ ...ack, [s.id]: e.target.checked })} />
+                      </label>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={s.safety && !ack[s.id]}
+                      aria-label={`Mark step ${s.seq} done`}
+                      onClick={() => run(() => terminal.step(execution.id, { step: s.id, seq: s.seq, ...(s.safety ? { acknowledged: true } : {}) }), `Step ${s.seq} done.`)}
+                    >
+                      Done
+                    </button>
+                    {!s.not_done ? (
+                      <button type="button" className="btn ghost" aria-label={`Step ${s.seq} not done`} onClick={() => { setAsking(s.id); setReason(""); }}>
+                        Not done
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              ) : null}
+              {waiting ? <p className="muted">Waiting for step {held.seq}.</p> : null}
+            </li>
+          );
+        })}
       </ol>
       {execution && mandatoryLeft ? <p className="muted">{mandatoryLeft} required step{mandatoryLeft === 1 ? "" : "s"} still to do before this operation can end.</p> : null}
     </section>

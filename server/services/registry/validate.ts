@@ -2,7 +2,11 @@
 // Only TypeScript syntax Node can strip (annotations, interfaces, `import type`); see server/migrations/runner.ts.
 
 export const STATUS_CATEGORIES = ["in_work", "in_review", "released", "superseded", "obsolete"] as const;
-export const KINDS = ["type", "attribute", "value_list", "lifecycle", "relationship_type", "view", "overlay", "numbering", "extension_point"] as const;
+export const KINDS = ["type", "attribute", "value_list", "lifecycle", "relationship_type", "view", "overlay", "numbering", "extension_point", "form"] as const;
+/** What a form is for, where its fields may take a value from (the record it is printed for), and how a typed field is shown. */
+export const FORM_TARGETS = ["dispatch"] as const;
+export const FORM_SOURCES = ["value", "list.number", "list.customer", "list.customer_ref", "list.ship_to", "list.carrier", "list.tracking_ref", "list.planned_date", "list.dispatched_at", "list.notes", "lines.serials", "lines.lots", "lines.count", "lines.quantity"] as const;
+export const FORM_FIELD_TYPES = ["text", "longtext", "number", "date", "list"] as const;
 export const DATA_TYPES = ["string", "integer", "decimal", "boolean", "date", "datetime", "reference", "multi_value"] as const;
 export const KEY_PATTERN = /^[a-z][a-z0-9_.]*$/;
 
@@ -130,6 +134,26 @@ export function validateDefinition(def: Definition, resolve: Resolver, licensed:
     }
     case "numbering": {
       if (typeof body.pattern !== "string" || !/\{seq:\d+\}/.test(body.pattern)) bad("pattern needs a {seq:N} counter, for example P-{seq:6}");
+      break;
+    }
+    case "form": {
+      if (!(FORM_TARGETS as readonly string[]).includes(body.target)) bad(`target must be one of ${FORM_TARGETS.join(", ")}`);
+      if (body.customers !== undefined && (!Array.isArray(body.customers) || body.customers.some((c: unknown) => typeof c !== "string" || !c.trim()))) bad("customers must be a list of customer names");
+      const sections = Array.isArray(body.sections) ? body.sections : [];
+      if (!sections.length) bad("a form needs at least one section");
+      const fieldKeys = new Set<string>();
+      for (const sec of sections) {
+        if (!isObject(sec) || typeof sec.title !== "string" || !sec.title.trim()) { bad("every section needs a title"); continue; }
+        const fields = Array.isArray(sec.fields) ? sec.fields : [];
+        if (!fields.length) bad(`section ${sec.title} needs at least one field`);
+        for (const f of fields) {
+          if (!isObject(f) || typeof f.key !== "string" || !KEY_PATTERN.test(f.key) || typeof f.label !== "string" || !f.label.trim()) { bad(`every field of ${sec.title} needs a key (lower case) and a label`); continue; }
+          if (fieldKeys.has(f.key)) bad(`duplicate field key ${f.key}`);
+          fieldKeys.add(f.key);
+          if (f.source !== undefined && !(FORM_SOURCES as readonly string[]).includes(f.source)) bad(`field ${f.key}: source must be one of ${FORM_SOURCES.join(", ")}`);
+          if (f.type !== undefined && !(FORM_FIELD_TYPES as readonly string[]).includes(f.type)) bad(`field ${f.key}: type must be one of ${FORM_FIELD_TYPES.join(", ")}`);
+        }
+      }
       break;
     }
     case "extension_point": {

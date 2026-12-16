@@ -7,6 +7,7 @@ vi.mock("../api.js", () => ({
   mes: { planningMaterial: vi.fn(), wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), createWorkOrder: vi.fn(), workOrderStep: vi.fn(), plans: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
 }));
 
+vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
 import { mes } from "../api.js";
 import ProductionBoardPage from "./ProductionBoardPage.jsx";
 

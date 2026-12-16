@@ -966,13 +966,55 @@
     "work_centre": "SAW",
     "name": "Cut bar",
     "setup_minutes": 10,
-    "run_minutes_per_unit": 2
+    "run_minutes_per_unit": 2,
+    "steps": [
+     {
+      "text": "Check the bar against the cutting list and clamp it",
+      "mandatory": true
+     },
+     {
+      "text": "Cut to length and deburr the ends",
+      "mandatory": true
+     }
+    ]
    },
    {
     "work_centre": "LATHE1",
     "name": "Turn shaft",
     "setup_minutes": 30,
-    "run_minutes_per_unit": 8
+    "run_minutes_per_unit": 8,
+    "steps": [
+     {
+      "text": "Load the bar and set the stop",
+      "mandatory": true
+     },
+     {
+      "text": "Rough turn to 0.5 mm over size",
+      "safety": true,
+      "mandatory": true
+     },
+     {
+      "text": "Finish turn the bearing seats and measure the diameter",
+      "mandatory": true,
+      "quality_check": true
+     },
+     {
+      "text": "Clean the part and put it on the pallet",
+      "mandatory": true
+     }
+    ],
+    "characteristics": [
+     {
+      "ref": "D1",
+      "description": "Bearing seat diameter",
+      "zone": "Seat A",
+      "nominal": 25,
+      "min": 24.98,
+      "max": 25.02,
+      "uom": "mm",
+      "mandatory": true
+     }
+    ]
    },
    {
     "work_centre": "MC",
@@ -1820,5 +1862,115 @@
     "rate_per_hour": 60
    }
   ]
- }
+ },
+ "dispatch_forms": [
+  {
+   "kind": "form",
+   "key": "a_dispatch_form",
+   "name": "Dispatch form (A)",
+   "body": {
+    "target": "dispatch",
+    "title": "Customer A delivery form",
+    "customers": [
+     "Customer A"
+    ],
+    "sections": [
+     {
+      "title": "Order",
+      "fields": [
+       {
+        "key": "po_number",
+        "label": "PO number",
+        "source": "list.customer_ref",
+        "required": true
+       },
+       {
+        "key": "list_number",
+        "label": "Dispatch list",
+        "source": "list.number"
+       }
+      ]
+     },
+     {
+      "title": "Packing",
+      "fields": [
+       {
+        "key": "pallet_labels",
+        "label": "Pallet labels",
+        "type": "list",
+        "required": true
+       },
+       {
+        "key": "net_weight",
+        "label": "Net weight (kg)",
+        "type": "number",
+        "required": true
+       }
+      ]
+     },
+     {
+      "title": "Shipment",
+      "fields": [
+       {
+        "key": "ship_to",
+        "label": "Ship to",
+        "source": "list.ship_to"
+       },
+       {
+        "key": "carrier",
+        "label": "Carrier",
+        "source": "list.carrier"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "form",
+   "key": "b_dispatch_form",
+   "name": "Dispatch form (B)",
+   "body": {
+    "target": "dispatch",
+    "title": "Customer B delivery form",
+    "customers": [
+     "Customer B"
+    ],
+    "sections": [
+     {
+      "title": "Delivery",
+      "fields": [
+       {
+        "key": "delivery_note_no",
+        "label": "Delivery note number",
+        "type": "text",
+        "required": true
+       },
+       {
+        "key": "ship_to",
+        "label": "Ship to",
+        "source": "list.ship_to"
+       }
+      ]
+     },
+     {
+      "title": "Traceability",
+      "fields": [
+       {
+        "key": "serial_list",
+        "label": "Serial numbers",
+        "source": "lines.serials"
+       },
+       {
+        "key": "test_certificate",
+        "label": "Test certificate",
+        "type": "text",
+        "required": true
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
 }

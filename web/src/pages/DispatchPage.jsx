@@ -3,6 +3,7 @@ import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import CustomerForm from "../dispatch/CustomerForm.jsx";
 import { STATUS_LABEL, STATUS_TONE, allowed, buildCreateBody, buildLines, listQuery, totalsRows } from "../dispatch/model.js";
 
 // Dispatch: the finished goods that leave for a customer. An order is what is to be made; a dispatch list is what is sent out, and one order can be
@@ -255,6 +256,7 @@ function Detail({ number, onChanged }) {
       ) : (
         <p className="muted">Nothing on this list yet.</p>
       )}
+      <CustomerForm number={d.number} status={d.status} customer={d.customer} onChanged={done} />
       {can.addGoods ? (
         <details>
           <summary>Add goods</summary>

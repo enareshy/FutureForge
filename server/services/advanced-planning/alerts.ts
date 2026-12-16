@@ -179,6 +179,7 @@ export async function checkPlan(db: Db, tenantId: number, { causes = [] as strin
   const covered = new Set<string>();
   for (const a of open) {
     const keys: string[] = json(a.keys_json, []);
+    if (keys.some((k) => k.startsWith("floor|"))) continue; // a floor alert (a step not done) is closed when the step is done, not by the plan check
     if (keys.every((k) => !current.has(k))) {
       const done = await runAsync(db, "UPDATE plan_alerts SET status = 'cleared', closed_at = now(), updated_at = now() WHERE id = ? AND status = 'open'", [a.id]);
       if (done.changes) {

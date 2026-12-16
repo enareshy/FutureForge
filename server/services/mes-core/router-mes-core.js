@@ -26,7 +26,7 @@
 //   POST   /work-orders                      create from a released plan revision (plan, quantity, due_date, priority ...)
 //   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
-//   GET/POST /dispatch-lists  ... /lines /release /reopen /dispatch /deliver /cancel, GET /work-orders/:ref/finished-goods (finished goods and their dispatch lists, FR-026)
+//   GET/POST /dispatch-lists  ... /lines /release /reopen /dispatch /deliver /cancel, GET /dispatch-forms, GET /dispatch-lists/:ref/form[?customer=], PUT /dispatch-lists/:ref/form-values (the customer's own form, D7), GET /work-orders/:ref/finished-goods (finished goods and their dispatch lists, FR-026)
 //   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance)
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
@@ -75,6 +75,7 @@ import * as Analytics from "./analytics.js";
 import * as Service from "./service.js";
 import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
+import * as DispatchForms from "./dispatch-forms.ts";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
 import * as WoDocuments from "./work-order-documents.js";
@@ -349,6 +350,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.delete("/process-plans/:ref/operations/:op/steps/:id", ...plans("update"), wrap(async (req, res) => res.json(await Steps.deleteStep(...A(req), req.params.ref, req.params.op, req.params.id, req.actor, req.ip))));
   router.get("/executions/:id/steps", ...exec("read"), wrap(async (req, res) => res.json(await Steps.executionSteps(...A(req), req.params.id))));
   router.post("/executions/:id/steps/:step/complete", ...exec("update"), wrap(async (req, res) => res.json(await Steps.completeStep(...A(req), req.params.id, req.params.step, req.body || {}, req.actor, req.ip))));
+  router.post("/executions/:id/steps/:step/not-done", ...exec("update"), wrap(async (req, res) => res.json(await Steps.markStepNotDone(...A(req), req.params.id, req.params.step, req.body || {}, req.actor, req.ip))));
 
   mountCoreProcurementRoutes(router, { db, authAsync, scoped, wrap });
   const post = (path, guard, fn, status = 200) => router.post(path, ...guard, wrap(async (req, res) => res.status(status).json(await fn(req))));
@@ -361,6 +363,9 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.patch("/dispatch-lists/:ref", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.updateList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   post("/dispatch-lists/:ref/lines", dsp("update"), (req) => Dispatch.addLines(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
   router.delete("/dispatch-lists/:ref/lines/:line", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.removeLine(...A(req), req.params.ref, req.params.line, req.actor, req.ip))));
+  router.get("/dispatch-forms", ...dsp("read"), wrap(async (req, res) => res.json({ items: await DispatchForms.dispatchForms(...A(req)) })));
+  router.get("/dispatch-lists/:ref/form", ...dsp("read"), wrap(async (req, res) => res.json(await DispatchForms.renderDispatchForm(...A(req), req.params.ref, { customer: typeof req.query.customer === "string" ? req.query.customer : undefined }))));
+  router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));
   post("/dispatch-lists/:ref/release", dsp("update"), (req) => Dispatch.releaseList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/reopen", dsp("update"), (req) => Dispatch.reopenList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/dispatch", dsp("update"), (req) => Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));

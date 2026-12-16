@@ -57,6 +57,13 @@ function release() {
   }
 }
 
+/** Shop floor progress (D7): an operation started, was finished or is blocked. The page that shows the floor reloads when it hears one. */
+export function useFloorLive(handler: Handler) {
+  useLive("operation.started", handler);
+  useLive("operation.done", handler);
+  useLive("operation.blocked", handler);
+}
+
 /** Call `handler` with each message of `topic` ("*" for every topic) while the component is on screen. */
 export function useLive(topic: string, handler: Handler) {
   const latest = React.useRef(handler);

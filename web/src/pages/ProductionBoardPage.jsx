@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useFloorLive } from "../live/useLive.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -92,6 +93,7 @@ function Floor({ selected, onOpen }) {
   const q = useDebouncedValue(filters.q, 300);
   const query = wipQuery({ q, overdue: filters.overdue });
   const { status, data, error, reload } = useLoad(() => mes.wip(query), query);
+  useFloorLive(reload); // an operation started, finished or blocked on the floor
   const items = data?.items || [];
   const filtered = Boolean(q || filters.overdue);
   return (

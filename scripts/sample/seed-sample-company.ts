@@ -131,6 +131,9 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
   const kept: string[] = [];
   await transactionAsync(db, async () => {
     await runAsync(db, "SELECT set_config('app.tenant_id', $1, true)", [String(tenant)]);
+    // Published registry versions are history the application never deletes. Removing the whole customer is the one case that must, so the guard is
+    // lifted for this transaction only (it is put back below, and rolls back with the transaction if anything fails).
+    await runAsync(db, "ALTER TABLE registry_versions DISABLE TRIGGER registry_versions_guard");
     let pending = todo;
     for (let pass = 0; pass < 12 && pending.length; pass += 1) {
       const next: typeof pending = [];
@@ -153,6 +156,7 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
       pending = next;
     }
     await runAsync(db, `DELETE FROM organizations WHERE id IN (${orgIds.join(",")})`);
+    await runAsync(db, "ALTER TABLE registry_versions ENABLE TRIGGER registry_versions_guard");
   });
   log(`removed ${code} (${removed} rows${kept.length ? `; the append-only ${[...new Set(kept)].join(", ")} keep what they recorded` : ""})`);
   return true;
@@ -193,6 +197,13 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     for (const code of deployment.Constants.ENFORCED_MODULE_FEATURES) await deployment.ModuleLicenses.setTenantLicenseAsync(db, tenantId, code, { source: "contract", notes: "Sample company" }, null, null);
 
     lap("modules licensed");
+    // the customers' own delivery forms are registry definitions (data an administrator edits); a run that finds them already published leaves them alone
+    if (data.dispatch_forms?.length) {
+      const registry = await import("../../server/services/registry/index.ts");
+      const have = new Set((await registry.listOwnDefinitions(db, tenantId, "live")).filter((d: any) => d.kind === "form").map((d: any) => d.key));
+      if (data.dispatch_forms.some((d: any) => !have.has(d.key))) await registry.loadBundle(db, tenantId, { namespace: { key: data.tenant.code, name: data.tenant.name ?? data.tenant.code }, definitions: data.dispatch_forms }, { by: "sample company", notes: "Customer dispatch forms" });
+      lap("dispatch forms");
+    }
     // The test events of the sample company ("Supplier confirms late") are allowed for this customer only; the platform administrator names such customers.
     const config = await import("../../server/services/config.js");
     await config.ensureDefinitionsAsync(db);
@@ -305,7 +316,10 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id }));
       if (plan.status === "DRAFT") {
         for (const op of data.routings[parent] ?? []) {
-          await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
+          const made = await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
+          // what the operator sees at the terminal: its steps (a quality-check step waits for the measurements), and the characteristics to measure
+          for (const st of op.steps ?? []) await api("POST", `/api/mes-core/process-plans/${plan.id}/operations/${made.id}/steps`, st);
+          for (const c of op.characteristics ?? []) await api("POST", `/api/mes-core/process-plans/${plan.id}/operations/${made.id}/characteristics`, c);
         }
         await api("POST", `/api/mes-core/process-plans/${plan.id}/release`, {});
       }

@@ -27,6 +27,13 @@ const OPEN = ["DRAFT", "READY"];
 const COUNTED = ["DRAFT", "READY", "DISPATCHED", "DELIVERED"];
 const EPSILON = 1e-9;
 
+// jsonb comes back as an object or as text, depending on the driver path.
+const formValuesOf = (r) => {
+  const v = r.form_values;
+  if (typeof v === "string") { try { return JSON.parse(v) || {}; } catch { return {}; } }
+  return v && typeof v === "object" ? v : {};
+};
+
 const publicList = (r, extra = {}) => ({
   id: Number(r.id),
   number: r.number,
@@ -38,6 +45,7 @@ const publicList = (r, extra = {}) => ({
   planned_date: r.planned_date || null,
   status: r.status,
   notes: r.notes || null,
+  form_values: formValuesOf(r),
   cancel_reason: r.cancel_reason || null,
   organization_id: r.organization_id == null ? null : Number(r.organization_id),
   released_at: r.released_at ? toIso(fromStore(r.released_at)) : null,
@@ -286,6 +294,33 @@ export async function updateList(db, tenantId, ref, body = {}, actor = null, ip 
   const result = await out(db, row.id);
   await writeAuditAsync(db, { actor, action: "mes.dispatch_list.update", resourceType: OBJECT_TYPES.dispatchList, resourceId: row.id, ip, details: { number: row.number, fields: sets } });
   await publishMesEvent(db, { eventType: EVENT_CODES.DISPATCH_LIST_CHANGED, objectType: OBJECT_TYPES.dispatchList, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, status: result.status, customer: result.customer, lines: result.line_count } }, actor);
+  return result;
+}
+
+// What was typed into the customer's form (pallet labels, net weight, certificate numbers ...), by field key. The same record serves every customer's
+// form: a key that two forms share shows the same value in both. Only a list that is not yet gone out can still change.
+export async function setFormValues(db, tenantId, ref, values = {}, actor = null, ip = null) {
+  const tenant = Number(tenantId);
+  const row = await requireRow(db, tenant, ref, "update");
+  if (row.status === "CANCELLED" || row.status === "DELIVERED" || row.status === "DISPATCHED") throw dispatchConflict(`A ${row.status.toLowerCase()} dispatch list's form can no longer change`, { status: row.status });
+  if (!values || typeof values !== "object" || Array.isArray(values)) throw bad("values must be an object of field key to value");
+  const keys = Object.keys(values);
+  if (keys.length > 100) throw bad("At most 100 form values at a time");
+  const merged = { ...formValuesOf(row) };
+  for (const key of keys) {
+    if (!/^[a-z][a-z0-9_.]*$/.test(key)) throw bad(`${key} is not a form field key`);
+    let value = values[key];
+    if (Array.isArray(value)) value = value.map((x) => String(x).trim()).filter(Boolean).slice(0, 500);
+    else if (value === null || value === undefined || value === "") value = null;
+    else if (typeof value === "number" && Number.isFinite(value)) value = value;
+    else value = String(value).slice(0, 4000);
+    if (value === null || (Array.isArray(value) && !value.length)) delete merged[key];
+    else merged[key] = value;
+  }
+  await runAsync(db, "UPDATE mes_dispatch_lists SET form_values = ?::jsonb, updated_at = ? WHERE id = ?", [JSON.stringify(merged), nowIso(), row.id]);
+  const result = await out(db, row.id);
+  await writeAuditAsync(db, { actor, action: "mes.dispatch_list.form_values", resourceType: OBJECT_TYPES.dispatchList, resourceId: row.id, ip, details: { number: row.number, fields: keys } });
+  await publishMesEvent(db, { eventType: EVENT_CODES.DISPATCH_LIST_CHANGED, objectType: OBJECT_TYPES.dispatchList, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number, status: result.status, customer: result.customer, lines: result.line_count, form: true } }, actor);
   return result;
 }
 

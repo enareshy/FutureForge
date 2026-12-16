@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { dispatchLists: vi.fn(), dispatchList: vi.fn(), createDispatchList: vi.fn(), updateDispatchList: vi.fn(), addDispatchLines: vi.fn(), removeDispatchLine: vi.fn(), dispatchStep: vi.fn(), finishedGoods: vi.fn() },
+  mes: { dispatchLists: vi.fn(), dispatchList: vi.fn(), createDispatchList: vi.fn(), updateDispatchList: vi.fn(), addDispatchLines: vi.fn(), removeDispatchLine: vi.fn(), dispatchStep: vi.fn(), finishedGoods: vi.fn(), dispatchForm: vi.fn(), setDispatchFormValues: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -31,6 +31,7 @@ beforeEach(() => {
   mes.dispatchLists.mockResolvedValue({ items: [list()], total: 1 });
   mes.dispatchList.mockResolvedValue(list());
   mes.dispatchStep.mockResolvedValue({});
+  mes.dispatchForm.mockResolvedValue({ list: { number: "DSP-000001", customer: "Acme", status: "DRAFT" }, previewing: null, available: [], missing: [], form: { key: "generic", title: "Delivery note", generic: true }, sections: [] });
   mes.finishedGoods.mockResolvedValue(goods());
 });
 

@@ -1317,3 +1317,24 @@ nav[aria-label="Factory tree"] > .fy-tree { padding-left: 0; }
 /* Plans */
 .pl-op { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0; display: grid; gap: 6px; }
 .pl-op h5 { margin: 8px 0 2px; }
+
+/* Shop floor steps (D7): a step not done is shown plainly, the ones after it wait. */
+.sf-steps li.not-done { border-left: 4px solid var(--danger); padding-left: 10px; }
+.sf-steps li.waiting { opacity: 0.55; }
+
+/* The customer's form on a dispatch list (D7), on screen and on paper. */
+.df { margin: 16px 0; }
+.df-head { align-items: end; gap: 12px; flex-wrap: wrap; }
+.df-sheet { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--panel, #fff); }
+.df-sheet h3 { margin: 0 0 8px; }
+.df-section { border: 0; border-top: 1px solid var(--line); padding: 8px 0 4px; margin: 0; }
+.df-section legend { font-weight: 700; padding: 0 6px 0 0; }
+.df-field { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 10px; align-items: start; padding: 6px 0; }
+.df-field input, .df-field textarea { min-height: 44px; font-size: 16px; width: 100%; }
+.df-value { white-space: pre-wrap; }
+@media (max-width: 640px) { .df-field { grid-template-columns: 1fr; } }
+@media print {
+  body.df-printing * { visibility: hidden; }
+  body.df-printing .df-sheet, body.df-printing .df-sheet * { visibility: visible; }
+  body.df-printing .df-sheet { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
+}

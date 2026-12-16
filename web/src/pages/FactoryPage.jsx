@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useFloorLive } from "../live/useLive.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -308,6 +309,7 @@ export default function FactoryPage() {
     return resources.filter((r) => ids.has(r.node_id));
   }, [current, resources]);
   const summary = summarise(below);
+  useFloorLive(() => res.reload()); // the floor view follows the work
   const reload = async () => {
     tree.reload();
     res.reload();

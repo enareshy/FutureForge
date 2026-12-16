@@ -125,3 +125,18 @@ describe("buildManualBody", () => {
     expect(buildManualBody({ ...good, rejected: 1 }, item()).errors.join(" ")).toMatch(/why the rejected/);
   });
 });
+
+describe("suggestedQuantity and heldStep", () => {
+  const withMaterial = { quantity: 10, balance: { available: 4 }, raw_material: [{ item: "NUT-M8", per_unit: 2, required: 20 }] };
+  it("suggests per-unit times what is still to make", async () => {
+    const { suggestedQuantity } = await import("./model.js");
+    expect(suggestedQuantity(withMaterial, "NUT-M8")).toBe(8);
+    expect(suggestedQuantity({ ...withMaterial, balance: undefined }, "NUT-M8")).toBe(20);
+    expect(suggestedQuantity(withMaterial, "OTHER")).toBeNull();
+  });
+  it("finds the step that holds the rest", async () => {
+    const { heldStep } = await import("./model.js");
+    expect(heldStep([{ seq: 1, done: true }, { seq: 2, not_done: true, done: false }, { seq: 3 }]).seq).toBe(2);
+    expect(heldStep([{ seq: 1, done: true }])).toBeNull();
+  });
+});

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({ advancedPlanning: { coverage: vi.fn(), capacity: vi.fn(), createRun: vi.fn(), planRun: vi.fn(), peggingForDemand: vi.fn(), runs: vi.fn(), compareRuns: vi.fn(), settings: vi.fn() } }));
+vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
 import { advancedPlanning } from "../api.js";
 import AdvancedPlanningWorkbenchPage from "./AdvancedPlanningWorkbenchPage.jsx";
 
