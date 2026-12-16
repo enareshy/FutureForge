@@ -193,6 +193,11 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     for (const code of deployment.Constants.ENFORCED_MODULE_FEATURES) await deployment.ModuleLicenses.setTenantLicenseAsync(db, tenantId, code, { source: "contract", notes: "Sample company" }, null, null);
 
     lap("modules licensed");
+    // The test events of the sample company ("Supplier confirms late") are allowed for this customer only; the platform administrator names such customers.
+    const config = await import("../../server/services/config.js");
+    await config.ensureDefinitionsAsync(db);
+    const named = JSON.parse((await queryOneAsync(db, "SELECT value FROM platform_settings WHERE key = 'planning.test_event_tenants'", []))?.value ?? "[]");
+    if (!named.includes(data.tenant.code)) await runAsync(db, "INSERT INTO platform_settings (key, value, feature, description) VALUES ('planning.test_event_tenants', $1, 'planning', 'Customers that may use the test events') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify([...named, data.tenant.code])]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -345,6 +350,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
         vendor: po.vendor, reference: tag, notes: tag,
         lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
       });
+      // The sample company's orders are already with the vendors (the planning engine counts only sent orders), so they are marked sent here; approval of a new order is not what the sample shows.
+      await runAsync(db, "UPDATE proc_orders SET status = 'SENT', submitted_at = COALESCE(submitted_at, $3), approved_at = COALESCE(approved_at, $3), sent_at = COALESCE(sent_at, $3) WHERE id = $1 AND tenant_id = $2", [order.id, tenantId, new Date().toISOString()]);
       if (po.shipped) await api("POST", `/api/procurement/orders/${order.id}/asn`, { asn_number: `ASN-${tag}`, shipped_on: day(-1), expected_on: day(po.lines[0].due_in_days), lines: po.lines.map((l: any, k: number) => ({ line_no: k + 1, quantity: l.quantity })) });
       bump("purchase_orders");
     }

@@ -179,7 +179,7 @@ export async function comparePreviews(db: Db, tenantId: number, ids: unknown[]) 
 // Builds are one at a time per customer: a planning run replaces the proposed orders of the one before it, and the previews protect each other (see below).
 const queues = new Map<number, Promise<unknown>>();
 const building = new Map<number, Promise<unknown>>();
-function enqueue<T>(tenant: number, job: () => Promise<T>): Promise<T> {
+export function enqueue<T>(tenant: number, job: () => Promise<T>): Promise<T> {
   const next = (queues.get(tenant) ?? Promise.resolve()).catch(() => undefined).then(job);
   queues.set(tenant, next);
   return next;
@@ -199,16 +199,18 @@ async function build(db: Db, tenant: number, id: number, actor: any, ip: string 
     }
     const card = await scorecardOf(db, tenant, Number(plan.run.id));
     await runAsync(db, "UPDATE plan_previews SET run_id = ?, scorecard_json = ?::jsonb, build_state = 'ready', build_error = '', updated_at = now() WHERE id = ?", [plan.run.id, JSON.stringify(card), id]);
+    const { planningPersonaIds } = await import("./alerts.ts");
+    await publishApEvent(db, { eventType: "PlanPreviewReady", objectType: "plan_preview", objectId: id, tenantId: tenant, payload: { event: "plan.preview.ready", preview_id: id, name: row.name, persona_ids: await planningPersonaIds(db, tenant) } }, actor);
   } catch (error: any) {
     await runAsync(db, "UPDATE plan_previews SET build_state = 'failed', build_error = ?, updated_at = now() WHERE id = ?", [String(error?.message ?? error).slice(0, 500), id]);
   }
 }
 
 /** Make a preview. The planning run behind it is built now (`wait`) or in the background; either way the preview exists at once, with build_state running until its scorecard is ready. */
-export async function createPreview(db: Db, tenantId: number, body: { name?: string; source?: "manual" | "input"; change_note?: string } = {}, actor: any = null, ip: string | null = null, { wait = true }: { wait?: boolean } = {}) {
+export async function createPreview(db: Db, tenantId: number, body: { name?: string; source?: "manual" | "input" | "alert"; change_note?: string } = {}, actor: any = null, ip: string | null = null, { wait = true }: { wait?: boolean } = {}) {
   const tenant = Number(tenantId);
   const name = String(body.name ?? "").trim().slice(0, 100) || `Preview ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
-  const made = await queryOneAsync(db, "INSERT INTO plan_previews (tenant_id, name, source, change_note, created_by) VALUES (?, ?, ?, ?, ?) RETURNING id", [tenant, name, body.source === "input" ? "input" : "manual", String(body.change_note ?? "").slice(0, 300), actor?.id ?? null]);
+  const made = await queryOneAsync(db, "INSERT INTO plan_previews (tenant_id, name, source, change_note, created_by) VALUES (?, ?, ?, ?, ?) RETURNING id", [tenant, name, body.source === "input" || body.source === "alert" ? body.source : "manual", String(body.change_note ?? "").slice(0, 300), actor?.id ?? null]);
   const id = Number(made.id);
   const job = enqueue(tenant, () => build(db, tenant, id, actor, ip));
   building.set(id, job);
@@ -287,7 +289,9 @@ export async function commitPreview(db: Db, tenantId: number, ref: unknown, body
   const created = await releasedOf(db, tenant, Number(row.run_id));
   if (first) {
     await writeAuditAsync(db, { actor, action: "advanced_planning.plan.commit", resourceType: "plan_preview", resourceId: row.id, ip, details: { name: row.name, reason, requisitions: created.requisitions.length, work_orders: created.work_orders.length, skipped: skipped.length } });
-    await publishApEvent(db, { eventType: "PlanCommitted", objectType: "plan_preview", objectId: row.id, tenantId: tenant, payload: { event: "plan.committed", preview_id: Number(row.id), name: row.name, run_id: Number(row.run_id), committed_by: Number(actor.id), reason, requisitions: created.requisitions, work_orders: created.work_orders, skipped } }, actor);
+    await publishApEvent(db, { eventType: "PlanCommitted", objectType: "plan_preview", objectId: row.id, tenantId: tenant, payload: { event: "plan.committed", preview_id: Number(row.id), name: row.name, run_id: Number(row.run_id), committed_by: Number(actor.id), reason, requisitions: created.requisitions, work_orders: created.work_orders, skipped, persona_ids: await (await import("./alerts.ts")).planningPersonaIds(db, tenant) } }, actor);
+    // what is broken now is the new plan's accepted state; alerts this commit has settled clear
+    void (await import("./alerts.ts")).settleAfterCommit(db, tenant).catch(() => undefined);
   }
   return { preview: await getPreview(db, tenant, row.id), already_committed: !first, ...created, skipped };
 }

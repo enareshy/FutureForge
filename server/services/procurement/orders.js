@@ -774,6 +774,8 @@ export async function acknowledge(db, tenantId, ref, body = {}, actor = null, ip
     else await runAsync(db, "UPDATE proc_orders SET acknowledged_at = COALESCE(acknowledged_at, ?) WHERE id = ?", [nowIso(), row.id]);
     await recordHistory(db, { tenantId: tenant, entityId: row.id, entityRef: row.number, action: "ACKNOWLEDGED", status: row.status, actor, ip, details: { confirmations: applied } });
   });
+  // The dates the vendor confirmed are what planning and the work orders wait for: say so (po.date_changed), whatever workflow step also ran.
+  if (applied.length) await orderEvent(db, row, row, "ProcOrderChanged", { action: "dates_confirmed", event: "po.date_changed", confirmations: applied }, actor);
   return getOrder(db, tenant, row.id, actor);
 }
 

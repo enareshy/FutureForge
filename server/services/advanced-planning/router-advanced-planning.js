@@ -15,6 +15,7 @@ import { releasePlannedOrder } from "./release.js";
 import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { commitPreview, comparePreviews, createPreview, discardPreview, getPreview, listInputs, listPreviews, saveItemInputs, saveShiftsRunning } from "./previews.ts";
+import { dismissAlert, listAlerts, listTestEvents, supplierConfirmsLate } from "./alerts.ts";
 import { HttpError } from "../../validation.js";
 
 export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
@@ -93,6 +94,12 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.get("/plan-inputs", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listInputs(...A(req), { q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
   router.put("/plan-inputs/items/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveItemInputs(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
   router.put("/plan-inputs/work-centres/:node", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await saveShiftsRunning(...A(req), req.params.node, req.body || {}, req.actor, req.ip))));
+
+  // Alerts of the plan watcher (D5) and the sample company's test event
+  router.get("/alerts", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listAlerts(...A(req), Number(req.actor?.id ?? req.user?.id), { status: req.query.status }))));
+  router.post("/alerts/:id/dismiss", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await dismissAlert(...A(req), req.params.id, req.actor, req.ip))));
+  router.get("/test-events", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await listTestEvents(...A(req)))));
+  router.post("/test-events/supplier-late", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await supplierConfirmsLate(...A(req), req.body || {}, req.actor, req.ip))));
 
   return router;
 }

@@ -112,6 +112,8 @@ import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { ensureSalesEventTypes } from "./services/sales/events.ts";
+import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
+import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
 import { createSalesRouter } from "./services/sales/router-sales.js";
 // scaffold:import
@@ -525,6 +527,8 @@ export function createApp(db) {
     ensureAdvancedPlanningEventTypes(db);
     ensureSalesEventTypes(db);
     ensureProcurementThreadTypes(db);
+    startLive(db);
+    startPlanWatcher(db);
   } catch {
     /* Event type and thread type registration is idempotent and must never block application boot */
   }
@@ -10908,6 +10912,8 @@ export function createApp(db) {
   app.use("/api/registry", registryRouter);
   app.use("/api/v1/registry", registryRouter);
   // Personas: who is what in the customer's company, with their access and home (D1)
+  // Live updates (D5): server-sent events for the signed-in person, fed by the outbox through PostgreSQL LISTEN/NOTIFY
+  app.get(["/api/live", "/api/v1/live"], authAsync, liveHandler(db));
   const personasRouter = createPersonasRouter({ express, db, authAsync, canAsync, wrap });
   app.use("/api/personas", personasRouter);
   app.use("/api/v1/personas", personasRouter);

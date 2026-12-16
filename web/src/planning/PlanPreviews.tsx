@@ -1,7 +1,7 @@
 // Plan previews (D4): each preview is a way the plan could go, with a scorecard. Anyone can look and compare two side by side; only the planning head can turn one
 // into the plan, and everybody else is told so in words rather than finding the button missing.
 import * as React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { personas, planPreviews } from "../api.js";
 import { Badge, Button, Card, Field, Page, Sheet, SheetClose, SheetContent, Textarea, WORDS, cn, count, useLayout } from "../ui/index.ts";
 
@@ -114,6 +114,8 @@ function CommitDialog({ preview, open, onOpenChange, onDone }: { preview: any; o
 export function PlanPreviews() {
   const layout = useLayout();
   const touch = layout !== "laptop";
+  const [params] = useSearchParams();
+  const focus = Number(params.get("focus")) || 0; // opened from an alert: the fix is the card to look at
   const [rows, setRows] = React.useState<any[] | null>(null);
   const [owner, setOwner] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -151,6 +153,7 @@ export function PlanPreviews() {
       <Button size={touch ? "large" : "default"} disabled={making} onClick={make}>{making ? "Planning…" : WORDS.newPreview}</Button>
     </>}>
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
+      {focus ? <p className="rounded-ui border border-accent p-3" data-from-alert>You came from an alert. The highlighted preview is the plan worked out again with the change.</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
       {rows && shown.length === 0 ? <p className="text-muted">No previews yet. “{WORDS.newPreview}” plans what is needed now; change a planning input and a new preview appears by itself.</p> : null}
       <div className="flex flex-wrap items-center gap-3">
@@ -160,7 +163,7 @@ export function PlanPreviews() {
       {compared ? <SideBySide data={compared} /> : null}
       <div className={cn("grid gap-4", layout === "phone" ? "grid-cols-1" : "grid-cols-2")}>
         {shown.map((p) => (
-          <Card key={p.id} className="flex flex-col gap-3" data-preview={p.id}>
+          <Card key={p.id} className={cn("flex flex-col gap-3", p.id === focus && "ring-2 ring-accent")} data-preview={p.id} ref={(el) => { if (el && p.id === focus) el.scrollIntoView?.({ block: "center" }); }}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold">{p.name}</h2>

@@ -21,6 +21,10 @@ export const ADVANCED_PLANNING_EVENT_TYPES = [
   { code: "ApForecastChanged", description: "A forecast line was saved, imported or deleted." },
   { code: "ApPlannedOrderChanged", description: "A planned order was proposed, changed, firmed, merged, split or cancelled." },
   { code: "ApPlannedOrderReleased", description: "A planned order was released as a work order or a requisition." },
+  { code: "PlanAlertRaised", description: "The plan watcher found the committed plan broken by a change (plan.alert.raised)." },
+  { code: "PlanAlertCleared", description: "A plan alert cleared: the committed plan no longer breaks that way (plan.alert.cleared)." },
+  { code: "PlanPreviewReady", description: "A plan preview finished building (plan.preview.ready)." },
+  { code: "ApItemParamsChanged", description: "The planning parameters of an item were saved (item_params.changed)." },
   { code: "PlanCommitted", description: "The plan owner turned a plan preview into the plan (plan.committed)." },
 ];
 

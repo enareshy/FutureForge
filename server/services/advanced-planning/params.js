@@ -3,6 +3,7 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
+import { publishApEvent } from "./events.js";
 import { moduleLicenseDecision } from "../deployment/module-licenses.js";
 
 const bad = (message) => new HttpError(422, message);
@@ -72,6 +73,7 @@ export async function saveParams(db, tenantId, itemRef, body = {}, actor = null,
   await runAsync(db, "INSERT INTO ap_item_params (tenant_id, item_id, supply, make_plan_code, preferred_vendor_id, lead_time_days, min_lot, lot_multiple, safety_stock, yield_percent, phantom, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, item_id) DO UPDATE SET supply = EXCLUDED.supply, make_plan_code = EXCLUDED.make_plan_code, preferred_vendor_id = EXCLUDED.preferred_vendor_id, lead_time_days = EXCLUDED.lead_time_days, min_lot = EXCLUDED.min_lot, lot_multiple = EXCLUDED.lot_multiple, safety_stock = EXCLUDED.safety_stock, yield_percent = EXCLUDED.yield_percent, phantom = EXCLUDED.phantom, updated_at = EXCLUDED.updated_at",
     [tenant, item.id, supply, supply === "MAKE" ? plan : "", vendorId, lead, minLot, multiple, safety, yieldPct, phantom, nowIso()]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.params.save", resourceType: "ap_item_params", resourceId: item.id, ip, details: { item: item.item_number, supply } });
+  await publishApEvent(db, { eventType: "ApItemParamsChanged", objectType: "ap_item_params", objectId: item.id, tenantId: tenant, payload: { event: "item_params.changed", item: item.item_number, supply, lead_time_days: lead, min_lot: minLot, safety_stock: safety } }, actor);
   return getParams(db, tenant, item.item_number);
 }
 
