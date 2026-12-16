@@ -3,6 +3,8 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { stateOf, heatColor, badgeOf } from "./worldModel.js";
+import { People, Pallets, MachineFX, FpsMeter } from "./living/Living3D.jsx";
+import { placesOf } from "./living/stations.js";
 
 // The 3D plant. Plan x/y (metres) become three.js x/z, height is y. Draw calls stay low because everything of one kind is one instanced mesh:
 // one for all hall/line/cell slabs, one per kit model in use, one for the state plates, one for late halos, one for the ground.
@@ -218,24 +220,26 @@ function GroundTools({ pickRef, builder, bounds }) {
   );
 }
 
-export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat, flow, groundImage, builder, pickRef, bounds, clash, dragging, onDown }) {
+export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat, flow, groundImage, builder, pickRef, bounds, clash, dragging, onDown, living }) {
   const byModel = useMemo(() => {
     const m = new Map();
     for (const it of items) { if (!m.has(it.model)) m.set(it.model, []); m.get(it.model).push(it); }
     return m;
   }, [items]);
   const heatByNode = useMemo(() => {
+    if (living?.traffic) return living.traffic;
     if (!heat) return null;
     const map = new Map();
     for (const c of live.centres || []) map.set(c.node_id, c.load_percent);
     return map;
-  }, [heat, live]);
+  }, [heat, live, living?.traffic]);
+  const places = useMemo(() => placesOf(items), [items]);
   const liveMap = live.machines;
   const centre = [bounds.x + bounds.w / 2, bounds.y + bounds.d / 2];
   const span = Math.max(bounds.w, bounds.d, 20);
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
   return (
-    <Canvas frameloop="demand" dpr={coarse ? [1, 1.25] : [1, 1.5]} camera={{ position: [centre[0] + span * 0.7, span * 0.8, centre[1] + span * 0.9], fov: 45, near: 0.5, far: span * 12 }} gl={{ antialias: !coarse, powerPreference: "high-performance" }} aria-label="Plant in 3D">
+    <Canvas frameloop={living?.active ? "always" : "demand"} dpr={coarse ? [1, 1.25] : [1, 1.5]} camera={{ position: [centre[0] + span * 0.7, span * 0.8, centre[1] + span * 0.9], fov: 45, near: 0.5, far: span * 12 }} gl={{ antialias: !coarse, powerPreference: "high-performance" }} aria-label="Plant in 3D">
       <color attach="background" args={["#eef1f5"]} />
       <hemisphereLight args={["#ffffff", "#9aa5b1", 1.1]} />
       <directionalLight position={[span, span * 1.5, span * 0.5]} intensity={1.2} />
@@ -253,6 +257,14 @@ export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat,
       <Plates items={items} live={liveMap} heat={heat} selectedKey={selectedKey} clash={clash} />
       <Badges items={items} live={liveMap} cameraTarget={centre} />
       <Flow points={flow} />
+      {living?.active ? (
+        <>
+          <MachineFX items={items} live={liveMap} />
+          <People items={items} bounds={bounds} people={living.people} pallets={living.pallets} stored={living.stored} selectedId={living.selectedId} onPickPerson={living.onPickPerson} onStored={living.onStored} />
+          <Pallets pallets={living.pallets} places={places} stored={living.stored} />
+          <FpsMeter />
+        </>
+      ) : null}
       <GroundTools pickRef={pickRef} builder={builder} bounds={bounds} />
     </Canvas>
   );

@@ -9,7 +9,7 @@ import { HttpError } from "../../validation.js";
 import { toStore } from "./time.js";
 
 type Db = any;
-export type MachineState = "running" | "idle" | "down" | "setup";
+export type MachineState = "running" | "idle" | "down" | "setup" | "waiting";
 const num = (x: unknown) => Number(x ?? 0);
 const DAY = 86400000;
 const stampOf = (v: unknown) => (v ? `${String(v).replace(" ", "T")}Z` : null);
@@ -46,6 +46,9 @@ export async function worldState(db: Db, tenantId: number) {
   );
   const jobsBy = new Map<number, any[]>();
   for (const j of jobs) { const k = num(j.resource_id); if (!jobsBy.has(k)) jobsBy.set(k, []); jobsBy.get(k)!.push(j); }
+
+  // work orders still waiting for material they asked for (a request submitted or approved, not yet fulfilled)
+  const waitingOrders = new Set<number>((await queryAllAsync(db, "SELECT DISTINCT work_order_id FROM mes_material_requests WHERE tenant_id = ? AND status IN ('SUBMITTED', 'APPROVED')", [tenant])).map((r: any) => num(r.work_order_id)));
 
   // the work orders that will not be ready by their due date: past due, or planned to finish after it
   const today = now.toISOString().slice(0, 10);
@@ -86,6 +89,7 @@ export async function worldState(db: Db, tenantId: number) {
     else if (said === "RUN") state = "running";
     else if (said === "SETUP") state = "setup";
     const mine = jobsBy.get(id) ?? [];
+    if (state === "idle" && mine[0] && waitingOrders.has(num(mine[0].work_order_id))) { state = "waiting"; why = "Waiting for material"; }
     const centre = centreOf.get(num(m.node_id));
     return {
       resource_id: id, code: m.code, name: m.name, node_id: m.node_id == null ? null : num(m.node_id), status: m.status, state, why,
@@ -139,7 +143,7 @@ export async function worldScene(db: Db, tenantId: number) {
   const tenant = Number(tenantId);
   const [nodes, machines, state] = await Promise.all([
     queryAllAsync(db, "SELECT id, parent_id, node_type, code, name, status, sort_order, metadata_json FROM mes_factory_nodes WHERE tenant_id = ? AND status <> 'RETIRED' ORDER BY sort_order, code", [tenant]),
-    queryAllAsync(db, "SELECT id, code, name, resource_type, status, node_id, metadata_json FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND status <> 'RETIRED' ORDER BY code", [tenant]),
+    queryAllAsync(db, "SELECT id, code, name, resource_type, status, node_id, metadata_json FROM mes_resources WHERE tenant_id = ? AND status <> 'RETIRED' AND resource_type <> 'OPERATOR' AND (resource_type = 'MACHINE' OR metadata_json::text LIKE '%\"layout\"%') ORDER BY code", [tenant]),
     worldState(db, tenant),
   ]);
   const byId = new Map<number, any>(nodes.map((n: any) => [Number(n.id), { id: Number(n.id), parent_id: n.parent_id == null ? null : Number(n.parent_id), node_type: n.node_type, code: n.code, name: n.name, status: n.status, metadata: layoutOnly(n.metadata_json), children: [] as any[] }]));

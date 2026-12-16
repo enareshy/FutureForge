@@ -118,7 +118,7 @@ export function buildPlan(root, resources) {
       const own = layoutOf(r);
       const s = sizeOfResource(r);
       const at = own ? { x: own.x, y: own.y } : flow(s.w + 1, s.d + 1);
-      boxes.push({ key: `resource:${r.id}`, kind: "resource", id: r.id, code: r.code, label: r.name || r.code, type: r.resource_type, status: r.status, x: ox + at.x, y: oy + at.y, z: top, w: s.w, d: s.d, h: s.h, depth: depth + 1, nodeId: node.id, r: own?.r || 0, saved: own?.model || null, name: r.name, placed: Boolean(own), ox, oy });
+      boxes.push({ key: `resource:${r.id}`, kind: "resource", id: r.id, code: r.code, label: r.name || r.code, type: r.resource_type, status: r.status, x: ox + at.x, y: oy + at.y, z: top, w: s.w, d: s.d, h: s.h, depth: depth + 1, nodeId: node.id, r: own?.r || 0, saved: own?.model || null, zone: own?.zone || null, name: r.name, placed: Boolean(own), ox, oy });
     }
   };
   place(root, 0, 0, 0, 0, measure(root, byNode, memo));

@@ -60,11 +60,11 @@ export function layoutPatch(item, origin = { x: 0, y: 0 }) {
 }
 const round = (n) => Math.round(n * 1000) / 1000;
 
-/** The machines of a plan (from buildPlan) as items the builder can move. */
-export function itemsFromBoxes(boxes, modelFor) {
+/** The machines of a plan (from buildPlan) as items the builder can move. With `all`, fixtures that were given a place (racks, goods-in, break area) come too. */
+export function itemsFromBoxes(boxes, modelFor, { all = false } = {}) {
   return (boxes || [])
-    .filter((b) => b.kind === "resource" && b.type === "MACHINE")
-    .map((b) => ({ key: b.key, id: b.id, isNew: false, model: modelFor ? modelFor(b) : b.saved || "mill", code: b.code, name: b.label, x: b.x, y: b.y, w: b.w, d: b.d, h: b.h, r: b.r || 0, nodeId: b.nodeId, status: b.status, z: b.z, origin: { x: b.ox, y: b.oy } }));
+    .filter((b) => b.kind === "resource" && (b.type === "MACHINE" || (all && b.placed)))
+    .map((b) => ({ key: b.key, id: b.id, isNew: false, isMachine: b.type === "MACHINE", model: modelFor ? modelFor(b) : b.saved || "mill", zone: b.zone || null, code: b.code, name: b.label, x: b.x, y: b.y, w: b.w, d: b.d, h: b.h, r: b.r || 0, nodeId: b.nodeId, status: b.status, z: b.z, origin: { x: b.ox, y: b.oy } }));
 }
 
 // ── JSON: the layout as a file you can keep, send, or load into another plant ─────────────────────────────

@@ -77,6 +77,7 @@ import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
 import * as DispatchForms from "./dispatch-forms.ts";
 import * as World from "./world.ts";
+import * as Living from "./living.ts";
 import * as FloorPlan from "./floor-plan.ts";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
@@ -382,6 +383,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
     return next(denied);
   };
   const seeing = () => [authAsync, anyOf(scoped(R.factory, OBJECT_TYPES.node, "read"), scoped(R.resources, OBJECT_TYPES.resource, "read"), scoped(R.execution, OBJECT_TYPES.execution, "read"), scoped(R.overview, undefined, "read"))];
+  router.get("/world/living", ...seeing(), wrap(async (req, res) => res.json(await Living.livingState(...A(req)))));
   router.get("/world/scene", ...seeing(), wrap(async (req, res) => res.json(await World.worldScene(...A(req)))));
   router.get("/world/state", ...seeing(), wrap(async (req, res) => res.json(await World.worldState(...A(req)))));
   router.get("/world/orders", ...seeing(), wrap(async (req, res) => res.json({ items: await World.flowChoices(...A(req)) })));

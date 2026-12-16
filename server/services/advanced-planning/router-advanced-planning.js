@@ -15,7 +15,7 @@ import { releasePlannedOrder } from "./release.js";
 import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { commitPreview, comparePreviews, createPreview, discardPreview, getPreview, listInputs, listPreviews, saveItemInputs, saveShiftsRunning } from "./previews.ts";
-import { dismissAlert, listAlerts, listTestEvents, machineDown, machineUp, supplierConfirmsLate } from "./alerts.ts";
+import { dismissAlert, listAlerts, listTestEvents, machineDown, machineUp, palletArrives, supplierConfirmsLate } from "./alerts.ts";
 import { HttpError } from "../../validation.js";
 
 export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
@@ -99,6 +99,7 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.get("/alerts", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listAlerts(...A(req), Number(req.actor?.id ?? req.user?.id), { status: req.query.status }))));
   router.post("/alerts/:id/dismiss", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await dismissAlert(...A(req), req.params.id, req.actor, req.ip))));
   router.get("/test-events", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await listTestEvents(...A(req)))));
+  router.post("/test-events/pallet-arrives", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await palletArrives(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/test-events/machine-down", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineDown(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/test-events/machine-up", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineUp(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/test-events/supplier-late", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await supplierConfirmsLate(...A(req), req.body || {}, req.actor, req.ip))));

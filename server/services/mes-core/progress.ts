@@ -14,6 +14,9 @@ const CODE: Record<Progress, string> = { started: EVENT_CODES.OPERATION_STARTED,
 
 interface Where { workOrderId: number; organizationId?: number | null; workOrder: string; operation: string; operationName?: string; operator?: number | null }
 
+/** Everyone who may watch the living factory: the floor followers and the people who work on the floor or move stock. */
+export const worldPersonaIds = (db: Db, tenant: number) => personaIdsWithAny(db, tenant, [ADVANCED_PLANNING_RESOURCES.previews, R.supervision, R.workOrders, R.execution, R.inventory, R.resources, R.factory]);
+
 /** The people who follow the floor: planning, supervision, anyone who looks at work orders. */
 export const floorPersonaIds = (db: Db, tenant: number) => personaIdsWithAny(db, tenant, [ADVANCED_PLANNING_RESOURCES.previews, R.supervision, R.workOrders]);
 
