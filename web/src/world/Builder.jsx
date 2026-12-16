@@ -84,7 +84,7 @@ export default function Builder({ kitKey, onKit, selected, onRename, onRotate, o
           </div>
         </div>
       ) : null}
-      {message ? <p role="alert" className="world-warn">{message}</p> : null}
+      {message ? <p role={/^(Saved|Floor plan picture saved|\d+ machine)/.test(message) ? "status" : "alert"} className={/^(Saved|Floor plan picture saved|\d+ machine)/.test(message) ? "muted" : "world-warn"}>{message}</p> : null}
       {err ? <p role="alert" className="world-warn">{err}</p> : null}
       <div className="row">
         <button type="button" className="btn primary" disabled={!draftCount || saving} onClick={onSave}>{saving ? "Saving…" : `Save ${draftCount || ""} change${draftCount === 1 ? "" : "s"}`.replace("  ", " ")}</button>

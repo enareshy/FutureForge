@@ -371,9 +371,21 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.put("/factory/nodes/:ref/floor-plan", ...nodes("update"), wrap(async (req, res) => res.json(await FloorPlan.setFloorPlan(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.delete("/factory/nodes/:ref/floor-plan", ...nodes("update"), wrap(async (req, res) => res.json(await FloorPlan.clearFloorPlan(...A(req), req.params.ref, req.actor, req.ip))));
   // The plant world (D8): every machine's live state in one read, and where an order goes.
-  router.get("/world/state", ...resources("read"), wrap(async (req, res) => res.json(await World.worldState(...A(req)))));
-  router.get("/world/orders", ...resources("read"), wrap(async (req, res) => res.json({ items: await World.flowChoices(...A(req)) })));
-  router.get("/world/flow/:ref", ...resources("read"), wrap(async (req, res) => res.json(await World.orderFlow(...A(req), req.params.ref))));
+  // Anyone who may see the factory, its machines, the shop floor or the overview may see the plant world; the scene sends names and places only.
+  const anyOf = (...guards) => async (req, res, next) => {
+    let denied = null;
+    for (const guard of guards) {
+      const outcome = await new Promise((done) => guard(req, res, (e) => done(e || null)));
+      if (!outcome) return next();
+      denied = denied || outcome;
+    }
+    return next(denied);
+  };
+  const seeing = () => [authAsync, anyOf(scoped(R.factory, OBJECT_TYPES.node, "read"), scoped(R.resources, OBJECT_TYPES.resource, "read"), scoped(R.execution, OBJECT_TYPES.execution, "read"), scoped(R.overview, undefined, "read"))];
+  router.get("/world/scene", ...seeing(), wrap(async (req, res) => res.json(await World.worldScene(...A(req)))));
+  router.get("/world/state", ...seeing(), wrap(async (req, res) => res.json(await World.worldState(...A(req)))));
+  router.get("/world/orders", ...seeing(), wrap(async (req, res) => res.json({ items: await World.flowChoices(...A(req)) })));
+  router.get("/world/flow/:ref", ...seeing(), wrap(async (req, res) => res.json(await World.orderFlow(...A(req), req.params.ref))));
   router.get("/dispatch-forms", ...dsp("read"), wrap(async (req, res) => res.json({ items: await DispatchForms.dispatchForms(...A(req)) })));
   router.get("/dispatch-lists/:ref/form", ...dsp("read"), wrap(async (req, res) => res.json(await DispatchForms.renderDispatchForm(...A(req), req.params.ref, { customer: typeof req.query.customer === "string" ? req.query.customer : undefined }))));
   router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));

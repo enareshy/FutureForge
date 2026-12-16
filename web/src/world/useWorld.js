@@ -6,12 +6,12 @@ import { useFloorLive, useLive } from "../live/useLive.ts";
 export function useWorld() {
   const [data, setData] = useState({ status: "loading", tree: [], resources: [], state: null, error: null });
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const loadAll = useCallback(async () => {
     try {
-      const [tree, res, state] = await Promise.all([mes.factoryTree(), mes.resources("?pageSize=500"), mes.worldState()]);
-      if (alive.current) setData({ status: "ready", tree: tree.items || [], resources: res.items || [], state, error: null });
+      const scene = await mes.worldScene();
+      if (alive.current) setData({ status: "ready", tree: scene.tree || [], resources: scene.resources || [], state: scene.state, error: null });
     } catch (error) {
       if (alive.current) setData((d) => ({ ...d, status: "error", error }));
     }

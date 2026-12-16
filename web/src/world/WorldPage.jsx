@@ -19,7 +19,7 @@ const centreOf = (b) => [b.x + b.w / 2, b.y + b.d / 2];
 export default function WorldPage({ forceFlat = false }) {
   const world = useWorld();
   const [persona, setPersona] = useState("planner");
-  const [flat, setFlat] = useState(forceFlat || !webglAvailable());
+  const [flat, setFlat] = useState(() => forceFlat || !webglAvailable());
   const [heat, setHeat] = useState(false);
   const [selected, setSelected] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -157,7 +157,7 @@ export default function WorldPage({ forceFlat = false }) {
     const { saved, failed } = await saveDraft(mes, draft, { resources: world.resources, existingCodes: world.resources.map((r) => r.code) });
     setSaving(false);
     setDraft(failed.map((f) => f.item));
-    setMessage(failed.length ? `${failed.length} could not be saved: ${failed[0].message}` : `Saved ${saved.length}.`);
+    setMessage(failed.length ? `${failed.length} could not be saved: ${failed[0].message === "Forbidden" ? "you are not allowed to change the plant layout" : failed[0].message}` : `Saved ${saved.length}.`);
     world.reload();
   };
   const sendPicture = async (img) => {
@@ -169,7 +169,7 @@ export default function WorldPage({ forceFlat = false }) {
     if (url) setGround({ url, info });
   };
   const trigger = async (ev) => {
-    try { await planPreviews.runTestEvent(ev.path, {}); setNotice(`${ev.label || "Event"} sent.`); } catch (e) { setNotice(e.message); }
+    try { await planPreviews.runTestEvent(ev.path, {}); setNotice(`${ev.label || "Event"} sent.`); world.reload(); } catch (e) { setNotice(e.message); }
   };
 
   if (world.status === "error") return <ErrorNotice error={world.error} />;

@@ -47,6 +47,16 @@ describe("D8: the plant world", () => {
     assert.equal((await api("nobody", "GET", "/world/state")).status, 403);
   });
 
+  test("the scene gives the tree, the machines and their state in one read, to anyone who may see the plant", async () => {
+    const s = (await api("designer", "GET", "/world/scene")).body;
+    const walk = (nodes) => nodes.flatMap((n) => [n, ...walk(n.children)]);
+    assert.ok(walk(s.tree).some((n) => n.code === "D8-C1" && n.metadata.layout.w === 12));
+    assert.ok(s.resources.some((r) => r.code === "D8-LATHE" && r.metadata.layout.model === "lathe"));
+    assert.ok(s.state.machines.length >= 2);
+    assert.equal(JSON.stringify(s).includes("created_by"), false, "only names and places are sent");
+    assert.equal((await api("nobody", "GET", "/world/scene")).status, 403);
+  });
+
   test("a machine out of service is down, and the change is told on the live stream", async () => {
     assert.equal((await api("designer", "PATCH", `/resources/${saw.id}`, { status: "OUT_OF_SERVICE" })).status, 200);
     const m = (await api("designer", "GET", "/world/state")).body.machines.find((x) => x.code === "D8-SAW");

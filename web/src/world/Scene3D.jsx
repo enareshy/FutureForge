@@ -154,7 +154,7 @@ function Badges({ items, live, cameraTarget }) {
   return near.filter((it) => live.get(it.id)).map((it) => {
     const b = badgeOf(live.get(it.id));
     return (
-      <Html key={it.key} position={[it.x + footW(it) / 2, it.z + it.h + 0.6, it.y + footD(it) / 2]} center distanceFactor={26} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+      <Html key={it.key} position={[it.x + footW(it) / 2, it.z + it.h + 0.6, it.y + footD(it) / 2]} center distanceFactor={36} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
         <div className={`world-badge ${b.state} ${b.late ? "late" : ""}`} style={{ borderColor: b.color }} data-testid="badge">
           <b>{it.name || it.code}</b>
           <span className="dot" style={{ background: b.color }} /> {b.label}

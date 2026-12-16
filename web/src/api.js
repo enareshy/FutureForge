@@ -540,6 +540,7 @@ export const mes = {
   updateResource: (id, body) => api(`${MES}/resources/${seg(id)}`, { method: "PATCH", body }),
   availability: (ref, qs) => api(`${MES}/resources/${seg(ref)}/availability${qs || ""}`),
   // Plant world (D8): live machine states, the steps of an order, and the picture used as the ground of a hall.
+  worldScene: () => api(`${MES}/world/scene`),
   worldState: () => api(`${MES}/world/state`),
   worldOrders: () => api(`${MES}/world/orders`),
   worldFlow: (ref) => api(`${MES}/world/flow/${seg(ref)}`),
