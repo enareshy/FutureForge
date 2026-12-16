@@ -71,9 +71,9 @@ export async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
   }
   const schedules = new Map();
   if (live.length) {
-    for (const s of await queryAllAsync(db, `SELECT order_line_id, due_date, confirmed_date, quantity, received_quantity, shipped_at, expected_at FROM proc_order_schedules WHERE order_line_id IN (${live.map(() => "?").join(",")}) ORDER BY due_date, id`, live.map((r) => r.line_id))) {
+    for (const s of await queryAllAsync(db, `SELECT order_line_id, due_date, confirmed_date, quantity, received_quantity, shipped_at, expected_on FROM proc_order_schedules WHERE order_line_id IN (${live.map(() => "?").join(",")}) ORDER BY due_date, id`, live.map((r) => r.line_id))) {
       if (!schedules.has(Number(s.order_line_id))) schedules.set(Number(s.order_line_id), []);
-      schedules.get(Number(s.order_line_id)).push({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity), shipped: Boolean(s.shipped_at), expected: s.expected_at || null });
+      schedules.get(Number(s.order_line_id)).push({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity), shipped: Boolean(s.shipped_at), expected: s.expected_on || null });
     }
   }
   const out = [];

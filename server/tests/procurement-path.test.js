@@ -133,8 +133,8 @@ describe("the procurement path", { timeout: 1500000 }, () => {
     assert.ok(!before.orders.some((o) => o.item === "CAST-IMP"), "the order on its way covers what the plan needs of the casting");
     const shipped = await pr(admin, "POST", `/orders/${po.number}/ship`, { expected_at: "2027-03-01", carrier: "DHL", tracking_ref: "TRK-1" });
     assert.equal(shipped.status, 201, JSON.stringify(shipped.body));
-    const s = (await queryAllAsync(db, "SELECT shipped_at, carrier, expected_at FROM proc_order_schedules WHERE order_line_id = ?", [po.line_id]))[0];
-    assert.ok(s.shipped_at && s.carrier === "DHL" && s.expected_at === "2027-03-01");
+    const s = (await queryAllAsync(db, "SELECT shipped_at, carrier, expected_on FROM proc_order_schedules WHERE order_line_id = ?", [po.line_id]))[0];
+    assert.ok(s.shipped_at && s.carrier === "DHL" && s.expected_on === "2027-03-01");
     const supply = (await purchaseSupply(db, tenant, po.item_id, { today: "2026-12-16", buffer: 0 }))[0];
     assert.equal(supply.dateBasis, "in transit");
     assert.equal(supply.expectedDate, "2027-03-01");

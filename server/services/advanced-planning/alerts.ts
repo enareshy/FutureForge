@@ -55,7 +55,7 @@ export const planningPersonaIds = (db: Db, tenant: number) => personaIdsWith(db,
 interface Break { key: string; kind: "late" | "short"; item?: string; work_order?: string; customer_orders: string[]; due?: string | null; finish?: string | null; days_late?: number; note?: string; quantity?: number }
 
 /** Everything the committed plan now fails at, by a key that stays the same for the same break. */
-async function mrpBreaks(db: Db, tenant: number): Promise<Map<string, Break>> {
+async function mrpRun(db: Db, tenant: number): Promise<{ found: Map<string, Break>; used: string[] }> {
   const found = new Map<string, Break>();
   // what the MRP engine now finds short (a new customer order, less stock, a delivery that comes later, changed parameters); a break is the same break while its date and quantity are
   const settings = await getSettings(db, tenant);
@@ -76,8 +76,9 @@ async function mrpBreaks(db: Db, tenant: number): Promise<Map<string, Break>> {
     const key = `late-supply|${r.item}|${String(r.due_date).slice(0, 10)}|${why}`;
     if (!found.has(key)) found.set(key, { key, kind: "short" as const, item: r.item, customer_orders: [...new Set<string>(r.roots ?? [])], quantity: num(r.quantity), due: r.due_date, note: why });
   }
-  return found;
+  return { found, used: planned.purchase_used ?? [] };
 }
+const mrpBreaks = async (db: Db, tenant: number) => (await mrpRun(db, tenant)).found;
 
 /** Everything the committed plan now fails at, by a key that stays the same for the same break. */
 async function detect(db: Db, tenant: number): Promise<Map<string, Break>> {
@@ -291,10 +292,12 @@ export async function supplierConfirmsLate(db: Db, tenantId: number, body: { ord
   // failing that, the earliest open delivery of all.
   let row: any = null;
   if (!body.order && !body.line_no) {
-    const before = new Set((await mrpBreaks(db, tenant)).keys());
+    const run = await mrpRun(db, tenant);
+    const before = new Set(run.found.keys());
+    const used = run.used; // only the orders the plan counts on can break it, so only those are tried
     const candidates = await queryAllAsync(db, `SELECT o.number, l.line_no, i.item_number, s.id AS schedule_id, s.due_date, COALESCE(s.confirmed_date, s.due_date) AS held
         FROM proc_orders o JOIN proc_order_lines l ON l.order_id = o.id JOIN pdm_items i ON i.id = l.item_id JOIN proc_order_schedules s ON s.order_line_id = l.id
-       WHERE ${base.join(" AND ")} ORDER BY COALESCE(s.confirmed_date, s.due_date), o.id, l.line_no LIMIT 8`, params);
+       WHERE ${[...base, ...(used.length ? [`o.number IN (${used.map(() => "?").join(",")})`] : [])].join(" AND ")} ORDER BY COALESCE(s.confirmed_date, s.due_date), o.id, l.line_no LIMIT 8`, [...params, ...used]);
     // all tried at once, each in its own transaction that is rolled back, so choosing costs one planning run, not one per delivery
     const tried = await Promise.all(candidates.map(async (c: any) => {
       const date = new Date(Date.parse(`${c.held}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);

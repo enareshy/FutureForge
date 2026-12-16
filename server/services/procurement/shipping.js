@@ -24,7 +24,7 @@ export async function shipLines(db, tenant, order, entries, info = {}, actor = n
       if (left <= EPS) break;
       const outstanding = Number(s.quantity) - Number(s.received_quantity);
       const expected = info.expected_at || s.confirmed_date || s.due_date;
-      await runAsync(db, "UPDATE proc_order_schedules SET shipped_at = ?, carrier = ?, tracking_ref = ?, expected_at = ?, shipped_by = ? WHERE id = ?", [info.shipped_at || nowText(), String(info.carrier || "").slice(0, 100), String(info.tracking_ref || "").slice(0, 100), expected, actor?.id ?? null, s.id]);
+      await runAsync(db, "UPDATE proc_order_schedules SET shipped_at = ?, carrier = ?, tracking_ref = ?, expected_on = ?, shipped_by = ? WHERE id = ?", [info.shipped_at || nowText(), String(info.carrier || "").slice(0, 100), String(info.tracking_ref || "").slice(0, 100), expected, actor?.id ?? null, s.id]);
       marked.push({ line_no: Number(e.line_no), due_date: s.due_date, quantity: outstanding, expected_at: expected, carrier: String(info.carrier || "") });
       left -= outstanding;
     }

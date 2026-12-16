@@ -109,11 +109,11 @@ export async function dockList(db: Db, tenantId: number) {
   const tenant = Number(tenantId);
   const rows = await queryAllAsync(
     db,
-    `SELECT o.number, vd.code AS vendor, vd.name AS vendor_name, MIN(COALESCE(s.expected_at, s.confirmed_date, s.due_date)) AS next_date,
+    `SELECT o.number, vd.code AS vendor, vd.name AS vendor_name, MIN(COALESCE(s.expected_on, s.confirmed_date, s.due_date)) AS next_date,
             BOOL_OR(s.shipped_at IS NOT NULL AND s.quantity - s.received_quantity > 0) AS in_transit, COUNT(DISTINCT l.id) AS lines
        FROM proc_orders o JOIN mes_vendors vd ON vd.id = o.vendor_id JOIN proc_order_lines l ON l.order_id = o.id JOIN proc_order_schedules s ON s.order_line_id = l.id
       WHERE o.tenant_id = ? AND o.sent_at IS NOT NULL AND o.closed_at IS NULL AND l.item_id IS NOT NULL AND s.quantity - s.received_quantity > 0
-      GROUP BY o.number, vd.code, vd.name ORDER BY BOOL_OR(s.shipped_at IS NOT NULL AND s.quantity - s.received_quantity > 0) DESC, MIN(COALESCE(s.expected_at, s.confirmed_date, s.due_date)), o.number LIMIT 200`,
+      GROUP BY o.number, vd.code, vd.name ORDER BY BOOL_OR(s.shipped_at IS NOT NULL AND s.quantity - s.received_quantity > 0) DESC, MIN(COALESCE(s.expected_on, s.confirmed_date, s.due_date)), o.number LIMIT 200`,
     [tenant]
   );
   return { items: rows.map((r: any) => ({ order: r.number, vendor: r.vendor, vendor_name: r.vendor_name, next_date: r.next_date, in_transit: r.in_transit === true, lines: Number(r.lines) })) };
@@ -127,7 +127,7 @@ export async function receivingView(db: Db, tenantId: number, ref: string) {
   const lines = await queryAllAsync(db, "SELECT l.id, l.line_no, l.item_id, l.quantity, l.received_quantity, l.unit_price_minor, l.uom, i.item_number, i.name AS item_name FROM proc_order_lines l LEFT JOIN pdm_items i ON i.id = l.item_id WHERE l.order_id = ? ORDER BY l.line_no", [order.id]);
   const out: any[] = [];
   for (const l of lines) {
-    const transit = await queryOneAsync(db, "SELECT COALESCE(SUM(quantity - received_quantity), 0) AS q, MIN(expected_at) AS expected, MAX(carrier) AS carrier FROM proc_order_schedules WHERE order_line_id = ? AND shipped_at IS NOT NULL AND quantity - received_quantity > 0", [l.id]);
+    const transit = await queryOneAsync(db, "SELECT COALESCE(SUM(quantity - received_quantity), 0) AS q, MIN(expected_on) AS expected, MAX(carrier) AS carrier FROM proc_order_schedules WHERE order_line_id = ? AND shipped_at IS NOT NULL AND quantity - received_quantity > 0", [l.id]);
     const inv = await queryAllAsync(db, "SELECT il.quantity, il.unit_price_minor, i.number FROM proc_invoice_lines il JOIN proc_invoices i ON i.id = il.invoice_id WHERE il.order_line_id = ? AND i.status <> 'CANCELLED' ORDER BY i.id", [l.id]);
     const invoiced = inv.reduce((t: number, x: any) => t + num(x.quantity), 0);
     const lastPrice = inv.length ? num(inv[inv.length - 1].unit_price_minor) : null;

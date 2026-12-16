@@ -131,7 +131,7 @@ export async function computeMulti(db, tenant, scope, settings) {
   const result = mrp({ today, bucket: settings.bucket, demand, supply: model.supply, params: model.params, bom: model.bom, coproducts: model.coproducts, firm });
   for (const o of result.orders) for (const w of model.warnings[o.item] || []) if (!o.warnings.includes(w)) o.warnings.push(w);
   result.kpis.warnings = result.orders.reduce((t, o) => t + o.warnings.length, 0);
-  return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, at_risk: result.at_risk, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };
+  return { today, orders: result.orders, skipped: result.skipped, kpis: result.kpis, warnings: result.warnings, at_risk: result.at_risk, purchase_used: result.purchase_used, idOf: model.items, vendors: model.vendors, scopeItemNumbers: demand.filter((d) => d.plan).map((d) => d.item), seen: plannedDemand, multi: true, forecastLive, forecastPlanned };
 }
 
 /**
