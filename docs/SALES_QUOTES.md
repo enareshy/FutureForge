@@ -1,0 +1,59 @@
+# Sales quotes (D3)
+
+Sales configures an existing model, gets a cost and a realistic delivery date, and an approved quote becomes customer orders.
+Module `sales` (licensed per customer), API `/api/v1/sales`, code in `server/services/sales` (TypeScript), screens `web/src/quotes`.
+
+## How a quote works
+
+1. **Models and options are data.** A model is an item that is made. `PUT /api/v1/sales/models` saves it with its option groups
+   (motor, seal, casing ...) and options. An option names the versioning variant whose **rules** decide if it may be combined
+   with the other choices (`variant_code`), and the variant code its bill-of-materials lines carry (`bom_variant`). A bill
+   line may name the standard lines it takes the place of (`attributes.replaces`, for example stainless takes the place of the
+   cast-iron casing).
+2. **Configurator** (`POST /configure`): the choices are valid, or the broken rule comes back in plain words (the rule's own name,
+   for example "Stainless needs a mechanical seal"); a valid choice returns the resolved bill of materials (every level) and the
+   routing of every made item.
+3. **Cost** (`services/sales/cost.ts`): material from the items' standard costs, plus routing time (set-up once per batch plus run
+   time per unit) at each work centre's rate per hour, plus overhead (a percent of both). Missing costs or rates are warnings that
+   name them. The list price is the cost plus the target margin. A price can be overridden on the line.
+4. **Promised date** (`services/sales/promise.ts`, capable to promise): the planning engine (`mrp()`) is run as a dry run with the
+   open customer orders plus this line as one more demand (nothing is saved); a model whose choices change its bill is planned as
+   its own item, so a stainless casing is bought, not taken from cast-iron stock. Then a rough-cut check lays the make orders into
+   the machine time still free (the capacity view). If anything would have to start in the past, or finish after its due date
+   for lack of machine time, the date moves later by exactly that and the run repeats. The date, and the one thing that sets it
+   ("Motor 11 kW from MotorX Drives, 30 days", or "Test waits for machine time ..."), come back with the line.
+5. **Approval.** A quote needs the Sales head (`iam.sales.quote-approval`) when its value is over `sales.approval_limit` or a line sells
+   below `sales.min_margin_percent`; otherwise whoever builds quotes can approve. **Approving creates exactly one customer order
+   (demand line) per quote line**, with the quote number as external reference and the line number as line reference, due on the
+   promised date, and publishes the event `QuoteWon` (payload `event: "quote.won"`). Approving twice is refused.
+6. **Print**: `GET /quotes/:ref/pdf`, laid out from the customer's template (`sales.quote_template`: title, introduction, terms,
+   footer, whether the delivery date is shown) with the customer's name from its brand settings.
+
+Statuses: Draft, Sent, Approved, Rejected, Won, Lost. Draft -> Sent (prices and dates are worked out again) -> Approved (orders
+created) -> Won (the customer confirmed). Draft/Sent -> Rejected (Sales head) or Lost (with a reason).
+
+## Settings (all editable per customer in the settings screen)
+
+`sales.currency`, `sales.number_prefix`, `sales.number_digits`, `sales.overhead_percent`, `sales.target_margin_percent`,
+`sales.min_margin_percent`, `sales.approval_limit`, `sales.valid_days`, `sales.promise_buffer_days`, `sales.promise_horizon_days`,
+`sales.quote_template`. Standard costs and work-centre rates: `GET/PUT /costs` (permission `iam.sales.admin`).
+
+## Permissions
+
+`iam.sales.quotes` (build, send, print), `iam.sales.quote-approval` (approve over the limit, reject), `iam.sales.admin` (models,
+costs, rates). The standard personas **Sales coordinator** (quotes) and the new **Sales head** (everything) hold them.
+A customer that already received its standard personas keeps them as they are; its administrator adds the Sales head persona
+and the grants in the Personas screen.
+
+## Sample company
+
+`npm run sample:seed` also loads the three PX models with motor, seal and casing choices, standard costs and work-centre rates
+(made-up numbers in `scripts/sample/sample-company.json`, section `sales`). Sign in as `sample.sales` or `sample.sales-head`,
+open **Quotes**, build a PX-300 with an 11 kW motor and a stainless casing, send it and approve it as the Sales head: the order
+appears under customer orders in planning.
+
+## Not in this step
+
+- Forecast is not counted as demand in the promised date (only real customer orders and firm planned orders).
+- Option prices are not set per option: price follows cost and margin (override per line).
+- Models, costs and rates are set through the API (and the sample file); there is no screen for them yet.

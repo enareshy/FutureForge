@@ -1,0 +1,133 @@
+import React from "react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+
+vi.mock("../api.js", () => ({
+  sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
+}));
+import { sales } from "../api.js";
+import { QuoteBuilder } from "./QuoteBuilder.tsx";
+import { QuoteList } from "./QuoteList.tsx";
+import { WORDS, hasJargon } from "../ui/index.ts";
+
+const models = {
+  items: [
+    { item: "PX-300", name: "PX-300 high-flow pump", groups: [
+      { code: "motor", name: "Motor", required: true, options: [{ code: "M55", name: "Motor 5.5 kW", is_default: true, active: true }, { code: "M110", name: "Motor 11 kW", is_default: false, active: true }] },
+      { code: "seal", name: "Shaft seal", required: true, options: [{ code: "MECH", name: "Mechanical seal", is_default: true, active: true }, { code: "PACKED", name: "Packed gland", is_default: false, active: true }] },
+      { code: "casing", name: "Casing", required: true, options: [{ code: "CI", name: "Cast iron casing", is_default: true, active: true }, { code: "SS", name: "Stainless casing", is_default: false, active: true }] },
+    ] },
+  ],
+};
+const preview = (over = {}) => ({
+  unit_cost: 800, list_price: 1066.67, unit_price: 1066.67, margin_percent: 25, promise_date: "2027-02-01", promise_constraint: "Motor 11 kW from MotorX Drives, 30 days", currency: "USD", needs_head_approval: false,
+  breakdown: { cost: { material: 500, labour: 200, overhead: 70, total_cost: 770, material_lines: [], labour_lines: [] }, bom: [{}, {}], routing: [{}], warnings: [] }, ...over,
+});
+const at = (path = "/quotes/new") => render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/quotes/:ref" element={<QuoteBuilder />} /><Route path="/quotes" element={<QuoteList />} /></Routes></MemoryRouter>);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.innerWidth = 1366;
+  sales.models.mockResolvedValue(models);
+  sales.preview.mockResolvedValue(preview());
+});
+
+describe("the quote builder", () => {
+  it("shows the price and the delivery date as soon as a model is there, and what sets the date", async () => {
+    at();
+    expect(await screen.findByText("2027-02-01")).toBeInTheDocument();
+    expect(screen.getAllByText("USD 1,066.67").length).toBeGreaterThan(0);
+    expect(screen.getByText("Motor 11 kW from MotorX Drives, 30 days")).toBeInTheDocument();
+    expect(sales.preview).toHaveBeenCalledWith(expect.objectContaining({ model: "PX-300", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1 }));
+  });
+
+  it("asks again when an option is picked, and says which rule is broken in plain words", async () => {
+    at();
+    await screen.findByText("2027-02-01");
+    sales.preview.mockRejectedValueOnce(new Error("These choices cannot be combined: Stainless needs a mechanical seal"));
+    await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
+    await userEvent.selectOptions(screen.getByLabelText("Shaft seal"), "PACKED");
+    const problem = await screen.findByText(/Stainless needs a mechanical seal/);
+    expect(problem).toHaveAttribute("data-problem");
+    expect(screen.getByRole("button", { name: WORDS.save })).toBeDisabled();
+  });
+
+  it("saves the quote with its lines, and one main action", async () => {
+    sales.create.mockResolvedValue({ number: "Q-00001", status: "Draft", customer: "Harbour", lines: [], total_price: 0, notes: "" });
+    at();
+    await screen.findByText("2027-02-01");
+    await userEvent.type(screen.getByLabelText(WORDS.customer), "Harbour Water Works");
+    await userEvent.selectOptions(screen.getByLabelText("Motor"), "M110");
+    const save = screen.getByRole("button", { name: WORDS.save });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(sales.create).toHaveBeenCalled());
+    const body = sales.create.mock.calls[0][0];
+    expect(body.customer).toBe("Harbour Water Works");
+    expect(body.lines).toEqual([{ model: "PX-300", options: { motor: "M110", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: null }]);
+  });
+
+  it("tells when the Sales head is needed", async () => {
+    sales.preview.mockResolvedValue(preview({ needs_head_approval: true }));
+    at();
+    expect(await screen.findByText(WORDS.needsSalesHead)).toBeInTheDocument();
+  });
+
+  it("opens a saved quote read-only once it is approved, with its customer orders", async () => {
+    sales.get.mockResolvedValue({ number: "Q-00007", status: "Approved", customer: "Harbour", currency: "USD", notes: "", total_price: 2133.34, needs_head_approval: false, approval_reason: "",
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M110", seal: "MECH", casing: "SS" }, quantity: 2, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01", demand_number: "DM-000042" }] });
+    at("/quotes/Q-00007");
+    expect(await screen.findByText("Quote Q-00007")).toBeInTheDocument();
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.getByLabelText(WORDS.customer)).toBeDisabled();
+    expect(screen.queryByRole("button", { name: WORDS.save })).toBeNull();
+    expect(screen.getByText(/DM-000042/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: WORDS.printQuote })).toBeInTheDocument();
+  });
+
+  it("is usable by touch: large buttons on a tablet and one column on a phone", async () => {
+    window.innerWidth = 768;
+    const { container, unmount } = at();
+    await screen.findByText("2027-02-01");
+    expect(screen.getByRole("button", { name: WORDS.save }).className).toMatch(/h-14/);
+    unmount();
+    window.innerWidth = 375;
+    const phone = at();
+    await screen.findByText("2027-02-01");
+    expect(phone.container.querySelector("[data-line] .grid-cols-1")).not.toBeNull();
+    expect(container).toBeTruthy();
+  });
+});
+
+describe("the quote list", () => {
+  it("lists quotes with status, value and delivery date, and filters by status", async () => {
+    sales.list.mockResolvedValue({ items: [
+      { number: "Q-00001", customer: "Harbour Water Works", status: "Sent", currency: "USD", total_price: 2133.34, needs_head_approval: true, promise_date: "2027-02-01", lines: [{}, {}] },
+      { number: "Q-00002", customer: "Small Farm", status: "Approved", currency: "USD", total_price: 900, needs_head_approval: false, promise_date: null, lines: [{}] },
+    ] });
+    at("/quotes");
+    const row = await screen.findByText(/Q-00001 · Harbour Water Works/);
+    expect(row).toBeInTheDocument();
+    const card = row.closest("a");
+    expect(within(card).getByText("Sent")).toBeInTheDocument();
+    expect(within(card).getByText(WORDS.needsSalesHead)).toBeInTheDocument();
+    expect(within(card).getByText(/2 lines/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Status"), "Approved");
+    await waitFor(() => expect(sales.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "APPROVED" })));
+    expect(screen.getByRole("link", { name: WORDS.newQuote })).toHaveAttribute("href", "/quotes/new");
+  });
+
+  it("says so when there are none", async () => {
+    sales.list.mockResolvedValue({ items: [] });
+    at("/quotes");
+    expect(await screen.findByText(/No quotes yet/)).toBeInTheDocument();
+  });
+});
+
+describe("words", () => {
+  it("the quote screens use plain words", () => {
+    for (const w of [WORDS.quotes, WORDS.newQuote, WORDS.deliveryDate, WORDS.whatSetsTheDate, WORDS.needsSalesHead, WORDS.sendQuote, WORDS.printQuote, WORDS.markLost]) expect(hasJargon(w), w).toBe(false);
+  });
+});

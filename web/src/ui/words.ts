@@ -19,6 +19,26 @@ export const WORDS = {
   darkTheme: "Dark",
   switchTheme: "Switch between light and dark",
   menu: "Menu",
+  // quotes
+  quotes: "Quotes",
+  newQuote: "New quote",
+  customer: "Customer",
+  model: "Model",
+  quantity: "Quantity",
+  price: "Price",
+  unitPrice: "Price each",
+  total: "Total",
+  margin: "Margin",
+  deliveryDate: "Delivery date",
+  whatSetsTheDate: "What sets this date",
+  save: "Save",
+  sendQuote: "Send quote",
+  approve: "Approve",
+  reject: "Reject",
+  printQuote: "Print quote",
+  markLost: "Mark as lost",
+  needsSalesHead: "Needs the Sales head",
+  details: "Details",
 } as const;
 
 /** What a short technical term is called to a person, and one line on what it means. */

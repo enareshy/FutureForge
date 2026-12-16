@@ -111,7 +111,9 @@ import { createProcurementRouter } from "./services/procurement/router-procureme
 import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
+import { ensureSalesEventTypes } from "./services/sales/events.ts";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
+import { createSalesRouter } from "./services/sales/router-sales.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -521,6 +523,7 @@ export function createApp(db) {
   try {
     ensureProcurementEventTypes(db);
     ensureAdvancedPlanningEventTypes(db);
+    ensureSalesEventTypes(db);
     ensureProcurementThreadTypes(db);
   } catch {
     /* Event type and thread type registration is idempotent and must never block application boot */
@@ -10818,6 +10821,9 @@ export function createApp(db) {
   const advancedPlanningRouter = createAdvancedPlanningRouter({ express, db, authAsync, wrap });
   app.use("/api/advanced-planning", ...entitled("advanced_planning"), advancedPlanningRouter);
   app.use("/api/v1/advanced-planning", ...entitled("advanced_planning"), advancedPlanningRouter);
+  const salesRouter = createSalesRouter({ express, db, authAsync, wrap });
+  app.use("/api/sales", ...entitled("sales"), salesRouter);
+  app.use("/api/v1/sales", ...entitled("sales"), salesRouter);
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────

@@ -166,6 +166,10 @@
      "label": "Home"
     },
     {
+     "to": "/quotes",
+     "label": "Quotes"
+    },
+    {
      "to": "/planning/demand",
      "label": "Customer orders"
     },
@@ -183,6 +187,8 @@
     }
    ],
    "cards": [
+    "quotes_open",
+    "quotes_to_approve",
     "demand_open",
     "dispatch_open"
    ]
