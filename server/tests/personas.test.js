@@ -1,5 +1,5 @@
 // D1: personas. A persona is a named kind of person in a customer's company; it gives each person their access and home.
-//   - every customer, new or existing, gets the 15 standard personas once;
+//   - every customer, new or existing, gets the 16 standard personas once;
 //   - adding a person to Buyer grants buyer access and nothing more; removing them takes it away;
 //   - a customer's admin manages personas and their people over the API, only their own customer's;
 //   - the plan_owner flag is readable (D4) and the home screen follows the persona.
@@ -62,30 +62,30 @@ describe("personas", () => {
     assert.deepEqual(await personas.missingStandardResources(db), []);
   });
 
-  test("a new customer gets the 15 standard personas, once", async () => {
+  test("a new customer gets the 16 standard personas, once", async () => {
     const list = await personas.listPersonas(db, acme);
-    assert.equal(list.length, 15);
+    assert.equal(list.length, 16);
     assert.deepEqual(list.map((p) => p.code).sort(), personas.standardPersonas().map((p) => p.code).sort());
     for (const p of list) {
       assert.ok(p.roles.length === 1 && p.roles[0].code === `persona.${p.code}`, `${p.code} has its role`);
       assert.ok(personas.homes().some((h) => h.key === p.home_key), `${p.code} has a real home`);
     }
     assert.equal(await personas.ensureStandardPersonas(db, acme), 0, "a second call changes nothing");
-    assert.equal((await personas.listPersonas(db, acme)).length, 15);
+    assert.equal((await personas.listPersonas(db, acme)).length, 16);
   });
 
   test("an existing customer gets them on first use, and what it changed is not undone", async () => {
     run(db, "INSERT INTO organizations (code, name, kind, status) VALUES ('older-co', 'Older Co', 'tenant', 'active')");
     const older = queryOne(db, "SELECT id FROM organizations WHERE code = 'older-co'").id;
     assert.equal((await personas.listPersonas(db, older)).length, 0, "an existing customer has none before");
-    assert.equal(await personas.ensureStandardPersonas(db, older), 15);
+    assert.equal(await personas.ensureStandardPersonas(db, older), 16);
     const p = (await byCode(older)).sales;
     await personas.deletePersona(db, older, p.id);
     assert.equal(await personas.ensureStandardPersonas(db, older), 0);
-    assert.equal((await personas.listPersonas(db, older)).length, 14, "a deleted persona does not come back");
+    assert.equal((await personas.listPersonas(db, older)).length, 15, "a deleted persona does not come back");
     await personas.ensureAllTenants(db); // sets up every customer that has not been yet (the seeded one)
     assert.equal(await personas.ensureAllTenants(db), 0, "every customer is set up already");
-    assert.equal((await personas.listPersonas(db, older)).length, 14, "and a customer that was set up is left as it is");
+    assert.equal((await personas.listPersonas(db, older)).length, 15, "and a customer that was set up is left as it is");
   });
 
   test("adding a person to Buyer grants buyer access and nothing more", async () => {

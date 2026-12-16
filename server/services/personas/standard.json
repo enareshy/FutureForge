@@ -670,7 +670,7 @@
     {
       "code": "sales",
       "name": "Sales coordinator",
-      "description": "Takes customer orders and promises delivery dates.",
+      "description": "Quotes pumps to customers, takes customer orders and promises delivery dates.",
       "home_key": "demand",
       "plan_owner": false,
       "grants": [
@@ -710,6 +710,101 @@
           "resource": "iam.versioning.configurations",
           "actions": [
             "read"
+          ]
+        },
+        {
+          "resource": "iam.sales.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.sales.quotes",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "sales_head",
+      "name": "Sales head",
+      "description": "Approves quotes over the value limit or below the lowest margin, and sets up models, options and costs.",
+      "home_key": "demand",
+      "plan_owner": false,
+      "grants": [
+        {
+          "resource": "iam.advanced-planning.demand",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.advanced-planning.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.dispatch",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.versioning.variants",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.versioning.configurations",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.sales.overview",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.sales.quotes",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.sales.quote-approval",
+          "actions": [
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.sales.admin",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.workflow.approvals",
+          "actions": [
+            "read",
+            "execute"
           ]
         }
       ]

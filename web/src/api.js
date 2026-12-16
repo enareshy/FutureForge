@@ -280,6 +280,27 @@ export const personas = {
   removePerson: (id, userId) => api(`/api/personas/${id}/people/${userId}`, { method: "DELETE" }),
 };
 
+// Sales quotes: configure a model, see its price and promised date, send, approve (the Sales head over the limit) and print.
+export const sales = {
+  models: () => api("/api/sales/models"),
+  configure: (body) => api("/api/sales/configure", { method: "POST", body }),
+  preview: (body) => api("/api/sales/preview", { method: "POST", body }),
+  settings: () => api("/api/sales/settings"),
+  list: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+    return api(`/api/sales/quotes${q.toString() ? `?${q}` : ""}`);
+  },
+  get: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`),
+  create: (body) => api("/api/sales/quotes", { method: "POST", body }),
+  update: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
+  submit: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body: {} }),
+  approve: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/approve`, { method: "POST", body }),
+  reject: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/reject`, { method: "POST", body }),
+  won: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/won`, { method: "POST", body: {} }),
+  lost: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/lost`, { method: "POST", body }),
+  pdf: (ref) => apiDownload(`/api/sales/quotes/${encodeURIComponent(ref)}/pdf`),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),

@@ -62,6 +62,8 @@ const ProcurementApprovalSetupPage = React.lazy(() => import("./pages/Procuremen
 const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPage.jsx"));
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
+const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
+const QuoteBuilder = React.lazy(() => import("./quotes/QuoteBuilder.tsx").then((m) => ({ default: m.QuoteBuilder })));
 const AdvancedPlanningForecastPage = React.lazy(() => import("./pages/AdvancedPlanningForecastPage.jsx"));
 const AdvancedPlanningOrdersPage = React.lazy(() => import("./pages/AdvancedPlanningOrdersPage.jsx"));
 const AdvancedPlanningSettingsPage = React.lazy(() => import("./pages/AdvancedPlanningSettingsPage.jsx"));
@@ -254,6 +256,11 @@ const NAV_SECTIONS = [
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
       { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning" },
     ],
+  },
+  {
+    key: "sales",
+    label: "Sales",
+    items: [{ to: "/quotes", label: "Quotes", feature: "sales" }],
   },
   {
     key: "analytics",
@@ -757,6 +764,8 @@ export default function App() {
         <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
         <Route path="/planning/workbench" element={<AdvancedPlanningWorkbenchPage />} />
         <Route path="/planning/demand" element={<AdvancedPlanningDemandPage />} />
+        <Route path="/quotes" element={<QuoteList />} />
+        <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />

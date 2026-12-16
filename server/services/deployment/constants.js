@@ -141,6 +141,7 @@ export const FEATURE_CATALOG = Object.freeze([
   { feature_code: "predictive_intelligence", name: "Predictive intelligence", category: "modules", min_edition: "enterprise", sort_order: 560, description: "Predictions, recommendations, explanations and monitoring." },
   { feature_code: "procurement", name: "Procurement", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Requisitions, sourcing, purchase orders, receiving and invoices" },
   { feature_code: "advanced_planning", name: "Advanced Planning", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Demand, planning workbench, planned orders and MRP" },
+  { feature_code: "sales", name: "Sales quotes", category: "modules", min_edition: "enterprise", sort_order: 500, description: "Configure a model, cost it, promise a date, approve and turn it into a customer order" },
   // scaffold:feature
 
   // Topology-specific entitlements
@@ -154,7 +155,7 @@ export const FEATURE_CODES = Object.freeze(FEATURE_CATALOG.map((f) => f.feature_
 // Modules whose API routes enforce the edition entitlement on the server, strictly:
 // a missing or unreadable entitlement denies. The workspace endpoint reads this same
 // list, so what the home page offers always matches what the API will allow.
-export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core", "requirements", "requirement_pdm", "requirement_manufacturing", "verification_validation", "manufacturing_quality", "predictive_intelligence", "digital_thread", "standards_exchange", "procurement", "advanced_planning" /* scaffold:enforced */]);
+export const ENFORCED_MODULE_FEATURES = Object.freeze(["pdm", "bom", "change_management", "mes_core", "requirements", "requirement_pdm", "requirement_manufacturing", "verification_validation", "manufacturing_quality", "predictive_intelligence", "digital_thread", "standards_exchange", "procurement", "advanced_planning", "sales" /* scaffold:enforced */]);
 
 // ── Validation bounds ────────────────────────────────────────────────────────
 

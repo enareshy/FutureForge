@@ -37,7 +37,8 @@ the file and new customers get the change; customers that already have the set k
 | Quality inspector (`quality_inspector`) | Inspects parts and records results. | `/manufacturing-quality` |  |
 | Quality manager (`quality_manager`) | Owns quality: sign-off, issues, corrective actions. | `/manufacturing-quality` |  |
 | Dispatcher (`dispatcher`) | Ships finished goods to customers. | `/dispatch` |  |
-| Sales coordinator (`sales`) | Takes customer orders and promises delivery dates. | `/planning/demand` |  |
+| Sales coordinator (`sales`) | Quotes pumps to customers, takes customer orders and promises delivery dates. | `/planning/demand` |  |
+| Sales head (`sales_head`) | Approves quotes over the value limit or below the lowest margin, and sets up models, options and costs (D3). | `/planning/demand` |  |
 | Maintenance technician (`maintenance`) | Keeps machines running: service requests and downtime. | `/service` |  |
 | Accounts payable (`finance`) | Matches supplier invoices to orders and receipts. | `/procurement/invoices` |  |
 

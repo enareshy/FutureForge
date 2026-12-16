@@ -290,7 +290,7 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
         let n = 0;
         for (const l of lines) {
           n += 10;
-          await api("POST", `/api/bom/revisions/${rev.id}/lines`, { child_object_id: l.child, quantity: l.quantity, uom: "EA", find_number: String(n), sequence: n, usage: "MANUFACTURING", variant_code: l.variant || undefined, optional: l.optional === true });
+          await api("POST", `/api/bom/revisions/${rev.id}/lines`, { child_object_id: l.child, quantity: l.quantity, uom: "EA", find_number: String(n), sequence: n, usage: "MANUFACTURING", variant_code: l.variant || undefined, optional: l.optional === true, ...(l.replaces ? { attributes: { replaces: l.replaces } } : {}) });
         }
         await api("POST", `/api/bom/revisions/${rev.id}/status`, { status: "IN_REVIEW" });
         rev = await api("POST", `/api/bom/revisions/${rev.id}/status`, { status: "RELEASED" });
@@ -361,6 +361,11 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     }
 
     lap("customer orders done");
+    // what can be quoted: the models with their choices, what the bought parts cost and what an hour at each work centre costs (D3)
+    for (const m of data.sales.models) await api("PUT", "/api/sales/models", m);
+    await api("PUT", "/api/sales/costs", { items: data.sales.costs, work_centres: data.sales.rates });
+    for (const _ of data.sales.models) bump("quotable_models");
+    lap("quote set-up done");
     // one sample user per persona; each lands on its own home
     const users: SampleResult["users"] = [];
     const list = await personas.listPersonas(db, tenantId);

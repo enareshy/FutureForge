@@ -586,7 +586,10 @@
     "child": "SEAL-PACK",
     "quantity": 1,
     "variant": "PACKED",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "SEAL-MECH"
+    ]
    },
    {
     "child": "PAINT-BLUE",
@@ -618,7 +621,10 @@
     "child": "CAS-SS",
     "quantity": 1,
     "variant": "STAINLESS",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "CAS-CI"
+    ]
    },
    {
     "child": "BRG-6205",
@@ -716,7 +722,10 @@
     "child": "SEAL-PACK",
     "quantity": 1,
     "variant": "PACKED",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "SEAL-MECH"
+    ]
    },
    {
     "child": "PAINT-BLUE",
@@ -748,7 +757,10 @@
     "child": "CAS-SS",
     "quantity": 1,
     "variant": "STAINLESS",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "CAS-CI"
+    ]
    },
    {
     "child": "BRG-6205",
@@ -852,7 +864,10 @@
     "child": "SEAL-PACK",
     "quantity": 1,
     "variant": "PACKED",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "SEAL-MECH"
+    ]
    },
    {
     "child": "PAINT-BLUE",
@@ -884,7 +899,10 @@
     "child": "CAS-SS",
     "quantity": 1,
     "variant": "STAINLESS",
-    "optional": true
+    "optional": true,
+    "replaces": [
+     "CAS-CI"
+    ]
    },
    {
     "child": "BRG-6308",
@@ -1464,7 +1482,333 @@
    "iam.pdm",
    "iam.bom",
    "iam.advanced-planning",
-   "iam.versioning"
+   "iam.versioning",
+   "iam.sales"
+  ]
+ },
+ "sales": {
+  "note": "Made-up numbers for the sample company: the pumps that can be quoted with their choices, what the bought parts cost and what an hour at each work centre costs.",
+  "models": [
+   {
+    "item": "PX-100",
+    "name": "PX-100 end-suction pump",
+    "groups": [
+     {
+      "code": "motor",
+      "name": "Motor",
+      "required": true,
+      "options": [
+       {
+        "code": "M55",
+        "name": "Motor 5.5 kW",
+        "variant_code": "MOTOR-PX100",
+        "bom_variant": "M55",
+        "is_default": true
+       },
+       {
+        "code": "M75",
+        "name": "Motor 7.5 kW",
+        "variant_code": "MOTOR-PX100",
+        "bom_variant": "M75",
+        "is_default": false
+       }
+      ]
+     },
+     {
+      "code": "seal",
+      "name": "Shaft seal",
+      "required": true,
+      "options": [
+       {
+        "code": "MECH",
+        "name": "Mechanical seal",
+        "variant_code": "SEAL",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "PACKED",
+        "name": "Packed gland",
+        "variant_code": "SEAL",
+        "bom_variant": "PACKED"
+       }
+      ]
+     },
+     {
+      "code": "casing",
+      "name": "Casing",
+      "required": true,
+      "options": [
+       {
+        "code": "CI",
+        "name": "Cast iron casing",
+        "variant_code": "CASING-CAST-IRON",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "SS",
+        "name": "Stainless casing",
+        "variant_code": "CASING-STAINLESS",
+        "bom_variant": "STAINLESS"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "item": "PX-200",
+    "name": "PX-200 end-suction pump",
+    "groups": [
+     {
+      "code": "motor",
+      "name": "Motor",
+      "required": true,
+      "options": [
+       {
+        "code": "M55",
+        "name": "Motor 5.5 kW",
+        "variant_code": "MOTOR-PX200",
+        "bom_variant": "M55",
+        "is_default": true
+       },
+       {
+        "code": "M75",
+        "name": "Motor 7.5 kW",
+        "variant_code": "MOTOR-PX200",
+        "bom_variant": "M75",
+        "is_default": false
+       }
+      ]
+     },
+     {
+      "code": "seal",
+      "name": "Shaft seal",
+      "required": true,
+      "options": [
+       {
+        "code": "MECH",
+        "name": "Mechanical seal",
+        "variant_code": "SEAL",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "PACKED",
+        "name": "Packed gland",
+        "variant_code": "SEAL",
+        "bom_variant": "PACKED"
+       }
+      ]
+     },
+     {
+      "code": "casing",
+      "name": "Casing",
+      "required": true,
+      "options": [
+       {
+        "code": "CI",
+        "name": "Cast iron casing",
+        "variant_code": "CASING-CAST-IRON",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "SS",
+        "name": "Stainless casing",
+        "variant_code": "CASING-STAINLESS",
+        "bom_variant": "STAINLESS"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "item": "PX-300",
+    "name": "PX-300 high-flow pump",
+    "groups": [
+     {
+      "code": "motor",
+      "name": "Motor",
+      "required": true,
+      "options": [
+       {
+        "code": "M55",
+        "name": "Motor 5.5 kW",
+        "variant_code": "MOTOR-PX300",
+        "bom_variant": "M55",
+        "is_default": true
+       },
+       {
+        "code": "M75",
+        "name": "Motor 7.5 kW",
+        "variant_code": "MOTOR-PX300",
+        "bom_variant": "M75",
+        "is_default": false
+       },
+       {
+        "code": "M110",
+        "name": "Motor 11 kW",
+        "variant_code": "MOTOR-PX300",
+        "bom_variant": "M110",
+        "is_default": false
+       }
+      ]
+     },
+     {
+      "code": "seal",
+      "name": "Shaft seal",
+      "required": true,
+      "options": [
+       {
+        "code": "MECH",
+        "name": "Mechanical seal",
+        "variant_code": "SEAL",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "PACKED",
+        "name": "Packed gland",
+        "variant_code": "SEAL",
+        "bom_variant": "PACKED"
+       }
+      ]
+     },
+     {
+      "code": "casing",
+      "name": "Casing",
+      "required": true,
+      "options": [
+       {
+        "code": "CI",
+        "name": "Cast iron casing",
+        "variant_code": "CASING-CAST-IRON",
+        "bom_variant": "",
+        "is_default": true
+       },
+       {
+        "code": "SS",
+        "name": "Stainless casing",
+        "variant_code": "CASING-STAINLESS",
+        "bom_variant": "STAINLESS"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "costs": [
+   {
+    "item": "MOT-55",
+    "standard_cost": 220
+   },
+   {
+    "item": "MOT-75",
+    "standard_cost": 280
+   },
+   {
+    "item": "MOT-110",
+    "standard_cost": 410
+   },
+   {
+    "item": "SEAL-MECH",
+    "standard_cost": 45
+   },
+   {
+    "item": "SEAL-PACK",
+    "standard_cost": 18
+   },
+   {
+    "item": "CAS-CI",
+    "standard_cost": 120
+   },
+   {
+    "item": "CAS-SS",
+    "standard_cost": 310
+   },
+   {
+    "item": "BRG-6205",
+    "standard_cost": 8
+   },
+   {
+    "item": "BRG-6308",
+    "standard_cost": 14
+   },
+   {
+    "item": "CPL-A",
+    "standard_cost": 35
+   },
+   {
+    "item": "BOLT-M12",
+    "standard_cost": 0.4
+   },
+   {
+    "item": "GASKET",
+    "standard_cost": 3
+   },
+   {
+    "item": "PAINT-BLUE",
+    "standard_cost": 12
+   },
+   {
+    "item": "BAR-EN8",
+    "standard_cost": 22
+   },
+   {
+    "item": "BAR-SS",
+    "standard_cost": 60
+   },
+   {
+    "item": "PLATE-MS",
+    "standard_cost": 30
+   },
+   {
+    "item": "TUBE-MS",
+    "standard_cost": 25
+   },
+   {
+    "item": "WELD-WIRE",
+    "standard_cost": 6
+   },
+   {
+    "item": "CAST-IMP",
+    "standard_cost": 55
+   }
+  ],
+  "rates": [
+   {
+    "work_centre": "SAW",
+    "rate_per_hour": 40
+   },
+   {
+    "work_centre": "LATHE1",
+    "rate_per_hour": 55
+   },
+   {
+    "work_centre": "LATHE2",
+    "rate_per_hour": 55
+   },
+   {
+    "work_centre": "MC",
+    "rate_per_hour": 70
+   },
+   {
+    "work_centre": "WELD",
+    "rate_per_hour": 50
+   },
+   {
+    "work_centre": "PAINT",
+    "rate_per_hour": 35
+   },
+   {
+    "work_centre": "ASSY",
+    "rate_per_hour": 45
+   },
+   {
+    "work_centre": "TEST",
+    "rate_per_hour": 60
+   }
   ]
  }
 }
