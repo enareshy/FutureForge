@@ -1,0 +1,145 @@
+// The dock (D6): pick or scan the purchase order, see ordered, delivered, on the way and invoiced side by side with the price and quantity checks, receive what arrived, and
+// decide each lot that needs inspection: accept, accept with a deviation, or reject (a rejection raises the supplier non-conformance and the return). Large buttons for a tablet.
+import * as React from "react";
+import { procurement } from "../api.js";
+import { useLive } from "../live/useLive.ts";
+import { Badge, Button, Card, Field, Input, Page, count, useLayout } from "../ui/index.ts";
+
+const LOT_WORDS: Record<string, string> = { QUARANTINED: "held for inspection", AVAILABLE: "in stock", BLOCKED: "blocked" };
+
+function LotRow({ lot, touch, onDecide }: { lot: any; touch: boolean; onDecide: (id: number, body: any) => Promise<void> }) {
+  const [reason, setReason] = React.useState("");
+  const [open, setOpen] = React.useState<"" | "REJECT" | "ACCEPT_WITH_DEVIATION">("");
+  const size = touch ? "large" : "default";
+  const pending = lot.inspection_status === "PENDING";
+  return (
+    <li className="flex flex-col gap-2 rounded-ui border border-border p-3" data-lot={lot.lot_number}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">Lot {lot.lot_number} · {lot.quantity}</span>
+        <Badge tone={lot.lot_status === "AVAILABLE" ? "good" : "attention"}>{LOT_WORDS[lot.lot_status] ?? String(lot.lot_status).toLowerCase()}</Badge>
+        {lot.inspection_status && !pending ? <Badge tone={/REJECT/.test(lot.inspection_status) ? "alert" : "good"}>{String(lot.inspection_status).replace(/_/g, " ").toLowerCase()}</Badge> : null}
+      </div>
+      {pending ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <Button size={size} onClick={() => onDecide(lot.inspection_id, { decision: "ACCEPT" })} data-decide="accept">Accept</Button>
+            <Button size={size} variant="secondary" onClick={() => setOpen(open === "ACCEPT_WITH_DEVIATION" ? "" : "ACCEPT_WITH_DEVIATION")} data-decide="deviation">Accept with deviation</Button>
+            <Button size={size} variant="danger" onClick={() => setOpen(open === "REJECT" ? "" : "REJECT")} data-decide="reject">Reject</Button>
+          </div>
+          {open ? (
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label={open === "REJECT" ? "Why is it rejected?" : "What is the deviation?"} className="min-w-64 flex-1"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+              <Button size={size} variant={open === "REJECT" ? "danger" : "primary"} disabled={reason.trim().length < 3} onClick={() => onDecide(lot.inspection_id, { decision: open, reason })} data-confirm={open}>{open === "REJECT" ? "Reject this lot" : "Accept with this deviation"}</Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </li>
+  );
+}
+
+function Line({ line, order, touch, reload }: { line: any; order: string; touch: boolean; reload: () => Promise<void> }) {
+  const [quantity, setQuantity] = React.useState("");
+  const [lotNumber, setLotNumber] = React.useState("");
+  const [location, setLocation] = React.useState("STORES");
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const size = touch ? "large" : "default";
+  const left = Math.max(0, line.ordered - line.delivered);
+  const receive = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const r = await procurement.receiveLine(order, { line: line.line_no, quantity: Number(quantity), lot_number: lotNumber || undefined, location });
+      setMessage([...(r.receipt_warnings ?? []), r.inspection_id ? "Held for inspection." : "In stock."].join(" "));
+      setQuantity(""); setLotNumber("");
+      await reload();
+    } catch (e: any) { setMessage(e?.message ?? "That could not be received."); } finally { setBusy(false); }
+  };
+  const decide = async (id: number, body: any) => {
+    try {
+      const r = await procurement.decideLot(id, body);
+      setMessage(r.return ? `Rejected. Return ${r.return} made and the supplier non-conformance raised.` : body.decision === "REJECT" ? (r.return_note || "Rejected.") : "Accepted: it is in stock.");
+      await reload();
+    } catch (e: any) { setMessage(e?.message ?? "That could not be decided."); }
+  };
+  return (
+    <Card className="flex flex-col gap-3" data-line={line.line_no}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xl font-semibold">{line.item_name || line.item}</h3>
+        <span className="text-muted">{line.item} · line {line.line_no}</span>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[["Ordered", line.ordered], ["Delivered", line.delivered], ["On the way", line.in_transit], ["Invoiced", line.invoiced]].map(([k, v]) => (
+          <div key={String(k)}><dt className="text-sm text-muted">{k}</dt><dd className="text-2xl font-bold" data-figure={String(k).toLowerCase().replace(/ /g, "-")}>{v as number}</dd></div>
+        ))}
+      </dl>
+      {line.in_transit_expected ? <p className="text-muted">On the way{line.carrier ? ` with ${line.carrier}` : ""}, expected {line.in_transit_expected}.</p> : null}
+      {line.price_diff_percent !== null ? <p className="text-muted">Invoice price is {line.price_diff_percent}% from the order (limit {line.tolerance.price_percent}%).</p> : null}
+      {line.flags.length ? <ul role="alert" className="flex flex-col gap-1">{line.flags.map((f: any, i: number) => <li key={i} className="flex items-start gap-2" data-flag={f.kind}><Badge tone="alert">Check</Badge><span>{f.text}</span></li>)}</ul> : <p className="font-semibold text-ok">Matches: quantity and price are within your limits.</p>}
+      {left > 0 && line.item ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={`Quantity received (${left} left)`} className="w-40"><Input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
+          <Field label="Lot number" className="w-44"><Input value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} placeholder="optional" /></Field>
+          <Field label="Put away in" className="w-36"><Input value={location} onChange={(e) => setLocation(e.target.value)} /></Field>
+          <Button size={size} disabled={busy || !(Number(quantity) > 0)} onClick={receive} data-receive>Receive</Button>
+        </div>
+      ) : null}
+      {line.lots.length ? <ul className="flex flex-col gap-2">{line.lots.map((l: any) => <LotRow key={l.receipt_id} lot={l} touch={touch} onDecide={decide} />)}</ul> : null}
+      {message ? <p role="status" className="font-semibold">{message}</p> : null}
+    </Card>
+  );
+}
+
+export function Dock() {
+  const layout = useLayout();
+  const touch = layout !== "laptop";
+  const [list, setList] = React.useState<any[]>([]);
+  const [ref, setRef] = React.useState("");
+  const [view, setView] = React.useState<any>(null);
+  const [error, setError] = React.useState("");
+
+  const loadList = React.useCallback(async () => { try { setList((await procurement.dock()).items ?? []); } catch (e: any) { setError(e?.message ?? "The orders could not be loaded."); } }, []);
+  const open = React.useCallback(async (number: string) => {
+    if (!number.trim()) return;
+    try { setView(await procurement.dockOrder(number.trim().toUpperCase())); setRef(number.trim().toUpperCase()); setError(""); } catch (e: any) { setView(null); setError(e?.message ?? "That order could not be opened."); }
+  }, []);
+  React.useEffect(() => { void loadList(); }, [loadList]);
+  useLive("stock.received", () => { void loadList(); if (ref) void open(ref); });
+  const reload = async () => { await open(ref); await loadList(); };
+
+  return (
+    <Page title="Receiving">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void open(ref); }}>
+        <Field label="Scan or type the order number" className="min-w-64 flex-1"><Input autoFocus value={ref} onChange={(e) => setRef(e.target.value)} placeholder="PO-000123" /></Field>
+        <Button type="submit" size={touch ? "large" : "default"} data-open>Open</Button>
+      </form>
+      {error ? <p role="alert" className="text-danger">{error}</p> : null}
+      {!view ? (
+        <Card className="flex flex-col gap-2">
+          <h2 className="text-xl font-semibold">Expected</h2>
+          {!list.length ? <p className="text-muted">Nothing is expected.</p> : (
+            <ul className="flex flex-col gap-2">
+              {list.map((o) => (
+                <li key={o.order}>
+                  <Button variant="secondary" size={touch ? "large" : "default"} className="w-full justify-between" onClick={() => void open(o.order)} data-order={o.order}>
+                    <span>{o.order} · {o.vendor_name || o.vendor}</span>
+                    <span className="flex items-center gap-2">{o.in_transit ? <Badge tone="good">on the way</Badge> : null}<span className="text-muted">{o.next_date}</span></span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-2xl font-semibold">{view.order} · {view.vendor}</h2>
+            <div className="flex items-center gap-2"><Badge tone={view.matched ? "good" : "alert"}>{view.matched ? "matches" : `${count(view.flags, "thing")} to check`}</Badge><Button variant="ghost" onClick={() => { setView(null); void loadList(); }}>Other orders</Button></div>
+          </div>
+          {view.lines.map((l: any) => <Line key={l.line_no} line={l} order={view.order} touch={touch} reload={reload} />)}
+        </>
+      )}
+    </Page>
+  );
+}
+export default Dock;

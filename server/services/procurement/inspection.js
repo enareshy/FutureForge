@@ -5,6 +5,8 @@
 //   REJECT                 the lot stays in quarantine, with a reason, and a non-conformance is raised in the quality module (disposition return to supplier);
 //                          a return to the vendor can then be made from it.
 // A refused quality-module call (no permission, module off) never undoes the decision: the inspection records why no non-conformance was raised.
+import { announceStockReceived } from "./stock-events.ts";
+import { shipLines } from "./shipping.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -137,6 +139,8 @@ export async function addAsn(db, tenantId, ref, body = {}, actor = null, ip = nu
     return { line_no: Number(l.line_no), quantity: q, lot_number: v.text(l.lot_number, { max: 100, label: "lot_number", fail: bad }) };
   });
   const made = await runAsync(db, "INSERT INTO proc_asns (tenant_id, order_id, asn_number, shipped_on, expected_on, lines_json, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [tenant, order.id, v.text(body.asn_number, { max: 100, label: "asn_number", fail: bad }), v.dateText(body.shipped_on, { label: "shipped_on", fail: bad }) || null, v.dateText(body.expected_on, { label: "expected_on", fail: bad }) || null, JSON.stringify(cleaned), v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null]);
+  // What the supplier says is on its way is in transit: the deliveries concerned are marked shipped, so planning counts them on the date the carrier is expected.
+  await shipLines(db, tenant, order, cleaned.map((l) => ({ line_no: l.line_no, quantity: l.quantity })), { shipped_at: body.shipped_on ? `${String(body.shipped_on).slice(0, 10)}T00:00:00.000Z` : undefined, expected_at: body.expected_on ? String(body.expected_on).slice(0, 10) : undefined, carrier: body.carrier, tracking_ref: body.tracking_ref }, actor);
   await recordHistory(db, { tenantId: tenant, entityId: order.id, entityRef: order.number, action: "ASN_ADDED", status: order.status, actor, ip, details: { asn: Number(made.lastInsertId), lines: cleaned.length } });
   return listAsns(db, tenant, order.id);
 }
@@ -199,6 +203,8 @@ export async function decideInspection(db, tenantId, id, body = {}, actor = null
     if (decision !== "REJECT") await runAsync(db, "UPDATE mes_lots SET status = 'AVAILABLE', updated_at = ? WHERE tenant_id = ? AND lot_number = ? AND item_id = ? AND status = 'QUARANTINED'", [nowIso(), tenant, row.lot_number, row.item_id]);
     await recordHistory(db, { tenantId: tenant, entityId: order.id, entityRef: order.number, action: `INSPECTION_${status}`, status: order.status, actor, ip, details: { inspection: Number(row.id), item: row.item_number, lot: row.lot_number, quantity: Number(row.quantity), reason, warnings } });
   });
+  // Accepted (with or without a deviation): the lot is usable stock now. A rejected lot never reaches stock.
+  if (decision !== "REJECT") await announceStockReceived(db, tenant, { orderId: order.id, organizationId: order.organization_id, order: order.number, vendor: order.vendor_code, item: row.item_number, lot: row.lot_number, quantity: Number(row.quantity), location: null, how: decision === "ACCEPT" ? "accepted" : "accepted_with_deviation" }, actor);
   let issueRef = "";
   let ncError = "";
   if (decision !== "ACCEPT" && body.raise_nc !== false) {

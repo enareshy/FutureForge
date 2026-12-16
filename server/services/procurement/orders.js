@@ -8,6 +8,7 @@
 // an order the ERP owns is changed in the ERP.
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
+import { announceStockReceived } from "./stock-events.ts";
 import { writeAuditAsync } from "../audit.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
 import { isMeaningfulReason } from "../change/decisions.js";
@@ -812,6 +813,7 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
   if (location && location.status !== "ACTIVE") throw bad(`Location ${location.code} is inactive`);
   const warnings = [];
   let checks = { inspectionId: null, outsideTolerance: false };
+  let lotNumber = "";
   if (isRequester(row, actor)) warnings.push("Received by the person who raised this order");
   const approver = await queryOneAsync(db, "SELECT id FROM proc_order_stages WHERE order_id = ? AND state = 'approved' AND (decided_by = ? OR on_behalf_of = ?) LIMIT 1", [row.id, actor?.id ?? 0, actor?.id ?? 0]);
   if (approver) warnings.push("Received by a person who approved this order");
@@ -819,6 +821,7 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
     const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip);
     if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip);
     const receiptMade = await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, order_id, order_line_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, line.id, line.item_id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
+    lotNumber = lot.lot_number;
     checks = await afterReceipt(db, tenant, { order: row, line, receiptId: Number(receiptMade.lastInsertId), lot, quantity, body, actor });
     warnings.push(...checks.warnings);
     await runAsync(db, "UPDATE proc_order_lines SET received_quantity = received_quantity + ? WHERE id = ?", [quantity, line.id]);
@@ -835,6 +838,8 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
     await recordHistory(db, { tenantId: tenant, entityId: row.id, entityRef: row.number, action: "RECEIVED", status: row.status, actor, ip, details: { line: line.line_no, item: line.item_number, lot: lot.lot_number, quantity, warnings } });
     await syncReceiving(db, tenant, row, wf, actor, ip, { line: line.line_no, quantity });
   });
+  // No inspection applies: the lot is usable stock now. (A lot under inspection is announced when it is accepted.)
+  if (!checks.inspectionId) await announceStockReceived(db, tenant, { orderId: row.id, organizationId: row.organization_id, order: row.number, vendor: row.vendor_code, item: line.item_number, lot: lotNumber, quantity, location: location?.code ?? null, how: "received" }, actor);
   return { ...(await getOrder(db, tenant, row.id, actor)), receipt_warnings: warnings, inspection_id: checks.inspectionId, outside_tolerance: checks.outsideTolerance };
 }
 

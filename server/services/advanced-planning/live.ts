@@ -15,6 +15,7 @@ export const TOPICS: Record<string, string> = {
   PlanAlertCleared: "alert.cleared",
   PlanPreviewReady: "preview.ready",
   PlanCommitted: "plan.committed",
+  ProcStockReceived: "stock.received",
 };
 
 const CHANNEL = "ff_live";
