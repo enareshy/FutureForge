@@ -10,7 +10,7 @@ vi.mock("../live/useLive.ts", () => ({
   useFloorLive: (fn) => { handlers["operation.*"] = fn; },
 }));
 vi.mock("../api.js", () => ({
-  mes: { factoryTree: vi.fn(), resources: vi.fn(), worldState: vi.fn(), worldOrders: vi.fn(), worldFlow: vi.fn(), floorPlanInfo: vi.fn(), floorPlanImage: vi.fn(), updateResource: vi.fn(), start: vi.fn() },
+  mes: { worldScene: vi.fn(), worldState: vi.fn(), worldOrders: vi.fn(), worldFlow: vi.fn(), floorPlanInfo: vi.fn(), floorPlanImage: vi.fn(), updateResource: vi.fn(), start: vi.fn() },
   personas: { me: vi.fn() },
   planPreviews: { testEvents: vi.fn(), runTestEvent: vi.fn() },
 }));
@@ -25,8 +25,7 @@ const state = (m) => ({ machines: [m], centres: [], late: [] });
 
 beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = () => null; // no WebGL here, as on a browser without it
-  mes.factoryTree.mockResolvedValue(tree);
-  mes.resources.mockResolvedValue(resources);
+  mes.worldScene.mockImplementation(async () => ({ tree: tree.items, resources: resources.items, state: await mes.worldState() }));
   mes.worldState.mockResolvedValue(state(machine()));
   mes.worldOrders.mockResolvedValue({ items: [] });
   mes.floorPlanInfo.mockResolvedValue({ has_picture: false });

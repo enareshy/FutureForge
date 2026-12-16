@@ -1351,7 +1351,7 @@ nav[aria-label="Factory tree"] > .fy-tree { padding-left: 0; }
 .world-plan2d { width: 100%; height: 100%; }
 .world-plan2d .fy-box.late polygon { stroke: #a03bd6; stroke-width: 2; }
 .world-right { display: flex; flex-direction: column; gap: 12px; }
-.world-badge { background: #fff; border: 2px solid; border-radius: 6px; padding: 3px 6px; font-size: 11px; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.world-badge { background: #fff; color: #1b2430; border: 2px solid; border-radius: 6px; padding: 3px 6px; font-size: 12px; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
 .world-badge.late { box-shadow: 0 0 0 2px #a03bd6; }
 .world-badge .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .world-kit { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

@@ -125,3 +125,26 @@ export async function flowChoices(db: Db, tenantId: number) {
   return rows.map((r: any) => ({ number: r.number, name: r.name, status: r.status }));
 }
 void toStore;
+
+const layoutOnly = (json: unknown) => {
+  try { const m = typeof json === "string" ? JSON.parse(json) : json; return m && typeof m === "object" && (m as any).layout ? { layout: (m as any).layout } : {}; } catch { return {}; }
+};
+
+/**
+ * The factory and its machines as the scene draws them, in one read: the tree of nodes (name, type, saved place) and the machines (name, saved place),
+ * with the live state beside them. Only what the picture needs is sent, so it is open to anyone who may see the plant at all (the route checks that),
+ * not only to those who may edit the factory.
+ */
+export async function worldScene(db: Db, tenantId: number) {
+  const tenant = Number(tenantId);
+  const [nodes, machines, state] = await Promise.all([
+    queryAllAsync(db, "SELECT id, parent_id, node_type, code, name, status, sort_order, metadata_json FROM mes_factory_nodes WHERE tenant_id = ? AND status <> 'RETIRED' ORDER BY sort_order, code", [tenant]),
+    queryAllAsync(db, "SELECT id, code, name, resource_type, status, node_id, metadata_json FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND status <> 'RETIRED' ORDER BY code", [tenant]),
+    worldState(db, tenant),
+  ]);
+  const byId = new Map<number, any>(nodes.map((n: any) => [Number(n.id), { id: Number(n.id), parent_id: n.parent_id == null ? null : Number(n.parent_id), node_type: n.node_type, code: n.code, name: n.name, status: n.status, metadata: layoutOnly(n.metadata_json), children: [] as any[] }]));
+  const roots: any[] = [];
+  for (const n of byId.values()) (n.parent_id != null && byId.has(n.parent_id) ? byId.get(n.parent_id).children : roots).push(n);
+  const resources = machines.map((r: any) => ({ id: Number(r.id), code: r.code, name: r.name, resource_type: r.resource_type, status: r.status, node_id: r.node_id == null ? null : Number(r.node_id), metadata: layoutOnly(r.metadata_json) }));
+  return { tree: roots, resources, state };
+}

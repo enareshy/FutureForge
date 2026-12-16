@@ -53,7 +53,9 @@ export function webglAvailable(doc = typeof document === "undefined" ? null : do
   if (!doc) return false;
   try {
     const canvas = doc.createElement("canvas");
-    return Boolean(canvas.getContext && (canvas.getContext("webgl2") || canvas.getContext("webgl")));
+    const gl = canvas.getContext && (canvas.getContext("webgl2") || canvas.getContext("webgl"));
+    gl?.getExtension?.("WEBGL_lose_context")?.loseContext?.(); // give the probe's context back at once; browsers keep only a handful
+    return Boolean(gl);
   } catch {
     return false;
   }
