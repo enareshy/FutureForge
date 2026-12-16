@@ -64,6 +64,8 @@ const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedP
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
 import { LiveAlerts } from "./live/LiveAlerts.tsx";
 const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
+const BuyingList = React.lazy(() => import("./procurement/BuyingList.tsx").then((m) => ({ default: m.BuyingList })));
+const Dock = React.lazy(() => import("./procurement/Dock.tsx").then((m) => ({ default: m.Dock })));
 const PlanPreviews = React.lazy(() => import("./planning/PlanPreviews.tsx").then((m) => ({ default: m.PlanPreviews })));
 const PlanInputs = React.lazy(() => import("./planning/PlanInputs.tsx").then((m) => ({ default: m.PlanInputs })));
 const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
@@ -236,6 +238,8 @@ const NAV_SECTIONS = [
     items: [
       // Sourcing and agreements stay open to a customer that has only MES core (they were part of it before the module existed).
       { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"] },
+      { to: "/procurement/buying-list", label: "Buying list", feature: "procurement" },
+      { to: "/procurement/dock", label: "Receiving dock", feature: "procurement" },
       { to: "/procurement/requisitions", label: "Requisitions", feature: "procurement" },
       { to: "/procurement/proposals", label: "Reorders & changes", feature: "procurement" },
       { to: "/procurement/orders", label: "Purchase orders", feature: "procurement" },
@@ -778,6 +782,8 @@ export default function App() {
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
         <Route path="/planning/previews" element={<PlanPreviews />} />
         <Route path="/planning/alerts" element={<AlertCentre />} />
+        <Route path="/procurement/buying-list" element={<BuyingList />} />
+        <Route path="/procurement/dock" element={<Dock />} />
         <Route path="/planning/inputs" element={<PlanInputs />} />
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />

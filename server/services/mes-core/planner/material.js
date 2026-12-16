@@ -71,9 +71,9 @@ export async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
   }
   const schedules = new Map();
   if (live.length) {
-    for (const s of await queryAllAsync(db, `SELECT order_line_id, due_date, confirmed_date, quantity, received_quantity FROM proc_order_schedules WHERE order_line_id IN (${live.map(() => "?").join(",")}) ORDER BY due_date, id`, live.map((r) => r.line_id))) {
+    for (const s of await queryAllAsync(db, `SELECT order_line_id, due_date, confirmed_date, quantity, received_quantity, shipped_at, expected_at FROM proc_order_schedules WHERE order_line_id IN (${live.map(() => "?").join(",")}) ORDER BY due_date, id`, live.map((r) => r.line_id))) {
       if (!schedules.has(Number(s.order_line_id))) schedules.set(Number(s.order_line_id), []);
-      schedules.get(Number(s.order_line_id)).push({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity) });
+      schedules.get(Number(s.order_line_id)).push({ due: s.due_date, confirmed: s.confirmed_date, open: num(s.quantity) - num(s.received_quantity), shipped: Boolean(s.shipped_at), expected: s.expected_at || null });
     }
   }
   const out = [];
@@ -86,13 +86,15 @@ export async function purchaseSupply(db, tenant, itemId, { today, buffer }) {
     for (const s of parts) {
       let expectedDate = null;
       let dateBasis = "none";
-      if (s.confirmed) { expectedDate = String(s.confirmed).slice(0, 10); dateBasis = "confirmed"; }
+      // A delivery that has left the supplier is in transit: it counts on the date the carrier is expected, and it is not "unconfirmed".
+      if (s.shipped && (s.expected || s.confirmed)) { expectedDate = String(s.expected || s.confirmed).slice(0, 10); dateBasis = "in transit"; }
+      else if (s.confirmed) { expectedDate = String(s.confirmed).slice(0, 10); dateBasis = "confirmed"; }
       else if (s.due) { expectedDate = buffer > 0 ? addDays(String(s.due).slice(0, 10), buffer) : String(s.due).slice(0, 10); dateBasis = buffer > 0 ? "buffered" : "due"; }
       const risks = [];
       if (expectedDate && expectedDate < today) risks.push("late");
-      if (!s.confirmed) risks.push("unconfirmed");
+      if (!s.confirmed && !s.shipped) risks.push("unconfirmed");
       if (hold) risks.push("vendor on hold");
-      out.push({ uid: `${source}:${r.number}:${r.line_id}:${out.length}`, source, ref: r.number, quantity: s.open, expectedDate, dateBasis, risks });
+      out.push({ uid: `${source}:${r.number}:${r.line_id}:${out.length}`, source, ref: r.number, quantity: s.open, expectedDate, dateBasis, risks, ...(s.shipped ? { inTransit: true } : {}) });
     }
   }
   return out;

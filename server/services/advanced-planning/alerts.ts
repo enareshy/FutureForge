@@ -10,6 +10,7 @@ import { resolveConfigAsync } from "../config.js";
 import { acknowledge } from "../procurement/orders.js";
 import { buildProblem } from "../mes-core/planner/problem.js";
 import { solve } from "../mes-core/planner/index.js";
+import { personaIdsWith } from "../personas/audience.ts";
 import { publishApEvent } from "./events.js";
 import { onLive } from "./live.ts";
 import { computeMulti, computeSingle } from "./planned-orders.js";
@@ -45,19 +46,8 @@ const MATTERS: Record<string, (p: Record<string, any>) => boolean> = {
 
 // ── Who is concerned ──────────────────────────────────────────────────────────
 
-/** Personas whose roles allow `action` on a resource (or on a resource above it in the tree). */
-export async function personaIdsWith(db: Db, tenant: number, resource: string, action: string): Promise<number[]> {
-  const rows = await queryAllAsync(
-    db,
-    `SELECT DISTINCT p.id FROM personas p JOIN persona_roles pr ON pr.persona_id = p.id JOIN role_permissions rp ON rp.role_id = pr.role_id AND rp.effect = 'allow'
-       JOIN permissions pm ON pm.id = rp.permission_id JOIN resources r ON r.id = pm.resource_id
-      WHERE p.tenant_id = ? AND pm.action = ? AND (r.code = ? OR ? LIKE r.code || '.%') ORDER BY p.id`,
-    [tenant, action, resource, resource]
-  );
-  return rows.map((r: any) => Number(r.id));
-}
-
 /** Everyone who looks after the plan: whoever may see previews. */
+export { personaIdsWith };
 export const planningPersonaIds = (db: Db, tenant: number) => personaIdsWith(db, tenant, R.previews, "read");
 
 // ── Finding the breaks ────────────────────────────────────────────────────────

@@ -181,7 +181,7 @@ export const DEFAULT_DEFINITIONS = [
   {
     key: "planning.watched_events",
     value_type: "json",
-    default_value: "[\"ProcOrderChanged\", \"ProcOrderAcknowledged\", \"ProcReceiptInspected\", \"MesResourceStatusChanged\", \"MesResourceBooked\", \"MesStockMoved\", \"ApDemandChanged\", \"ApItemParamsChanged\"]",
+    default_value: "[\"ProcOrderChanged\", \"ProcOrderAcknowledged\", \"ProcReceiptInspected\", \"MesResourceStatusChanged\", \"MesResourceBooked\", \"MesStockMoved\", \"ProcStockReceived\", \"ApDemandChanged\", \"ApItemParamsChanged\"]",
     scopes: ["system", "tenant"],
     system_only: 0,
     feature: "advanced_planning",

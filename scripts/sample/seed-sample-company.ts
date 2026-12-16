@@ -338,6 +338,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       bump("stocked_items");
     }
 
+    // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held (after the opening stock, which has no lot)
+    for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     lap("stock done");
     // purchase orders: open, some shipped (in transit), one late
     const haveOrders = new Set(((await find("/api/procurement/orders?page_size=200"))?.items ?? []).map((o: any) => `${o.vendor_code}|${o.reference ?? o.notes ?? ""}`));

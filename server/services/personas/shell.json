@@ -205,7 +205,7 @@
      "label": "Buying"
     },
     {
-     "to": "/procurement/receiving",
+     "to": "/procurement/dock",
      "label": "Receiving"
     },
     {
@@ -221,8 +221,8 @@
      "label": "Tasks"
     },
     {
-     "to": "/notifications",
-     "label": "Inbox"
+     "to": "/procurement/buying-list",
+     "label": "Buying list"
     }
    ],
    "cards": [
@@ -238,7 +238,7 @@
      "label": "Home"
     },
     {
-     "to": "/procurement/receiving",
+     "to": "/procurement/dock",
      "label": "Receiving"
     },
     {
@@ -297,7 +297,7 @@
      "label": "Stock"
     },
     {
-     "to": "/procurement/receiving",
+     "to": "/procurement/dock",
      "label": "Receiving"
     },
     {
@@ -382,7 +382,7 @@
      "label": "Quality"
     },
     {
-     "to": "/procurement/receiving",
+     "to": "/procurement/dock",
      "label": "Incoming parts"
     },
     {

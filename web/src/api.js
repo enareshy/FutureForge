@@ -3770,6 +3770,14 @@ export const access = {
 // Procurement master data: vendor profile, documents, approved vendor list, categories, payment terms, tax and settings.
 const PROC = "/api/v1/procurement";
 export const procurement = {
+  // The procurement path (D6): the plan's requisitions by supplier, in transit, the dock, and the decision per lot.
+  planRequisitions: () => api(`${PROC}/plan-requisitions`),
+  approveSupplier: (vendor) => api(`${PROC}/plan-requisitions/approve-supplier`, { method: "POST", body: { vendor } }),
+  shipOrder: (ref, body) => api(`${PROC}/orders/${encodeURIComponent(ref)}/ship`, { method: "POST", body }),
+  dock: () => api(`${PROC}/dock`),
+  dockOrder: (ref) => api(`${PROC}/dock/${encodeURIComponent(ref)}`),
+  receiveLine: (ref, body) => api(`${PROC}/orders/${encodeURIComponent(ref)}/receipts`, { method: "POST", body }),
+  decideLot: (id, body) => api(`${PROC}/inspections/${encodeURIComponent(id)}/lot-decision`, { method: "POST", body }),
   vendors: (qs) => api(`${PROC}/vendors${qs || ""}`),
   createVendor: (body) => api(`${PROC}/vendors`, { method: "POST", body }),
   setVendorStatus: (ref, body) => api(`${PROC}/vendors/${encodeURIComponent(ref)}/status`, { method: "POST", body }),

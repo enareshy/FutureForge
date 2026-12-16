@@ -42,6 +42,7 @@ export const PROCUREMENT_EVENT_TYPES = [
   { code: "ProcOrderApproved", description: "A purchase order was approved (all approval stages passed)" },
   { code: "ProcOrderAcknowledged", description: "The vendor acknowledged a purchase order and confirmed dates" },
   { code: "ProcOrderReceived", description: "Goods were received against a purchase order line" },
+  { code: "ProcStockReceived", description: "Received goods are on the shelf: accepted into stock, so planning, stores and the shop floor can use them (stock.received)" },
   { code: "ProcOrderStepTaken", description: "A step of the customer's purchase order workflow was taken" },
   { code: "ProcOrderImported", description: "A purchase order issued by the ERP was imported or updated" },
   { code: "ProcInvoiceRouted", description: "A vendor invoice was captured and routed to finance and to the receiving plant" },

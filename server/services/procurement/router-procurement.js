@@ -26,6 +26,7 @@ import * as Inspection from "./inspection.js";
 import * as Invoices from "./invoices.js";
 import * as Payments from "./payments.js";
 import * as Orders from "./orders.js";
+import * as Path from "./path.ts";
 import * as Outside from "./outside-processing.js";
 import * as Rates from "./rates.js";
 import * as Returns from "./returns.js";
@@ -237,6 +238,13 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   router.post("/receipts/:id/review", ...rec("execute"), send((req, t) => Inspection.reviewReceipt(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
   router.get("/orders/:ref/asn", ...ord("read"), send((req, t) => Inspection.listAsns(db, t, req.params.ref)));
   router.post("/orders/:ref/asn", ...ord("update"), send((req, t) => Inspection.addAsn(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  // ── The procurement path (D6): the plan's requisitions by supplier, in transit, the dock and the decision per lot ──
+  router.get("/plan-requisitions", ...reqs("read"), send((req, t) => Path.planRequisitions(db, t, req.actor)));
+  router.post("/plan-requisitions/approve-supplier", ...approving, send((req, t) => Path.approveSupplier(db, t, req.body || {}, req.actor, req.ip)));
+  router.post("/orders/:ref/ship", ...ord("update"), send((req, t) => Path.markShipped(db, t, req.params.ref, req.body || {}, req.actor, req.ip), 201));
+  router.get("/dock", ...rec("read"), send((_req, t) => Path.dockList(db, t)));
+  router.get("/dock/:ref", ...rec("read"), send((req, t) => Path.receivingView(db, t, req.params.ref)));
+  router.post("/inspections/:id/lot-decision", ...insp("execute"), send((req, t) => Path.decideLot(db, t, req.params.id, req.body || {}, req.actor, req.ip)));
   router.get("/returns", ...retn("read"), send((req, t) => Returns.listReturns(db, t, { status: req.query.status })));
   router.post("/returns", ...retn("create"), send((req, t) => Returns.createReturn(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/returns/:ref", ...retn("read"), send((req, t) => Returns.getReturn(db, t, req.params.ref)));
