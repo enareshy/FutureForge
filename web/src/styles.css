@@ -1338,3 +1338,27 @@ nav[aria-label="Factory tree"] > .fy-tree { padding-left: 0; }
   body.df-printing .df-sheet, body.df-printing .df-sheet * { visibility: visible; }
   body.df-printing .df-sheet { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
 }
+
+/* Plant world (D8) */
+.world-page { display: flex; flex-direction: column; gap: 8px; }
+.world-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.world-bar h2 { margin: 0; }
+.world-legend { display: flex; gap: 10px; font-size: 13px; }
+.world-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.world-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
+.world-stage { position: relative; min-height: 60vh; height: 68vh; border: 1px solid var(--border, #d5dbe2); border-radius: 8px; overflow: hidden; background: #eef1f5; }
+.world-stage canvas { touch-action: none; }
+.world-plan2d { width: 100%; height: 100%; }
+.world-plan2d .fy-box.late polygon { stroke: #a03bd6; stroke-width: 2; }
+.world-right { display: flex; flex-direction: column; gap: 12px; }
+.world-badge { background: #fff; border: 2px solid; border-radius: 6px; padding: 3px 6px; font-size: 11px; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.world-badge.late { box-shadow: 0 0 0 2px #a03bd6; }
+.world-badge .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.world-kit { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.world-kit-item { min-height: 44px; border: 1px solid var(--border, #d5dbe2); border-radius: 6px; background: #fff; cursor: pointer; }
+.world-kit-item.on { outline: 2px solid #1f6feb; background: #eaf2ff; }
+.world-warn { color: #b3261e; }
+.world-jobs { padding-left: 18px; margin: 4px 0; }
+.world-action { min-height: 48px; width: 100%; font-size: 16px; }
+.world-builder .btn, .world-side .btn { min-height: 44px; }
+@media (max-width: 900px) { .world-main { grid-template-columns: 1fr; } .world-stage { height: 55vh; } }

@@ -539,6 +539,19 @@ export const mes = {
   createResource: (body) => api(`${MES}/resources`, { method: "POST", body }),
   updateResource: (id, body) => api(`${MES}/resources/${seg(id)}`, { method: "PATCH", body }),
   availability: (ref, qs) => api(`${MES}/resources/${seg(ref)}/availability${qs || ""}`),
+  // Plant world (D8): live machine states, the steps of an order, and the picture used as the ground of a hall.
+  worldState: () => api(`${MES}/world/state`),
+  worldOrders: () => api(`${MES}/world/orders`),
+  worldFlow: (ref) => api(`${MES}/world/flow/${seg(ref)}`),
+  floorPlanInfo: (node) => api(`${MES}/factory/nodes/${seg(node)}/floor-plan/info`),
+  setFloorPlan: (node, body) => api(`${MES}/factory/nodes/${seg(node)}/floor-plan`, { method: "PUT", body }),
+  clearFloorPlan: (node) => api(`${MES}/factory/nodes/${seg(node)}/floor-plan`, { method: "DELETE" }),
+  floorPlanImage: async (node) => {
+    const token = getToken();
+    const res = await fetch(`${MES}/factory/nodes/${seg(node)}/floor-plan`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) return null;
+    return URL.createObjectURL(await res.blob());
+  },
   // Service and maintenance: requests on units in the field, the work done, and a unit's as-maintained record.
   serviceRequests: (qs) => api(`${MES}/service/requests${qs || ""}`),
   serviceRequest: (ref) => api(`${MES}/service/requests/${seg(ref)}`),

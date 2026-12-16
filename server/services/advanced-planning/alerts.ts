@@ -8,6 +8,7 @@ import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
 import { resolveConfigAsync } from "../config.js";
 import { acknowledge } from "../procurement/orders.js";
+import { updateResource } from "../mes-core/resources.js";
 import { buildProblem } from "../mes-core/planner/problem.js";
 import { solve } from "../mes-core/planner/index.js";
 import { personaIdsWith } from "../personas/audience.ts";
@@ -274,7 +275,7 @@ async function testEventsAllowed(db: Db, tenant: number): Promise<boolean> {
 /** Which test events this customer may use (none outside the sample company). */
 export async function listTestEvents(db: Db, tenantId: number) {
   const allowed = await testEventsAllowed(db, Number(tenantId));
-  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }] : [] };
+  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }, { key: "machine-down", label: "Machine down", path: "/test-events/machine-down" }, { key: "machine-up", label: "Machine back up", path: "/test-events/machine-up" }] : [] };
 }
 
 export async function supplierConfirmsLate(db: Db, tenantId: number, body: { order?: string; line_no?: number; days?: number } = {}, actor: any = null, ip: string | null = null) {
@@ -321,4 +322,42 @@ export async function supplierConfirmsLate(db: Db, tenantId: number, body: { ord
   await acknowledge(db, tenant, row.number, { confirmations: [{ line_no: Number(row.line_no), due_date: row.due_date, confirmed_date: date }], note: "Test event: supplier confirms late" }, actor, ip);
   await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "proc_order", resourceId: row.number, ip, details: { event: "supplier_confirms_late", order: row.number, item: row.item_number, from: row.held, to: date } });
   return { order: row.number, line_no: Number(row.line_no), item: row.item_number, was: row.held, now: date, days };
+}
+
+/**
+ * "Machine down" / "Machine back up": the status of one machine is changed through the machine's own update, so the same event, the same live message and the same plan check
+ * come as from a real breakdown. Without a machine, the one with the most jobs waiting is taken. Only for the customers the platform administrator has named.
+ */
+async function pickMachine(db: Db, tenant: number, body: { machine?: string }, wanted: string) {
+  if (body.machine) {
+    const m = await queryOneAsync(db, "SELECT id, code, name, status FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND upper(code) = upper(?)", [tenant, String(body.machine)]);
+    if (!m) throw new HttpError(404, `Machine ${body.machine} was not found`);
+    return m;
+  }
+  const rows = await queryAllAsync(db, `SELECT r.id, r.code, r.name, r.status,
+      (SELECT COUNT(*) FROM mes_resource_bookings b JOIN mes_work_order_operations o ON o.id = b.work_order_operation_id WHERE b.resource_id = r.id AND b.kind = 'JOB' AND o.status IN ('PENDING', 'IN_PROGRESS')) AS jobs
+    FROM mes_resources r WHERE r.tenant_id = ? AND r.resource_type = 'MACHINE' AND r.status = ? ORDER BY jobs DESC, r.code LIMIT 1`, [tenant, wanted]);
+  return rows[0] ?? null;
+}
+
+export async function machineDown(db: Db, tenantId: number, body: { machine?: string } = {}, actor: any = null, ip: string | null = null) {
+  const tenant = Number(tenantId);
+  if (!(await testEventsAllowed(db, tenant))) throw new HttpError(403, "Test events are only available in the sample company");
+  const m = await pickMachine(db, tenant, body, "ACTIVE");
+  if (!m) throw new HttpError(409, "There is no machine that is running to take down");
+  if (m.status !== "ACTIVE") throw new HttpError(409, `${m.code} is already ${String(m.status).toLowerCase().replace("_", " ")}`);
+  await updateResource(db, tenant, m.id, { status: "OUT_OF_SERVICE" }, actor, ip);
+  await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "mes_resource", resourceId: m.code, ip, details: { event: "machine_down", machine: m.code } });
+  return { machine: m.code, name: m.name, was: m.status, now: "OUT_OF_SERVICE" };
+}
+
+export async function machineUp(db: Db, tenantId: number, body: { machine?: string } = {}, actor: any = null, ip: string | null = null) {
+  const tenant = Number(tenantId);
+  if (!(await testEventsAllowed(db, tenant))) throw new HttpError(403, "Test events are only available in the sample company");
+  const m = await pickMachine(db, tenant, body, "OUT_OF_SERVICE");
+  if (!m) throw new HttpError(409, "There is no machine that is down");
+  if (m.status === "ACTIVE") throw new HttpError(409, `${m.code} is already running`);
+  await updateResource(db, tenant, m.id, { status: "ACTIVE" }, actor, ip);
+  await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "mes_resource", resourceId: m.code, ip, details: { event: "machine_up", machine: m.code } });
+  return { machine: m.code, name: m.name, was: m.status, now: "ACTIVE" };
 }

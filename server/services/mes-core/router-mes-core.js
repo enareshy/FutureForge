@@ -76,6 +76,8 @@ import * as Service from "./service.js";
 import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
 import * as DispatchForms from "./dispatch-forms.ts";
+import * as World from "./world.ts";
+import * as FloorPlan from "./floor-plan.ts";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
 import * as WoDocuments from "./work-order-documents.js";
@@ -363,6 +365,15 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.patch("/dispatch-lists/:ref", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.updateList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   post("/dispatch-lists/:ref/lines", dsp("update"), (req) => Dispatch.addLines(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
   router.delete("/dispatch-lists/:ref/lines/:line", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.removeLine(...A(req), req.params.ref, req.params.line, req.actor, req.ip))));
+  // The floor-plan picture of a node: the ground of the plant world.
+  router.get("/factory/nodes/:ref/floor-plan", ...nodes("read"), wrap(async (req, res) => { const f = await FloorPlan.getFloorPlan(...A(req), req.params.ref); res.set("Content-Type", f.mime).set("Cache-Control", "private, max-age=60").send(f.data); }));
+  router.get("/factory/nodes/:ref/floor-plan/info", ...nodes("read"), wrap(async (req, res) => res.json(await FloorPlan.floorPlanInfo(...A(req), req.params.ref))));
+  router.put("/factory/nodes/:ref/floor-plan", ...nodes("update"), wrap(async (req, res) => res.json(await FloorPlan.setFloorPlan(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/factory/nodes/:ref/floor-plan", ...nodes("update"), wrap(async (req, res) => res.json(await FloorPlan.clearFloorPlan(...A(req), req.params.ref, req.actor, req.ip))));
+  // The plant world (D8): every machine's live state in one read, and where an order goes.
+  router.get("/world/state", ...resources("read"), wrap(async (req, res) => res.json(await World.worldState(...A(req)))));
+  router.get("/world/orders", ...resources("read"), wrap(async (req, res) => res.json({ items: await World.flowChoices(...A(req)) })));
+  router.get("/world/flow/:ref", ...resources("read"), wrap(async (req, res) => res.json(await World.orderFlow(...A(req), req.params.ref))));
   router.get("/dispatch-forms", ...dsp("read"), wrap(async (req, res) => res.json({ items: await DispatchForms.dispatchForms(...A(req)) })));
   router.get("/dispatch-lists/:ref/form", ...dsp("read"), wrap(async (req, res) => res.json(await DispatchForms.renderDispatchForm(...A(req), req.params.ref, { customer: typeof req.query.customer === "string" ? req.query.customer : undefined }))));
   router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));
