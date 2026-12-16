@@ -132,6 +132,10 @@
      "label": "Plan"
     },
     {
+     "to": "/planning/previews",
+     "label": "Plan previews"
+    },
+    {
      "to": "/planning/demand",
      "label": "Customer orders"
     },
@@ -144,15 +148,12 @@
      "label": "Buying"
     },
     {
-     "to": "/production",
-     "label": "Production"
-    },
-    {
      "to": "/workflows",
      "label": "Tasks"
     }
    ],
    "cards": [
+    "previews_open",
     "demand_open",
     "planned_orders_proposed",
     "late_deliveries",

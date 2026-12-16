@@ -39,6 +39,15 @@ export const WORDS = {
   markLost: "Mark as lost",
   needsSalesHead: "Needs the Sales head",
   details: "Details",
+  // plan previews
+  planPreviews: "Plan previews",
+  planInputs: "Planning inputs",
+  newPreview: "New preview",
+  commitPlan: "Commit plan",
+  onlyPlanningHead: "Only the planning head can commit",
+  suggested: "Suggested",
+  useSuggestion: "Use",
+  compare: "Compare",
 } as const;
 
 /** What a short technical term is called to a person, and one line on what it means. */

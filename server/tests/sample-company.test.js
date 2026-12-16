@@ -76,7 +76,7 @@ describe("sample company", { timeout: 900000 }, () => {
     assert.equal(r.orders, 6);
     assert.equal(r.asns, 2, "two orders are shipped (in transit)");
     assert.equal(r.demand, 5);
-    assert.equal(r.personas, 16);
+    assert.equal(r.personas, 17);
     assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM proc_order_schedules s WHERE s.tenant_id = ? AND s.due_date < to_char(now(), 'YYYY-MM-DD')", [tenantId]).n, 1, "one delivery is late");
     const onShelf = queryOne(db, "SELECT count(DISTINCT item_id)::int AS n FROM mes_stock_movements WHERE tenant_id = ?", [tenantId]).n;
     assert.ok(onShelf >= 5, `${onShelf} items in stock`);
@@ -94,7 +94,7 @@ describe("sample company", { timeout: 900000 }, () => {
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const port = server.address().port;
     try {
-      assert.equal(first.users.length, 16);
+      assert.equal(first.users.length, 17);
       for (const u of first.users) {
         const login = await request(port, "POST", "/api/auth/login", { body: { username: u.username, password: PASSWORD } });
         assert.ok(login.body?.token, `${u.username} signs in`);
@@ -151,7 +151,7 @@ describe("sample company", { timeout: 900000 }, () => {
     const again = await seedSampleCompany(db, { password: PASSWORD, reset: true, ...ADMIN });
     assert.deepEqual(rowsOf(again.tenant_id), { ...rowsOf(again.tenant_id) });
     assert.equal(again.counts.items, first.counts.items);
-    assert.equal(again.users.length, 16);
-    assert.equal(rowsOf(again.tenant_id).personas, 16);
+    assert.equal(again.users.length, 17);
+    assert.equal(rowsOf(again.tenant_id).personas, 17);
   });
 });

@@ -301,6 +301,26 @@ export const sales = {
   pdf: (ref) => apiDownload(`/api/sales/quotes/${encodeURIComponent(ref)}/pdf`),
 };
 
+// Plan previews and commit (D4): anyone with planning sees previews; only the planning head commits. The inputs plan again in the background.
+const PREVIEWS = "/api/advanced-planning";
+export const planPreviews = {
+  list: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+    return api(`${PREVIEWS}/plan-previews${q.toString() ? `?${q}` : ""}`);
+  },
+  get: (id) => api(`${PREVIEWS}/plan-previews/${encodeURIComponent(id)}`),
+  create: (body = {}) => api(`${PREVIEWS}/plan-previews`, { method: "POST", body }),
+  discard: (id) => api(`${PREVIEWS}/plan-previews/${encodeURIComponent(id)}/discard`, { method: "POST", body: {} }),
+  commit: (id, body = {}) => api(`${PREVIEWS}/plan-previews/${encodeURIComponent(id)}/commit`, { method: "POST", body }),
+  compare: (ids) => api(`${PREVIEWS}/plan-previews/compare?ids=${ids.map(encodeURIComponent).join(",")}`),
+  inputs: (params = {}) => {
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+    return api(`${PREVIEWS}/plan-inputs${q.toString() ? `?${q}` : ""}`);
+  },
+  saveItem: (item, body) => api(`${PREVIEWS}/plan-inputs/items/${encodeURIComponent(item)}`, { method: "PUT", body }),
+  saveShifts: (node, body) => api(`${PREVIEWS}/plan-inputs/work-centres/${encodeURIComponent(node)}`, { method: "PUT", body }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),
