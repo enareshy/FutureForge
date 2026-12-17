@@ -33,7 +33,7 @@
     {
       "code": "executive",
       "name": "Executive",
-      "description": "Sees how the company is doing: plan, buying, production, quality.",
+      "description": "Sees how the company is doing, department by department: sales, plan, buying, receiving, production, quality, dispatch (read only).",
       "home_key": "control_tower",
       "plan_owner": false,
       "grants": [
@@ -90,6 +90,66 @@
           "actions": [
             "read",
             "execute"
+          ]
+        },
+        {
+          "resource": "iam.sales.quotes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.advanced-planning.runs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.advanced-planning.previews",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.receipts",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.procurement.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.dispatch",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.bom.whereused",
+          "actions": [
+            "read"
           ]
         }
       ]
