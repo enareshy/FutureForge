@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { stateOf, heatColor, badgeOf } from "./worldModel.js";
 import { People, Pallets, MachineFX, FpsMeter } from "./living/Living3D.jsx";
 import { placesOf } from "./living/stations.js";
+import { ReplayLayer } from "../simulation/ReplayLayer.jsx";
 
 // The 3D plant. Plan x/y (metres) become three.js x/z, height is y. Draw calls stay low because everything of one kind is one instanced mesh:
 // one for all hall/line/cell slabs, one per kit model in use, one for the state plates, one for late halos, one for the ground.
@@ -220,7 +221,7 @@ function GroundTools({ pickRef, builder, bounds }) {
   );
 }
 
-export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat, flow, groundImage, builder, pickRef, bounds, clash, dragging, onDown, living }) {
+export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat, flow, groundImage, builder, pickRef, bounds, clash, dragging, onDown, living, replay }) {
   const byModel = useMemo(() => {
     const m = new Map();
     for (const it of items) { if (!m.has(it.model)) m.set(it.model, []); m.get(it.model).push(it); }
@@ -239,7 +240,7 @@ export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat,
   const span = Math.max(bounds.w, bounds.d, 20);
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
   return (
-    <Canvas frameloop={living?.active ? "always" : "demand"} dpr={coarse ? [1, 1.25] : [1, 1.5]} camera={{ position: [centre[0] + span * 0.7, span * 0.8, centre[1] + span * 0.9], fov: 45, near: 0.5, far: span * 12 }} gl={{ antialias: !coarse, powerPreference: "high-performance" }} aria-label="Plant in 3D">
+    <Canvas frameloop={living?.active || replay ? "always" : "demand"} dpr={coarse ? [1, 1.25] : [1, 1.5]} camera={{ position: [centre[0] + span * 0.7, span * 0.8, centre[1] + span * 0.9], fov: 45, near: 0.5, far: span * 12 }} gl={{ antialias: !coarse, powerPreference: "high-performance" }} aria-label="Plant in 3D">
       <color attach="background" args={["#eef1f5"]} />
       <hemisphereLight args={["#ffffff", "#9aa5b1", 1.1]} />
       <directionalLight position={[span, span * 1.5, span * 0.5]} intensity={1.2} />
@@ -265,6 +266,7 @@ export default function Scene3D({ nodes, items, live, selectedKey, onPick, heat,
           <FpsMeter />
         </>
       ) : null}
+      {replay ? <ReplayLayer timeline={replay.timeline} clock={replay.clock} pathOf={replay.pathOf} items={items} showLabels={replay.showLabels !== false} /> : null}
       <GroundTools pickRef={pickRef} builder={builder} bounds={bounds} />
     </Canvas>
   );

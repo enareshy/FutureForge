@@ -15,6 +15,7 @@ import { releasePlannedOrder } from "./release.js";
 import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { commitPreview, comparePreviews, createPreview, discardPreview, getPreview, listInputs, listPreviews, saveItemInputs, saveShiftsRunning } from "./previews.ts";
+import { cancelRun as cancelSimulation, getRun as getSimulation, listRuns as listSimulations, makePlanPreview as simulationToPreview, runLog as simulationLog, scenarioOptions, simulatorStatus, startRun as startSimulation } from "../simulation/runs.ts";
 import { dismissAlert, listAlerts, listTestEvents, machineDown, machineUp, palletArrives, supplierConfirmsLate } from "./alerts.ts";
 import { HttpError } from "../../validation.js";
 
@@ -93,6 +94,15 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   // The inputs: plain fields; saving one plans again in the background (the answer carries the new preview, still building).
   router.get("/plan-inputs", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listInputs(...A(req), { q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
   router.put("/plan-inputs/items/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveItemInputs(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
+  // Factory simulation (D10): a scenario runs on a copy in the simulator service; nothing live is changed. Same permissions as the plan previews it can become.
+  router.get("/simulation/status", ...gate(R.previews, "read"), wrap(async (_req, res) => res.json(await simulatorStatus())));
+  router.get("/simulation/options", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await scenarioOptions(...A(req)))));
+  router.get("/simulation/runs", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listSimulations(...A(req)))));
+  router.post("/simulation/runs", ...gate(R.previews, "create"), wrap(async (req, res) => res.status(202).json(await startSimulation(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/simulation/runs/:id", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await getSimulation(...A(req), req.params.id))));
+  router.get("/simulation/runs/:id/log", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await simulationLog(...A(req), req.params.id))));
+  router.post("/simulation/runs/:id/cancel", ...gate(R.previews, "create"), wrap(async (req, res) => res.json(await cancelSimulation(...A(req), req.params.id))));
+  router.post("/simulation/runs/:id/plan-preview", ...gate(R.previews, "update"), wrap(async (req, res) => res.status(201).json(await simulationToPreview(...A(req), req.params.id, req.actor, req.ip))));
   router.put("/plan-inputs/work-centres/:node", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await saveShiftsRunning(...A(req), req.params.node, req.body || {}, req.actor, req.ip))));
 
   // Alerts of the plan watcher (D5) and the sample company's test event
