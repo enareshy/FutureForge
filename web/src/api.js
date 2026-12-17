@@ -267,6 +267,7 @@ export const personas = {
   list: () => api("/api/personas"),
   me: () => api("/api/personas/me"),
   shell: () => api("/api/personas/shell"),
+  missions: () => api("/api/personas/missions"),
   homes: () => api("/api/personas/homes"),
   roles: () => api("/api/personas/roles"),
   unassigned: () => api("/api/personas/people/unassigned"),
@@ -344,6 +345,12 @@ export const controlTower = {
   engineering: (q = "") => api(`${PREVIEWS}/control-tower/engineering${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   impact: (change) => api(`${PREVIEWS}/control-tower/engineering/changes/${encodeURIComponent(change)}/impact`),
   importExport: (body) => api(`${PREVIEWS}/control-tower/engineering/import`, { method: "POST", body }),
+};
+
+export const samplePanel = {
+  status: () => api(`${PREVIEWS}/sample-panel`),
+  event: (key, body = {}) => api(`${PREVIEWS}/test-events/${key}`, { method: "POST", body }),
+  reset: () => api(`${PREVIEWS}/sample-panel/reset`, { method: "POST", body: {} }),
 };
 
 export const deployment = {

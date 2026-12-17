@@ -1,0 +1,410 @@
+{
+  "note": "Daily missions (D12). Each persona has three, each is one count the home screen already knows (a card) or one of the two counters below, with the verb that says what clearing it means. Data, not code: a customer or a later step changes a line here, not the engine.",
+  "points": {
+    "per_item": 1,
+    "bonus_when_cleared": 5
+  },
+  "sources": {
+    "plan_alerts_open": "Plan alerts open (the plan watcher)",
+    "my_jobs": "Jobs waiting for this person on the shop floor"
+  },
+  "personal": [
+    "tasks_waiting",
+    "alerts_unread",
+    "my_jobs"
+  ],
+  "personas": {
+    "executive": [
+      {
+        "key": "late_deliveries",
+        "source": "late_deliveries",
+        "title": "Chase what is late",
+        "text": "Late deliveries to talk about",
+        "to": "/control-tower"
+      },
+      {
+        "key": "quality_issues_open",
+        "source": "quality_issues_open",
+        "title": "Close the quality issues",
+        "text": "Quality issues still open",
+        "to": "/control-tower"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Decide what waits for you",
+        "text": "Approvals and tasks waiting",
+        "to": "/workflows"
+      }
+    ],
+    "product_engineer": [
+      {
+        "key": "items_in_work",
+        "source": "items_in_work",
+        "title": "Finish the parts in work",
+        "text": "Parts still being designed",
+        "to": "/pdm"
+      },
+      {
+        "key": "changes_open",
+        "source": "changes_open",
+        "title": "Move the changes along",
+        "text": "Engineering changes open",
+        "to": "/change"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "planner": [
+      {
+        "key": "plan_alerts_open",
+        "source": "plan_alerts_open",
+        "title": "Resolve the open alerts",
+        "text": "Plan alerts still open",
+        "to": "/planning/alerts"
+      },
+      {
+        "key": "planned_orders_proposed",
+        "source": "planned_orders_proposed",
+        "title": "Review the planned orders",
+        "text": "Planned orders to review",
+        "to": "/planning/workbench"
+      },
+      {
+        "key": "previews_open",
+        "source": "previews_open",
+        "title": "Settle the plan previews",
+        "text": "Plan previews waiting",
+        "to": "/planning/previews"
+      }
+    ],
+    "planning_head": [
+      {
+        "key": "previews_open",
+        "source": "previews_open",
+        "title": "Decide on the plan previews",
+        "text": "Plan previews waiting for a decision",
+        "to": "/planning/previews"
+      },
+      {
+        "key": "plan_alerts_open",
+        "source": "plan_alerts_open",
+        "title": "Resolve the open alerts",
+        "text": "Plan alerts still open",
+        "to": "/planning/alerts"
+      },
+      {
+        "key": "planned_orders_proposed",
+        "source": "planned_orders_proposed",
+        "title": "Review the planned orders",
+        "text": "Planned orders to review",
+        "to": "/planning/workbench"
+      }
+    ],
+    "buyer": [
+      {
+        "key": "requisitions_open",
+        "source": "requisitions_open",
+        "title": "Approve today's purchase requests",
+        "text": "Purchase requests open",
+        "to": "/procurement/buying-list"
+      },
+      {
+        "key": "late_deliveries",
+        "source": "late_deliveries",
+        "title": "Chase late deliveries",
+        "text": "Deliveries past their date",
+        "to": "/procurement"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "purchasing_approver": [
+      {
+        "key": "requisitions_open",
+        "source": "requisitions_open",
+        "title": "Approve the purchase requests",
+        "text": "Purchase requests open",
+        "to": "/procurement/buying-list"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Decide what waits for you",
+        "text": "Approvals waiting",
+        "to": "/workflows"
+      },
+      {
+        "key": "invoices_to_match",
+        "source": "invoices_to_match",
+        "title": "Check the invoices",
+        "text": "Invoices to check",
+        "to": "/procurement"
+      }
+    ],
+    "receiving": [
+      {
+        "key": "deliveries_expected",
+        "source": "deliveries_expected",
+        "title": "Clear the dock",
+        "text": "Deliveries due this week",
+        "to": "/procurement/dock"
+      },
+      {
+        "key": "inspections_waiting",
+        "source": "inspections_waiting",
+        "title": "Decide on the waiting lots",
+        "text": "Parts waiting for inspection",
+        "to": "/procurement/dock"
+      },
+      {
+        "key": "late_deliveries",
+        "source": "late_deliveries",
+        "title": "Find the late trucks",
+        "text": "Deliveries past their date",
+        "to": "/procurement/dock"
+      }
+    ],
+    "storekeeper": [
+      {
+        "key": "material_requests_waiting",
+        "source": "material_requests_waiting",
+        "title": "Serve the material requests",
+        "text": "Material requests waiting",
+        "to": "/stock"
+      },
+      {
+        "key": "deliveries_expected",
+        "source": "deliveries_expected",
+        "title": "Be ready for the deliveries",
+        "text": "Deliveries due this week",
+        "to": "/procurement/dock"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "supervisor": [
+      {
+        "key": "material_requests_waiting",
+        "source": "material_requests_waiting",
+        "title": "Get the material to the line",
+        "text": "Material requests waiting",
+        "to": "/production"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "operator": [
+      {
+        "key": "my_jobs",
+        "source": "my_jobs",
+        "title": "Finish the next job on time",
+        "text": "Jobs waiting for you",
+        "to": "/shop-floor"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      }
+    ],
+    "quality_inspector": [
+      {
+        "key": "quality_issues_open",
+        "source": "quality_issues_open",
+        "title": "Work the open issues",
+        "text": "Quality issues open",
+        "to": "/manufacturing-quality"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "quality_manager": [
+      {
+        "key": "quality_issues_open",
+        "source": "quality_issues_open",
+        "title": "Close the quality issues",
+        "text": "Quality issues open",
+        "to": "/manufacturing-quality"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Decide what waits for you",
+        "text": "Approvals waiting",
+        "to": "/workflows"
+      }
+    ],
+    "dispatcher": [
+      {
+        "key": "dispatch_open",
+        "source": "dispatch_open",
+        "title": "Send today's shipments",
+        "text": "Shipments to send",
+        "to": "/dispatch"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      }
+    ],
+    "sales": [
+      {
+        "key": "quotes_open",
+        "source": "quotes_open",
+        "title": "Move the quotes forward",
+        "text": "Quotes in progress",
+        "to": "/quotes"
+      },
+      {
+        "key": "demand_open",
+        "source": "demand_open",
+        "title": "Hand the orders to planning",
+        "text": "Customer orders to plan",
+        "to": "/planning/demand"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "sales_head": [
+      {
+        "key": "quotes_to_approve",
+        "source": "quotes_to_approve",
+        "title": "Approve the quotes",
+        "text": "Quotes waiting for approval",
+        "to": "/quotes",
+        "resource": "iam.sales.quotes"
+      },
+      {
+        "key": "quotes_open",
+        "source": "quotes_open",
+        "title": "Move the quotes forward",
+        "text": "Quotes in progress",
+        "to": "/quotes"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "maintenance": [
+      {
+        "key": "service_open",
+        "source": "service_open",
+        "title": "Close the service requests",
+        "text": "Service requests open",
+        "to": "/service"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      }
+    ],
+    "finance": [
+      {
+        "key": "invoices_to_match",
+        "source": "invoices_to_match",
+        "title": "Check the invoices",
+        "text": "Invoices to check",
+        "to": "/procurement"
+      },
+      {
+        "key": "tasks_waiting",
+        "source": "tasks_waiting",
+        "title": "Clear your tasks",
+        "text": "Tasks waiting for you",
+        "to": "/workflows"
+      },
+      {
+        "key": "alerts_unread",
+        "source": "alerts_unread",
+        "title": "Read your alerts",
+        "text": "Alerts not yet read",
+        "to": "/notifications"
+      }
+    ]
+  }
+}
