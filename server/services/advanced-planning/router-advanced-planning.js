@@ -15,6 +15,10 @@ import { releasePlannedOrder } from "./release.js";
 import { checkSchedule } from "./schedule-check.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { commitPreview, comparePreviews, createPreview, discardPreview, getPreview, listInputs, listPreviews, saveItemInputs, saveShiftsRunning } from "./previews.ts";
+import { controlTower, lateOrderDetail } from "../controltower/tower.ts";
+import { changeImpact, engineeringOverview, engineeringSource } from "../controltower/engineering.ts";
+import { importEngineeringExport } from "../controltower/import.ts";
+import { PDM_RESOURCES } from "../pdm/constants.js";
 import { cancelRun as cancelSimulation, getRun as getSimulation, listRuns as listSimulations, makePlanPreview as simulationToPreview, runLog as simulationLog, scenarioOptions, simulatorStatus, startRun as startSimulation } from "../simulation/runs.ts";
 import { dismissAlert, listAlerts, listTestEvents, machineDown, machineUp, palletArrives, supplierConfirmsLate } from "./alerts.ts";
 import { HttpError } from "../../validation.js";
@@ -94,6 +98,14 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   // The inputs: plain fields; saving one plans again in the background (the answer carries the new preview, still building).
   router.get("/plan-inputs", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listInputs(...A(req), { q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
   router.put("/plan-inputs/items/:item", ...gate(R.parameters, "update"), wrap(async (req, res) => res.json(await saveItemInputs(...A(req), req.params.item, req.body || {}, req.actor, req.ip))));
+  // Control tower and engineering view (D11): one page for management, read from the departments' own data; the engineering view shows where parts and changes come from.
+  router.get("/control-tower", ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await controlTower(...A(req), req.actor))));
+  router.get("/control-tower/late/:key", ...gate(R.overview, "read"), wrap(async (req, res) => { const o = await lateOrderDetail(...A(req), String(req.params.key)); if (!o) throw new HttpError(404, "That order is no longer late"); res.json(o); }));
+  router.get("/control-tower/engineering", ...gate(PDM_RESOURCES.overview, "read"), ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await engineeringOverview(...A(req), { q: String(req.query.q ?? ""), limit: Number(req.query.limit ?? 200) }))));
+  router.get("/control-tower/engineering/source", ...gate(PDM_RESOURCES.overview, "read"), ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await engineeringSource(...A(req)))));
+  router.get("/control-tower/engineering/changes/:ref/impact", ...gate(PDM_RESOURCES.overview, "read"), ...gate(R.overview, "read"), wrap(async (req, res) => res.json(await changeImpact(...A(req), req.params.ref))));
+  router.post("/control-tower/engineering/import", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await importEngineeringExport(...A(req), req.body || {}, req.actor, req.ip))));
+
   // Factory simulation (D10): a scenario runs on a copy in the simulator service; nothing live is changed. Same permissions as the plan previews it can become.
   router.get("/simulation/status", ...gate(R.previews, "read"), wrap(async (_req, res) => res.json(await simulatorStatus())));
   router.get("/simulation/options", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await scenarioOptions(...A(req)))));

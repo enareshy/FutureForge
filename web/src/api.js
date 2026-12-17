@@ -337,6 +337,15 @@ export const simulation = {
   toPreview: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}/plan-preview`, { method: "POST", body: {} }),
 };
 
+// Control tower and engineering view (D11): one page for management, read from each department's own data.
+export const controlTower = {
+  get: () => api(`${PREVIEWS}/control-tower`),
+  late: (key) => api(`${PREVIEWS}/control-tower/late/${encodeURIComponent(key)}`),
+  engineering: (q = "") => api(`${PREVIEWS}/control-tower/engineering${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  impact: (change) => api(`${PREVIEWS}/control-tower/engineering/changes/${encodeURIComponent(change)}/impact`),
+  importExport: (body) => api(`${PREVIEWS}/control-tower/engineering/import`, { method: "POST", body }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),
