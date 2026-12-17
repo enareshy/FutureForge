@@ -1,5 +1,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { mes, personas, planPreviews } from "../api.js";
+import { DRAFT_KEY } from "../simulation/draft.js";
+import { draftToChanges } from "../simulation/scenarios.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { buildPlan } from "../factory/model.js";
 import PlanSvg from "./PlanSvg.jsx";
@@ -40,6 +43,7 @@ export default function WorldPage({ forceFlat = false }) {
   const [ground, setGround] = useState(null);
   const [events, setEvents] = useState([]);
   const [notice, setNotice] = useState("");
+  const navigate = useNavigate();
   const pickRef = useRef(null);
   const counter = useRef(1);
 
@@ -58,6 +62,12 @@ export default function WorldPage({ forceFlat = false }) {
     const over = new Map(draft.map((d) => [d.key, d]));
     return [...base.map((i) => over.get(i.key) || i), ...draft.filter((d) => d.isNew)];
   }, [base, draft]);
+  // The draft layout, as what-ifs for the factory simulation: nothing is saved, the simulation runs on a copy.
+  const trySimulation = () => {
+    const was = new Map(base.map((i) => [i.key, { x: i.x, y: i.y, r: i.r || 0 }]));
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draftToChanges(draft.map((d) => ({ ...d, saved: was.get(d.key) })), nodes)));
+    navigate("/simulation");
+  };
   const live = useMemo(() => ({ machines: byResource(world.state?.machines), centres: world.state?.centres || [] }), [world.state]);
   const livingOn = liveOn && !building && !flat;
   const crowd = useLiving(livingOn);
@@ -230,7 +240,7 @@ export default function WorldPage({ forceFlat = false }) {
         </div>
         <div className="world-right">
           {building ? <Builder kitKey={kitKey} onKit={setKitKey} selected={selectedItem} onRename={(name) => edit({ name })} onRotate={rotate} onRemove={() => { setDraft((d) => d.filter((x) => x.key !== selected)); setSelected(null); }}
-            draftCount={draft.length} message={message} onSave={save} saving={saving} onDiscard={() => { setDraft([]); setMessage(""); }} items={items} onImport={importLayout} hallId={root?.id} onPicture={sendPicture} centres={centres} onCentre={relink} /> : null}
+            draftCount={draft.length} message={message} onSave={save} saving={saving} onDiscard={() => { setDraft([]); setMessage(""); }} onSimulate={trySimulation} items={items} onImport={importLayout} hallId={root?.id} onPicture={sendPicture} centres={centres} onCentre={relink} /> : null}
           <SidePanel machine={selectedMachine} person={person} place={selectedItem && !selectedItem.isMachine ? selectedItem : null} stored={stored} machines={live.machines} persona={persona} onClose={() => { setSelected(null); setPersonId(null); }} onChanged={world.reload} onFlow={chooseOrder} />
         </div>
       </div>

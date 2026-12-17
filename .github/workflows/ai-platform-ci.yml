@@ -77,6 +77,28 @@ jobs:
       - name: Tests
         run: python -m pytest
 
+  simulator:
+    name: simulator (lint + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-platform/services/simulator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-platform/services/simulator/requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Tests
+        run: python -m pytest
+
   postgres-integration:
     name: PostgreSQL integration + fresh-install migrations
     runs-on: ubuntu-latest
@@ -559,6 +581,13 @@ jobs:
           push: false
           load: true
           tags: futureforge/planner-solver:${{ github.sha }}
+      - name: Build simulator image
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-platform/services/simulator
+          push: false
+          load: true
+          tags: futureforge/simulator:${{ github.sha }}
       - name: Build enterprise API / worker image
         uses: docker/build-push-action@v6
         with:
@@ -603,12 +632,26 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      - name: Trivy image scan, simulator (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: futureforge/simulator:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: SBOM (CycloneDX) for planner-solver
         uses: anchore/sbom-action@v0.17.9
         with:
           image: futureforge/planner-solver:${{ github.sha }}
           format: cyclonedx-json
           output-file: sbom-planner-solver.cdx.json
+      - name: SBOM (CycloneDX) for simulator
+        uses: anchore/sbom-action@v0.17.9
+        with:
+          image: futureforge/simulator:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-simulator.cdx.json
       - name: SBOM (CycloneDX) for ai-api
         uses: anchore/sbom-action@v0.17.9
         with:

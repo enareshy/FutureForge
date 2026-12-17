@@ -325,6 +325,18 @@ export const planPreviews = {
   saveShifts: (node, body) => api(`${PREVIEWS}/plan-inputs/work-centres/${encodeURIComponent(node)}`, { method: "PUT", body }),
 };
 
+// Factory simulation (D10): a scenario runs on a copy in the simulator service; nothing live is changed.
+export const simulation = {
+  status: () => api(`${PREVIEWS}/simulation/status`),
+  options: () => api(`${PREVIEWS}/simulation/options`),
+  list: () => api(`${PREVIEWS}/simulation/runs`),
+  run: (body) => api(`${PREVIEWS}/simulation/runs`, { method: "POST", body }),
+  get: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}`),
+  log: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}/log`),
+  cancel: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} }),
+  toPreview: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}/plan-preview`, { method: "POST", body: {} }),
+};
+
 export const deployment = {
   meta: () => api("/api/deployment/meta"),
   capabilities: () => api("/api/deployment/capabilities"),

@@ -56,6 +56,8 @@ services:
       AI_SYNC_URL: http://ai-api:8000/api/v1/ai/sync/events
       PLANNER_SOLVER_URL: "${PLANNER_SOLVER_URL:-}"     # set to http://planner-solver:8080 with the planning-solver profile (docs/PLANNER_SOLVER.md)
       PLANNER_SOLVER_TOKEN: "${PLANNER_SOLVER_TOKEN:-}"
+      SIMULATOR_URL: "${SIMULATOR_URL:-}"     # set to http://simulator:8080 with the simulation profile (docs/FACTORY_SIMULATION.md)
+      SIMULATOR_TOKEN: "${SIMULATOR_TOKEN:-}"
     secrets:
       - source: auth_secret
         target: helix/HELIX_AUTH_SECRET
@@ -386,6 +388,28 @@ services:
     environment:
       PLANNER_SOLVER_TOKEN: "${PLANNER_SOLVER_TOKEN:-}"
       PLANNER_SOLVER_MAX_CONCURRENT: "2"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Optional factory simulator (docs/FACTORY_SIMULATION.md): runs a scenario of the factory on a copy and answers with an event log and KPIs. Off unless the simulation
+  # profile is on; set SIMULATOR_TOKEN (the same value the api uses) and SIMULATOR_URL=http://simulator:8080 in deploy/compose/.env.
+  simulator:
+    profiles: [simulation]
+    build:
+      context: ../../ai-platform/services/simulator
+    image: futureforge/simulator:local
+    restart: unless-stopped
+    environment:
+      SIMULATOR_TOKEN: "${SIMULATOR_TOKEN:-}"
+      SIMULATOR_MAX_CONCURRENT: "4"
     healthcheck:
       test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"]
       interval: 20s

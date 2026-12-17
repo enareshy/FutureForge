@@ -25,7 +25,7 @@ export async function downscale(file, maxSide = MAX_SIDE) {
 }
 
 /** The builder's tool strip: the kit to pick from, the selected item's name, work centre and turn, the floor-plan picture, and save. */
-export default function Builder({ kitKey, onKit, selected, onRename, onRotate, onRemove, draftCount, message, onSave, saving, onDiscard, items, onImport, hallId, onPicture, centres, onCentre }) {
+export default function Builder({ kitKey, onKit, selected, onRename, onRotate, onRemove, draftCount, message, onSave, saving, onDiscard, items, onImport, hallId, onPicture, centres, onCentre, onSimulate }) {
   const file = useRef(null);
   const json = useRef(null);
   const [err, setErr] = useState("");
@@ -89,6 +89,7 @@ export default function Builder({ kitKey, onKit, selected, onRename, onRotate, o
       <div className="row">
         <button type="button" className="btn primary" disabled={!draftCount || saving} onClick={onSave}>{saving ? "Saving…" : `Save ${draftCount || ""} change${draftCount === 1 ? "" : "s"}`.replace("  ", " ")}</button>
         <button type="button" className="btn ghost" disabled={!draftCount} onClick={onDiscard}>Discard</button>
+        {onSimulate ? <button type="button" className="btn secondary" disabled={!draftCount} onClick={onSimulate} title="Run the factory simulation on a copy that has these changes; nothing is saved">Try in simulation</button> : null}
       </div>
       <div className="row">
         <button type="button" className="btn secondary" disabled={!hallId} onClick={() => file.current?.click()}>Floor plan picture…</button>
