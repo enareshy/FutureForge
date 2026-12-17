@@ -79,7 +79,13 @@ describe("the walkthrough, scenes 1 to 6", { timeout: 1500000 }, () => {
     });
     assert.equal(code, 0, `the living-factory loader: ${code}`);
   });
-  after(async () => { server?.closeAllConnections?.(); server?.close(); await db.close(); });
+  after(async () => {
+    server?.closeAllConnections?.();
+    server?.close();
+    await db.close();
+    // the app starts its own timers (watchers, the living factory); do not let them hold the test process open
+    setTimeout(() => process.exit(process.exitCode ?? 0), 3000).unref();
+  });
 
   test("scene 1: a customer's enquiry becomes a quote that is built and sent", async () => {
     const enquiry = await call("admin", "POST", "/api/v1/advanced-planning/test-events/new-enquiry", { customer: "Walkthrough Co" });
