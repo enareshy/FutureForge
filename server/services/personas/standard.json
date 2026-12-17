@@ -34,7 +34,7 @@
       "code": "executive",
       "name": "Executive",
       "description": "Sees how the company is doing: plan, buying, production, quality.",
-      "home_key": "analytics",
+      "home_key": "control_tower",
       "plan_owner": false,
       "grants": [
         {

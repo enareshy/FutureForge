@@ -47,6 +47,40 @@
    ],
    "cards": []
   },
+  "control_tower": {
+   "menu": [
+    {
+     "to": "/",
+     "label": "Home"
+    },
+    {
+     "to": "/control-tower",
+     "label": "Control tower"
+    },
+    {
+     "to": "/control-tower/engineering",
+     "label": "Engineering"
+    },
+    {
+     "to": "/analytics",
+     "label": "How we are doing"
+    },
+    {
+     "to": "/planning/workbench",
+     "label": "Plan"
+    },
+    {
+     "to": "/workflows",
+     "label": "Approvals"
+    }
+   ],
+   "cards": [
+    "late_deliveries",
+    "work_orders_open",
+    "quality_issues_open",
+    "demand_open"
+   ]
+  },
   "analytics": {
    "menu": [
     {

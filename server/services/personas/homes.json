@@ -3,6 +3,7 @@
   "homes": [
     { "key": "home", "label": "My workspace", "path": "/" },
     { "key": "my_work", "label": "My work (tasks and approvals)", "path": "/my-work" },
+    { "key": "control_tower", "label": "Control tower", "path": "/control-tower" },
     { "key": "analytics", "label": "Factory analytics", "path": "/analytics" },
     { "key": "engineering", "label": "Products and BOMs", "path": "/pdm" },
     { "key": "planning", "label": "Planning workbench", "path": "/planning/workbench" },

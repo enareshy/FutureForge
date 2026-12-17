@@ -48,6 +48,8 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 const FactoryPage = React.lazy(() => import("./pages/FactoryPage.jsx"));
 const WorldPage = React.lazy(() => import("./world/WorldPage.jsx"));
 const SimulationPage = React.lazy(() => import("./simulation/SimulationPage.jsx"));
+const ControlTower = React.lazy(() => import("./controltower/ControlTower.tsx").then((m) => ({ default: m.ControlTower })));
+const EngineeringView = React.lazy(() => import("./controltower/EngineeringView.tsx").then((m) => ({ default: m.EngineeringView })));
 const ServicePage = React.lazy(() => import("./pages/ServicePage.jsx"));
 const DispatchPage = React.lazy(() => import("./pages/DispatchPage.jsx"));
 const ProcurementPage = React.lazy(() => import("./pages/ProcurementPage.jsx"));
@@ -266,6 +268,8 @@ const NAV_SECTIONS = [
       { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning" },
       { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning" },
       { to: "/simulation", label: "Factory simulation", feature: "advanced_planning" },
+      { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
+      { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
       { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
       { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
@@ -787,6 +791,8 @@ export default function App() {
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
         <Route path="/planning/previews" element={<PlanPreviews />} />
         <Route path="/simulation" element={<SimulationPage />} />
+        <Route path="/control-tower" element={<ControlTower features={deployment?.features} />} />
+        <Route path="/control-tower/engineering" element={<EngineeringView />} />
         <Route path="/planning/alerts" element={<AlertCentre />} />
         <Route path="/procurement/buying-list" element={<BuyingList />} />
         <Route path="/procurement/dock" element={<Dock />} />

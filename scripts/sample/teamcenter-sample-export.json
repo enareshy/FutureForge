@@ -1,0 +1,12 @@
+{
+  "note": "SAMPLE DATA. A made-up export in the shape a Teamcenter part export gives, for trying the engineering view. It is not real customer data. Import it from the Engineering screen (Import an export file), or POST it to /api/v1/advanced-planning/control-tower/engineering/import.",
+  "source_system": "Teamcenter",
+  "sample": true,
+  "records": [
+    { "item_number": "PX-100", "name": "PX-100 end-suction pump", "item_type": "PRODUCT", "revision": "C", "status": "Released" },
+    { "item_number": "WE-100", "name": "Wet end 100", "item_type": "ASSEMBLY", "revision": "B", "status": "Released" },
+    { "item_number": "SHF-100", "name": "Shaft 100", "item_type": "PART", "revision": "D", "status": "In work" },
+    { "item_number": "TC-SEAL-210", "name": "Mechanical seal 210 (from Teamcenter)", "item_type": "PART", "revision": "A", "status": "Released" },
+    { "item_number": "TC-GASKET-045", "name": "Gasket 045 (from Teamcenter)", "item_type": "PART", "revision": "A", "status": "In work" }
+  ]
+}

@@ -25,7 +25,7 @@ the file and new customers get the change; customers that already have the set k
 
 | Persona | What they do | Starts on | Plan owner |
 |---|---|---|---|
-| Executive (`executive`) | Sees how the company is doing: plan, buying, production, quality. | `/analytics` |  |
+| Executive (`executive`) | Sees how the company is doing: plan, buying, production, quality. | `/control-tower` |  |
 | Product engineer (`product_engineer`) | Designs products, BOMs and options; raises engineering changes. | `/pdm` |  |
 | Planner (`planner`) | Prepares the plan: demand, planned orders, previews and alerts. May not commit. | `/planning/workbench` | no |
 | Planning head (`planning_head`) | Owns the plan: commits a preview, including the fix an alert prepared. | `/planning/workbench` | yes |
