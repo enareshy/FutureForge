@@ -105,7 +105,7 @@ export function withValidLayout(metadata, { fail = defaultFail } = {}) {
   const layout = metadata?.layout;
   if (layout === undefined || layout === null) return metadata;
   if (typeof layout !== "object" || Array.isArray(layout)) throw fail("layout must be { x, y, w, d }");
-  const unknown = Object.keys(layout).filter((k) => !["x", "y", "w", "d", "h", "r", "model"].includes(k));
+  const unknown = Object.keys(layout).filter((k) => !["x", "y", "w", "d", "h", "r", "model", "zone"].includes(k));
   if (unknown.length) throw fail(`layout has unknown fields: ${unknown.join(", ")}`);
   const out = {};
   for (const key of ["x", "y", "w", "d"]) {
@@ -127,6 +127,11 @@ export function withValidLayout(metadata, { fail = defaultFail } = {}) {
   if (layout.model !== undefined) {
     if (typeof layout.model !== "string" || !/^[a-z][a-z0-9_]{0,39}$/.test(layout.model)) throw fail("layout.model must be a model key such as lathe");
     out.model = layout.model;
+  }
+  // D9: what a place is for in the living factory: where goods arrive, where people take a break, where stock is kept
+  if (layout.zone !== undefined) {
+    if (!["goods_in", "break", "storage"].includes(layout.zone)) throw fail("layout.zone must be goods_in, break or storage");
+    out.zone = layout.zone;
   }
   return { ...metadata, layout: out };
 }

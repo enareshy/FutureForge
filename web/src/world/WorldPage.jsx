@@ -6,6 +6,8 @@ import PlanSvg from "./PlanSvg.jsx";
 import SidePanel from "./SidePanel.jsx";
 import Builder from "./Builder.jsx";
 import { useWorld } from "./useWorld.js";
+import { useLiving } from "./living/useLiving.js";
+import { flatPlan, trafficHeat } from "./living/liveModel.js";
 import { itemsFromBoxes, rotateQuarter, canPlace } from "./layoutStore.js";
 import { modelOf } from "./kit.js";
 import { nodeAt, tryMove, tryPlace, saveDraft } from "./builderLogic.js";
@@ -21,6 +23,10 @@ export default function WorldPage({ forceFlat = false }) {
   const [persona, setPersona] = useState("planner");
   const [flat, setFlat] = useState(() => forceFlat || !webglAvailable());
   const [heat, setHeat] = useState(false);
+  const [liveOn, setLiveOn] = useState(true);
+  const [trafficOn, setTrafficOn] = useState(false);
+  const [personId, setPersonId] = useState(null);
+  const [stored, setStored] = useState(() => new Map());
   const [selected, setSelected] = useState(null);
   const [orders, setOrders] = useState([]);
   const [orderRef, setOrderRef] = useState("");
@@ -40,21 +46,31 @@ export default function WorldPage({ forceFlat = false }) {
   useEffect(() => {
     personas.me().then((m) => setPersona(personaOf(m?.persona?.code))).catch(() => {});
     mes.worldOrders().then((o) => setOrders(o.items || [])).catch(() => {});
-    planPreviews.testEvents().then((e) => setEvents((e.events || []).filter((x) => /machine/.test(x.key || "")))).catch(() => {});
+    planPreviews.testEvents().then((e) => setEvents((e.events || []).filter((x) => /machine|pallet/.test(x.key || "")))).catch(() => {});
   }, []);
 
   const roots = world.tree || [];
   const root = roots[0] || null;
   const boxes = useMemo(() => buildPlan(root, world.resources), [root, world.resources]);
   const nodes = useMemo(() => boxes.filter((b) => b.kind === "node"), [boxes]);
-  const base = useMemo(() => itemsFromBoxes(boxes, modelOf), [boxes]);
+  const base = useMemo(() => itemsFromBoxes(boxes, modelOf, { all: true }), [boxes]);
   const items = useMemo(() => {
     const over = new Map(draft.map((d) => [d.key, d]));
     return [...base.map((i) => over.get(i.key) || i), ...draft.filter((d) => d.isNew)];
   }, [base, draft]);
   const live = useMemo(() => ({ machines: byResource(world.state?.machines), centres: world.state?.centres || [] }), [world.state]);
+  const livingOn = liveOn && !building && !flat;
+  const crowd = useLiving(livingOn);
+  const view = useMemo(() => (livingOn ? flatPlan(nodes, items) : { nodes, items }), [livingOn, nodes, items]);
+  const traffic = useMemo(() => (trafficOn && livingOn ? trafficHeat(crowd.traffic) : null), [trafficOn, livingOn, crowd.traffic]);
+  const person = crowd.people.find((x) => x.id === personId) || null;
+  const livingProps = useMemo(() => ({
+    active: livingOn, people: crowd.people, pallets: crowd.pallets, stored, traffic, selectedId: personId,
+    onPickPerson: (x) => { setPersonId(x.id); setSelected(null); },
+    onStored: (pallet, rack) => setStored((m) => new Map(m).set(pallet.id, rack)),
+  }), [livingOn, crowd.people, crowd.pallets, stored, traffic, personId]);
   const rootBox = nodes[0] || { x: 0, y: 0, w: 40, d: 30 };
-  const bounds = { x: rootBox.x, y: rootBox.y, w: rootBox.w, d: rootBox.d };
+  const bounds = useMemo(() => ({ x: rootBox.x, y: rootBox.y, w: rootBox.w, d: rootBox.d }), [rootBox.x, rootBox.y, rootBox.w, rootBox.d]);
 
   // The picture on the floor of the first hall (the root of the plan).
   useEffect(() => {
@@ -169,7 +185,7 @@ export default function WorldPage({ forceFlat = false }) {
     if (url) setGround({ url, info });
   };
   const trigger = async (ev) => {
-    try { await planPreviews.runTestEvent(ev.path, {}); setNotice(`${ev.label || "Event"} sent.`); world.reload(); } catch (e) { setNotice(e.message); }
+    try { await planPreviews.runTestEvent(ev.path, {}); setNotice(`${ev.label || "Event"} sent.`); world.reload(); crowd.reload(); } catch (e) { setNotice(e.message); }
   };
 
   if (world.status === "error") return <ErrorNotice error={world.error} />;
@@ -192,6 +208,9 @@ export default function WorldPage({ forceFlat = false }) {
           </select>
         </label>
         <span className="muted">{lateCount ? `${lateCount} late order${lateCount === 1 ? "" : "s"} (purple halo)` : "No late orders"}</span>
+        <label><input type="checkbox" checked={liveOn} onChange={(e) => setLiveOn(e.target.checked)} /> Live mode</label>
+        {livingOn ? <label><input type="checkbox" checked={trafficOn} onChange={(e) => setTrafficOn(e.target.checked)} /> Traffic per area (last hour)</label> : null}
+        {livingOn ? <span id="world-fps" className="muted" aria-label="Frame rate" /> : null}
         <button type="button" className="btn secondary" onClick={() => setFlat((f) => !f)}>{flat ? "3D view" : "Flat plan"}</button>
         <button type="button" className={`btn ${building ? "primary" : "secondary"}`} aria-pressed={building} onClick={() => { setBuilding((b) => !b); setKitKey(null); }}>Build</button>
         {events.map((ev) => <button key={ev.key} type="button" className="btn ghost" onClick={() => trigger(ev)}>{ev.label}</button>)}
@@ -203,7 +222,7 @@ export default function WorldPage({ forceFlat = false }) {
             <PlanSvg tree={roots} resources={world.resources} machines={world.state?.machines} selectedId={selectedItem?.id ?? selected} onSelect={(id) => setSelected(id)} heat={heat} />
           ) : (
             <Suspense fallback={<p className="muted">Loading the plant…</p>}>
-              <Scene3D nodes={nodes} items={items} live={live} selectedKey={selected} onPick={(it) => setSelected(it.key)} heat={heat} flow={flow} groundImage={ground} bounds={bounds} clash={clash} pickRef={pickRef}
+              <Scene3D nodes={view.nodes} items={view.items} living={livingProps} live={live} selectedKey={selected} onPick={(it) => { setSelected(it.key); setPersonId(null); }} heat={heat} flow={flow} groundImage={ground} bounds={bounds} clash={clash} pickRef={pickRef}
                 dragging={Boolean(dragKey)} onDown={(it) => building && setDragKey(it.key)}
                 builder={{ active: building, onGround, onMove }} />
             </Suspense>
@@ -212,7 +231,7 @@ export default function WorldPage({ forceFlat = false }) {
         <div className="world-right">
           {building ? <Builder kitKey={kitKey} onKit={setKitKey} selected={selectedItem} onRename={(name) => edit({ name })} onRotate={rotate} onRemove={() => { setDraft((d) => d.filter((x) => x.key !== selected)); setSelected(null); }}
             draftCount={draft.length} message={message} onSave={save} saving={saving} onDiscard={() => { setDraft([]); setMessage(""); }} items={items} onImport={importLayout} hallId={root?.id} onPicture={sendPicture} centres={centres} onCentre={relink} /> : null}
-          <SidePanel machine={selectedMachine} persona={persona} onClose={() => setSelected(null)} onChanged={world.reload} onFlow={chooseOrder} />
+          <SidePanel machine={selectedMachine} person={person} place={selectedItem && !selectedItem.isMachine ? selectedItem : null} stored={stored} machines={live.machines} persona={persona} onClose={() => { setSelected(null); setPersonId(null); }} onChanged={world.reload} onFlow={chooseOrder} />
         </div>
       </div>
     </div>

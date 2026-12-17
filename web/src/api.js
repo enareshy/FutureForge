@@ -542,6 +542,7 @@ export const mes = {
   // Plant world (D8): live machine states, the steps of an order, and the picture used as the ground of a hall.
   worldScene: () => api(`${MES}/world/scene`),
   worldState: () => api(`${MES}/world/state`),
+  livingState: () => api(`${MES}/world/living`),
   worldOrders: () => api(`${MES}/world/orders`),
   worldFlow: (ref) => api(`${MES}/world/flow/${seg(ref)}`),
   floorPlanInfo: (node) => api(`${MES}/factory/nodes/${seg(node)}/floor-plan/info`),

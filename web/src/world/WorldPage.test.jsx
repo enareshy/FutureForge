@@ -6,11 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const handlers = {};
 vi.mock("../live/useLive.ts", () => ({
-  useLive: (topic, fn) => { handlers[topic] = fn; },
-  useFloorLive: (fn) => { handlers["operation.*"] = fn; },
+  useLive: (topic, fn) => { (handlers[topic] ||= []).push(fn); }, // several screens may listen to one topic
+  useFloorLive: (fn) => { (handlers["operation.*"] ||= []).push(fn); },
 }));
 vi.mock("../api.js", () => ({
-  mes: { worldScene: vi.fn(), worldState: vi.fn(), worldOrders: vi.fn(), worldFlow: vi.fn(), floorPlanInfo: vi.fn(), floorPlanImage: vi.fn(), updateResource: vi.fn(), start: vi.fn() },
+  mes: { worldScene: vi.fn(), worldState: vi.fn(), livingState: vi.fn(), worldOrders: vi.fn(), worldFlow: vi.fn(), floorPlanInfo: vi.fn(), floorPlanImage: vi.fn(), updateResource: vi.fn(), start: vi.fn() },
   personas: { me: vi.fn() },
   planPreviews: { testEvents: vi.fn(), runTestEvent: vi.fn() },
 }));
@@ -24,6 +24,8 @@ const machine = (over = {}) => ({ resource_id: 10, code: "LATHE-1", name: "Lathe
 const state = (m) => ({ machines: [m], centres: [], late: [] });
 
 beforeEach(() => {
+  for (const k of Object.keys(handlers)) delete handlers[k];
+  mes.livingState.mockResolvedValue({ people: [], pallets: [], traffic: [] });
   HTMLCanvasElement.prototype.getContext = () => null; // no WebGL here, as on a browser without it
   mes.worldScene.mockImplementation(async () => ({ tree: tree.items, resources: resources.items, state: await mes.worldState() }));
   mes.worldState.mockResolvedValue(state(machine()));
@@ -48,7 +50,7 @@ describe("live badges", () => {
     const pick = await screen.findByRole("button", { name: /Lathe 1: Running/ });
     expect(pick).toHaveAttribute("data-state", "running");
     mes.worldState.mockResolvedValue(state(machine({ state: "down", status: "OUT_OF_SERVICE", job: null, why: "Machine is out of service" })));
-    await act(async () => { await handlers["machine.state"]({ event: "machine.state" }); });
+    await act(async () => { for (const fn of handlers["machine.state"]) await fn({ event: "machine.state" }); });
     await waitFor(() => expect(screen.getByRole("button", { name: /Lathe 1: Down/ })).toHaveAttribute("data-state", "down"));
   });
   it("describes a badge in plain words", () => {

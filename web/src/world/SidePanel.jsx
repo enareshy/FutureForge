@@ -2,14 +2,18 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mes } from "../api.js";
 import { actionFor, badgeOf } from "./worldModel.js";
+import { ROLE_LABELS } from "./living/animationMap.js";
+import { taskText } from "./living/liveModel.js";
 
 /** The machine you tapped: what it is doing, what is waiting, and the one thing your role can do about it. */
-export default function SidePanel({ machine, persona, onClose, onChanged, onFlow }) {
+export default function SidePanel({ machine: machineIn, person, place, stored, machines, persona, onClose, onChanged, onFlow }) {
   const go = useNavigate();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  if (!machine) return null;
-  const b = badgeOf(machine);
+  // A person shows only name, role and current task (never where they have been); their one action is about the machine they are working at.
+  const machine = machineIn || (person?.task?.machine_id != null ? machines?.get(person.task.machine_id) : null) || null;
+  if (!machine && !person && !place) return null;
+  const b = machine ? badgeOf(machine) : null;
   const action = actionFor(persona, machine);
 
   const run = async () => {
@@ -37,6 +41,29 @@ export default function SidePanel({ machine, persona, onClose, onChanged, onFlow
     }
   };
 
+  if (person && !machineIn) {
+    return (
+      <aside className="world-side panel" aria-label={`Person ${person.name}`}>
+        <div className="panel-head"><h3>{person.name}</h3><button type="button" className="btn ghost" onClick={onClose} aria-label="Close">×</button></div>
+        <p><strong>{ROLE_LABELS[person.role] || person.role}</strong></p>
+        <p>{taskText(person)}</p>
+        {machine ? <p className="muted">At {machine.name}: {b.label}</p> : null}
+        {action ? <button type="button" className="btn primary world-action" disabled={busy} onClick={run}>{action.label}</button> : null}
+        {note ? <p role="status">{note}</p> : null}
+      </aside>
+    );
+  }
+  if (place && !machineIn) {
+    const here = [...(stored || new Map()).entries()].filter(([, rack]) => rack?.id === place.id).length;
+    return (
+      <aside className="world-side panel" aria-label={`Place ${place.name || place.code}`}>
+        <div className="panel-head"><h3>{place.name || place.code}</h3><button type="button" className="btn ghost" onClick={onClose} aria-label="Close">×</button></div>
+        <p className="muted">{place.zone === "storage" ? "Rack" : place.zone === "goods_in" ? "Goods in" : place.zone === "break" ? "Break area" : "Fixture"}</p>
+        {place.zone === "storage" ? <p>{here ? `${here} pallet${here === 1 ? "" : "s"} stored by the forklift since you opened this screen.` : "No new pallets since you opened this screen."}</p> : null}
+        <button type="button" className="btn primary world-action" onClick={() => go("/planning/previews")}>Open a plan preview</button>
+      </aside>
+    );
+  }
   return (
     <aside className="world-side panel" aria-label={`Machine ${machine.name}`}>
       <div className="panel-head">

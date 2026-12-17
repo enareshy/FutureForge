@@ -19,6 +19,7 @@ import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import { inventoryConflict, inventoryNotFound, invalidInventory } from "./errors.js";
 import { publishMesEvent } from "./events.js";
+import { worldPersonaIds } from "./progress.ts";
 import { mayOverrideExpiry } from "./genealogy.js";
 import { findSerialByNumber } from "./identities.js";
 import { requireItem, trackingModeOf } from "./tracking.js";
@@ -220,7 +221,7 @@ export async function receiveStock(db, tenantId, body = {}, actor = null, ip = n
   });
   const out = await movementOut(db, id);
   await writeAuditAsync(db, { actor, action: "mes.stock.receive", resourceType: OBJECT_TYPES.stockLocation, resourceId: location.id, ip, details: { item: out.item_number, lot: out.lot_number, serial: out.serial_number, quantity, location: location.code } });
-  await publishMesEvent(db, { eventType: EVENT_CODES.STOCK_MOVED, objectType: OBJECT_TYPES.stockLocation, objectId: location.id, tenantId: tenant, organizationId: location.organization_id, payload: { kind: "RECEIPT", item: out.item_number, quantity, location: location.code } }, actor);
+  await publishMesEvent(db, { eventType: EVENT_CODES.STOCK_MOVED, objectType: OBJECT_TYPES.stockLocation, objectId: location.id, tenantId: tenant, organizationId: location.organization_id, payload: { kind: "RECEIPT", item: out.item_number, quantity, location: location.code, event: "stock.moved", persona_ids: await worldPersonaIds(db, tenant).catch(() => []) } }, actor);
   return out;
 }
 
@@ -517,7 +518,7 @@ export async function issueMaterial(db, tenantId, ref, body = {}, actor = null, 
   });
   const out = await requestOut(db, request.id);
   await writeAuditAsync(db, { actor, action: "mes.material.issue", resourceType: OBJECT_TYPES.materialRequest, resourceId: request.id, ip, details: { number: request.number, work_order: wo.number, movements: made.length, status: out.status } });
-  await publishMesEvent(db, { eventType: EVENT_CODES.MATERIAL_ISSUED, objectType: OBJECT_TYPES.materialRequest, objectId: request.id, tenantId: tenant, organizationId: request.organization_id, payload: { number: request.number, work_order: wo.number, status: out.status } }, actor);
+  await publishMesEvent(db, { eventType: EVENT_CODES.MATERIAL_ISSUED, objectType: OBJECT_TYPES.materialRequest, objectId: request.id, tenantId: tenant, organizationId: request.organization_id, payload: { event: "stock.moved", persona_ids: await worldPersonaIds(db, tenant).catch(() => []), number: request.number, work_order: wo.number, status: out.status } }, actor);
   return { request: out, movements: await Promise.all(made.map((id) => movementOut(db, id))) };
 }
 

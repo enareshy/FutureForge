@@ -15,6 +15,8 @@
     "tenant-wall": "node scripts/tenant-wall.js",
     "seed": "node server/seed.js",
     "sample:seed": "node scripts/sample/cli.ts",
+    "sample:live": "node scripts/sample/living-factory.ts",
+    "world:fps": "node scripts/sample/world-fps.mjs",
     "kit:build": "node scripts/build-kit.mjs"
   },
   "dependencies": {
@@ -27,6 +29,9 @@
     "@radix-ui/react-tooltip": "^1.4.4",
     "@react-three/drei": "9.121.5",
     "@react-three/fiber": "8.17.14",
+    "@recast-navigation/core": "0.44.0",
+    "@recast-navigation/generators": "0.44.0",
+    "@recast-navigation/three": "0.44.0",
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

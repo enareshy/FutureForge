@@ -4,6 +4,7 @@ export const STATES = {
   idle: { label: "Idle", color: "#9aa5b1" },
   setup: { label: "Setup", color: "#e3a21a" },
   down: { label: "Down", color: "#d64545" },
+  waiting: { label: "Waiting for material", color: "#3b82f6" },
 };
 export const stateOf = (machine) => STATES[machine?.state] || STATES.idle;
 

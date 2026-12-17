@@ -9,6 +9,7 @@ import { writeAuditAsync } from "../audit.js";
 import { resolveConfigAsync } from "../config.js";
 import { acknowledge } from "../procurement/orders.js";
 import { updateResource } from "../mes-core/resources.js";
+import { receiveStock } from "../mes-core/inventory.js";
 import { buildProblem } from "../mes-core/planner/problem.js";
 import { solve } from "../mes-core/planner/index.js";
 import { personaIdsWith } from "../personas/audience.ts";
@@ -275,7 +276,7 @@ async function testEventsAllowed(db: Db, tenant: number): Promise<boolean> {
 /** Which test events this customer may use (none outside the sample company). */
 export async function listTestEvents(db: Db, tenantId: number) {
   const allowed = await testEventsAllowed(db, Number(tenantId));
-  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }, { key: "machine-down", label: "Machine down", path: "/test-events/machine-down" }, { key: "machine-up", label: "Machine back up", path: "/test-events/machine-up" }] : [] };
+  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }, { key: "machine-down", label: "Machine down", path: "/test-events/machine-down" }, { key: "machine-up", label: "Machine back up", path: "/test-events/machine-up" }, { key: "pallet-arrives", label: "Pallet arrives", path: "/test-events/pallet-arrives" }] : [] };
 }
 
 export async function supplierConfirmsLate(db: Db, tenantId: number, body: { order?: string; line_no?: number; days?: number } = {}, actor: any = null, ip: string | null = null) {
@@ -360,4 +361,22 @@ export async function machineUp(db: Db, tenantId: number, body: { machine?: stri
   await updateResource(db, tenant, m.id, { status: "ACTIVE" }, actor, ip);
   await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "mes_resource", resourceId: m.code, ip, details: { event: "machine_up", machine: m.code } });
   return { machine: m.code, name: m.name, was: m.status, now: "ACTIVE" };
+}
+
+/** Test event: a pallet is booked in at goods-in (a real stock receipt), so the living factory shows the forklift taking it to a rack. */
+export async function palletArrives(db: Db, tenantId: number, body: { item?: string; quantity?: number } = {}, actor: any = null, ip: string | null = null) {
+  const tenant = Number(tenantId);
+  if (!(await testEventsAllowed(db, tenant))) throw new HttpError(403, "Test events are only available in the sample company");
+  const place = await queryOneAsync(db, "SELECT code FROM mes_stock_locations WHERE tenant_id = ? AND status = 'ACTIVE' ORDER BY (CASE WHEN lower(code) LIKE '%goods%' OR lower(code) LIKE '%dock%' THEN 0 ELSE 1 END), code LIMIT 1", [tenant]);
+  if (!place) throw new HttpError(409, "There is no stock location to book a pallet into");
+  const items = body.item ? [{ item_number: body.item }] : await queryAllAsync(db, "SELECT item_number FROM pdm_items WHERE tenant_id = ? AND status = 'RELEASED' ORDER BY item_number LIMIT 25", [tenant]);
+  const quantity = Number(body.quantity) > 0 ? Number(body.quantity) : 10;
+  for (const it of items) {
+    try {
+      const out: any = await receiveStock(db, tenant, { item: it.item_number, location: place.code, quantity }, actor, ip);
+      await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "mes_stock_location", resourceId: place.code, ip, details: { event: "pallet_arrives", item: it.item_number, quantity } });
+      return { item: out.item_number ?? it.item_number, quantity, location: place.code };
+    } catch { /* an item that needs a lot or serial cannot be received this way: try the next */ }
+  }
+  throw new HttpError(409, "No item could be received without a lot or serial number");
 }
