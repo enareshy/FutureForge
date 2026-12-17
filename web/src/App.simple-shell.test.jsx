@@ -16,7 +16,7 @@ vi.mock("./api.js", () => {
       logout: vi.fn(() => Promise.resolve({})),
       onboarding: vi.fn(() => Promise.resolve({ completed: true, state: {} })),
     },
-    personas: { shell: vi.fn() },
+    personas: { shell: vi.fn(), missions: vi.fn().mockResolvedValue({ enabled: false, items: [] }) },
     notifications: { unreadCount: () => Promise.resolve({ unread: 0 }), inbox: empty, markRead: vi.fn() },
     deployment: { capabilities: vi.fn(), meta: vi.fn(), features: vi.fn() },
     bom: { metrics: vi.fn() },

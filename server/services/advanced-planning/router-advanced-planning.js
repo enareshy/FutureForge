@@ -1,5 +1,6 @@
 // Advanced Planning API. Mounted by app.js behind the standard chain: authentication, usage metering, the customer's module licence and the installation entitlement.
 // Each route is gated by its own permission resource; the services make the precise per-record decision (department rules on demand).
+import { badPallet, newEnquiry, panelStatus, startReset } from "../sample/panel.ts";
 import { createScopedGuard } from "../access-control/guard.js";
 import { ADVANCED_PLANNING_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
 import { capacityView } from "./capacity.js";
@@ -124,6 +125,11 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.post("/test-events/pallet-arrives", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await palletArrives(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/test-events/machine-down", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineDown(...A(req), req.body || {}, req.actor, req.ip))));
   router.post("/test-events/machine-up", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineUp(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/new-enquiry", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await newEnquiry(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/bad-pallet", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await badPallet(...A(req), req.body || {}, req.actor, req.ip))));
+  // The sample-company control panel (D12): status against the seed, and reset to the start. Sample customer and its administrator only.
+  router.get("/sample-panel", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await panelStatus(...A(req)))));
+  router.post("/sample-panel/reset", ...gate(R.admin, "update"), wrap(async (req, res) => res.status(202).json(await startReset(...A(req), req.actor, req.ip, req.socket?.localPort ?? null))));
   router.post("/test-events/supplier-late", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await supplierConfirmsLate(...A(req), req.body || {}, req.actor, req.ip))));
 
   return router;

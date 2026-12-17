@@ -29,10 +29,12 @@ interface Props {
   /** deployment.features: a card of a module the customer does not use is not shown. */
   features?: Record<string, boolean> | null;
   layout?: Layout;
+  /** Something to show between the two summaries and the cards (today's missions). */
+  extra?: React.ReactNode;
 }
 
 /** The front page of a persona: at most five cards, each a live number and one action, then My missions and Alerts. */
-export function PersonaHome({ home, userName, features, layout: forced }: Props) {
+export function PersonaHome({ home, userName, features, layout: forced, extra }: Props) {
   const detected = useLayout();
   const layout = forced ?? detected;
   const cards = home.cards.filter((c) => !(c.feature && features && features[c.feature] === false));
@@ -62,6 +64,8 @@ export function PersonaHome({ home, userName, features, layout: forced }: Props)
         {summary(WORDS.missions, WORDS.missionsHint, home.missions.count, home.missions.to, "attention")}
         {summary(WORDS.alerts, WORDS.alertsHint, home.alerts.count, home.alerts.to, "alert")}
       </div>
+
+      {extra}
 
       {cards.length === 0 ? (
         <p className="text-muted">{WORDS.nothingWaiting}</p>

@@ -267,7 +267,7 @@ export const settleAfterCommit = (db: Db, tenant: number) => enqueue(tenant, () 
  * order's own acknowledge, so the same event and the same alert come as from a real supplier. Only for the customers the platform administrator has named, so tests
  * and presentations do not depend on timing. Without an order, the first open delivery of an item an open work order needs is used.
  */
-async function testEventsAllowed(db: Db, tenant: number): Promise<boolean> {
+export async function testEventsAllowed(db: Db, tenant: number): Promise<boolean> {
   const code = (await queryOneAsync(db, "SELECT code FROM organizations WHERE id = ?", [tenant]))?.code;
   const allowed: string[] = json((await resolveConfigAsync(db, "planning.test_event_tenants", { tenantId: tenant })).value, []);
   return Boolean(code && allowed.includes(code));
@@ -276,7 +276,7 @@ async function testEventsAllowed(db: Db, tenant: number): Promise<boolean> {
 /** Which test events this customer may use (none outside the sample company). */
 export async function listTestEvents(db: Db, tenantId: number) {
   const allowed = await testEventsAllowed(db, Number(tenantId));
-  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }, { key: "machine-down", label: "Machine down", path: "/test-events/machine-down" }, { key: "machine-up", label: "Machine back up", path: "/test-events/machine-up" }, { key: "pallet-arrives", label: "Pallet arrives", path: "/test-events/pallet-arrives" }] : [] };
+  return { allowed, events: allowed ? [{ key: "supplier-late", label: "Supplier confirms late", path: "/test-events/supplier-late" }, { key: "machine-down", label: "Machine down", path: "/test-events/machine-down" }, { key: "machine-up", label: "Machine back up", path: "/test-events/machine-up" }, { key: "pallet-arrives", label: "Pallet arrives", path: "/test-events/pallet-arrives" }, { key: "new-enquiry", label: "New customer enquiry", path: "/test-events/new-enquiry" }, { key: "bad-pallet", label: "Truck arrives with a bad pallet", path: "/test-events/bad-pallet" }] : [] };
 }
 
 export async function supplierConfirmsLate(db: Db, tenantId: number, body: { order?: string; line_no?: number; days?: number } = {}, actor: any = null, ip: string | null = null) {

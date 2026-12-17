@@ -522,7 +522,8 @@
           "actions": [
             "create",
             "read",
-            "update"
+            "update",
+            "execute"
           ]
         },
         {

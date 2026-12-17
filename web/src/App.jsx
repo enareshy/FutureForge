@@ -48,6 +48,8 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 const FactoryPage = React.lazy(() => import("./pages/FactoryPage.jsx"));
 const WorldPage = React.lazy(() => import("./world/WorldPage.jsx"));
 const SimulationPage = React.lazy(() => import("./simulation/SimulationPage.jsx"));
+const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
+const DailyMissions = React.lazy(() => import("./missions/DailyMissions.tsx").then((m) => ({ default: m.DailyMissions })));
 const ControlTower = React.lazy(() => import("./controltower/ControlTower.tsx").then((m) => ({ default: m.ControlTower })));
 const EngineeringView = React.lazy(() => import("./controltower/EngineeringView.tsx").then((m) => ({ default: m.EngineeringView })));
 const ServicePage = React.lazy(() => import("./pages/ServicePage.jsx"));
@@ -270,6 +272,7 @@ const NAV_SECTIONS = [
       { to: "/simulation", label: "Factory simulation", feature: "advanced_planning" },
       { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
       { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
+      { to: "/sample-panel", label: "Sample company panel", feature: "advanced_planning" },
       { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
       { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
@@ -723,7 +726,7 @@ export default function App() {
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
       <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} /> : <DashboardPage me={me} />} />
+        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} /> : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
@@ -793,6 +796,7 @@ export default function App() {
         <Route path="/simulation" element={<SimulationPage />} />
         <Route path="/control-tower" element={<ControlTower features={deployment?.features} />} />
         <Route path="/control-tower/engineering" element={<EngineeringView />} />
+        <Route path="/sample-panel" element={<SamplePanel />} />
         <Route path="/planning/alerts" element={<AlertCentre />} />
         <Route path="/procurement/buying-list" element={<BuyingList />} />
         <Route path="/procurement/dock" element={<Dock />} />

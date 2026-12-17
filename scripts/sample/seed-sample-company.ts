@@ -405,6 +405,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       bump("users");
     }
 
+    // the numbers the control panel compares against: "the start"
+    await (await import("../../server/services/sample/panel.ts")).recordBaseline(db, tenantId, data.tenant.code);
     log(`sample company ready: ${JSON.stringify(counts)}`);
     return { tenant_id: tenantId, code: data.tenant.code, counts, users, ms: Date.now() - started, load_ms: Date.now() - loadStarted };
   } finally {

@@ -3,6 +3,7 @@
 // iam.personas permission (a customer's administrator has it); /me is for everybody signed in.
 import * as personas from "./index.ts";
 import * as shell from "./shell.ts";
+import * as missions from "../missions/index.ts";
 import { HttpError } from "../../validation.js";
 
 const RESOURCE = "iam.personas";
@@ -32,6 +33,14 @@ export function createPersonasRouter({ express, db, authAsync, canAsync, wrap })
     if (!req.tenantId) return res.json({ persona: null, home_key: "home", home_path: "/", menu: [], cards: [], missions: { count: 0, to: "/workflows" }, alerts: { count: 0, to: "/notifications" }, brand: { name: "", logo_url: "", accent_color: "" } });
     await personas.ensureStandardPersonas(db, Number(req.tenantId), req.actor);
     res.json(await shell.shellOf(db, Number(req.tenantId), req.actor));
+  }));
+
+  // Today's three missions of the signed-in person and the team board (D12). Any signed-in person; the board lists departments, not people, unless the customer chose otherwise.
+  router.get("/missions", authAsync, wrap(async (req, res) => {
+    if (!req.tenantId) return res.json({ enabled: false, items: [], points_today: 0 });
+    await personas.ensureStandardPersonas(db, Number(req.tenantId), req.actor);
+    const mine = await missions.missionsFor(db, Number(req.tenantId), req.actor);
+    res.json({ ...mine, board: mine.enabled ? await missions.teamBoard(db, Number(req.tenantId), mine.day) : null });
   }));
 
   router.get("/homes", ...read, wrap(async (_req, res) => res.json({ items: personas.homes() })));
