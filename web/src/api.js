@@ -338,6 +338,23 @@ export const simulation = {
   toPreview: (id) => api(`${PREVIEWS}/simulation/runs/${encodeURIComponent(id)}/plan-preview`, { method: "POST", body: {} }),
 };
 
+// Factory layouts (D8): the layout editor's sites, parts library, drafts, saves and publishing; the published layout as Live and Simulate read it.
+const LAYOUTS = "/api/v1/mes-core/layouts";
+export const layouts = {
+  sites: () => api(`${LAYOUTS}/sites`),
+  library: () => api(`${LAYOUTS}/library`),
+  addPart: (meta, file) => apiUpload(`${LAYOUTS}/library?${new URLSearchParams(meta).toString()}`, { body: file, contentType: "model/gltf-binary" }),
+  retirePart: (key) => api(`${LAYOUTS}/library/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  published: (site) => api(`${LAYOUTS}/site/${encodeURIComponent(site)}/published`),
+  plan: (site) => api(`${LAYOUTS}/plan${site ? `?site=${encodeURIComponent(site)}` : ""}`),
+  openDraft: (site, body = {}) => api(`${LAYOUTS}/site/${encodeURIComponent(site)}/draft`, { method: "POST", body }),
+  get: (id) => api(`${LAYOUTS}/${encodeURIComponent(id)}`),
+  versions: (id) => api(`${LAYOUTS}/${encodeURIComponent(id)}/versions`),
+  save: (id, body) => api(`${LAYOUTS}/${encodeURIComponent(id)}`, { method: "PUT", body }),
+  publish: (id, version) => api(`${LAYOUTS}/${encodeURIComponent(id)}/publish`, { method: "POST", body: { version } }),
+  discard: (id) => api(`${LAYOUTS}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
 // Control tower and engineering view (D11): one page for management, read from each department's own data.
 export const controlTower = {
   get: () => api(`${PREVIEWS}/control-tower`),

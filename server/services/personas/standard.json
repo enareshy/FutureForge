@@ -251,6 +251,7 @@
         {
           "resource": "iam.mes-core.factory",
           "actions": [
+            "create",
             "read"
           ]
         },
@@ -290,6 +291,15 @@
           "actions": [
             "read"
           ]
+        },
+        {
+          "resource": "iam.mes-core.layout",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "delete"
+          ]
         }
       ]
     },
@@ -327,6 +337,7 @@
         {
           "resource": "iam.mes-core.factory",
           "actions": [
+            "create",
             "read",
             "update"
           ]
@@ -367,6 +378,15 @@
           "resource": "iam.bom",
           "actions": [
             "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.layout",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "delete"
           ]
         }
       ]

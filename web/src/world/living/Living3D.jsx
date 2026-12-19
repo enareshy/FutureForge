@@ -1,16 +1,19 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
+import { Html, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { buildNavMesh } from "./navmesh.js";
 import { LivingCrowd } from "./crowd.js";
 import { obstaclesOf, placesOf, stationPoint } from "./stations.js";
 import { poseOf, roleColor, ROLE_LABELS } from "./animationMap.js";
 import { STATE_COLORS } from "./liveModel.js";
+import { useModel } from "../../factory3d/models.js";
+import { CharacterPool } from "./characters.js";
 
-// The living layer of the 3D plant (D9). All people share a handful of instanced meshes (head, torso, two arms, two legs, a carried box, a far-away marker),
-// so fifty people cost about the same number of draw calls as one. Beyond FAR_METRES a person is one box; names show only when the camera is close.
-export const FLOOR_Y = 0.2;
+// The living layer of the 3D plant (D9). The people nearest the camera are rigged characters playing the clip of what they do (characters.js,
+// animationMap.js); people beyond 40 m, or past the pool, are simple shapes; everyone has a ring in their role's colour. Pallets are the pallet model.
+// Names show only when the camera is close.
+export const FLOOR_Y = 0; // the factory floor of the D8 scene is at 0
 const FAR_METRES = 40;
 const LABEL_METRES = 28;
 const MAX_LABELS = 24;
@@ -23,7 +26,22 @@ const q = new THREE.Quaternion();
 const e = new THREE.Euler();
 const v = new THREE.Vector3();
 const one = new THREE.Vector3(1, 1, 1);
+const PALLET = new THREE.Vector3(1.1, 0.6, 1.0);
 const col = new THREE.Color();
+const tint = new THREE.Color();
+const FORK_BODY = new THREE.Vector3(1.0, 1.0, 1.6);
+const FORK_RING = new THREE.Vector3(2.4, 1, 2.4);
+const CARRIED = new THREE.Vector3(0.45, 0.32, 0.4);
+
+/** The character pool, made once from the two characters and the clips (all CC0, Quaternius). */
+function useCharacterPool(size) {
+  const male = useGLTF("/people/person_m.glb", false, true);
+  const female = useGLTF("/people/person_f.glb", false, true);
+  const library = useGLTF("/people/clips.glb", false, true);
+  const pool = useMemo(() => new CharacterPool([male, female].map((g) => ({ scene: g.scene, scale: CharacterPool.scaleOf(g.scene) })), library.animations, size), [male, female, library, size]);
+  useEffect(() => () => pool.dispose(), [pool]);
+  return pool;
+}
 
 function Instanced({ refObj, count, args, color, children }) {
   return (
@@ -67,11 +85,14 @@ export function usePeopleCrowd(items, bounds, peopleIn, pallets = [], stored = n
   return { crowdRef, places, ready: Boolean(nav) };
 }
 
-export function People({ items, bounds, people, pallets, stored, onPickPerson, onStored, selectedId }) {
+export function People({ items, bounds, people, pallets, stored, onPickPerson, onStored, selectedId, poolSize = 24 }) {
   const { crowdRef, places, ready } = usePeopleCrowd(items, bounds, people, pallets, stored);
-  const { camera } = useThree();
-  const head = useRef(); const torso = useRef(); const armL = useRef(); const armR = useRef(); const legL = useRef(); const legR = useRef(); const box = useRef(); const far = useRef();
+  const { camera, size } = useThree();
+  const far = useRef(); const farList = useRef([]); const ring = useRef();
   const fkBody = useRef(); const fkMast = useRef(); const palletMesh = useRef();
+  const pallet = useModel("pallet");
+  const pool = useCharacterPool(poolSize);
+  const ringGeo = useMemo(() => { const g = new THREE.RingGeometry(0.32, 0.42, 28); g.rotateX(-Math.PI / 2); return g; }, []);
   const [labelIds, setLabelIds] = useState([]);
   const snap = useRef([]);
   const near = useRef([]);
@@ -99,81 +120,84 @@ export function People({ items, bounds, people, pallets, stored, onPickPerson, o
     const all = crowd.snapshot();
     snap.current = all;
     camera.updateMatrixWorld();
-    const nearList = [];
-    const farList = [];
-    for (const s of all) {
-      const d = Math.hypot(camera.position.x - s.x, camera.position.z - s.z);
-      s.dist = d;
-      (s.person.role === "forklift" || d <= FAR_METRES ? nearList : farList).push(s);
-    }
-    near.current = nearList;
+    for (const s of all) s.dist = camera.position.distanceTo(v.set(s.x, 1, s.z));
+    const walkers = all.filter((s) => s.person.role !== "forklift");
+    near.current = all;
+    // the nearest people within FAR_METRES are animated characters; anyone further, or past the pool, is a simple shape
+    const close = walkers.filter((s) => s.dist <= FAR_METRES).sort((a, b) => a.dist - b.dist);
+    const animated = pool ? pool.update(close, dt, camera, FLOOR_Y) : new Set();
     const t = c.t;
-    let nBody = 0; let nFork = 0; let nBox = 0;
-    for (const s of nearList) {
-      const pose = poseOf(s.action, t + s.id * 0.37);
-      const sel = s.id === selectedId ? 1.0 : 0;
-      base.compose(v.set(s.x, FLOOR_Y + pose.bob, s.z), q.setFromEuler(e.set(0, s.heading, 0)), one);
+    let nFar = 0; let nRing = 0; let nFork = 0; let nBox = 0;
+    const shapes = [];
+    for (const s of all) {
+      const sel = s.id === selectedId;
+      base.compose(v.set(s.x, FLOOR_Y, s.z), q.setFromEuler(e.set(0, s.heading, 0)), one);
+      // a ring in the role's colour at everyone's feet (blue when picked)
+      ring.current.setMatrixAt(nRing, m4.compose(v.set(s.x, FLOOR_Y + 0.02, s.z), q.identity(), s.person.role === "forklift" ? FORK_RING : one));
+      ring.current.setColorAt(nRing, col.set(sel ? "#2f7bf6" : roleColor(s.person.role)));
+      nRing += 1;
       if (s.person.role === "forklift") {
+        // the forklift: a simple model (a body, a mast and forks), as the prompt allows; it carries the pallet it is moving
         const fb = nFork++;
-        fkBody.current.setMatrixAt(fb, part.multiplyMatrices(base, m4.compose(v.set(0, 0.55, 0), q.identity(), new THREE.Vector3(1, 1, 1.5))));
-        fkMast.current.setMatrixAt(fb, part.multiplyMatrices(base, m4.compose(v.set(0, 0.95, 0.9), q.identity(), one)));
+        fkBody.current.setMatrixAt(fb, part.multiplyMatrices(base, m4.compose(v.set(0, 0.55, -0.2), q.identity(), FORK_BODY)));
+        fkMast.current.setMatrixAt(fb, part.multiplyMatrices(base, m4.compose(v.set(0, 1.1, 0.62), q.identity(), one)));
         fkBody.current.setColorAt(fb, col.set(sel ? "#1f6feb" : roleColor("forklift")));
         if (s.carrying) {
-          palletMesh.current.setMatrixAt(nBox, part.multiplyMatrices(base, m4.compose(v.set(0, 0.45, 1.25), q.identity(), one)));
+          palletMesh.current.setMatrixAt(nBox, part.multiplyMatrices(base, m4.compose(v.set(0, 0.12, 1.15), q.identity(), PALLET)));
           nBox += 1;
         }
         continue;
       }
-      const i = nBody++;
-      const rc = sel ? "#1f6feb" : roleColor(s.person.role);
-      const put = (ref, x, y, z, rx, sx, sy, sz, color) => {
-        part.multiplyMatrices(base, m4.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, 0, 0)), new THREE.Vector3(sx, sy, sz)));
-        ref.current.setMatrixAt(i, part);
-        if (color) ref.current.setColorAt(i, col.set(color));
-      };
-      put(torso, 0, 1.15, 0, pose.lean, 1, 1, 1, rc);
-      put(head, 0, 1.6 + 0.0, pose.lean * 0.4, pose.lean, 1, 1, 1, null);
-      // legs and arms swing from the hip and the shoulder
-      const swingPart = (ref, ox, oy, len, angle, color) => {
-        m4.compose(v.set(ox, oy, 0), q.setFromEuler(e.set(angle, 0, 0)), one);
-        part.multiplyMatrices(base, m4).multiply(new THREE.Matrix4().makeTranslation(0, -len / 2, 0));
-        ref.current.setMatrixAt(i, part);
-        if (color) ref.current.setColorAt(i, col.set(color));
-      };
-      swingPart(legL, -0.11, 0.85, 0.85, pose.legL, null);
-      swingPart(legR, 0.11, 0.85, 0.85, pose.legR, null);
-      swingPart(armL, -0.27, 1.42, 0.55, pose.armL, rc);
-      swingPart(armR, 0.27, 1.42, 0.55, pose.armR, rc);
+      if (!animated.has(s.id)) {
+        const pose = poseOf(s.action, t + s.id * 0.37);
+        far.current.setMatrixAt(nFar, m4.compose(v.set(s.x, FLOOR_Y + 0.85 + pose.bob, s.z), q.identity(), one));
+        far.current.setColorAt(nFar, col.set(sel ? "#7fb2ff" : roleColor(s.person.role)));
+        shapes.push(s);
+        nFar += 1;
+      }
       if (s.carrying) {
-        box.current.setMatrixAt(nBox, part.multiplyMatrices(base, m4.compose(v.set(0, 1.1, 0.38), q.identity(), one)));
+        palletMesh.current.setMatrixAt(nBox, part.multiplyMatrices(base, m4.compose(v.set(0, 0.85, 0.5), q.identity(), CARRIED)));
         nBox += 1;
       }
     }
-    let nFar = 0;
-    for (const s of farList) {
-      far.current.setMatrixAt(nFar, part.compose(v.set(s.x, FLOOR_Y + 0.85, s.z), q.identity(), one));
-      far.current.setColorAt(nFar, col.set(roleColor(s.person.role)));
-      nFar += 1;
-    }
-    for (const [ref, n] of [[torso, nBody], [head, nBody], [armL, nBody], [armR, nBody], [legL, nBody], [legR, nBody], [box, nBox], [far, nFar], [fkBody, nFork], [fkMast, nFork]]) {
+    farList.current = shapes;
+    for (const [ref, n] of [[far, nFar], [ring, nRing], [fkBody, nFork], [fkMast, nFork]]) {
       ref.current.count = n;
       ref.current.instanceMatrix.needsUpdate = true;
       if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
     }
+    const nearList = all.filter((s) => s.dist <= FAR_METRES);
+    if (import.meta.env?.DEV && c.label === 0) window.__people = all.map((s) => ({ name: s.person.name, x: Math.round(s.x * 10) / 10, z: Math.round(s.z * 10) / 10, action: s.action, task: s.person.task?.kind })); // development builds only
     palletMesh.current.count = nBox;
     palletMesh.current.instanceMatrix.needsUpdate = true;
     // names for the few people close enough to read
     c.label += dt;
     if (c.label > 0.5) {
       c.label = 0;
-      const ids = nearList.filter((s) => s.dist <= LABEL_METRES).sort((a, b) => a.dist - b.dist).slice(0, MAX_LABELS).map((s) => s.id);
+      // nearest first, and only where a label has room on screen (labels never pile up over a group of people)
+      const placed = [];
+      const ids = [];
+      for (const s of nearList.filter((x) => x.dist <= LABEL_METRES).sort((a, b) => a.dist - b.dist)) {
+        if (ids.length >= MAX_LABELS) break;
+        v.set(s.x, FLOOR_Y + 2.1, s.z).project(camera);
+        if (v.z > 1) continue;
+        const sx = ((v.x + 1) / 2) * size.width, sy = ((1 - v.y) / 2) * size.height;
+        if (placed.some((p) => Math.abs(p.x - sx) < 120 && Math.abs(p.y - sy) < 40)) continue;
+        placed.push({ x: sx, y: sy });
+        ids.push(s.id);
+      }
       setLabelIds((old) => (old.length === ids.length && old.every((x, k) => x === ids[k]) ? old : ids));
     }
   });
 
-  const pick = (e) => {
+  const pickCharacter = (e) => {
     e.stopPropagation();
-    const s = near.current.filter((x) => x.person.role !== "forklift")[e.instanceId];
+    const person = pool?.personOf(e.object);
+    if (person) onPickPerson?.(person);
+  };
+  const pickFar = (e) => {
+    e.stopPropagation();
+    const s = farList.current[e.instanceId];
     if (s) onPickPerson?.(s.person);
   };
   const pickFork = (e) => {
@@ -181,25 +205,16 @@ export function People({ items, bounds, people, pallets, stored, onPickPerson, o
     const s = near.current.filter((x) => x.person.role === "forklift")[e.instanceId];
     if (s) onPickPerson?.(s.person);
   };
-  const pickFar = (e) => {
-    e.stopPropagation();
-    const s = snap.current.filter((x) => !near.current.includes(x))[e.instanceId];
-    if (s) onPickPerson?.(s.person);
-  };
 
   return (
     <group>
-      <instancedMesh ref={torso} args={[null, null, max]} frustumCulled={false} onClick={pick}><boxGeometry args={[0.42, 0.6, 0.24]} /><meshStandardMaterial roughness={0.8} /></instancedMesh>
-      <Instanced refObj={head} count={max} args={<boxGeometry args={[0.22, 0.24, 0.22]} />} color="#e0b48a" />
-      <Instanced refObj={armL} count={max} args={<boxGeometry args={[0.12, 0.55, 0.14]} />} color="#2f7fd6" />
-      <Instanced refObj={armR} count={max} args={<boxGeometry args={[0.12, 0.55, 0.14]} />} color="#2f7fd6" />
-      <Instanced refObj={legL} count={max} args={<boxGeometry args={[0.16, 0.85, 0.18]} />} color="#2b3441" />
-      <Instanced refObj={legR} count={max} args={<boxGeometry args={[0.16, 0.85, 0.18]} />} color="#2b3441" />
-      <Instanced refObj={box} count={max} args={<boxGeometry args={[0.35, 0.3, 0.35]} />} color="#b98a52" />
-      <instancedMesh ref={far} args={[null, null, max]} frustumCulled={false} onClick={pickFar}><boxGeometry args={[0.4, 1.7, 0.4]} /><meshStandardMaterial roughness={0.8} /></instancedMesh>
-      <instancedMesh ref={fkBody} args={[null, null, max]} frustumCulled={false} onClick={pickFork}><boxGeometry args={[1.0, 0.9, 1.0]} /><meshStandardMaterial roughness={0.7} /></instancedMesh>
-      <Instanced refObj={fkMast} count={max} args={<boxGeometry args={[0.9, 1.9, 0.12]} />} color="#454f5b" />
-      <Instanced refObj={palletMesh} count={max} args={<boxGeometry args={[1.0, 0.6, 1.0]} />} color="#b98a52" />
+      {pool ? <primitive object={pool.group} onClick={pickCharacter} /> : null}
+      {/* far away (beyond 40 m) or past the pool: a simple shape in the role's colour */}
+      <instancedMesh ref={far} args={[null, null, max]} frustumCulled={false} castShadow onClick={pickFar}><capsuleGeometry args={[0.24, 1.1, 4, 8]} /><meshStandardMaterial roughness={0.7} /></instancedMesh>
+      <instancedMesh ref={ring} args={[ringGeo, null, max]} frustumCulled={false}><meshBasicMaterial toneMapped={false} transparent opacity={0.85} depthWrite={false} /></instancedMesh>
+      <instancedMesh ref={fkBody} args={[null, null, max]} frustumCulled={false} castShadow onClick={pickFork}><boxGeometry args={[1.0, 0.9, 1.0]} /><meshStandardMaterial roughness={0.6} metalness={0.2} /></instancedMesh>
+      <Instanced refObj={fkMast} count={max} args={<boxGeometry args={[0.9, 2.1, 0.12]} />} color="#454f5b" />
+      <instancedMesh ref={palletMesh} args={[pallet.geometry, pallet.material, max * 2]} frustumCulled={false} castShadow />
       {ready ? labelIds.map((id) => <Label key={id} id={id} snap={snap} selected={id === selectedId} />) : null}
     </group>
   );
@@ -217,7 +232,7 @@ function Label({ id, snap, selected }) {
   return (
     <group ref={g}>
       {text ? (
-        <Html center distanceFactor={28} zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
+        <Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
           <div className={`world-name ${selected ? "on" : ""}`} style={{ borderColor: roleColor(text.role) }} data-testid="person-label">
             <span className="dot" style={{ background: roleColor(text.role) }} /> {text.name}
             <small>{ROLE_LABELS[text.role] || text.role}</small>
@@ -231,6 +246,7 @@ function Label({ id, snap, selected }) {
 /** Pallets: the ones booked in and not yet stored wait at goods-in; stored ones stand at their rack. */
 export function Pallets({ pallets, places, stored }) {
   const ref = useRef();
+  const pallet = useModel("pallet");
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -249,17 +265,14 @@ export function Pallets({ pallets, places, stored }) {
       const slot = (k % 4) * 1.1;
       const x = along ? spot.x + 0.7 + slot : spot.x + spot.w / 2;
       const z = along ? spot.y + spot.d / 2 : spot.y + 0.7 + slot;
-      mesh.setMatrixAt(i, m4.compose(v.set(x, (spot.z || 0) + spot.h + 0.3 + Math.floor(k / 4) * 0.65, z), q.identity(), one));
+      mesh.setMatrixAt(i, m4.compose(v.set(x, (spot.z || 0) + (spot.zone === "goods_in" ? 0 : spot.h) + Math.floor(k / 4) * 0.65, z), q.identity(), PALLET));
       i += 1;
     }
     mesh.count = i;
     mesh.instanceMatrix.needsUpdate = true;
   }, [pallets, places, stored]);
   return (
-    <instancedMesh ref={ref} args={[null, null, Math.max(pallets.length, 1) + 8]} frustumCulled={false}>
-      <boxGeometry args={[1.0, 0.6, 1.0]} />
-      <meshStandardMaterial color="#c79a5b" roughness={0.9} />
-    </instancedMesh>
+    <instancedMesh ref={ref} args={[pallet.geometry, pallet.material, Math.max(pallets.length, 1) + 8]} frustumCulled={false} castShadow />
   );
 }
 

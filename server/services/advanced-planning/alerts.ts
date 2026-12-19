@@ -10,6 +10,7 @@ import { resolveConfigAsync } from "../config.js";
 import { acknowledge } from "../procurement/orders.js";
 import { updateResource } from "../mes-core/resources.js";
 import { receiveStock } from "../mes-core/inventory.js";
+import { receiveLot } from "../mes-core/identities.js";
 import { buildProblem } from "../mes-core/planner/problem.js";
 import { solve } from "../mes-core/planner/index.js";
 import { personaIdsWith } from "../personas/audience.ts";
@@ -373,10 +374,18 @@ export async function palletArrives(db: Db, tenantId: number, body: { item?: str
   const quantity = Number(body.quantity) > 0 ? Number(body.quantity) : 10;
   for (const it of items) {
     try {
-      const out: any = await receiveStock(db, tenant, { item: it.item_number, location: place.code, quantity }, actor, ip);
+      // an item tracked by lot arrives as a lot of its own (as a real delivery would), then that lot is booked in
+      const tracked = await queryOneAsync(db, "SELECT t.mode FROM mes_item_tracking t JOIN pdm_items i ON i.id = t.item_id WHERE t.tenant_id = ? AND i.item_number = ?", [tenant, it.item_number]).catch(() => null);
+      let lot_number: string | undefined;
+      if (tracked?.mode === "SERIAL") continue;
+      if (tracked?.mode === "LOT") {
+        lot_number = `PAL-${new Date().toISOString().replace(/\D/g, "").slice(2, 14)}`;
+        await receiveLot(db, tenant, { item: it.item_number, lot_number, quantity, supplier_ref: "Test event: pallet arrives" }, actor, ip);
+      }
+      const out: any = await receiveStock(db, tenant, { item: it.item_number, location: place.code, quantity, ...(lot_number ? { lot_number } : {}) }, actor, ip);
       await writeAuditAsync(db, { actor, action: "advanced_planning.test_event", resourceType: "mes_stock_location", resourceId: place.code, ip, details: { event: "pallet_arrives", item: it.item_number, quantity } });
       return { item: out.item_number ?? it.item_number, quantity, location: place.code };
     } catch { /* an item that needs a lot or serial cannot be received this way: try the next */ }
   }
-  throw new HttpError(409, "No item could be received without a lot or serial number");
+  throw new HttpError(409, "No item could be received (every item is tracked by serial number, or none is released)");
 }

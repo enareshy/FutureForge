@@ -1,13 +1,17 @@
-// What a person's pose is called for each thing they do (D9). Everything that decides "which clip for which action" is here, so a better clip set
-// can be swapped in by changing this file only.
+// Which animation clip a person plays for each thing they do (D9). Everything that decides "which clip for which action" is here, so a better clip set
+// can be swapped in by changing this file only (and the list of clips scripts/build-people.mjs keeps).
 //
-// The characters are drawn from a small built-in skeleton (see Characters3D.jsx): a pose is a function of time that returns the angles of its
-// joints. To use rigged GLB characters instead (for example the CC0 Quaternius Universal Base Characters with the Universal Animation Library),
-// put the files in web/public/people/ and set `clips` to the clip names they contain; `pose` is then ignored.
+// The people are the Quaternius Universal Base Characters (CC0) animated with clips from the Quaternius Universal Animation Library (CC0, the free
+// "Standard" set). That set has no walking-while-carrying clip; pushing (a trolley) is the closest, so it stands in for "carry". The `poses` below are
+// only the timing used for the simple shapes of far-away people and the simulation playback.
 export const ACTIONS = ["idle", "walk", "carry", "work"];
 
-/** The clip name of each action in a GLB animation library (Quaternius Universal Animation Library names), used when GLB characters are present. */
-export const clips = { idle: "Idle_Loop", walk: "Walk_Loop", carry: "Walk_Carry_Loop", work: "Interact" };
+/** The clip of each action, and the roles that do their work differently (maintenance kneels to fix, an inspector looks closely with a torch). */
+export const clips = { idle: "Idle_Loop", walk: "Walk_Loop", carry: "Push_Loop", work: "Interact" };
+export const roleClips = { maintenance: { work: "Fixing_Kneeling" }, inspector: { work: "Idle_Torch_Loop" } };
+
+/** The clip a person of a role plays for an action (the operator's when the role has no clip of its own). */
+export const clipFor = (role, action) => roleClips[role]?.[action] ?? clips[action] ?? clips.idle;
 
 const swing = (t, speed, amount) => Math.sin(t * speed) * amount;
 

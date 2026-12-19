@@ -11,6 +11,7 @@ import { effectiveCalendar } from "../mes-core/calendar.js";
 import { windowsBetween } from "../mes-core/time.js";
 import { HttpError } from "../../validation.js";
 import { buildPlan, distancesBetween, itemsOf, stationPoint, type Item } from "./geometry.ts";
+import { publishedPlan } from "../mes-core/layouts.ts";
 import { apply, check, describe, type Change } from "./scenario.ts";
 
 type Db = any;
@@ -54,6 +55,7 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
   const start = input.start ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const end = new Date(start.getTime() + (days + 1) * DAY * MIN_MS);
   const warnings: string[] = [];
+  const notes0: string[] = [];
 
   // ── the plant
   const nodeRows = await queryAllAsync(db, "SELECT id, parent_id, node_type, code, name, status, sort_order, metadata_json FROM mes_factory_nodes WHERE tenant_id = ? AND status <> 'RETIRED' ORDER BY sort_order, code", [tenant]);
@@ -64,10 +66,15 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
   const resRows = await queryAllAsync(db, "SELECT id, code, name, resource_type, status, node_id, skills_json, metadata_json FROM mes_resources WHERE tenant_id = ? AND status <> 'RETIRED' ORDER BY code", [tenant]);
   const resources = resRows.map((r: Any) => { const meta = parse(r.metadata_json, {}); return { id: num(r.id), code: r.code, name: r.name, resource_type: r.resource_type, status: r.status, node_id: r.node_id == null ? null : num(r.node_id), skills: parse(r.skills_json, []), role: meta.role, metadata: { layout: meta.layout } }; });
   const root = roots[0];
-  const boxes = buildPlan(root, resources.filter((r: Any) => r.resource_type !== "OPERATOR"));
-  const rootBox = boxes[0];
-  const bounds = { x: rootBox.x, y: rootBox.y, w: rootBox.w, d: rootBox.d };
-  const items = itemsOf(boxes);
+  // the published layout of the site (D8) when there is one; else the places saved on the factory records, laid out automatically where there are none
+  const published = await publishedPlan(db, tenant, num(root.id));
+  const boxes = published ? [] : buildPlan(root, resources.filter((r: Any) => r.resource_type !== "OPERATOR"));
+  const bounds = published ? published.bounds : { x: boxes[0].x, y: boxes[0].y, w: boxes[0].w, d: boxes[0].d };
+  const items: Item[] = published
+    ? published.items.map((i: Any) => ({ key: i.key, code: i.code, name: i.name, id: i.id, kind: i.kind, model: i.model, zone: i.zone, x: i.x, y: i.y, z: 0, w: i.w, d: i.d, h: i.h, r: i.r, nodeId: i.nodeId, solid: i.solid }))
+    : itemsOf(boxes);
+  if (published) notes0.push(`The published layout (version ${published.version}) is simulated.`);
+  if (published?.unplaced.length) warnings.push(`${published.unplaced.length === 1 ? "Machine" : "Machines"} ${published.unplaced.slice(0, 5).join(", ")} ${published.unplaced.length === 1 ? "is" : "are"} not on the published layout; ${published.unplaced.length === 1 ? "it stands" : "they stand"} at the first place of the work centre, or at goods in.`);
   const machineRows = resources.filter((r: Any) => r.resource_type === "MACHINE");
   const down = machineRows.filter((r: Any) => r.status !== "ACTIVE");
   if (down.length) warnings.push(`${down.length} machine${down.length === 1 ? " is" : "s are"} out of service or in maintenance and ${down.length === 1 ? "is" : "are"} left out: ${down.slice(0, 5).map((r: Any) => r.code).join(", ")}.`);
@@ -210,11 +217,20 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
     ...(brk ? [{ item: brk, kind: "break" }] : []),
   ];
   const stations: Record<string, Any> = {};
+  const points: Array<{ code: string; at: { x: number; z: number } }> = stationItems.map(({ item }) => ({ code: item.code, at: stationPoint(item) }));
   for (const { item, kind } of stationItems) {
     const at = stationPoint(item);
     stations[item.code] = { kind, x: Math.round(at.x * 100) / 100, y: Math.round(at.z * 100) / 100, ...(kind === "machine" ? { wc: model.machines.find((m: Any) => m.code === item.code)?.wc } : {}), ...(kind === "rack" ? { capacity: 20 } : {}) };
   }
-  const distances = await distancesBetween(bounds, model.items, stationItems.map(({ item }) => ({ code: item.code, at: stationPoint(item) })));
+  // a machine the published layout does not show stands where its work centre's first machine stands, else at goods in, else in the middle of the floor
+  for (const m of model.machines) {
+    if (stations[m.code]) continue;
+    const mate = points.find((p) => stations[p.code]?.kind === "machine" && stations[p.code].wc === m.wc);
+    const at = mate?.at ?? (dock ? stationPoint(dock) : { x: bounds.x + bounds.w / 2, z: bounds.y + bounds.d / 2 });
+    stations[m.code] = { kind: "machine", x: Math.round(at.x * 100) / 100, y: Math.round(at.z * 100) / 100, wc: m.wc };
+    points.push({ code: m.code, at });
+  }
+  const distances = await distancesBetween(bounds, model.items, points);
   const blocked: string[] = [];
   for (const [a, row] of Object.entries(distances)) for (const [b, d] of Object.entries(row)) if (d === null && a < b) blocked.push(`${a} and ${b}`);
   if (blocked.length) throw bad(`There is no walking path between ${blocked.slice(0, 3).join("; ")}${blocked.length > 3 ? ` and ${blocked.length - 3} more pairs` : ""}. Check that no machine, rack or wall closes the aisle.`);
@@ -234,8 +250,9 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
   const layout = {
     bounds,
     nodes: boxes.filter((b: Any) => b.kind === "node"),
+    ...(published ? { layout_id: published.layout_id, layout_version: published.version, walkable: published.walkable } : {}),
     items: model.items.map((i: Item) => ({ ...i, isMachine: i.kind === "machine", nodeId: i.nodeId, z: i.z ?? 0 })),
     stations,
   };
-  return { snapshot, layout, warnings: [...warnings, ...notes], changes: changes.map((c) => ({ ...c, text: describe(c) })), counts: { machines: model.machines.length, operators: model.operators.length, orders: model.orders.length } };
+  return { snapshot, layout, warnings: [...notes0, ...warnings, ...notes], changes: changes.map((c) => ({ ...c, text: describe(c) })), counts: { machines: model.machines.length, operators: model.operators.length, orders: model.orders.length } };
 }

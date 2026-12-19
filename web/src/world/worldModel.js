@@ -1,11 +1,7 @@
 // What the plant world shows about machines: the colour and words of each state, the badge, the heat, and how a live state joins the layout.
-export const STATES = {
-  running: { label: "Running", color: "#2fb26b" },
-  idle: { label: "Idle", color: "#9aa5b1" },
-  setup: { label: "Setup", color: "#e3a21a" },
-  down: { label: "Down", color: "#d64545" },
-  waiting: { label: "Waiting for material", color: "#3b82f6" },
-};
+import { STATE_COLORS, STATE_LABELS } from "./living/liveModel.js";
+
+export const STATES = Object.fromEntries(["running", "idle", "setup", "down", "waiting"].map((k) => [k, { label: STATE_LABELS[k], color: STATE_COLORS[k] }]));
 export const stateOf = (machine) => STATES[machine?.state] || STATES.idle;
 
 /** The text of a badge: what the machine is doing, what is waiting, and how loaded its work centre is. */

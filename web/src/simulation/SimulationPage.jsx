@@ -11,7 +11,8 @@ import { nameFor, sentence } from "./scenarios.js";
 const take = (list, id, max) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id].slice(-max));
 
 /** The factory simulation (D10): try a layout or a plan on a copy of the factory, watch it in 3D, compare what-ifs, and turn the better one into a plan preview. */
-export default function SimulationPage() {
+/** The factory simulation (D10). On the factory page it is the Simulate mode (`embedded`: the page gives the title). */
+export default function SimulationPage({ embedded = false }) {
   const [status, setStatus] = useState(null);
   const [options, setOptions] = useState(null);
   const [runs, setRuns] = useState([]);
@@ -61,8 +62,8 @@ export default function SimulationPage() {
   return (
     <div className="sim-page">
       <header className="sim-head">
-        <h2>Factory simulation</h2>
-        <p>Try a layout or a plan before you build or commit it. A simulation runs on a copy of your factory, so nothing here changes your live data.</p>
+        {embedded ? null : <h2>Factory simulation</h2>}
+        <p>Try a plan on the published layout before you commit it. A simulation runs on a copy of your factory, so nothing here changes your live data.</p>
       </header>
       {status && !status.ready ? <p role="alert" className="sim-alert">{status.message || "The simulator is not running."} You can look at earlier results, but new runs need it.</p> : null}
       {error ? <ErrorNotice error={error} /> : null}

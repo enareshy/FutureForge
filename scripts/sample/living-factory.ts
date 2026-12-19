@@ -69,16 +69,7 @@ for (const [code, name, role, userId] of people) {
 }
 console.log(`${people.length} people on the roster.`);
 
-// keep the sample people on shift whatever the clock says: a system setting, so it takes the platform administrator (SAMPLE_ADMIN_USER / SAMPLE_ADMIN_PASSWORD)
-if (process.env.SAMPLE_ADMIN_PASSWORD) {
-  const mine = token;
-  try {
-    token = (await call("POST", "/api/auth/login", { username: process.env.SAMPLE_ADMIN_USER ?? "admin", password: process.env.SAMPLE_ADMIN_PASSWORD })).token;
-    await call("PUT", "/api/config", { scope: "system", values: { "living.always_on_tenants": ["sample-pumps"] } });
-    console.log("Sample people stay on shift.");
-  } catch (e) { console.log(`(could not set living.always_on_tenants: ${(e as Error).message})`); }
-  token = mine;
-} else console.log("(set SAMPLE_ADMIN_USER and SAMPLE_ADMIN_PASSWORD to keep the sample people on shift outside shift hours)");
+// the sample people stay on shift whatever the clock says: the sample seed sets that (living.always_on_tenants, a system-only setting)
 
 // work: a few orders from the released plans (made once; running this again schedules what is still unscheduled), each operation on its machine and an operator
 const plans = ((await find(`${MES}/process-plans?limit=50`))?.items ?? []).filter((p: any) => p.status === "RELEASED").slice(0, 3);

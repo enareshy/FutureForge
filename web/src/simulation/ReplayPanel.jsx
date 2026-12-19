@@ -4,8 +4,12 @@ import { buildNavMesh } from "../world/living/navmesh.js";
 import { obstaclesOf } from "../world/living/stations.js";
 import { webglAvailable } from "../world/worldModel.js";
 import { buildTimeline, clockText, kpisAt, machineAt, makePathOf, SPEEDS, STATE_WORDS } from "./playback.js";
+import { useLibrary } from "../factory3d/library.js";
+import { objectsFromItems } from "../factory3d/fromRecords.js";
 
-const Scene3D = React.lazy(() => import("../world/Scene3D.jsx"));
+// the factory scene (D8) and the replay layer are drawn together, loaded only when a replay is shown
+const FactoryScene = React.lazy(() => import("../factory3d/FactoryScene.jsx"));
+const ReplayLayer = React.lazy(() => import("./ReplayLayer.jsx").then((m) => ({ default: m.ReplayLayer })));
 const FRAME_MS = 200; // how often the numbers on the screen are refreshed; the 3D layer reads the clock every frame
 
 /** One run, loaded and ready to be drawn: its timeline, the layout it simulated and the walkable floor. */
@@ -45,18 +49,27 @@ const Strip = ({ k }) => (
 
 function View({ run, data, clock, tick }) {
   const { timeline } = data;
+  const lib = useLibrary();
   const [t, setT] = useState(0);
   useEffect(() => { setT(tick); }, [tick]);
-  const live = useMemo(() => {
-    const machines = new Map();
-    for (const item of data.items) {
-      const m = machineAt(timeline, item.code, t);
-      if (m) machines.set(item.id, { state: m.view, job: m.job ? { work_order: m.job, operation: STATE_WORDS[m.state] } : null, queue: m.queue, load_percent: m.utilisation, late: false });
-    }
-    return { machines, centres: [] };
-  }, [data.items, timeline, t]);
+  // the layout as it was simulated (what-if moves included), drawn with the parts of the library
+  const scene = useMemo(() => {
+    const b = data.layout.bounds;
+    const objects = objectsFromItems(data.items, lib.lookup);
+    const codeOf = new Map(data.items.map((i, k) => [objects[k].key, i.code]));
+    return { layout: { floor: { w: b.x + b.w, d: b.y + b.d }, grid: 0.5, objects }, codeOf };
+  }, [data.items, data.layout.bounds, lib.lookup]);
+  const machines = useMemo(() => {
+    const out = new Map();
+    for (const [key, code] of scene.codeOf) { const m = machineAt(timeline, code, t); if (m) out.set(key, m); }
+    return out;
+  }, [scene.codeOf, timeline, t]);
+  const stateOf = useCallback((o) => machines.get(o.key)?.view ?? "unknown", [machines]);
+  const labelOf = useCallback((o) => {
+    const m = machines.get(o.key);
+    return m ? { title: o.name, sub: m.job ? `${m.job} · ${STATE_WORDS[m.state] ?? m.state}` : `${STATE_WORDS[m.state] ?? m.state} · queue ${m.queue}` } : null;
+  }, [machines]);
   const k = useMemo(() => kpisAt(timeline, t), [timeline, t]);
-  const bounds = data.layout.bounds;
   return (
     <section className="sim-view" aria-label={`Simulation ${run.name}`}>
       <h4>{run.name}</h4>
@@ -64,7 +77,9 @@ function View({ run, data, clock, tick }) {
       <div className="sim-stage">
         {webglAvailable() ? (
           <Suspense fallback={<p className="muted">Loading the plant…</p>}>
-            <Scene3D nodes={data.layout.nodes} items={data.items} live={live} selectedKey={null} onPick={() => {}} heat={false} flow={null} bounds={bounds} replay={{ timeline, clock, pathOf: data.pathOf }} />
+            <FactoryScene layout={scene.layout} lookup={lib.lookup} mode="simulate" stateOf={stateOf} labelOf={labelOf} moving>
+              <ReplayLayer timeline={timeline} clock={clock} pathOf={data.pathOf} items={data.items} />
+            </FactoryScene>
           </Suspense>
         ) : <p className="muted">This browser cannot draw the plant in 3D. The key figures above still follow the replay.</p>}
       </div>

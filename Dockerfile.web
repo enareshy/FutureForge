@@ -13,6 +13,8 @@ WORKDIR /app
 COPY package.json package-lock.json vite.config.js ./
 RUN npm ci
 COPY web ./web
+# the layout rules and parts library the server checks against (D8), imported by the web app too
+COPY shared ./shared
 RUN npx vite build
 
 FROM ${NGINX_IMAGE} AS runtime

@@ -24,6 +24,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
+COPY shared ./shared
 COPY scripts ./scripts
 COPY control-plane ./control-plane
 COPY ops/loadtest ./ops/loadtest
