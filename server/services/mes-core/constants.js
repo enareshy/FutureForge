@@ -24,6 +24,8 @@ export const MES_CORE_RESOURCES = Object.freeze({
   procurementApproval: "iam.mes-core.procurement-approval",
   dispatch: "iam.mes-core.dispatch",
   planning: "iam.mes-core.planning",
+  // D8: drawing the factory layout (the layout role). Reading a published layout is open to anyone who may see the plant.
+  layout: "iam.mes-core.layout",
 });
 
 // Factory structure. A node's rank says where it may sit: a child always has a higher rank than its parent (so the
@@ -94,6 +96,7 @@ export const OBJECT_TYPES = Object.freeze({
   sourcingEvent: "mes_sourcing_event",
   purchaseAgreement: "mes_purchase_agreement",
   dispatchList: "mes_dispatch_list",
+  layout: "mes_factory_layout",
 });
 
 export const EVENT_CODES = Object.freeze({
@@ -159,10 +162,16 @@ export const EVENT_CODES = Object.freeze({
   SOURCING_BID_RECEIVED: "MesSourcingBidReceived",
   AGREEMENT_CHANGED: "MesPurchaseAgreementChanged",
   DISPATCH_LIST_CHANGED: "MesDispatchListChanged",
+  LAYOUT_SAVED: "MesFactoryLayoutSaved",
+  LAYOUT_PUBLISHED: "MesFactoryLayoutPublished",
+  LAYOUT_LIBRARY_CHANGED: "MesLayoutLibraryChanged",
 });
 
 // { code, description } each.
 export const MES_CORE_EVENT_TYPES = [
+  { code: EVENT_CODES.LAYOUT_SAVED, description: "A draft factory layout was saved (a new version)." },
+  { code: EVENT_CODES.LAYOUT_PUBLISHED, description: "A factory layout was published: it is now the layout of its site for the living factory and the simulation." },
+  { code: EVENT_CODES.LAYOUT_LIBRARY_CHANGED, description: "A customer's own part was added to, or retired from, its layout library." },
   { code: EVENT_CODES.NODE_CREATED, description: "A factory node (site, area, floor, line or cell) was created." },
   { code: EVENT_CODES.NODE_UPDATED, description: "A factory node was changed or moved." },
   { code: EVENT_CODES.NODE_DELETED, description: "A factory node was deleted." },

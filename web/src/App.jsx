@@ -45,9 +45,9 @@ const ProductionBoardPage = React.lazy(() => import("./pages/ProductionBoardPage
 const TracePage = React.lazy(() => import("./pages/TracePage.jsx"));
 const StockPage = React.lazy(() => import("./pages/StockPage.jsx"));
 const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
-const FactoryPage = React.lazy(() => import("./pages/FactoryPage.jsx"));
-const WorldPage = React.lazy(() => import("./world/WorldPage.jsx"));
-const SimulationPage = React.lazy(() => import("./simulation/SimulationPage.jsx"));
+// the factory in 3D (D8 edit, D9 live, D10 simulate): its own chunks, loaded only on /factory
+const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
+const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
 const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
 const DailyMissions = React.lazy(() => import("./missions/DailyMissions.tsx").then((m) => ({ default: m.DailyMissions })));
 const ControlTower = React.lazy(() => import("./controltower/ControlTower.tsx").then((m) => ({ default: m.ControlTower })));
@@ -230,8 +230,8 @@ const NAV_SECTIONS = [
       { to: "/trace", label: "Trace", feature: "mes_core" },
       { to: "/stock", label: "Stock", feature: "mes_core" },
       { to: "/analytics", label: "Analytics", feature: "mes_core" },
-      { to: "/factory", label: "Factory", feature: "mes_core" },
-      { to: "/world", label: "Plant world", feature: "mes_core" },
+      { to: "/factory", label: "Factory", feature: "mes_core", end: true },
+      { to: "/factory/structure", label: "Factory structure", feature: "mes_core" },
       { to: "/plans", label: "Plans", feature: "mes_core" },
       { to: "/mes-setup", label: "Setup", feature: "mes_core" },
       { to: "/dispatch", label: "Dispatch", feature: "mes_core" },
@@ -269,7 +269,7 @@ const NAV_SECTIONS = [
       { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning" },
       { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning" },
       { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning" },
-      { to: "/simulation", label: "Factory simulation", feature: "advanced_planning" },
+      { to: "/factory?mode=simulate", label: "Factory simulation", feature: "advanced_planning" },
       { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
       { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
       { to: "/sample-panel", label: "Sample company panel", feature: "advanced_planning" },
@@ -769,7 +769,8 @@ export default function App() {
         <Route path="/stock" element={<StockPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/factory" element={<FactoryPage />} />
-        <Route path="/world" element={<WorldPage />} />
+        <Route path="/factory/structure" element={<FactoryStructurePage />} />
+        <Route path="/world" element={<Navigate to="/factory?mode=live" replace />} />
         <Route path="/plans" element={<PlansPage />} />
         <Route path="/mes-setup" element={<SetupPage />} />
         <Route path="/dispatch" element={<DispatchPage />} />
@@ -793,7 +794,7 @@ export default function App() {
         <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
         <Route path="/planning/previews" element={<PlanPreviews />} />
-        <Route path="/simulation" element={<SimulationPage />} />
+        <Route path="/simulation" element={<Navigate to="/factory?mode=simulate" replace />} />
         <Route path="/control-tower" element={<ControlTower features={deployment?.features} />} />
         <Route path="/control-tower/engineering" element={<EngineeringView />} />
         <Route path="/sample-panel" element={<SamplePanel />} />

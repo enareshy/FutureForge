@@ -14,6 +14,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { queryAllAsync, queryOneAsync, transactionAsync, runAsync } from "../../server/db-async.js";
 import * as personas from "../../server/services/personas/index.ts";
+import { connect, type LayoutObject } from "../../shared/layout/geometry.ts";
 
 const data = JSON.parse(readFileSync(new URL("./sample-company.json", import.meta.url), "utf8"));
 
@@ -129,6 +130,24 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
   void inList;
   let removed = 0;
   const kept: string[] = [];
+  // The application may still be working on this customer (a plan preview building in the background) and lock the same rows in another order: PostgreSQL
+  // then stops one side with a deadlock. The purge is all or nothing, so it is simply tried again.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      removed = 0;
+      kept.length = 0;
+      await purge();
+      break;
+    } catch (err: any) {
+      if (err?.code !== "40P01" || attempt >= 4) throw err;
+      log(`removing ${code}: the application was busy with it, trying again (${attempt})`);
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+  log(`removed ${code} (${removed} rows${kept.length ? `; the append-only ${[...new Set(kept)].join(", ")} keep what they recorded` : ""})`);
+  return true;
+
+  async function purge() {
   await transactionAsync(db, async () => {
     await runAsync(db, "SELECT set_config('app.tenant_id', $1, true)", [String(tenant)]);
     // Published registry versions are history the application never deletes. Removing the whole customer is the one case that must, so the guard is
@@ -158,8 +177,7 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
     await runAsync(db, `DELETE FROM organizations WHERE id IN (${orgIds.join(",")})`);
     await runAsync(db, "ALTER TABLE registry_versions ENABLE TRIGGER registry_versions_guard");
   });
-  log(`removed ${code} (${removed} rows${kept.length ? `; the append-only ${[...new Set(kept)].join(", ")} keep what they recorded` : ""})`);
-  return true;
+  }
 }
 
 // ── Build ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -209,6 +227,9 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     await config.ensureDefinitionsAsync(db);
     const named = JSON.parse((await queryOneAsync(db, "SELECT value FROM platform_settings WHERE key = 'planning.test_event_tenants'", []))?.value ?? "[]");
     if (!named.includes(data.tenant.code)) await runAsync(db, "INSERT INTO platform_settings (key, value, feature, description) VALUES ('planning.test_event_tenants', $1, 'planning', 'Customers that may use the test events') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify([...named, data.tenant.code])]);
+    // the sample people are shown on shift whatever the clock says (the living factory, D9): a system-only setting, so it is written here like the one above
+    const always = JSON.parse((await queryOneAsync(db, "SELECT value FROM platform_settings WHERE key = 'living.always_on_tenants'", []))?.value ?? "[]");
+    if (!always.includes(data.tenant.code)) await runAsync(db, "INSERT INTO platform_settings (key, value, feature, description) VALUES ('living.always_on_tenants', $1, 'mes_core', 'Customers whose people are shown whatever the shift calendar says') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify([...always, data.tenant.code])]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -355,6 +376,25 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held (after the opening stock, which has no lot)
     for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     lap("stock done");
+    // the factory layout (D8): drawn from the parts library, linked to the work centres and the stores, published once (a site that has one keeps it)
+    if (data.layout && !(await find(`/api/mes-core/layouts/site/${site.id}/published`))?.layout) {
+      const lib = new Map<string, any>(JSON.parse(readFileSync(new URL("../../shared/layout/library.json", import.meta.url), "utf8")).items.map((i: any) => [i.key, i]));
+      const store = await find(`/api/mes-core/stock/locations/${data.stock_location.code}`);
+      let objects: LayoutObject[] = data.layout.objects.map((o: any) => {
+        const part = lib.get(o.item);
+        if (!part) throw new Error(`the sample layout names an unknown part ${o.item}`);
+        return {
+          key: o.key, type: part.type, item: o.item, name: o.name, x: o.x, y: o.y, r: o.r ?? 0, w: o.w ?? part.size.w, d: o.d ?? part.size.d, h: o.h ?? part.size.h,
+          ...(o.wc ? { work_centre_id: Number(cells[o.wc].id) } : {}), ...(o.store && store?.id ? { storage_location_id: Number(store.id) } : {}),
+        };
+      });
+      for (const chain of data.layout.chains ?? []) for (let i = 1; i < chain.length; i += 1) objects = connect(objects, { key: chain[i - 1], port: "out" }, { key: chain[i], port: "in" });
+      const draft = await api("POST", `/api/mes-core/layouts/site/${site.id}/draft`, { name: data.layout.name, floor: data.layout.floor });
+      const saved = await api("PUT", `/api/mes-core/layouts/${draft.id}`, { version: draft.version, name: data.layout.name, units: "m", grid: data.layout.grid, floor: data.layout.floor, objects });
+      await api("POST", `/api/mes-core/layouts/${draft.id}/publish`, { version: saved.version });
+      counts.layout_objects = objects.length;
+      lap("layout published");
+    }
     // purchase orders: open, some shipped (in transit), one late
     const haveOrders = new Set(((await find("/api/procurement/orders?page_size=200"))?.items ?? []).map((o: any) => `${o.vendor_code}|${o.reference ?? o.notes ?? ""}`));
     let n = 0;

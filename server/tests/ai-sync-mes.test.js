@@ -64,7 +64,8 @@ describe("AI sync of MES objects (enterprise side)", () => {
     // changes (started, completed, an operation completed) are synced, so the AI copy does not show a stale status.
     // The shop floor's live progress events (started, done, blocked: D7) tell the screens; the AI copy follows the work order's own status events.
     // Tracking, lots and serials follow the same way: they enter the thread, search and the AI copy with genealogy.
-    assert.deepEqual(left, ["MesActivityKindChanged", "MesCalendarChanged", "MesExecutionPaused", "MesExecutionResumed", "MesItemTrackingChanged", "MesMaterialIssued", "MesMaterialRequestDecided", "MesMaterialRequested", "MesMaterialReturned", "MesMeasurementRecorded", "MesNonConformanceRaised", "MesOperationBlocked", "MesOperationDone", "MesOperationStarted", "MesQualityBookCreated", "MesResourceBooked", "MesResourceBookingRemoved", "MesScheduleRunApplied", "MesStockMoved"]);
+    // Factory layouts (D8) are drawing geometry for the 3D views and the simulation, not records the AI reasons about.
+    assert.deepEqual(left, ["MesActivityKindChanged", "MesCalendarChanged", "MesExecutionPaused", "MesExecutionResumed", "MesFactoryLayoutPublished", "MesFactoryLayoutSaved", "MesItemTrackingChanged", "MesLayoutLibraryChanged", "MesMaterialIssued", "MesMaterialRequestDecided", "MesMaterialRequested", "MesMaterialReturned", "MesMeasurementRecorded", "MesNonConformanceRaised", "MesOperationBlocked", "MesOperationDone", "MesOperationStarted", "MesQualityBookCreated", "MesResourceBooked", "MesResourceBookingRemoved", "MesScheduleRunApplied", "MesStockMoved"]);
   });
 
   test("a tenant is subscribed to every MES event type", () => {

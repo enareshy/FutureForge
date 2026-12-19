@@ -1,6 +1,6 @@
 # The living factory (D9)
 
-The plant world (D8) opens in **Live mode**: machines show their state with a light, operators walk the aisles to their machines and work at them,
+The factory page (`/factory`, D8) has a **Live** mode: machines show their state with a light, operators walk the aisles to their machines and work at them,
 a forklift stores pallets, and anyone sees at a glance what the factory is doing.
 
 ## Try it with the sample company
@@ -11,12 +11,12 @@ npm run sample:live          # people, stores, goods-in, break area, work orders
 npm run sample:live -- --simulate   # also plays the machine simulator: STATE events every 8 seconds
 ```
 
-Open **/world**. Live mode is on by default where the browser can draw 3D. In the header, the sample buttons *Machine down* and *Pallet arrives* trigger the two stories:
+Open **/factory** and choose **Live** (it opens there when the site has a published layout). People walk the published layout (docs/FACTORY_LAYOUT.md); a site with none yet is drawn from the places on its factory records. In the sample company, **Try an event** offers *Machine down* and *Pallet arrives*, which trigger the two stories (*Machine down* changes a machine record: sign in as the sample administrator or a maintenance person; other roles are told they may not):
 
-* **Machine down**: the machine's light turns red within 2 seconds; its operator walks on to the next job whose machine is up.
-* **Pallet arrives**: a pallet appears at goods-in, the forklift driver takes it to the nearest rack.
+* **Machine down**: the machine's ring and light turn red within 2 seconds (measured: under a second); its operator moves on to the next job whose machine is up, or waits when there is none.
+* **Pallet arrives**: a pallet (a lot of its own, when the item is lot-tracked) is booked in at goods-in; the forklift drives it to the nearest rack and stores it.
 
-The system setting `living.always_on_tenants` (platform administrators) keeps the sample company's people on shift outside shift hours.
+The system setting `living.always_on_tenants` keeps the sample company's people on shift outside shift hours; the sample seed sets it (it is system-only, so no screen does).
 
 ## Where the behaviour comes from
 
@@ -36,12 +36,12 @@ Live updates use the D5 stream (`machine.state`, `stock.moved`, `operation.*`), 
 
 ## What is on the screen
 
-* **Walking floor**: `@recast-navigation` builds a navigation mesh from the floor with machines, racks and fixtures as obstacles, once per layout version (kept in memory; a new published layout builds a new one). People are crowd agents.
-* **People**: low-poly figures, one instanced mesh per body part (a handful of draw calls for everyone), role colours (operator blue, forklift orange, inspector purple, maintenance red), name labels only when the camera is within 28 m (at most 24), a single box beyond 40 m.
-* **Clips**: idle, walk, carry, work. `web/src/world/living/animationMap.js` is the one file that maps them; see `LICENSES.md` about the Quaternius characters.
-* **Machines**: a light (running green, idle grey, setup amber, down red, waiting for material blue), a turning spindle on lathes and mills, parts travelling along a running conveyor, and the D8 badge (job, queue, load %).
-* **Click** a machine, a person or a rack for the side panel. A person shows name, role and current task only, with the one action of your persona (operator: start the next job; planner: open a plan preview; maintenance: report a fault).
-* **Overlays**: bottleneck heat (from capacity), order flow arrows, late halos, and **traffic per area over the last hour**.
+* **Walking floor**: `@recast-navigation` builds a navigation mesh from the floor, aisles and walkways, with every solid thing (machines, stations, conveyors, racks, walls, doors, columns) as an obstacle; painted areas and docks are floor. It is built once per layout version, in the browser and on the server: publishing a layout builds it and checks that every machine and station has a way on foot to its nearest rack (`server/services/mes-core/walkways.ts`; the editor shows the stations that have none). People are crowd agents, so they avoid each other and obstacles.
+* **People**: rigged Quaternius characters (CC0) animated with the Quaternius Universal Animation Library: idle, walk, work at a station, push for carrying; maintenance kneels to fix, an inspector looks with a torch (`animationMap.js` is the one file to change for better clips). They wear coveralls in their role's colour (operator blue, forklift orange, inspector purple, maintenance red) and stand on a ring of that colour. The nearest people (28 on a laptop, 14 on a tablet or phone) are animated characters; anyone beyond 40 m, or past that number, is a simple capsule; only characters on screen are animated. Names show within 28 m, at a fixed readable size, only where they have room on screen.
+* **Forklift**: a simple model (body, mast, the pallet it carries).
+* **Machines**: a ring and a stack light in the state's colour (green running, amber idle, red down, violet setup, blue waiting for material, grey: no machine record), a label with the job, the queue and the load (from capacity.js), and parts travelling as small boxes along a running conveyor line (a line runs while a running machine stands next to any of its pieces). The Kenney machine models have no separate moving parts, so there is no turning spindle.
+* **Click** a machine, a person or a rack: the camera glides to it and the side panel shows its jobs, its stock (racks, pallet places, docks: what is stored at the linked stock location, and what the forklift brought) or the person's name, role and current task, with the one action of your persona (operator: start the next job; planner: open a plan preview; maintenance: report a fault).
+* **Show** (overlays): busy and idle machines (the rings coloured by load from capacity.js), late orders (a purple halo), traffic per area over the last hour (a tinted pad under each work centre, with the count), and the route of one order (an arrowed line through its operations, numbered).
 
 ## Privacy
 
@@ -49,8 +49,9 @@ Positions exist only in the browser's memory to draw the next frame. The server 
 
 ## Frame rate
 
-The page measures itself (`window.__fps`, `window.__fpsLog`, shown in the header). `npm run world:fps` opens the world in a headless browser and logs it (needs `playwright`).
-Target: 50 people and 100 machines at 30 fps on an office laptop. The figures measured so far are in the pull request; real laptop numbers are still to be taken.
+The page measures itself (`window.__fps`, `window.__fpsLog`, shown in the header). `npm run world:fps -- --url <web> --site <id>` opens Live in Chrome on the graphics chip and logs the frame rate, the draw calls and the quality the view settled on (needs `playwright` or `playwright-core`; `--software` measures without a graphics chip). On a development server, `--stress 50x100` (or `/factory?mode=live&stress=50x100`) copies the crowd and the machines up to 50 people and 100 machines.
+
+Target: 50 people and 100 machines at 30 fps on an office laptop. Measured on an Intel HD Graphics 530 laptop at 1366 × 768: the sample (7 people, 12 machines) 60 fps; 50 people and 100 machines 57–60 fps, 74 draw calls (machines are instanced, so more machines cost no more draw calls). A running view that falls below 50 fps drops ambient occlusion and glow by itself.
 
 ## Settings
 
