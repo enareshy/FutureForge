@@ -10,7 +10,7 @@ export const KPI_ROWS = [
   { key: "wip", label: "Work in progress (orders)", better: "lower", unit: "", get: (k) => k.wip_average, explain: "wip_average" },
   { key: "travel", label: "Travel per shift (walking + forklift)", better: "lower", unit: " m", get: (k) => k.travel_metres_per_shift, explain: "travel_metres_per_shift" },
   { key: "util", label: "Busiest station: utilisation", better: null, unit: "%", get: (k) => k.bottleneck?.utilisation_percent, explain: "utilisation" },
-  { key: "bottleneck", label: "Bottleneck", better: null, unit: "", get: (k) => k.bottleneck?.station ?? "–", explain: "bottleneck", text: true },
+  { key: "bottleneck", label: "Bottleneck", better: null, unit: "", get: (k) => (!k.bottleneck ? "–" : k.bottleneck.holds_back === false ? "none (orders set the pace)" : k.bottleneck.station), explain: "bottleneck", text: true },
 ];
 
 /** For each KPI row the values of the runs, and which runs have the best one (ties all win; rows with no direction or a single run mark nothing). */

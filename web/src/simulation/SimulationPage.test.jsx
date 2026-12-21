@@ -35,11 +35,32 @@ describe("the factory simulation screen", () => {
     simulation.run.mockResolvedValue(run(1, "Baseline", { status: "Running", progress: 0.25, kpis: null }));
     page();
     await userEvent.click(await screen.findByRole("button", { name: "Run simulation" }));
-    expect(simulation.run).toHaveBeenCalledWith({ name: "Baseline", days: 30, seed: 1, changes: [] });
+    expect(simulation.run).toHaveBeenCalledWith({ name: "Baseline", days: 30, seed: 1, changes: [], layout: "published" });
     const row = await screen.findByText("Baseline");
     expect(row.closest("li")).toHaveTextContent("Running 25%");
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("runs the draft layout when chosen, and will not offer a draft whose machines are not linked", async () => {
+    simulation.options.mockResolvedValue({ ...options, layouts: { published: { version: 2 }, draft: { version: 5, unlinked: [] } } });
+    simulation.run.mockResolvedValue(run(2, "Moved saw", { status: "Running", progress: 0, kpis: null }));
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    expect(await screen.findByLabelText(/Published \(version 2\)/)).toBeChecked();
+    await userEvent.click(screen.getByLabelText(/Your draft \(version 5\)/));
+    expect(screen.getByText("On your draft layout (version 5).")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Scenario name"), "Moved saw");
+    await userEvent.click(screen.getByRole("button", { name: "Run simulation" }));
+    expect(simulation.run).toHaveBeenCalledWith(expect.objectContaining({ name: "Moved saw", layout: "draft" }));
+  });
+
+  it("says why a draft cannot be simulated yet", async () => {
+    simulation.options.mockResolvedValue({ ...options, layouts: { published: { version: 2 }, draft: { version: 5, unlinked: ["New saw"] } } });
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    expect(await screen.findByLabelText(/Your draft \(version 5\)/)).toBeDisabled();
+    expect(screen.getByText(/New saw is not linked to a work centre/)).toBeInTheDocument();
   });
 
   it("a what-if is added in words and sent with the run", async () => {
@@ -82,6 +103,16 @@ describe("the factory simulation screen", () => {
     page();
     expect(await screen.findByTestId("bottleneck")).toHaveTextContent("Bottleneck: WELD-1");
     expect(screen.getAllByText("Good units per day.").length).toBeGreaterThan(0);
+  });
+
+  it("says plainly when no station holds a lightly loaded plant back", async () => {
+    const r = run(6, "Baseline");
+    r.kpis = { ...r.kpis, bottleneck: { station: "SAW-1", work_centre: "SAW", utilisation_percent: 0.9, queue_average: 0.4, holds_back: false } };
+    simulation.list.mockResolvedValue({ items: [r] });
+    page();
+    expect(await screen.findByTestId("bottleneck")).toHaveTextContent("Nothing holds the plant back");
+    expect(screen.getByTestId("bottleneck")).toHaveTextContent("the orders set the pace");
+    expect(screen.getByText(/no bottleneck/)).toBeInTheDocument();
   });
 
   it("turns a finished what-if into a plan preview and says what the plan took and what it did not", async () => {

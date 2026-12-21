@@ -53,8 +53,11 @@ export default function ScenarioForm({ options, busy, disabled, draft, onRun }) 
   const [more, setMore] = useState(Boolean(draft?.length));
   const [seed, setSeed] = useState(1);
   const [changes, setChanges] = useState(draft || []);
+  const [layout, setLayout] = useState("published");
+  const layouts = options?.layouts ?? {};
+  const draftBlocked = layouts.draft?.unlinked?.length ? `${layouts.draft.unlinked.slice(0, 3).join(", ")} ${layouts.draft.unlinked.length === 1 ? "is" : "are"} not linked to a work centre` : "";
   return (
-    <form className="sim-form" onSubmit={(e) => { e.preventDefault(); onRun({ name: name.trim(), days: Number(days), seed: Number(seed), changes }); }}>
+    <form className="sim-form" onSubmit={(e) => { e.preventDefault(); onRun({ name: name.trim(), days: Number(days), seed: Number(seed), changes, layout }); }}>
       <label>Scenario name
         <input value={name} placeholder={changes.length ? "What-if" : "Baseline"} onChange={(e) => setName(e.target.value)} maxLength={80} />
       </label>
@@ -63,8 +66,15 @@ export default function ScenarioForm({ options, busy, disabled, draft, onRun }) 
       </label>
       <button type="submit" className="btn primary" disabled={busy || disabled}>{busy ? "Starting…" : "Run simulation"}</button>
       <button type="button" className="btn ghost" aria-expanded={more} onClick={() => setMore((m) => !m)}>{more ? "Fewer details" : "More"}</button>
+      {layout === "draft" ? <p className="sim-layout-note">On your draft layout (version {layouts.draft?.version}).</p> : null}
       {more ? (
         <div className="sim-more">
+          <fieldset className="sim-layouts">
+            <legend>Layout</legend>
+            <label><input type="radio" name="sim-layout" checked={layout === "published"} onChange={() => setLayout("published")} /> Published{layouts.published ? ` (version ${layouts.published.version})` : options ? " (none yet: the places on the factory records are used)" : ""}</label>
+            <label><input type="radio" name="sim-layout" checked={layout === "draft"} disabled={!layouts.draft || Boolean(draftBlocked)} onChange={() => setLayout("draft")} /> Your draft{layouts.draft ? ` (version ${layouts.draft.version})` : " (none: change the layout in Edit to try it here)"}</label>
+            {draftBlocked ? <p className="muted">The draft cannot be simulated yet: {draftBlocked}. Link it in Edit.</p> : <p className="muted">Move or add machines on a draft in Edit, then run it here before you publish it.</p>}
+          </fieldset>
           {changes.length ? (
             <ul className="sim-changes" aria-label="What-ifs in this scenario">
               {changes.map((c, i) => <li key={i}>{sentence(c)} <button type="button" className="btn ghost" aria-label={`Remove: ${sentence(c)}`} onClick={() => setChanges((l) => l.filter((_, k) => k !== i))}>Remove</button></li>)}
