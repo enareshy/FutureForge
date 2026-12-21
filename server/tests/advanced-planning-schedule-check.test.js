@@ -63,7 +63,7 @@ describe("Advanced Planning: finite placement check", () => {
   });
 
   test("an operation with no resource needs is placed as MES places it: on the calendar, with no machine booked", async () => {
-    const o = await planOne("SC-FREE", 5, day(120));
+    const o = await planOne("SC-FREE", 5, wed(120));
     const r = (await api("designer", "POST", `/planned-orders/${o.number}/schedule-check`)).body;
     assert.deepEqual([r.fits, r.operations.map((x) => x.resources)], [true, [[]]]);
   });

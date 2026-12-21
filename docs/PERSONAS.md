@@ -31,7 +31,7 @@ the file and new customers get the change; customers that already have the set k
 | Planning head (`planning_head`) | Owns the plan: commits a preview, including the fix an alert prepared. | `/planning/workbench` | yes |
 | Buyer (`buyer`) | Buys materials: requests, orders, suppliers and their prices. | `/procurement` |  |
 | Purchasing approver (`purchasing_approver`) | Approves purchase requests, orders and new suppliers. | `/procurement` |  |
-| Receiving clerk (`receiving`) | Receives deliveries at the dock and sends them to inspection or stock. | `/procurement/receiving` |  |
+| Receiving clerk (`receiving`) | Receives deliveries at the dock and sends them to inspection or stock; a lot it rejects gets its return to the supplier and its non-conformance (the extra role "Receiving: returns and non-conformances", which a customer may remove). | `/procurement/receiving` |  |
 | Storekeeper (`storekeeper`) | Keeps the stores: stock, locations, moves and material requests. | `/stock` |  |
 | Production supervisor (`supervisor`) | Runs the shop floor: work orders, dispatching work to machines, quality book. | `/production` |  |
 | Machine operator (`operator`) | Works at a machine: starts and finishes jobs, reports output and problems. | `/shop-floor` |  |
@@ -84,7 +84,7 @@ Settings (environment):
 
 What is loaded, all through the modules' own interfaces (so their rules apply): 3 pump models (PX-100, PX-200, PX-300) with
 manufacturing BOMs three levels deep (34 items), routings over 8 work centres (saw, CNC lathe 1 and 2, machining centre, weld,
-paint, assembly, test) with two shifts, 4 suppliers (lead times 5 to 30 days), opening stock for part of the materials, 6 open
+paint, assembly, test; every step needs the machine of its work centre, so a machine that goes down makes its waiting jobs late) with two shifts, 4 suppliers (lead times 5 to 30 days), opening stock for part of the materials, 6 open
 purchase orders with delivery schedules (2 shipped and in transit, 1 late), 5 open customer orders, and the options and rules
 (motor 5.5 / 7.5 / 11 kW with 11 kW only on the PX-300; mechanical or packed seal; cast-iron or stainless casing with stainless
 needing a mechanical seal). One sample user per persona (`sample.<persona>`) lands on their own home; `sample.admin`

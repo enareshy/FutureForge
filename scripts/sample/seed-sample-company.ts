@@ -338,6 +338,9 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       if (plan.status === "DRAFT") {
         for (const op of data.routings[parent] ?? []) {
           const made = await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
+          // each step needs a machine of its work centre (each cell has one), so the plan depends on the machines as a real routing does: a machine that goes down
+          // makes its waiting jobs late, and the plan watcher says so (the walkthrough's "Machine down")
+          await api("POST", `/api/mes-core/process-plans/${plan.id}/operations/${made.id}/resources`, { resource_type: "MACHINE" });
           // what the operator sees at the terminal: its steps (a quality-check step waits for the measurements), and the characteristics to measure
           for (const st of op.steps ?? []) await api("POST", `/api/mes-core/process-plans/${plan.id}/operations/${made.id}/steps`, st);
           for (const c of op.characteristics ?? []) await api("POST", `/api/mes-core/process-plans/${plan.id}/operations/${made.id}/characteristics`, c);

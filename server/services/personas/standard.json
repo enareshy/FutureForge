@@ -1,6 +1,6 @@
 {
-  "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped.",
-  "version": 1,
+  "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped. Extra standard roles (extra_roles) carry rights a customer may want to take away from one persona without editing its main role: each persona that lists one gets it by default, and a customer's administrator removes it from that persona under its roles. An extra role added in a later version of this set is given once to the customers that already have their personas (version).",
+  "version": 2,
   "common_grants": [
     {
       "resource": "iam.workflow.tasks",
@@ -566,6 +566,9 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "receiving_returns"
       ]
     },
     {
@@ -1041,6 +1044,32 @@
         {
           "resource": "finance.ledger",
           "actions": [
+            "read"
+          ]
+        }
+      ]
+    }
+  ],
+  "extra_roles": [
+    {
+      "key": "receiving_returns",
+      "code": "persona.receiving.returns",
+      "name": "Receiving: returns and non-conformances",
+      "description": "Make the return to the supplier and raise the non-conformance of a lot rejected at the dock. Remove it from the Receiving persona to leave both to Quality and Purchasing.",
+      "since": 2,
+      "grants": [
+        {
+          "resource": "iam.procurement.returns",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "create",
             "read"
           ]
         }

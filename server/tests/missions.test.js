@@ -1,6 +1,8 @@
 // D12: missions and the sample-company control panel. Each persona has three daily missions made of real work (the counts the home screens show); clearing work gives a team
 // points that never go down; the board lists departments, not people, unless the customer chose otherwise. The sample panel (sample customer and its administrator only) shows
 // whether the company is at its start, fires the scripted events through the modules' own interfaces, and a reset brings every count back to the seed's.
+// D13: the suite starts where a reset leaves the company (the seed, then the living-factory loader); with a committed plan each scripted event raises the alert it is
+// meant to; and the reset is the panel's own button (the seeder and the loader as their own processes) and brings every count back to the start.
 // Uses the sample company. REQUIRES the dedicated PostgreSQL test instance.
 process.env.FILE_STORAGE_PROVIDER = "memory";
 
@@ -8,18 +10,21 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { migrate, openTestDatabase, queryOne } from "../db.js";
 import { runAsync, queryAllAsync, queryOneAsync } from "../db-async.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 import * as personas from "../services/personas/index.ts";
 import { CARDS } from "../services/personas/cards.ts";
-import { panelStatus, currentCounts } from "../services/sample/panel.ts";
+import { panelStatus, currentCounts, recordBaseline, resetState } from "../services/sample/panel.ts";
 import { seedSampleCompany } from "../../scripts/sample/seed-sample-company.ts";
 
 const PASSWORD = "Sample!Pass42";
 const ADMIN = { adminUser: "admin", adminPassword: "HelixAdmin!42" };
 const DEFS = JSON.parse(readFileSync(new URL("../services/missions/missions.json", import.meta.url), "utf8"));
+const LIVE = fileURLToPath(new URL("../../scripts/sample/living-factory.ts", import.meta.url));
 const STANDARD = JSON.parse(readFileSync(new URL("../services/personas/standard.json", import.meta.url), "utf8"));
 
 function request(port, method, path, { token, body, raw = false } = {}) {
@@ -55,7 +60,7 @@ const until = async (check, ms = 60000, step = 100) => {
 
 
 describe("missions and the sample panel", { timeout: 1500000 }, () => {
-  let db, server, port, tenant, tokens, outsider;
+  let db, server, port, tenant, tokens, outsider, sampleCode, initial;
   const login = async (username) => (await request(port, "POST", "/api/auth/login", { body: { username, password: PASSWORD } })).body.token;
   const get = (who, path) => request(port, "GET", path, { token: tokens[who] ?? who });
   const post = (who, path, body = {}) => request(port, "POST", path, { token: tokens[who] ?? who, body });
@@ -76,6 +81,18 @@ describe("missions and the sample panel", { timeout: 1500000 }, () => {
     port = server.address().port;
     tokens = {};
     for (const u of [...SAMPLE_USERS, "admin"]) tokens[u] = await login(`sample.${u}`);
+    sampleCode = sample.code;
+    // what the reset button does after the seeder: the living-factory loader through this server's interface; then "the start" is recorded, as the reset records it
+    const loaded = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [LIVE, "--base", `http://127.0.0.1:${port}`], { env: { ...process.env, SAMPLE_USER: "sample.admin", SAMPLE_PASSWORD: PASSWORD }, windowsHide: true });
+      let out = "";
+      child.stdout.on("data", (b) => { out += b; });
+      child.stderr.on("data", (b) => { out += b; });
+      child.on("exit", (c) => resolve(c === 0 ? 0 : out.slice(-800)));
+    });
+    assert.equal(loaded, 0, `the living-factory loader: ${loaded}`);
+    await recordBaseline(db, tenant, sampleCode);
+    initial = await currentCounts(db, tenant);
     const helix = queryOne(db, "SELECT id FROM organizations WHERE code = 'helix'").id;
     await personas.ensureStandardPersonas(db, helix, null);
     const planners = Object.fromEntries((await personas.listPersonas(db, helix)).map((p) => [p.code, p]));
@@ -214,20 +231,75 @@ describe("missions and the sample panel", { timeout: 1500000 }, () => {
     assert.match(JSON.stringify(alerts), /too late|late/i);
   });
 
-  test("the reset is refused until the server is set up for it, and a reset brings every count back to the seed's", async () => {
-    const saved = { p: process.env.SAMPLE_PASSWORD, a: process.env.SAMPLE_ADMIN_PASSWORD };
+  test("with a committed plan, each scripted event raises the alert it is meant to, and the alert clears when the cause is gone", async () => {
+    // the plan is committed by the test above; what is open now is not what this test is about
+    const seen = new Set(((await panel("planner", "GET", "/alerts?status=all")).body.items ?? []).map((a) => a.id));
+    const fresh = (cause) => until(async () => ((await panel("planner", "GET", "/alerts?status=open")).body.items ?? []).find((a) => !seen.has(a.id) && cause.test(a.cause)) ?? null, 90000);
+
+    // machine down: the planner is told the machine's jobs will now finish late, and the alert carries a fix
+    const down = await panel("admin", "POST", "/test-events/machine-down", {});
+    assert.equal(down.status, 200, JSON.stringify(down.body));
+    const machineAlert = await fresh(/machine is not available/i);
+    assert.ok(machineAlert.impacted.work_orders.length >= 1, `the alert names the late work orders: ${JSON.stringify(machineAlert)}`);
+    assert.match(machineAlert.title, /customer orders? DM-\d+/, "the jobs are for a real customer order");
+    assert.doesNotMatch(machineAlert.title, /Living factory sample/);
+    seen.add(machineAlert.id);
+    // machine back up: nothing is late because of it any more, so its alert clears by itself
+    assert.equal((await panel("admin", "POST", "/test-events/machine-up", {})).status, 200);
+    await until(async () => ((await panel("planner", "GET", "/alerts?status=all")).body.items ?? []).find((a) => a.id === machineAlert.id && a.status === "cleared"), 90000);
+
+    // a bad pallet: the lot waits on the dock for inspection (one more on receiving's mission); rejecting it raises a non-conformance for quality (return to supplier)
+    const waiting = async () => (await missions("receiving")).items.find((m) => m.key === "inspections_waiting").remaining;
+    const lotsBefore = await waiting();
+    const pallet = await panel("admin", "POST", "/test-events/bad-pallet", {});
+    assert.equal(pallet.status, 200, JSON.stringify(pallet.body));
+    assert.equal(await waiting(), lotsBefore + 1, "the held lot is receiving's work");
+    const issues = async () => (await missions("quality-inspector")).items.find((m) => m.key === "quality_issues_open").remaining;
+    const issuesBefore = await issues();
+    const rejected = await post("receiving", `/api/v1/procurement/inspections/${pallet.body.inspection_id}/lot-decision`, { decision: "REJECT", reason: "pallet damaged" });
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+    assert.ok(rejected.body.return, `the supplier gets a return: ${rejected.body.return_note ?? ""}`);
+    assert.equal(await waiting(), lotsBefore, "the lot is decided: off receiving's list");
+    assert.equal(await issues(), issuesBefore + 1, "quality has a new non-conformance to work");
+    const ncr = await queryOneAsync(db, "SELECT issue_type, disposition, title FROM quality_issues WHERE tenant_id = ? ORDER BY id DESC LIMIT 1", [tenant]);
+    assert.deepEqual([ncr.issue_type, ncr.disposition], ["NONCONFORMANCE", "RETURN_TO_SUPPLIER"]);
+    assert.match(ncr.title, new RegExp(pallet.body.lot_number));
+
+    // a new enquiry is a quote, not an order: no plan alert, but the sales person's quotes mission has one more
+    const quotesBefore = (await missions("sales")).items.find((m) => m.key === "quotes_open").remaining;
+    assert.equal((await panel("admin", "POST", "/test-events/new-enquiry", {})).status, 200);
+    assert.equal((await missions("sales")).items.find((m) => m.key === "quotes_open").remaining, quotesBefore + 1);
+  });
+
+  test("the reset is refused until the server is set up for it; the panel's reset button brings every count back to the start", async () => {
+    const saved = { p: process.env.SAMPLE_PASSWORD, a: process.env.SAMPLE_ADMIN_PASSWORD, u: process.env.SAMPLE_ADMIN_USER };
     delete process.env.SAMPLE_PASSWORD; delete process.env.SAMPLE_ADMIN_PASSWORD;
     const refused = await panel("admin", "POST", "/sample-panel/reset", {});
     assert.equal(refused.status, 409);
     assert.match(JSON.stringify(refused.body), /SAMPLE_PASSWORD/);
-    Object.assign(process.env, Object.fromEntries(Object.entries({ SAMPLE_PASSWORD: saved.p, SAMPLE_ADMIN_PASSWORD: saved.a }).filter(([, v]) => v !== undefined)));
     const before = await panelStatus(db, tenant);
     assert.equal(before.at_start, false, "the events changed the company");
-    const start = before.start;
-    // what the reset button runs (as its own process) is the seeder's own reset
-    const again = await seedSampleCompany(db, { password: PASSWORD, reset: true, ...ADMIN });
-    const after = await panelStatus(db, again.tenant_id);
+    assert.deepEqual(before.start, initial, "the start is what the seed and the loader gave");
+    // the button: the seeder's --reset and the living-factory loader, each as its own process, on this server's own database
+    Object.assign(process.env, { SAMPLE_PASSWORD: PASSWORD, SAMPLE_ADMIN_PASSWORD: ADMIN.adminPassword, SAMPLE_ADMIN_USER: ADMIN.adminUser });
+    try {
+      const started = await panel("admin", "POST", "/sample-panel/reset", {});
+      assert.equal(started.status, 202, JSON.stringify(started.body));
+      assert.equal((await panel("admin", "POST", "/sample-panel/reset", {})).status, 409, "one reset at a time");
+      // the old customer is gone once the seeder has run, so the reset is followed as the server holds it
+      const done = await until(() => { const r = resetState(); return ["done", "failed"].includes(r.state) ? r : null; }, 900000, 1000);
+      assert.equal(done.state, "done", done.lines?.join("\n"));
+    } finally {
+      for (const [k, v] of Object.entries({ SAMPLE_PASSWORD: saved.p, SAMPLE_ADMIN_PASSWORD: saved.a, SAMPLE_ADMIN_USER: saved.u })) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    const fresh = Number((await queryOneAsync(db, "SELECT id FROM organizations WHERE code = ? AND kind = 'tenant'", [sampleCode])).id);
+    const after = await panelStatus(db, fresh);
     assert.equal(after.at_start, true, JSON.stringify(after.differences));
-    assert.deepEqual(await currentCounts(db, again.tenant_id), start, "every count is the seed's");
+    assert.deepEqual(await currentCounts(db, fresh), initial, "every count is the seed's, exactly as the first build left it");
+    // people sign in again, and the operator's job is on the operator's own screen with no fix by hand
+    const token = await login("sample.operator");
+    assert.ok(token, "the sample users sign in again after the reset");
+    const work = (await request(port, "GET", "/api/v1/mes-core/my-work", { token })).body;
+    assert.ok(work.items.length >= 1, "the operator has a job after the reset");
   });
 });

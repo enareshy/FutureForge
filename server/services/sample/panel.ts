@@ -27,6 +27,8 @@ const TABLES: Array<[string, string, string]> = [
   ["stock_movements", "Stock movements", "mes_stock_movements"], ["lots", "Lots", "mes_lots"], ["inspections", "Lot inspections", "proc_receipt_inspections"],
   ["dispatch_lists", "Shipments", "mes_dispatch_lists"], ["quality_issues", "Quality issues", "quality_issues"], ["plan_previews", "Plan previews", "plan_previews"],
   ["alerts", "Plan alerts", "plan_alerts"], ["simulations", "Simulations", "plan_simulations"], ["personas", "Personas", "personas"],
+  // the 3D factory (D8): a draft saved or a layout published in the walkthrough's Edit scene shows here, and the reset takes it back
+  ["layouts", "Factory layouts (published and drafts)", "factory_layouts"], ["layout_versions", "Factory layout versions", "factory_layout_versions"],
 ];
 const STATES: Array<[string, string, string]> = [
   ["machines_down", "Machines out of service", "SELECT count(*) AS n FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND status <> 'ACTIVE'"],
@@ -55,9 +57,23 @@ export async function recordBaseline(db: Db, tenant: number, code: string) {
 // ── Reset (its own process: the seeder removes this customer, so it cannot run inside the customer's own request) ──
 interface ResetState { state: "idle" | "running" | "done" | "failed"; started_at: string | null; finished_at: string | null; lines: string[] }
 const reset: ResetState = { state: "idle", started_at: null, finished_at: null, lines: [] };
+/** How the last reset went (the panel shows it; it lives in this server, so it can be read after the old customer is gone). */
+export const resetState = (): ResetState => ({ ...reset, lines: [...reset.lines] });
 const scriptsDir = fileURLToPath(new URL("../../../scripts/sample/", import.meta.url));
 const seederPath = `${scriptsDir}cli.ts`;
 const livePath = `${scriptsDir}living-factory.ts`;
+
+/** The seeder runs as its own process: it is pointed at the very database and schema this server uses (not whatever the shell's settings name). */
+export function sameDatabase(db: Db, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const name = db?.__config?.database;
+  if (!name) return {};
+  const out: Record<string, string> = { PGDATABASE: String(name) };
+  if (db.__schema) out.HELIX_DB_SCHEMA = String(db.__schema);
+  if (env.DATABASE_URL) {
+    try { const u = new URL(env.DATABASE_URL); u.pathname = `/${name}`; out.DATABASE_URL = u.toString(); } catch { /* a URL that cannot be read is left as it is */ }
+  }
+  return out;
+}
 
 /** The reset needs the sample's own settings (the password of the sample users and a platform administrator to build with); without them it says so instead of failing half way. */
 export function resetConfigured(env: NodeJS.ProcessEnv = process.env): { ok: boolean; missing: string[] } {
@@ -80,7 +96,7 @@ export async function startReset(db: Db, tenant: number, actor: any, ip: string 
   const keep = (b: Buffer) => { for (const l of String(b).split(/\r?\n/).filter(Boolean)) { reset.lines.push(l.slice(0, 300)); if (reset.lines.length > 40) reset.lines.shift(); } };
   const finish = (state: "done" | "failed", why?: string) => { if (why) keep(Buffer.from(why)); Object.assign(reset, { state, finished_at: new Date().toISOString() }); };
   const step = (script: string, args: string[]) => new Promise<number>((resolve) => {
-    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, SAMPLE_USER: "sample.admin" }, windowsHide: true });
+    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, ...sameDatabase(db), SAMPLE_USER: "sample.admin" }, windowsHide: true });
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
     child.on("error", (e) => { keep(Buffer.from(String(e.message))); resolve(1); });

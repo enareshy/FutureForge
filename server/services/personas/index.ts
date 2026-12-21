@@ -26,6 +26,10 @@ const STANDARD = read("standard.json");
 const HOMES: Array<{ key: string; label: string; path: string }> = read("homes.json").homes;
 
 export const STANDARD_VERSION: number = STANDARD.version;
+/** Extra standard roles (standard.json extra_roles): rights a customer may take away from one persona by removing the role from it, without editing the persona's main role. */
+interface ExtraRole { key: string; code: string; name: string; description: string; since: number; grants: Array<{ resource: string; actions: string[] }> }
+const EXTRA_ROLES: ExtraRole[] = STANDARD.extra_roles ?? [];
+const extraRolesOf = (p: any): string[] => p.extra_roles ?? [];
 export const homes = () => HOMES;
 export const standardPersonas = (): Array<{ code: string; name: string }> => STANDARD.personas.map((p: any) => ({ code: p.code, name: p.name }));
 
@@ -74,7 +78,7 @@ async function permissionId(db: Db, resourceId: number, action: string): Promise
 
 /** The resources the standard personas grant on that this installation does not have (yet): module resources appear when the app starts. */
 export async function missingStandardResources(db: Db): Promise<string[]> {
-  const wanted = [...new Set([...STANDARD.common_grants, ...STANDARD.personas.flatMap((p: any) => p.grants)].map((g: any) => g.resource as string))];
+  const wanted = [...new Set([...STANDARD.common_grants, ...STANDARD.personas.flatMap((p: any) => p.grants), ...EXTRA_ROLES.flatMap((r) => r.grants)].map((g: any) => g.resource as string))];
   const have = new Set((await queryAllAsync(db, `SELECT code FROM resources WHERE code IN (${wanted.map(() => "?").join(",")})`, wanted)).map((r: any) => r.code));
   return wanted.filter((c) => !have.has(c));
 }
@@ -87,22 +91,21 @@ export async function missingStandardResources(db: Db): Promise<string[]> {
 export async function ensureStandardRoles(db: Db): Promise<Map<string, number> | null> {
   if ((await missingStandardResources(db)).length) return null;
   const ids = new Map<string, number>();
-  for (const p of STANDARD.personas) {
-    const code = `persona.${p.code}`;
+  const ensure = async (code: string, name: string, description: string, grants: Array<{ resource: string; actions: string[] }>) => {
     const existing = await queryOneAsync(db, "SELECT id FROM roles WHERE code = $1", [code]);
-    if (existing) {
-      ids.set(p.code, Number(existing.id));
-      continue;
-    }
-    const role = await createRoleAsync(db, { name: `Persona: ${p.name}`, code, description: `Access of the standard persona ${p.name}` }, null, null);
-    for (const grant of [...STANDARD.common_grants, ...p.grants]) {
+    if (existing) return Number(existing.id);
+    const role = await createRoleAsync(db, { name, code, description }, null, null);
+    for (const grant of grants) {
       const resource = await findResourceAsync(db, grant.resource);
       for (const action of grant.actions) {
         await grantRolePermissionAsync(db, role.id, { permission_id: await permissionId(db, Number(resource.id), action), effect: "allow", organization_id: 0 }, null, null, { returnList: false });
       }
     }
-    ids.set(p.code, Number(role.id));
-  }
+    return Number(role.id);
+  };
+  for (const p of STANDARD.personas) ids.set(p.code, await ensure(`persona.${p.code}`, `Persona: ${p.name}`, `Access of the standard persona ${p.name}`, [...STANDARD.common_grants, ...p.grants]));
+  // extra roles are keyed by their own key (receiving_returns), which never clashes with a persona code
+  for (const r of EXTRA_ROLES) ids.set(r.key, await ensure(r.code, r.name, r.description, r.grants));
   return ids;
 }
 
@@ -352,7 +355,11 @@ export async function removePerson(db: Db, tenantId: number, id: number, userId:
  * installation is not ready yet). A customer that changed or deleted some later is not given them again.
  */
 export async function ensureStandardPersonas(db: Db, tenantId: number, actor: Actor = null): Promise<number> {
-  if (await queryOneAsync(db, "SELECT 1 AS x FROM persona_setup WHERE tenant_id = $1", [tenantId])) return 0;
+  const setup = await queryOneAsync(db, "SELECT standard_version FROM persona_setup WHERE tenant_id = $1", [tenantId]);
+  if (setup) {
+    if (Number(setup.standard_version) < STANDARD_VERSION) await upgradeStandardPersonas(db, tenantId, actor);
+    return 0;
+  }
   const roles = await ensureStandardRoles(db);
   if (!roles) return 0; // not ready: module resources are created when the app starts; the next call tries again
   return transactionAsync(db, async () => {
@@ -363,15 +370,44 @@ export async function ensureStandardPersonas(db: Db, tenantId: number, actor: Ac
     for (const p of STANDARD.personas) {
       order += 10;
       if (await queryOneAsync(db, "SELECT 1 AS x FROM personas WHERE tenant_id = $1 AND code = $2", [tenantId, p.code])) continue;
-      await createPersona(db, tenantId, { code: p.code, name: p.name, description: p.description, home_key: p.home_key, plan_owner: p.plan_owner, role_ids: [roles.get(p.code)!], standard_code: p.code, sort_order: order }, actor, null);
+      await createPersona(db, tenantId, { code: p.code, name: p.name, description: p.description, home_key: p.home_key, plan_owner: p.plan_owner, role_ids: [roles.get(p.code)!, ...extraRolesOf(p).map((k) => roles.get(k)!)], standard_code: p.code, sort_order: order }, actor, null);
       made += 1;
     }
     return made;
   });
 }
 
-/** For every customer that has not had its starting set yet (existing customers on upgrade). Returns how many customers were set up. */
+/**
+ * Bring a customer's standard personas up to the current version of the set, once: an extra role added in a later version (its `since`) is given to the customer's
+ * persona made from the standard one that lists it. It runs once per version (persona_setup.standard_version), so a role a customer's administrator removed later
+ * stays removed. Personas the customer made itself, or whose standard one is gone, are left alone. Returns how many roles were given.
+ */
+export async function upgradeStandardPersonas(db: Db, tenantId: number, actor: Actor = null): Promise<number> {
+  const roles = await ensureStandardRoles(db);
+  if (!roles) return 0; // not ready yet: tried again on the next call
+  return transactionAsync(db, async () => {
+    const row = await queryOneAsync(db, "SELECT standard_version FROM persona_setup WHERE tenant_id = $1 FOR UPDATE", [tenantId]);
+    if (!row || Number(row.standard_version) >= STANDARD_VERSION) return 0;
+    const from = Number(row.standard_version);
+    let given = 0;
+    for (const p of STANDARD.personas) {
+      const fresh = extraRolesOf(p).filter((k) => (EXTRA_ROLES.find((r) => r.key === k)?.since ?? 0) > from);
+      if (!fresh.length) continue;
+      const persona = await queryOneAsync(db, "SELECT id, group_id FROM personas WHERE tenant_id = $1 AND standard_code = $2", [tenantId, p.code]);
+      if (!persona) continue;
+      for (const k of fresh) {
+        await bindRole(db, tenantId, Number(persona.id), Number(persona.group_id), roles.get(k)!, actor, null);
+        given += 1;
+      }
+    }
+    await runAsync(db, "UPDATE persona_setup SET standard_version = $2 WHERE tenant_id = $1", [tenantId, STANDARD_VERSION]);
+    return given;
+  });
+}
+
+/** For every customer that has not had its starting set yet (existing customers on upgrade), and every customer on an older version of it. Returns how many customers were set up. */
 export async function ensureAllTenants(db: Db, actor: Actor = null): Promise<number> {
+  for (const t of await queryAllAsync(db, "SELECT tenant_id FROM persona_setup WHERE standard_version < $1 ORDER BY tenant_id", [STANDARD_VERSION])) await upgradeStandardPersonas(db, Number(t.tenant_id), actor);
   const tenants = await queryAllAsync(db, "SELECT o.id FROM organizations o WHERE o.kind = 'tenant' AND NOT EXISTS (SELECT 1 FROM persona_setup s WHERE s.tenant_id = o.id) ORDER BY o.id");
   let n = 0;
   for (const t of tenants) if ((await ensureStandardPersonas(db, Number(t.id), actor)) > 0) n += 1;
