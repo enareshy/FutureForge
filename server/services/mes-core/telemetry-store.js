@@ -7,7 +7,7 @@
 // The built-in `postgres` adapter keeps points in `mes_telemetry` in the main database: right for a small install and for development. A customer with
 // heavy telemetry registers another adapter (`registerTelemetryProvider`) and selects it with MES_TELEMETRY_PROVIDER, without any other code changing.
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
-import { timescaleStore } from "./telemetry-timescale.js";
+import { bucketIso, timescaleStore } from "./telemetry-timescale.js";
 
 const providers = new Map();
 export const BUCKETS = ["minute", "hour", "day"];
@@ -54,7 +54,7 @@ function postgresStore(db) {
          FROM mes_telemetry WHERE tenant_id = ? AND resource_id = ? AND metric = ? AND ts >= ? AND ts < ? GROUP BY 1 ORDER BY 1`,
         [Number(tenantId), Number(resourceId), metric, from.toISOString(), to.toISOString()]
       );
-      return rows.map((r) => ({ bucket: new Date(r.bucket).toISOString(), avg: Number(r.avg), min: Number(r.min), max: Number(r.max), count: Number(r.count) }));
+      return rows.map((r) => ({ bucket: bucketIso(r.bucket), avg: Number(r.avg), min: Number(r.min), max: Number(r.max), count: Number(r.count) }));
     },
     async purge(tenantId, olderThan) {
       const result = await runAsync(db, "DELETE FROM mes_telemetry WHERE tenant_id = ? AND ts < ?", [Number(tenantId), olderThan.toISOString()]);
