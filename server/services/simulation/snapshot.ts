@@ -5,13 +5,13 @@
 //   orders     released and in-progress work orders, their open operations (set-up and run times from the process plan), due dates
 //   material   the date each order's missing material is due (open purchase schedules of the items on its open material requests)
 //   history    breakdown rate and repair time from the machine's fault events, scrap rate from its counts, with defaults from the settings
-import { queryAllAsync } from "../../db-async.js";
+import { queryAllAsync, queryOneAsync } from "../../db-async.js";
 import { resolveConfigAsync } from "../config.js";
 import { effectiveCalendar } from "../mes-core/calendar.js";
 import { windowsBetween } from "../mes-core/time.js";
 import { HttpError } from "../../validation.js";
 import { buildPlan, distancesBetween, itemsOf, stationPoint, type Item } from "./geometry.ts";
-import { publishedPlan } from "../mes-core/layouts.ts";
+import { draftPlan, publishedPlan } from "../mes-core/layouts.ts";
 import { apply, check, describe, type Change } from "./scenario.ts";
 
 type Db = any;
@@ -46,7 +46,7 @@ function windowsOf(cal: Any, start: Date, end: Date, shifts = cal.shifts) {
   return { windows, breaks };
 }
 
-export async function buildScenario(db: Db, tenantId: number, input: { days: number; seed: number; name?: string; changes?: Change[]; start?: Date }) {
+export async function buildScenario(db: Db, tenantId: number, input: { days: number; seed: number; name?: string; changes?: Change[]; start?: Date; layout?: "published" | "draft" }) {
   const tenant = Number(tenantId);
   const maxDays = await setting(db, tenant, "simulation.max_days", 60);
   const days = Math.round(Number(input.days));
@@ -66,14 +66,18 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
   const resRows = await queryAllAsync(db, "SELECT id, code, name, resource_type, status, node_id, skills_json, metadata_json FROM mes_resources WHERE tenant_id = ? AND status <> 'RETIRED' ORDER BY code", [tenant]);
   const resources = resRows.map((r: Any) => { const meta = parse(r.metadata_json, {}); return { id: num(r.id), code: r.code, name: r.name, resource_type: r.resource_type, status: r.status, node_id: r.node_id == null ? null : num(r.node_id), skills: parse(r.skills_json, []), role: meta.role, metadata: { layout: meta.layout } }; });
   const root = roots[0];
-  // the published layout of the site (D8) when there is one; else the places saved on the factory records, laid out automatically where there are none
-  const published = await publishedPlan(db, tenant, num(root.id));
+  // the layout: the site's draft when asked for (a layout tried before it is published), else its published one (D8); with neither, the places saved on the
+  // factory records, laid out automatically where there are none
+  const which = input.layout === "draft" ? "draft" : "published";
+  const published = which === "draft" ? await draftPlan(db, tenant, num(root.id)) : await publishedPlan(db, tenant, num(root.id));
+  if (which === "draft" && !published) throw bad("There is no draft layout to simulate: open the factory in Edit first, change it, and save the draft");
+  if (published?.unlinked.length) throw bad(`${published.unlinked.length === 1 ? "Machine" : "Machines"} ${published.unlinked.slice(0, 5).join(", ")} on the ${which} layout ${published.unlinked.length === 1 ? "is" : "are"} not linked to a work centre, so no work can reach ${published.unlinked.length === 1 ? "it" : "them"}. Link ${published.unlinked.length === 1 ? "it" : "them"} in Edit first.`);
   const boxes = published ? [] : buildPlan(root, resources.filter((r: Any) => r.resource_type !== "OPERATOR"));
   const bounds = published ? published.bounds : { x: boxes[0].x, y: boxes[0].y, w: boxes[0].w, d: boxes[0].d };
   const items: Item[] = published
     ? published.items.map((i: Any) => ({ key: i.key, code: i.code, name: i.name, id: i.id, kind: i.kind, model: i.model, zone: i.zone, x: i.x, y: i.y, z: 0, w: i.w, d: i.d, h: i.h, r: i.r, nodeId: i.nodeId, solid: i.solid }))
     : itemsOf(boxes);
-  if (published) notes0.push(`The published layout (version ${published.version}) is simulated.`);
+  if (published) notes0.push(`The ${which} layout (version ${published.version}) is simulated.`);
   if (published?.unplaced.length) warnings.push(`${published.unplaced.length === 1 ? "Machine" : "Machines"} ${published.unplaced.slice(0, 5).join(", ")} ${published.unplaced.length === 1 ? "is" : "are"} not on the published layout; ${published.unplaced.length === 1 ? "it stands" : "they stand"} at the first place of the work centre, or at goods in.`);
   const machineRows = resources.filter((r: Any) => r.resource_type === "MACHINE");
   const down = machineRows.filter((r: Any) => r.status !== "ACTIVE");
@@ -139,7 +143,18 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
       speed: 1, buffer: 4,
     });
   }
-  for (const code of new Set<string>(model.machines.map((m: Any) => m.wc))) void code;
+  // a machine or station drawn on the layout with no record of its own yet (added on a draft) works for its work centre like the others
+  let added = 0;
+  for (const it of items) {
+    if (it.kind !== "machine" || it.id != null || it.nodeId == null || model.machines.some((m: Any) => m.code === it.code)) continue;
+    const node = nodes.get(num(it.nodeId));
+    if (!node) continue;
+    const wc = wcNodeOf(node.id);
+    await wcSetup(wc);
+    model.machines.push({ code: it.code, wc: wc.code, nodeId: node.id, mtbf_min: dMtbf, mttr_min: dMttr, scrap_rate: dScrap, speed: 1, buffer: 4 });
+    added += 1;
+  }
+  if (added) notes0.push(`${added} machine${added === 1 ? "" : "s"} drawn on the layout without a machine record yet ${added === 1 ? "works" : "work"} like the others of ${added === 1 ? "its" : "their"} work centre (default breakdowns and scrap).`);
 
   // ── orders
   const wcCodeOfOp = (nodeId: number) => wcNodeOf(nodeId)?.code;
@@ -160,9 +175,36 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
     orderNumbers.add(w.number);
     model.orders.push({ number: w.number, item: w.plan_code, qty: num(w.quantity), due_min: Math.round(due), release_min: 0, priority: num(w.priority) || 3, batch_size: num(w.quantity), material_min: 0, pallets: Math.max(1, Math.ceil(num(w.quantity) / 200)), route, _id: num(w.id) });
   }
+  // planned orders: what the committed plan (D4) means to make and the floor has not got yet: orders still planned, and orders the commit turned into
+  // work orders that are still drafts. Each starts on its planned start date and is routed by the released revision of its process plan.
+  const committed = await queryOneAsync(db, "SELECT run_id FROM plan_previews WHERE tenant_id = ? AND status = 'Committed' AND run_id IS NOT NULL ORDER BY id DESC LIMIT 1", [tenant]);
+  if (committed) {
+    const planned = await queryAllAsync(db, `SELECT COALESCE(w.number, p.number) AS number, p.quantity, p.start_date, COALESCE(w.due_date, p.due_date) AS due_date, p.priority, p.plan_code FROM ap_planned_orders p
+      LEFT JOIN mes_work_orders w ON w.tenant_id = p.tenant_id AND w.number = p.released_ref
+      WHERE p.tenant_id = ? AND p.run_id = ? AND p.kind = 'MAKE' AND p.plan_code <> '' AND (p.status IN ('PROPOSED', 'FIRM') OR (p.status = 'RELEASED' AND w.status = 'DRAFT'))
+      ORDER BY due_date, number LIMIT 2000`, [tenant, num(committed.run_id)]);
+    const routes = new Map<string, Any[]>();
+    let skipped = 0;
+    for (const p of planned) {
+      if (!routes.has(p.plan_code)) {
+        routes.set(p.plan_code, await queryAllAsync(db, `SELECT o.sequence, o.code, o.node_id, o.setup_minutes, o.run_minutes_per_unit FROM mes_operations o JOIN mes_process_plans pp ON pp.id = o.plan_id
+          WHERE pp.tenant_id = ? AND pp.code = ? AND pp.status = 'RELEASED' ORDER BY pp.revision DESC, o.sequence`, [tenant, p.plan_code]).then((ops: Any[]) => ops.filter((o, i, all) => all.findIndex((x) => x.sequence === o.sequence) === i)));
+      }
+      const route = routes.get(p.plan_code)!.map((o: Any) => ({ code: o.code, wc: o.node_id == null ? undefined : wcCodeOfOp(num(o.node_id)), setup_min: num(o.setup_minutes), run_min_per_unit: num(o.run_minutes_per_unit) }));
+      if (!route.length || route.some((r: Any) => !r.wc || !model.machines.some((m: Any) => m.wc === r.wc))) { skipped += 1; continue; }
+      const at = (d: unknown, end = false) => (d ? (new Date(`${String(d).slice(0, 10)}T${end ? "23:59" : "06:00"}:00Z`).getTime() - start.getTime()) / MIN_MS : null);
+      const release = Math.max(0, at(p.start_date) ?? 0);
+      if (release >= days * DAY || orderNumbers.has(p.number)) continue; // starts after the simulated days, or is already on the floor
+      orderNumbers.add(p.number);
+      model.orders.push({ number: p.number, item: p.plan_code, qty: num(p.quantity), due_min: Math.round(at(p.due_date, true) ?? days * DAY), release_min: Math.round(release), priority: num(p.priority) || 3, batch_size: num(p.quantity), material_min: 0, pallets: Math.max(1, Math.ceil(num(p.quantity) / 200)), route, planned: true });
+    }
+    const n = model.orders.filter((o: Any) => o.planned).length;
+    if (n) notes0.push(`${n} order${n === 1 ? "" : "s"} of the committed plan not yet released to the floor ${n === 1 ? "is" : "are"} simulated from ${n === 1 ? "its" : "their"} planned start, with the released work orders.`);
+    if (skipped) warnings.push(`${skipped} planned order${skipped === 1 ? " is" : "s are"} left out: no released process plan, or an operation with no work centre that has a machine.`);
+  }
   // material: an order waiting for items on an open request is held until the earliest open purchase schedule of its items
   if (model.orders.length) {
-    const ids = model.orders.map((o: Any) => o._id);
+    const ids = model.orders.filter((o: Any) => o._id).map((o: Any) => o._id);
     const need = await queryAllAsync(db, `SELECT r.work_order_id, l.item_id FROM mes_material_requests r JOIN mes_material_request_lines l ON l.request_id = r.id WHERE r.tenant_id = ? AND r.status IN ('SUBMITTED', 'APPROVED') AND l.quantity_issued < l.quantity_requested AND r.work_order_id IN (${ids.map(() => "?").join(",")})`, [tenant, ...ids]);
     const supply = need.length ? await queryAllAsync(db, `SELECT ol.item_id, MIN(COALESCE(s.confirmed_date, s.due_date)) AS arrives FROM proc_order_schedules s JOIN proc_order_lines ol ON ol.id = s.order_line_id JOIN proc_orders o ON o.id = ol.order_id WHERE s.tenant_id = ? AND s.quantity > s.received_quantity AND o.status NOT IN ('CANCELLED', 'CLOSED', 'DRAFT', 'REJECTED') GROUP BY ol.item_id`, [tenant]) : [];
     const arrives = new Map<number, string>(supply.map((s: Any) => [num(s.item_id), String(s.arrives).slice(0, 10)]));
@@ -244,6 +286,8 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
     machines: model.machines.map((m: Any) => ({ code: m.code, wc: m.wc, mtbf_min: m.mtbf_min, mttr_min: m.mttr_min, scrap_rate: m.scrap_rate, speed: m.speed, buffer: m.buffer })),
     operators: model.operators.map((o: Any) => ({ code: o.code, skills: o.skills, windows: clip(o.windows), breaks: clip(o.breaks ?? []) })),
     forklifts: model.forklifts,
+    // conveyor lines of the layout that join two stations: material between them rides the conveyor instead of a forklift
+    conveyors: (published?.conveyors ?? []).filter((c: Any) => stations[c.from] && stations[c.to]).map((c: Any) => ({ from: c.from, to: c.to, speed_mps: c.speed_mps, capacity: c.capacity, metres: c.metres })),
     walk_speed_mps: await setting(db, tenant, "simulation.walk_speed_mps", 1.2),
     orders: model.orders,
   };

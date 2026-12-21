@@ -88,7 +88,7 @@ export default function SimulationPage({ embedded = false }) {
                     <label><input type="checkbox" checked={compare.includes(r.id)} onChange={() => setCompare((l) => take(l, r.id, 4))} /> Compare</label>
                     <label><input type="checkbox" checked={watch.includes(r.id)} onChange={() => setWatch((l) => take(l, r.id, 2))} /> Watch in 3D</label>
                     <button type="button" className="btn secondary" onClick={() => toPreview(r.id)} disabled={Boolean(r.plan_preview_id)}>{r.plan_preview_id ? "Sent to plan previews" : "Make this a plan preview"}</button>
-                    <span className="muted">{r.kpis.throughput_per_day} units a day · {r.kpis.late_orders} late · bottleneck {r.kpis.bottleneck?.station ?? "none"}</span>
+                    <span className="muted">{r.kpis.throughput_per_day} units a day · {r.kpis.late_orders} late · {r.kpis.bottleneck && r.kpis.bottleneck.holds_back !== false ? `bottleneck ${r.kpis.bottleneck.station}` : "no bottleneck"}</span>
                   </div>
                 ) : null}
               </li>

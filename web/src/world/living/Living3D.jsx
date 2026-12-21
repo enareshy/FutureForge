@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Html, useGLTF } from "@react-three/drei";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { buildNavMesh } from "./navmesh.js";
 import { LivingCrowd } from "./crowd.js";
@@ -8,7 +8,7 @@ import { obstaclesOf, placesOf, stationPoint } from "./stations.js";
 import { poseOf, roleColor, ROLE_LABELS } from "./animationMap.js";
 import { STATE_COLORS } from "./liveModel.js";
 import { useModel } from "../../factory3d/models.js";
-import { CharacterPool } from "./characters.js";
+import { useCharacterPool } from "./useCharacters.js";
 
 // The living layer of the 3D plant (D9). The people nearest the camera are rigged characters playing the clip of what they do (characters.js,
 // animationMap.js); people beyond 40 m, or past the pool, are simple shapes; everyone has a ring in their role's colour. Pallets are the pallet model.
@@ -32,16 +32,6 @@ const tint = new THREE.Color();
 const FORK_BODY = new THREE.Vector3(1.0, 1.0, 1.6);
 const FORK_RING = new THREE.Vector3(2.4, 1, 2.4);
 const CARRIED = new THREE.Vector3(0.45, 0.32, 0.4);
-
-/** The character pool, made once from the two characters and the clips (all CC0, Quaternius). */
-function useCharacterPool(size) {
-  const male = useGLTF("/people/person_m.glb", false, true);
-  const female = useGLTF("/people/person_f.glb", false, true);
-  const library = useGLTF("/people/clips.glb", false, true);
-  const pool = useMemo(() => new CharacterPool([male, female].map((g) => ({ scene: g.scene, scale: CharacterPool.scaleOf(g.scene) })), library.animations, size), [male, female, library, size]);
-  useEffect(() => () => pool.dispose(), [pool]);
-  return pool;
-}
 
 function Instanced({ refObj, count, args, color, children }) {
   return (

@@ -13,7 +13,12 @@ export function RunResults({ run }) {
     <section className="sim-results" aria-label={`Results of ${run.name}`}>
       {k.bottleneck ? (
         <p className="sim-bottleneck" data-testid="bottleneck">
-          <b>Bottleneck: {k.bottleneck.station}</b> ({k.bottleneck.work_centre}) is busy {k.bottleneck.utilisation_percent}% of its scheduled time with {k.bottleneck.queue_average} jobs waiting on average. <span className="muted">{explain("bottleneck")}</span>
+          {k.bottleneck.holds_back === false ? (
+            <><b>Nothing holds the plant back.</b> The busiest station, {k.bottleneck.station} ({k.bottleneck.work_centre}), is busy only {k.bottleneck.utilisation_percent}% of its scheduled time with {k.bottleneck.queue_average} jobs waiting on average, so the orders set the pace, not the machines. </>
+          ) : (
+            <><b>Bottleneck: {k.bottleneck.station}</b> ({k.bottleneck.work_centre}) is busy {k.bottleneck.utilisation_percent}% of its scheduled time with {k.bottleneck.queue_average} jobs waiting on average. </>
+          )}
+          <span className="muted">{explain("bottleneck")}</span>
         </p>
       ) : null}
       <dl className="sim-kpis">

@@ -154,7 +154,9 @@ def compute(events: list, meta: dict) -> dict:
     if per_machine:
         causes = {c: v for c, v in per_machine.items() if v["blocked_hours"] <= 0.5 * v["scheduled_hours"]} or per_machine
         best = max(causes.items(), key=lambda kv: (kv[1]["utilisation_percent"] / 100 + 0.5 * kv[1]["queue_average"] / top_q, kv[0]))
-        bottleneck = {"station": best[0], "work_centre": best[1]["work_centre"], "utilisation_percent": best[1]["utilisation_percent"], "queue_average": best[1]["queue_average"]}
+        # it only holds output back when it is really busy or work piles up in front of it; in a lightly loaded plant demand sets the pace
+        holds_back = best[1]["utilisation_percent"] >= 60 or best[1]["queue_average"] >= 1
+        bottleneck = {"station": best[0], "work_centre": best[1]["work_centre"], "utilisation_percent": best[1]["utilisation_percent"], "queue_average": best[1]["queue_average"], "holds_back": holds_back}
 
     return {
         "throughput_per_day": _r(sum(per_day) / days, 2),

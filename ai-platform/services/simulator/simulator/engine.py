@@ -188,7 +188,8 @@ class Sim:
         self.links = {}
         for c in snap.get("conveyors", []):
             res = simpy.Resource(self.env, capacity=int(c.get("capacity") or 5))
-            link = (float(c.get("speed_mps", 0.5)) * 60.0, res)
+            # speed in metres a minute, the batches it holds at once, and its own length (the layout's conveyor line) when given
+            link = (float(c.get("speed_mps", 0.5)) * 60.0, res, float(c.get("metres") or 0))
             self.links[(c["from"], c["to"])] = link
             self.links[(c["to"], c["from"])] = link
         self.waiting_ops: list = []
@@ -320,10 +321,10 @@ class Sim:
             return
         link = self.links.get((src, dst))
         if link:
-            speed, res = link
+            speed, res, length = link
             with res.request() as rq:
                 yield rq
-                metres = self.distance(src, dst)
+                metres = length if length > 0 else self.distance(src, dst)
                 dur = metres / speed
                 self.log("haul", dst, "CONVEYOR", order.number, {"from": src, "to": dst, "m": round(metres, 2), "dur": round(dur, 3), "loaded": True, "why": why, "conveyor": True})
                 yield self.env.timeout(dur)

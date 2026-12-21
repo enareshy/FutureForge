@@ -5,6 +5,7 @@ import { obstaclesOf } from "../world/living/stations.js";
 import { webglAvailable } from "../world/worldModel.js";
 import { buildTimeline, clockText, kpisAt, machineAt, makePathOf, SPEEDS, STATE_WORDS } from "./playback.js";
 import { useLibrary } from "../factory3d/library.js";
+import { STATE_COLORS } from "../world/living/liveModel.js";
 import { objectsFromItems } from "../factory3d/fromRecords.js";
 
 // the factory scene (D8) and the replay layer are drawn together, loaded only when a replay is shown
@@ -67,7 +68,7 @@ function View({ run, data, clock, tick }) {
   const stateOf = useCallback((o) => machines.get(o.key)?.view ?? "unknown", [machines]);
   const labelOf = useCallback((o) => {
     const m = machines.get(o.key);
-    return m ? { title: o.name, sub: m.job ? `${m.job} · ${STATE_WORDS[m.state] ?? m.state}` : `${STATE_WORDS[m.state] ?? m.state} · queue ${m.queue}` } : null;
+    return m ? { title: o.name, sub: `${m.job ? `${m.job} · ` : ""}${STATE_WORDS[m.state] ?? m.state} · queue ${m.queue} · busy ${Math.round(m.utilisation ?? 0)}%`, dot: STATE_COLORS[m.view] } : null;
   }, [machines]);
   const k = useMemo(() => kpisAt(timeline, t), [timeline, t]);
   return (
@@ -133,7 +134,7 @@ export default function ReplayPanel({ runs }) {
       <div className="sim-views">
         {runs.map((run, i) => <View key={run.id} run={run} data={views[i]} clock={clock} tick={tick} />)}
       </div>
-      <p className="muted sim-hint">Queues stand as boxes in front of a station. The badge over a station shows its state, job, queue and how busy it has been so far. Blue people walk, green people work, grey wait, yellow are on a break; the orange machine is the forklift.</p>
+      <p className="muted sim-hint">Queues stand as boxes in front of a station. The badge over a station shows its state, job, queue and how busy it has been so far. The ring at a person's feet says what they do: blue walking, green working, grey waiting, yellow on a break; the orange machine is the forklift.</p>
     </div>
   );
 }
