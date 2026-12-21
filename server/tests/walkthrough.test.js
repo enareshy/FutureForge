@@ -10,7 +10,7 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { migrate, openTestDatabase, queryOne } from "../db.js";
-import { queryOneAsync, runAsync } from "../db-async.js";
+import { queryOneAsync } from "../db-async.js";
 import { seedDatabase } from "../seed.js";
 import { createApp } from "../app.js";
 import { seedSampleCompany } from "../../scripts/sample/seed-sample-company.ts";
@@ -52,7 +52,7 @@ const until = async (check, ms = 60000, step = 100) => {
 
 
 
-describe("the walkthrough, scenes 1 to 6", { timeout: 1500000 }, () => {
+describe("the walkthrough, scenes 1 to 7", { timeout: 1500000 }, () => {
   let db, server, port, tenant, tokens;
   const login = async (username) => (await request(port, "POST", "/api/auth/login", { body: { username, password: PASSWORD } })).body.token;
   const call = (who, method, path, body) => request(port, method, path, { token: tokens[who], body });
@@ -140,12 +140,16 @@ describe("the walkthrough, scenes 1 to 6", { timeout: 1500000 }, () => {
     const rejected = await call("receiving", "POST", `/api/v1/procurement/inspections/${pallet.body.inspection_id}/lot-decision`, { decision: "REJECT", reason: "pallet damaged" });
     assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
     assert.equal(rejected.body.status, "REJECTED");
-    assert.ok(rejected.body.return || rejected.body.return_note, "the supplier gets a return, or the screen says why not");
+    // D13: both really happen for the receiving person (before, the persona could decide the lot but the return and the non-conformance were refused)
+    assert.deepEqual(rejected.body.decision_warnings ?? [], [], "nothing was refused");
+    assert.ok(rejected.body.return, `the supplier gets a return: ${rejected.body.return_note ?? ""}`);
+    assert.ok(rejected.body.quality_issue_ref, `quality gets a non-conformance: ${rejected.body.nc_error ?? ""}`);
   });
 
   test("scene 6: the operator has a job waiting and can open it", async () => {
-    // the loader ran as the sample admin; the roster person Anita is the operator's own sign-in
-    await runAsync(db, "UPDATE mes_resources SET user_id = (SELECT id FROM users WHERE username = 'sample.operator' AND tenant_id = ?) WHERE tenant_id = ? AND code = 'OP-ANITA'", [tenant, tenant]);
+    // the loader links the roster person Anita to the operator's own sign-in (D13: before, this scene needed that fixed by hand in the database)
+    const anita = await queryOneAsync(db, "SELECT u.username FROM mes_resources r JOIN users u ON u.id = r.user_id WHERE r.tenant_id = ? AND r.code = 'OP-ANITA'", [tenant]);
+    assert.equal(anita?.username, "sample.operator");
     const mine = (await call("operator", "GET", "/api/v1/mes-core/my-work")).body;
     assert.ok(mine.items.length >= 1, "a job is booked on the operator's machine without any fix by hand");
     // the loader has started the first job on its machine (a second start there is refused, by design), so the screen shows what the operator may open
@@ -155,5 +159,21 @@ describe("the walkthrough, scenes 1 to 6", { timeout: 1500000 }, () => {
     const missions = (await call("operator", "GET", "/api/personas/missions")).body;
     const jobs = missions.items.find((m) => m.key === "my_jobs");
     assert.ok(jobs && jobs.remaining >= 0, "the operator's mission is the job list");
+  });
+
+  // D13: scene 7 is drawn in 3D, but what Edit does underneath is plain: it opens a draft of the published layout, and the sample panel sees it until it is thrown away
+  test("scene 7: the layout editor opens a draft of the published layout; the panel sees it, and throwing it away brings the layouts back", async () => {
+    const site = (await call("admin", "GET", "/api/v1/mes-core/layouts/sites")).body.items.find((x) => x.published);
+    assert.ok(site, "the seed published the factory's layout");
+    const published = (await call("admin", "GET", `/api/v1/mes-core/layouts/site/${site.id}/published`)).body.layout;
+    const draft = await call("admin", "POST", `/api/v1/mes-core/layouts/site/${site.id}/draft`, {});
+    assert.equal(draft.status, 200, JSON.stringify(draft.body).slice(0, 300));
+    assert.equal(draft.body.objects.length, published.objects.length, "the draft starts as the published layout");
+    assert.equal(draft.body.issues.filter((x) => x.blocking ?? x.severity === "error").length, 0, "nothing clashes in the seed's layout");
+    const panel = (await call("admin", "GET", "/api/v1/advanced-planning/sample-panel")).body;
+    assert.ok(panel.differences.some((d) => d.key === "layouts"), "the panel says a draft exists");
+    assert.equal((await call("admin", "DELETE", `/api/v1/mes-core/layouts/${draft.body.id}`)).status, 200);
+    const again = (await call("admin", "GET", "/api/v1/advanced-planning/sample-panel")).body;
+    assert.ok(!again.differences.some((d) => d.key === "layouts"), "back to the published layout only");
   });
 });

@@ -58,13 +58,19 @@ await fixture("DOCK", "Goods in", "conveyor", "goods_in", 32, 2, 6, 1.5);
 await fixture("BREAK", "Break area", "assembly", "break", 42, 2, 3, 1.5);
 console.log("Stores: three racks, goods in and a break area.");
 
+// Anita is the sample operator's own sign-in (sample.operator), so the walkthrough's shop-floor scene finds her jobs on that person's screen with no fix by hand.
+// Outside the sample company (no such user) she is whoever runs this, as before.
+const operatorUser = ((await find(`/api/users?q=${encodeURIComponent("sample.operator")}&limit=5`))?.items ?? []).find((u: any) => u.username === "sample.operator");
+const anitaUser = operatorUser ? Number(operatorUser.id) : myId;
 const people: Array<[string, string, string, number | null]> = [
-  ["OP-ANITA", "Anita Rao", "operator", myId], ["OP-RAVI", "Ravi Kumar", "operator", null], ["OP-MEERA", "Meera Iyer", "operator", null], ["OP-SAM", "Sam Joseph", "operator", null],
+  ["OP-ANITA", "Anita Rao", "operator", anitaUser], ["OP-RAVI", "Ravi Kumar", "operator", null], ["OP-MEERA", "Meera Iyer", "operator", null], ["OP-SAM", "Sam Joseph", "operator", null],
   ["FK-DEV", "Dev Patel", "forklift", null], ["QI-LAKSHMI", "Lakshmi Nair", "inspector", null], ["MT-ARJUN", "Arjun Singh", "maintenance", null],
 ];
 const operatorIds: number[] = [];
 for (const [code, name, role, userId] of people) {
   const r = await ensure(`${MES}/resources/${code}`, () => call("POST", `${MES}/resources`, { code, name, resource_type: "OPERATOR", node_id: root.id, ...(userId ? { user_id: userId } : {}), metadata: { role } }));
+  // a roster made by an earlier run keeps its person, but is linked to the right sign-in
+  if (userId && Number(r.user_id ?? 0) !== userId) await call("PATCH", `${MES}/resources/${code}`, { user_id: userId });
   if (role === "operator") operatorIds.push(Number(r.id));
 }
 console.log(`${people.length} people on the roster.`);
@@ -73,12 +79,17 @@ console.log(`${people.length} people on the roster.`);
 
 // work: a few orders from the released plans (made once; running this again schedules what is still unscheduled), each operation on its machine and an operator
 const plans = ((await find(`${MES}/process-plans?limit=50`))?.items ?? []).filter((p: any) => p.status === "RELEASED").slice(0, 3);
-const mine = ((await find(`${MES}/work-orders?limit=200`))?.items ?? []).filter((w: any) => w.reference === "Living factory sample");
+// each order is made for one of the company's open customer orders (its number is the reference, its date the due date), so an alert about these jobs names a real
+// customer order ("customer order DM-000001"), not a label; they are found again by their name
+const NAME = "Living factory: ";
+const mine = ((await find(`${MES}/work-orders?limit=200`))?.items ?? []).filter((w: any) => String(w.name ?? "").startsWith(NAME) || w.reference === "Living factory sample");
+const demand = (((await find("/api/v1/advanced-planning/demand"))?.items ?? []) as any[]).filter((d) => !/CLOSED|CANCEL|FULFIL|DONE/i.test(String(d.status ?? ""))).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
 const orders: any[] = mine.length ? mine : [];
 if (!orders.length) {
-  for (const plan of plans) {
+  for (const [i, plan] of plans.entries()) {
     try {
-      const wo = await call("POST", `${MES}/work-orders`, { plan: plan.code, quantity: 5, priority: 3, reference: "Living factory sample" });
+      const forOrder = demand.length ? demand[i % demand.length] : null;
+      const wo = await call("POST", `${MES}/work-orders`, { plan: plan.code, quantity: 5, priority: 3, name: `${NAME}${plan.name}`, reference: forOrder?.number ?? "Living factory sample", ...(forOrder?.due_date ? { due_date: String(forOrder.due_date).slice(0, 10) } : {}) });
       await call("POST", `${MES}/work-orders/${wo.number}/release`, {});
       orders.push(wo);
     } catch (e) { console.log(`Plan ${plan.code}: ${(e as Error).message}`); }

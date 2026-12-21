@@ -4,13 +4,14 @@ import * as React from "react";
 import { samplePanel } from "../api.js";
 import { Badge, Button, Card, CardTitle, Page } from "../ui/index.ts";
 
+// What each button should do, and the alert it raises: the same table as docs/WALKTHROUGH_SCRIPT.md ("What each panel button should do"). The plan alerts need a committed plan.
 const EVENTS: Array<{ key: string; label: string; hint: string }> = [
-  { key: "new-enquiry", label: "New customer enquiry", hint: "A draft quote arrives for Sales to price and send." },
-  { key: "supplier-late", label: "Supplier confirms late", hint: "A delivery moves later; the plan watcher raises an alert with a fix." },
-  { key: "machine-down", label: "Machine down", hint: "The busiest machine goes out of service; the 3D view turns it red." },
-  { key: "machine-up", label: "Machine back up", hint: "Puts the machine back to work." },
-  { key: "pallet-arrives", label: "Pallet arrives", hint: "A good pallet is booked in; the forklift takes it to a rack." },
-  { key: "bad-pallet", label: "Truck arrives with a bad pallet", hint: "A lot waits on the dock for Receiving to reject it." },
+  { key: "new-enquiry", label: "New customer enquiry", hint: "A draft quote arrives for Sales to price and send. No alert: a quote is not an order yet." },
+  { key: "supplier-late", label: "Supplier confirms late", hint: "A delivery moves later. The planner gets an alert with a fix (needs a committed plan)." },
+  { key: "machine-down", label: "Machine down", hint: "The busiest machine stops: red in Factory, Live. The planner is told its jobs will be late (needs a committed plan)." },
+  { key: "machine-up", label: "Machine back up", hint: "The machine runs again, and its alert clears by itself." },
+  { key: "pallet-arrives", label: "Pallet arrives", hint: "A good pallet is booked in; the forklift takes it to a rack. No alert." },
+  { key: "bad-pallet", label: "Truck arrives with a bad pallet", hint: "A lot waits on the dock for Receiving. Rejecting it makes the return to the supplier and a non-conformance for Quality." },
 ];
 
 const say = (r: any) => Object.entries(r ?? {}).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ");

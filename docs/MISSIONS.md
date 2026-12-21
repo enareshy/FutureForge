@@ -1,4 +1,4 @@
-# Missions and the sample-company panel (D12)
+# Missions and the sample-company panel (D12, D13)
 
 ## Missions
 
@@ -20,7 +20,8 @@ For presenting the product the same way every time (`docs/WALKTHROUGH_SCRIPT.md`
 
 - **Where it stands:** compares what the company holds with what the seed gave it ("At the start", or the list of what changed). The seed records its numbers as `sample.baseline.<code>` in `platform_settings`.
 - **Scripted events** (each through the module's own interface, so the same events, alerts and live messages come as from real work): *New customer enquiry* (a draft quote), *Supplier confirms late* (needs a committed plan to raise the alert), *Machine down* and *back up*, *Pallet arrives*, *Truck arrives with a bad pallet* (a lot held on the dock, to be rejected).
-- **Reset to the start:** the seeder's own `--reset` runs as its own process, then the living-factory loader (people, stores, released jobs) through this server's interface, then the start is recorded again. People sign in again. The server needs `SAMPLE_PASSWORD` and `SAMPLE_ADMIN_PASSWORD` (and `SAMPLE_ADMIN_USER` if it is not `admin`) in its environment; without them the reset says so and does nothing.
+- **What each event should raise:** the table "What each panel button should do" in `docs/WALKTHROUGH_SCRIPT.md`; the panel says the same under each button. With a committed plan, *Supplier confirms late* and *Machine down* each raise a plan alert for the planner, and *Machine back up* clears the machine's alert. A rejected bad pallet makes the return to the supplier and a non-conformance for quality (the standard Receiving persona may make both since D13, through the extra role "Receiving: returns and non-conformances"; see docs/RELEASE_NOTES.md), not a plan alert: the planning run does not yet tell a held lot from a rejected one. *New customer enquiry* and *Pallet arrives* raise none.
+- **Reset to the start:** the seeder's own `--reset` runs as its own process, then the living-factory loader (people, stores, released jobs) through this server's interface, then the start is recorded again. People sign in again. Both steps run against the database and schema this server uses (not whatever the shell names), and the loader links the roster operator Anita Rao to `sample.operator`, so the shop-floor scene needs no fix by hand. The loader's work orders are made for the company's open customer orders (reference and due date), so their alerts name a customer order such as DM-000001. Every routing step of the sample needs the machine of its work centre (D13), so *Machine down* really makes jobs late and the plan watcher says so. The counts include the factory layouts (D8), so a draft saved in the Edit scene shows as a difference until the reset. The server needs `SAMPLE_PASSWORD` and `SAMPLE_ADMIN_PASSWORD` (and `SAMPLE_ADMIN_USER` if it is not `admin`) in its environment; without them the reset says so and does nothing.
 
 Routes (under `/api/v1/advanced-planning`): `GET /sample-panel`, `POST /sample-panel/reset`, `POST /test-events/{new-enquiry,bad-pallet,supplier-late,machine-down,machine-up,pallet-arrives}`.
 
