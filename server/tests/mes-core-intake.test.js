@@ -168,7 +168,8 @@ describe("MES core: manual time entry and machine events", () => {
   });
 
   test("a machine's availability comes from its state events; messages on the bus are drained into the same intake", async () => {
-    const at = (time) => `2026-11-20T${time}:00Z`;
+    const on = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10); // three days ago: well inside the 30 days the intake accepts, and in the past
+    const at = (time) => `${on}T${time}:00Z`;
     const states = [["08:00", "RUN"], ["09:00", "STOP"], ["09:30", "RUN"], ["10:30", "IDLE"]];
     const sent = await post(states.map(([time, state], i) => ({ source: "gw-avail", event_id: `a-${i}`, machine: "IK-CNC", type: "STATE", ts: at(time), state })));
     assert.equal(sent.body.accepted, 4, JSON.stringify(sent.body));

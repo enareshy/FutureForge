@@ -10,6 +10,10 @@
 // every query; the database holds readings only, none of the relational MES data.
 import pg from "pg";
 
+// A bucket's start as an ISO string. The database layer hands timestamptz back as UTC text with no zone (pg-types.js), which `new Date()` would read as
+// local time, shifting every bucket by the server's offset outside UTC; a pool without that parser hands back a Date.
+export const bucketIso = (v) => (v instanceof Date ? v : new Date(`${String(v).replace(" ", "T")}Z`)).toISOString();
+
 const pools = new Map();
 const INTERVAL = { minute: "1 minute", hour: "1 hour", day: "1 day" };
 
@@ -103,7 +107,7 @@ function buildStore(url, retentionDays) {
          FROM mes_telemetry WHERE tenant_id = $2 AND resource_id = $3 AND metric = $4 AND ts >= $5 AND ts < $6 GROUP BY 1 ORDER BY 1`,
         [INTERVAL[bucket], Number(tenantId), Number(resourceId), metric, from.toISOString(), to.toISOString()]
       );
-      return result.rows.map((r) => ({ bucket: new Date(r.bucket).toISOString(), avg: Number(r.avg), min: Number(r.min), max: Number(r.max), count: Number(r.count) }));
+      return result.rows.map((r) => ({ bucket: bucketIso(r.bucket), avg: Number(r.avg), min: Number(r.min), max: Number(r.max), count: Number(r.count) }));
     },
     async purge(tenantId, olderThan) {
       await ensure();
