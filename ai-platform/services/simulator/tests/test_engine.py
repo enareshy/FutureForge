@@ -104,6 +104,17 @@ def test_a_conveyor_replaces_the_forklift_between_linked_stations():
     assert any(e[1] == "haul" and (e[5] or {}).get("conveyor") for e in r["events"])
 
 
+def test_a_conveyor_ride_takes_as_long_as_the_conveyor_on_the_layout_is():
+    def rides(metres):
+        snap = build(orders=10)
+        snap["conveyors"] = [{"from": "CUT-1", "to": "WELD-1", "speed_mps": 0.5, "capacity": 5, "metres": metres}]
+        return [e[5]["dur"] for e in simulate(snap)["events"] if e[1] == "haul" and (e[5] or {}).get("conveyor")]
+    short, long = rides(4), rides(40)
+    assert short and long
+    assert max(short) == pytest.approx(4 / 30, abs=1e-3)  # 4 m at 0.5 m/s = 8 s
+    assert max(long) == pytest.approx(40 / 30, abs=1e-3)  # ten times as long
+
+
 def test_the_run_is_fast_enough():
     import time
 
@@ -111,3 +122,11 @@ def test_the_run_is_fast_enough():
     run()
     assert time.time() - t < 15
     assert DAY == 1440
+
+
+def test_the_bottleneck_says_whether_it_really_holds_the_plant_back():
+    assert run()["kpis"]["bottleneck"]["holds_back"] is True
+    light = build()
+    light["orders"] = light["orders"][:1]
+    k = simulate(light)["kpis"]
+    assert k["bottleneck"]["holds_back"] is False

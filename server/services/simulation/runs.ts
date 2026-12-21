@@ -4,6 +4,7 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
 import { HttpError } from "../../validation.js";
 import { writeAuditAsync } from "../audit.js";
 import { createPreview, saveShiftsRunning, workCentres } from "../advanced-planning/previews.ts";
+import { draftPlan, publishedPlan } from "../mes-core/layouts.ts";
 import { buildScenario } from "./snapshot.ts";
 import { describe, type Change } from "./scenario.ts";
 
@@ -106,11 +107,11 @@ function watch(db: Db, id: number, remoteId: string) {
 }
 
 /** Start a run: the scenario is built on a copy of what the factory holds, sent to the simulator, and watched until it ends. Nothing live is changed. */
-export async function startRun(db: Db, tenantId: number, body: { name?: string; days?: number; seed?: number; changes?: Change[] } = {}, actor: any = null, ip: string | null = null) {
+export async function startRun(db: Db, tenantId: number, body: { name?: string; days?: number; seed?: number; changes?: Change[]; layout?: "published" | "draft" } = {}, actor: any = null, ip: string | null = null) {
   const tenant = Number(tenantId);
   if (!simulatorConfigured()) throw new HttpError(503, "The simulator is not switched on for this installation (SIMULATOR_URL). Ask your administrator to start it.");
   const name = String(body.name ?? "").trim().slice(0, 80) || (body.changes?.length ? "What-if" : "Baseline");
-  const built = await buildScenario(db, tenant, { days: Number(body.days ?? 30), seed: Number(body.seed ?? 1), name, changes: Array.isArray(body.changes) ? body.changes : [] });
+  const built = await buildScenario(db, tenant, { days: Number(body.days ?? 30), seed: Number(body.seed ?? 1), name, changes: Array.isArray(body.changes) ? body.changes : [], layout: body.layout === "draft" ? "draft" : "published" });
   const made = await queryOneAsync(db, "INSERT INTO plan_simulations (tenant_id, name, days, seed, changes_json, warnings_json, layout_json, created_by) VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?) RETURNING id", [tenant, name, built.snapshot.days, built.snapshot.seed, JSON.stringify(built.changes), JSON.stringify(built.warnings), JSON.stringify(built.layout), actor?.id ?? null]);
   const id = num(made.id);
   try {
@@ -174,7 +175,11 @@ export async function makePlanPreview(db: Db, tenantId: number, id: unknown, act
 export async function scenarioOptions(db: Db, tenantId: number) {
   const built = await buildScenario(db, Number(tenantId), { days: 1, seed: 1, name: "options" });
   const s = built.snapshot;
+  // the layouts a run may use: the published one, and the draft when there is one and the caller may read it (the layout role)
+  const pub = await publishedPlan(db, Number(tenantId)).catch(() => null);
+  const draft = await draftPlan(db, Number(tenantId)).catch(() => null);
   return {
+    layouts: { published: pub ? { version: pub.version } : null, draft: draft ? { version: draft.version, unlinked: draft.unlinked } : null },
     work_centres: s.work_centres.map((w: Any) => ({ code: w.code, name: w.name })),
     machines: built.layout.items.filter((i: Any) => i.kind === "machine").map((i: Any) => ({ code: i.code, name: i.name, work_centre: s.machines.find((m: Any) => m.code === i.code)?.wc, x: i.x, y: i.y, r: i.r, w: i.w, d: i.d, model: i.model })),
     fixtures: built.layout.items.filter((i: Any) => i.kind === "fixture").map((i: Any) => ({ code: i.code, name: i.name, zone: i.zone, model: i.model, x: i.x, y: i.y, r: i.r, w: i.w, d: i.d })),

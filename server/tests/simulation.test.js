@@ -9,6 +9,7 @@ import { buildScenario } from "../services/simulation/snapshot.ts";
 import { buildPlan as serverPlan } from "../services/simulation/geometry.ts";
 import { buildPlan as webPlan } from "../../web/src/factory/model.js";
 import { check as checkChange } from "../services/simulation/scenario.ts";
+import { connect } from "../../shared/layout/geometry.ts";
 
 // D10: the factory simulation. The server builds a snapshot of the factory (layout, walking distances on the D9 floor, calendars, people, orders), applies what-ifs to a copy,
 // asks the simulator service to run it and keeps the answer. It never writes to the factory. The model itself is tested in ai-platform/services/simulator.
@@ -17,6 +18,7 @@ const ALL = ["read", "create", "update", "delete"];
 const GRANTS = {
   "iam.mes-core.overview": ["read"], "iam.mes-core.factory": ALL, "iam.mes-core.resources": ALL, "iam.mes-core.plans": ALL, "iam.mes-core.work-orders": ALL,
   "iam.mes-core.execution": ["read", "create", "update"], "iam.mes-core.inventory": ALL, "iam.mes-core.material-requests": ALL, "iam.pdm.items": ["read"], "iam.bom.boms": ["read"], "iam.bom.revisions": ["read"],
+  "iam.mes-core.layout": ALL,
   "iam.advanced-planning.overview": ["read"], "iam.advanced-planning.previews": ALL, "iam.advanced-planning.parameters": ALL, "iam.advanced-planning.runs": ALL, "iam.advanced-planning.demand": ALL, "iam.advanced-planning.release": ALL,
 };
 const layout = (x, y, w, d, extra = {}) => ({ layout: { x, y, w, d, ...extra } });
@@ -245,5 +247,83 @@ describe("D10: factory simulation", { timeout: 300000 }, () => {
     ];
     const pick = (boxes) => boxes.map((b) => [b.key, b.x, b.y, b.w, b.d].join(","));
     assert.deepEqual(pick(serverPlan(tree, resources)), pick(webPlan(tree, resources)));
+  });
+
+  test("a layout is simulated as drawn: the published one, or the draft before it is published; moving or adding a machine on the draft changes the run", async () => {
+    const site = queryOne(h.db, "SELECT id FROM mes_factory_nodes WHERE tenant_id = ? AND code = 'D10-SITE'", [h.tenant]);
+    const m = (key, item, x, y, wc, extra = {}) => ({ key, type: "machine", item, name: key, x, y, r: 0, w: 2.4, d: 3, h: 2.6, work_centre_id: wc, ...extra });
+    const belt = (key, x) => ({ key, type: "conveyor", item: "conveyor_straight", name: key, x, y: 6, r: 0, w: 4, d: 0.9, h: 0.6 });
+    let objects = [
+      m("c1", "cnc_mill", 6, 6, cutCell.id, { resource_id: cut1.id }), m("c2", "cnc_mill", 12, 6, cutCell.id, { resource_id: cut2.id }), m("w1", "cnc_mill", 29, 6, weldCell.id, { resource_id: weld1.id }),
+      belt("b1", 16), belt("b2", 20), belt("b3", 24),
+      { key: "rack", type: "storage", item: "rack", name: "Rack", x: 20, y: 22, r: 0, w: 2.7, d: 1.1, h: 3 },
+      { key: "in", type: "dock", item: "dock_in", name: "Goods in", x: 6, y: 38.5, r: 180, w: 4, d: 3, h: 3.2 },
+    ];
+    objects = connect(objects, { key: "b1", port: "out" }, { key: "b2", port: "in" });
+    objects = connect(objects, { key: "b2", port: "out" }, { key: "b3", port: "in" });
+    const draft = (await api("englead", "POST", `/layouts/site/${site.id}/draft`, { floor: { w: 60, d: 40 } })).body;
+    const saved = await api("englead", "PUT", `/layouts/${draft.id}`, { version: draft.version, objects });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((await api("englead", "POST", `/layouts/${draft.id}/publish`, { version: saved.body.version })).status, 200);
+
+    const pub = await scenario();
+    assert.ok(pub.warnings.some((w) => /published layout \(version \d+\) is simulated/.test(w)), JSON.stringify(pub.warnings));
+    // the conveyor line runs from the second cutting machine to the welding machine: material between them rides it
+    assert.deepEqual(pub.snapshot.conveyors.map((c) => [c.from, c.to]), [["CUT-2", "WELD-1"]]);
+    assert.equal(pub.snapshot.conveyors[0].metres, 12);
+    await assert.rejects(scenario([], { layout: "draft" }), /no draft layout/);
+
+    // a draft: CUT-1 moved next to the rack, and a third cutting machine drawn (no machine record yet)
+    const d2 = (await api("englead", "POST", `/layouts/site/${site.id}/draft`, {})).body;
+    const changed = [...d2.objects.map((o) => (o.key === "c1" ? { ...o, x: 20, y: 18 } : o)), m("c3", "cnc_mill", 6, 14, cutCell.id)];
+    assert.equal((await api("englead", "PUT", `/layouts/${d2.id}`, { version: d2.version, objects: changed })).status, 200);
+    const dr = await scenario([], { layout: "draft" });
+    assert.ok(dr.warnings.some((w) => /draft layout \(version \d+\) is simulated/.test(w)));
+    assert.ok(dr.warnings.some((w) => /1 machine drawn on the layout without a machine record/.test(w)), JSON.stringify(dr.warnings));
+    assert.ok(dr.snapshot.machines.some((x) => x.code === "c3" && x.wc === "CUT"), "the drawn machine works for its work centre");
+    assert.ok(dr.snapshot.distances["CUT-1"]["rack"] < pub.snapshot.distances["CUT-1"]["rack"], "CUT-1 moved next to the rack walks less to it");
+    // the published run is unchanged by the draft
+    assert.deepEqual((await scenario()).snapshot.distances, pub.snapshot.distances);
+  });
+
+  test("a draft with a machine linked to no work centre is refused in plain words", async () => {
+    const site = queryOne(h.db, "SELECT id FROM mes_factory_nodes WHERE tenant_id = ? AND code = 'D10-SITE'", [h.tenant]);
+    const d = (await api("englead", "POST", `/layouts/site/${site.id}/draft`, {})).body;
+    const lone = { key: "lone", type: "machine", item: "saw", name: "Lonely saw", x: 45, y: 30, r: 0, w: 2.2, d: 2.8, h: 2.4 };
+    assert.equal((await api("englead", "PUT", `/layouts/${d.id}`, { version: d.version, objects: [...d.objects, lone] })).status, 200);
+    await assert.rejects(scenario([], { layout: "draft" }), /Lonely saw on the draft layout is not linked to a work centre/);
+    const r = await ap("englead", "POST", "/simulation/runs", { days: 3, layout: "draft" });
+    assert.equal(r.status, 400, "a scenario that cannot run is refused like any other bad scenario");
+    assert.match(r.body.error, /Lonely saw on the draft layout is not linked to a work centre/);
+    await api("englead", "DELETE", `/layouts/${d.id}`);
+  });
+
+  test("orders of the committed plan that the floor has not got yet start on their planned start date; released ones and later ones are not doubled", async () => {
+    const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const item = queryOne(h.db, "SELECT id FROM pdm_items WHERE tenant_id = ? ORDER BY id LIMIT 1", [h.tenant]) ?? queryOne(h.db, "INSERT INTO pdm_items (tenant_id, item_number, name) VALUES (?, 'D10-ITEM', 'Bracket') RETURNING id", [h.tenant]);
+    const released = queryOne(h.db, "SELECT number FROM mes_work_orders WHERE tenant_id = ? AND status = 'RELEASED' ORDER BY id LIMIT 1", [h.tenant]).number;
+    const draftWo = (await api("designer", "POST", "/work-orders", { plan: planA.code, quantity: 7, due_date: day(4) })).body; // what a commit leaves: a work order still in draft
+    const runId = queryOne(h.db, "INSERT INTO ap_runs (tenant_id, name) VALUES (?, 'D10 plan') RETURNING id", [h.tenant]).id;
+    const preview = queryOne(h.db, "INSERT INTO plan_previews (tenant_id, name, status, build_state, run_id) VALUES (?, 'D10 committed', 'Committed', 'ready', ?) RETURNING id", [h.tenant, runId]).id;
+    const planned = (number, status, start, ref = "") => run(h.db, "INSERT INTO ap_planned_orders (tenant_id, run_id, number, kind, item_id, quantity, status, plan_code, start_date, due_date, released_ref) VALUES (?, ?, ?, 'MAKE', ?, 5, ?, ?, ?, ?, ?)", [h.tenant, runId, number, item.id, status, planA.code, start, day(6), ref]);
+    planned("PL-D10-1", "FIRM", day(1));
+    planned("PL-D10-2", "RELEASED", day(2), draftWo.number);
+    planned("PL-D10-3", "RELEASED", day(1), released); // already on the floor: simulated once, as the released order
+    planned("PL-D10-4", "PROPOSED", day(30)); // starts after the 7 simulated days
+    try {
+      const { snapshot: s, warnings } = await scenario();
+      const plannedOrders = s.orders.filter((o) => o.planned);
+      assert.deepEqual(plannedOrders.map((o) => o.number).sort(), ["PL-D10-1", draftWo.number].sort());
+      assert.equal(s.orders.filter((o) => o.number === released).length, 1);
+      const first = plannedOrders.find((o) => o.number === "PL-D10-1"), second = plannedOrders.find((o) => o.number === draftWo.number);
+      assert.ok(first.release_min > 0 && first.release_min < second.release_min && second.release_min < 3 * 1440, "each starts on its planned start date");
+      assert.deepEqual(first.route.map((r) => r.wc), ["CUT", "WELD"]);
+      assert.ok(warnings.some((w) => /2 orders of the committed plan not yet released to the floor are simulated/.test(w)), warnings.join(" | "));
+    } finally {
+      run(h.db, "DELETE FROM plan_previews WHERE id = ?", [preview]);
+      run(h.db, "DELETE FROM ap_runs WHERE id = ?", [runId]);
+      run(h.db, "DELETE FROM mes_work_order_operations WHERE work_order_id = ?", [draftWo.id]);
+      run(h.db, "DELETE FROM mes_work_orders WHERE id = ?", [draftWo.id]);
+    }
   });
 });

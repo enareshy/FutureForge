@@ -12,7 +12,7 @@ import { guardCreate, guardRecord, defaultOwnerOrg } from "../access-control/eng
 import { requireNode } from "./factory.js";
 import { publishMesEvent } from "./events.js";
 import { EVENT_CODES, MES_CORE_RESOURCES as R, OBJECT_TYPES, WORK_CENTRE_NODE_TYPES } from "./constants.js";
-import { findIssues, shapeErrors, legacyItems, normAngle, DEFAULT_GRID, OBJECT_TYPES as LAYOUT_TYPES, type Layout, type LayoutObject } from "../../../shared/layout/geometry.ts";
+import { findIssues, shapeErrors, legacyItems, normAngle, worldPorts, DEFAULT_GRID, OBJECT_TYPES as LAYOUT_TYPES, type Layout, type LayoutObject } from "../../../shared/layout/geometry.ts";
 import { libraryFor } from "./layout-library.ts";
 import { checkWalkways } from "./walkways.ts";
 
@@ -274,10 +274,32 @@ export async function publishedPlan(db: Db, tenantId: number, siteId: number | n
     `SELECT l.* FROM factory_layouts l JOIN mes_factory_nodes n ON n.id = l.site_node_id WHERE l.tenant_id = ? AND l.status = 'published' ${siteId ? "AND l.site_node_id = ?" : ""} ORDER BY n.sort_order, n.code LIMIT 1`,
     siteId ? [tenant, siteId] : [tenant]
   );
+  return row ? planOf(db, tenant, row) : null;
+}
+
+/**
+ * The draft layout of a site (or of the first site that has one) in the same shape, for simulating a layout before it is published (D10). Reading a draft
+ * needs the layout role, like opening it in the editor. Null when there is no draft.
+ */
+export async function draftPlan(db: Db, tenantId: number, siteId: number | null = null) {
+  const tenant = Number(tenantId);
+  const row = await queryOneAsync(
+    db,
+    `SELECT l.* FROM factory_layouts l JOIN mes_factory_nodes n ON n.id = l.site_node_id WHERE l.tenant_id = ? AND l.status = 'draft' ${siteId ? "AND l.site_node_id = ?" : ""} ORDER BY n.sort_order, n.code LIMIT 1`,
+    siteId ? [tenant, siteId] : [tenant]
+  );
   if (!row) return null;
+  await guardRecord(db, { tenantId: tenant, resource: R.layout, action: "read", objectType: OBJECT_TYPES.layout, row });
+  return planOf(db, tenant, row);
+}
+
+/**
+ * A layout in the box form the living factory and the simulation read, with what they need besides: which machine record stands where (by its own link,
+ * else on the first machine or station of its work centre), the conveyor lines that join two stations, and the machines and stations linked to no work centre.
+ */
+async function planOf(db: Db, tenant: number, row: any) {
   const objects = await objectsOf(db, num(row.id));
   const lib = await libraryFor(db, tenant);
-  // a machine record stands where the layout says: on the object linked to it, else on the first machine or workstation linked to its work centre
   const machines = await queryAllAsync(db, "SELECT id, code, node_id FROM mes_resources WHERE tenant_id = ? AND resource_type = 'MACHINE' AND status <> 'RETIRED' ORDER BY code", [tenant]);
   const codes = new Map<number, string>(machines.map((r: any) => [num(r.id), r.code]));
   const claimed = new Set(objects.map((o) => o.resource_id).filter((v) => v != null));
@@ -291,8 +313,52 @@ export async function publishedPlan(db: Db, tenantId: number, siteId: number | n
     const r = await queryOneAsync(db, "SELECT code FROM mes_resources WHERE tenant_id = ? AND id = ?", [tenant, id]);
     if (r) codes.set(id as number, r.code);
   }
-  const plan = legacyItems({ units: "m", grid: num(row.grid_m), floor: { w: num(row.floor_w), d: num(row.floor_d) }, objects: linked }, lib.lookup, (id) => codes.get(id) ?? null);
-  return { layout_id: num(row.id), version: num(row.version), site_id: num(row.site_node_id), ...plan, unplaced: machines.filter((m: any) => !claimed.has(num(m.id))).map((m: any) => m.code as string) };
+  const layout = { units: "m", grid: num(row.grid_m), floor: { w: num(row.floor_w), d: num(row.floor_d) }, objects: linked };
+  const plan = legacyItems(layout, lib.lookup, (id) => codes.get(id) ?? null);
+  const codeOf = new Map(plan.items.map((i: any) => [i.layoutKey, i.code]));
+  return {
+    layout_id: num(row.id), version: num(row.version), status: row.status, site_id: num(row.site_node_id), ...plan,
+    unplaced: machines.filter((m: any) => !claimed.has(num(m.id))).map((m: any) => m.code as string),
+    unlinked: linked.filter((o) => (o.type === "machine" || o.type === "workstation") && !o.work_centre_id).map((o) => o.name || o.key),
+    conveyors: conveyorLinks(linked, lib.lookup).map((c) => ({ ...c, from: codeOf.get(c.from) ?? c.from, to: codeOf.get(c.to) ?? c.to })),
+  };
+}
+
+const REACH = 2.5; // metres from a conveyor line's end to the station it serves
+
+/**
+ * The conveyor lines of a layout that join two stations: a line is the conveyors linked end to end through their ports; its free in end serves the nearest
+ * machine or station within a few metres, and so does its free out end. Speed and capacity are the first piece's properties (or the part's defaults).
+ */
+export function conveyorLinks(objects: LayoutObject[], lookup: (k: string) => any) {
+  const conveyors = objects.filter((o) => o.type === "conveyor");
+  const byKey = new Map(conveyors.map((o) => [o.key, o]));
+  const stations = objects.filter((o) => o.type === "machine" || o.type === "workstation");
+  const seen = new Set<string>();
+  const out: Array<{ from: string; to: string; speed_mps: number; capacity: number; metres: number; pieces: number }> = [];
+  for (const c of conveyors) {
+    if (seen.has(c.key)) continue;
+    const line: LayoutObject[] = [];
+    const stack = [c];
+    while (stack.length) {
+      const x = stack.pop()!;
+      if (seen.has(x.key)) continue;
+      seen.add(x.key);
+      line.push(x);
+      for (const p of x.ports ?? []) if (p.to && byKey.has(p.to.key)) stack.push(byKey.get(p.to.key)!);
+    }
+    const ends = line.flatMap((o) => worldPorts(o, lookup(o.item)).filter((p) => !p.link));
+    const inEnd = ends.find((p) => p.kind === "in");
+    const outEnd = ends.find((p) => p.kind === "out");
+    if (!inEnd || !outEnd) continue;
+    const nearest = (p: { x: number; y: number }) => stations.map((s) => ({ s, d: Math.max(0, Math.hypot(s.x - p.x, s.y - p.y) - Math.max(s.w, s.d) / 2) })).filter((x) => x.d <= REACH).sort((a, b) => a.d - b.d)[0]?.s;
+    const from = nearest(inEnd), to = nearest(outEnd);
+    if (!from || !to || from.key === to.key) continue;
+    const props: any = { ...(lookup(line[0].item)?.defaults ?? {}), ...(line[0].props ?? {}) };
+    const metres = line.reduce((n, o) => n + Math.max(o.w, o.d), 0);
+    out.push({ from: from.key, to: to.key, speed_mps: Number(props.speed_mps) > 0 ? Number(props.speed_mps) : 0.3, capacity: Number(props.capacity) > 0 ? Math.round(Number(props.capacity)) : Math.max(2, Math.round(metres / 1.2)), metres: Math.round(metres * 100) / 100, pieces: line.length });
+  }
+  return out;
 }
 
 export { LAYOUT_TYPES };
