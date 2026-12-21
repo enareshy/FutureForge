@@ -1,6 +1,7 @@
 // The words and colours of the living layer that are not 3D: states (with "waiting for material"), and what a person's task says.
-export const STATE_COLORS = { running: "#2fb26b", idle: "#9aa5b1", setup: "#e3a21a", down: "#d64545", waiting: "#3b82f6" };
-export const STATE_LABELS = { running: "Running", idle: "Idle", setup: "Setup", down: "Down", waiting: "Waiting for material" };
+// Green running, amber idle, red down (D8 quality bar); setup and waiting keep their own colours; grey when the state is not known (no machine record).
+export const STATE_COLORS = { running: "#22b35e", idle: "#f2a516", setup: "#8b5cf6", down: "#e5484d", waiting: "#3b82f6", unknown: "#9aa5b1" };
+export const STATE_LABELS = { running: "Running", idle: "Idle", setup: "Setup", down: "Down", waiting: "Waiting for material", unknown: "No machine record" };
 
 /** Traffic per area as 0-100 (the busiest area is 100), for tinting the floor. */
 export function trafficHeat(traffic) {

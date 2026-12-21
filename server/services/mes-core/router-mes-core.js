@@ -45,6 +45,9 @@
 //   POST   /executions/:id/end               end: accepted, rejected (+ reject_reason), complete / short_close_reason
 //   GET    /executions, /executions/:id      list (status, overdue=true, operator, work_order, operation, from, to) and read
 //   GET    /operators/utilization            per operator: run, available and idle time, utilization (from, to)
+//   GET    /layouts/sites, /layouts/library[/:key/model], /layouts/site/:ref/published, /layouts/:id[/versions]   factory layouts (D8)
+//   POST   /layouts/site/:ref/draft  PUT /layouts/:id  POST /layouts/:id/publish  DELETE /layouts/:id   draft, save, publish, discard
+//   POST   /layouts/library (GLB body)  DELETE /layouts/library/:key   a customer's own parts (MES administrator)
 import { deleteChangeover, listChangeovers, saveChangeover } from "./planner/changeovers.js";
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
@@ -79,6 +82,8 @@ import * as DispatchForms from "./dispatch-forms.ts";
 import * as World from "./world.ts";
 import * as Living from "./living.ts";
 import * as FloorPlan from "./floor-plan.ts";
+import * as Layouts from "./layouts.ts";
+import * as LayoutLibrary from "./layout-library.ts";
 import * as Configuration from "./configuration.js";
 import * as Steps from "./steps.js";
 import * as WoDocuments from "./work-order-documents.js";
@@ -388,6 +393,25 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/world/state", ...seeing(), wrap(async (req, res) => res.json(await World.worldState(...A(req)))));
   router.get("/world/orders", ...seeing(), wrap(async (req, res) => res.json({ items: await World.flowChoices(...A(req)) })));
   router.get("/world/flow/:ref", ...seeing(), wrap(async (req, res) => res.json(await World.orderFlow(...A(req), req.params.ref))));
+
+  // Factory layouts (D8, docs/FACTORY_LAYOUT.md). Reading a published layout and the parts library is open to whoever may see the plant; a draft and every
+  // change need the layout role (iam.mes-core.layout); a customer's own parts are added by its MES administrator.
+  const layoutRead = () => [authAsync, anyOf(scoped(R.layout, OBJECT_TYPES.layout, "read"), scoped(R.factory, OBJECT_TYPES.node, "read"), scoped(R.resources, OBJECT_TYPES.resource, "read"), scoped(R.execution, OBJECT_TYPES.execution, "read"), scoped(R.overview, undefined, "read"))];
+  const layoutRole = (action) => [authAsync, scoped(R.layout, OBJECT_TYPES.layout, action)];
+  const layoutAdmin = (action) => [authAsync, scoped(R.admin, undefined, action)];
+  router.get("/layouts/sites", ...layoutRead(), wrap(async (req, res) => res.json(await Layouts.layoutSites(...A(req)))));
+  router.get("/layouts/library", ...layoutRead(), wrap(async (req, res) => res.json(await LayoutLibrary.listLibrary(...A(req)))));
+  router.get("/layouts/library/:key/model", ...layoutRead(), wrap(async (req, res) => res.set("Content-Type", "model/gltf-binary").set("Cache-Control", "private, max-age=300").send(await LayoutLibrary.libraryModel(...A(req), req.params.key))));
+  router.post("/layouts/library", ...layoutAdmin("create"), express.raw({ type: ["model/gltf-binary", "application/octet-stream"], limit: LayoutLibrary.MAX_MODEL_BYTES + 1024 }), wrap(async (req, res) => res.status(201).json(await LayoutLibrary.addLibraryItem(...A(req), req.query || {}, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), req.actor, req.ip))));
+  router.delete("/layouts/library/:key", ...layoutAdmin("delete"), wrap(async (req, res) => res.json(await LayoutLibrary.retireLibraryItem(...A(req), req.params.key, req.actor, req.ip))));
+  router.get("/layouts/plan", ...layoutRead(), wrap(async (req, res) => res.json({ plan: await Layouts.publishedPlan(...A(req), /^\d+$/.test(String(req.query.site || "")) ? Number(req.query.site) : null) })));
+  router.get("/layouts/site/:ref/published", ...layoutRead(), wrap(async (req, res) => res.json({ layout: await Layouts.publishedLayout(...A(req), req.params.ref) })));
+  router.post("/layouts/site/:ref/draft", ...layoutRole("create"), wrap(async (req, res) => res.json(await Layouts.openDraft(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.get("/layouts/:id", ...layoutRead(), wrap(async (req, res) => res.json(await Layouts.getLayout(...A(req), req.params.id))));
+  router.get("/layouts/:id/versions", ...layoutRead(), wrap(async (req, res) => res.json(await Layouts.layoutVersions(...A(req), req.params.id))));
+  router.put("/layouts/:id", ...layoutRole("update"), wrap(async (req, res) => res.json(await Layouts.saveLayout(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.post("/layouts/:id/publish", ...layoutRole("update"), wrap(async (req, res) => res.json(await Layouts.publishLayout(...A(req), req.params.id, req.body || {}, req.actor, req.ip))));
+  router.delete("/layouts/:id", ...layoutRole("delete"), wrap(async (req, res) => res.json(await Layouts.discardDraft(...A(req), req.params.id, req.actor, req.ip))));
   router.get("/dispatch-forms", ...dsp("read"), wrap(async (req, res) => res.json({ items: await DispatchForms.dispatchForms(...A(req)) })));
   router.get("/dispatch-lists/:ref/form", ...dsp("read"), wrap(async (req, res) => res.json(await DispatchForms.renderDispatchForm(...A(req), req.params.ref, { customer: typeof req.query.customer === "string" ? req.query.customer : undefined }))));
   router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));

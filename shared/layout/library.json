@@ -1,0 +1,837 @@
+{
+  "note": "The built-in parts library of the factory layout editor (D8), read by the server (validation) and by the web app (library panel, 3D). Sizes are true sizes in metres: w along the part's own x axis, d along its own y axis on the floor plan, h the height. A part is drawn by one or more models (web/public/models/<model>.glb, see LICENSES.md there), each placed in the part's own frame (x, y from the centre and z above the floor, metres; r a quarter turn of the model) and scaled to its w, d, h (the part's size when not given). A part with `paint` is also painted on the floor. Ports: where material enters (in) or leaves (out), in the part's own frame; dir is the direction the material moves there, in degrees (0 = the part's +x). A tenant adds its own parts (layout_library_items); they follow the same shape.",
+  "version": 1,
+  "categories": [
+    {
+      "key": "machines",
+      "label": "Machines"
+    },
+    {
+      "key": "workstations",
+      "label": "Workstations"
+    },
+    {
+      "key": "conveyors",
+      "label": "Conveyors"
+    },
+    {
+      "key": "storage",
+      "label": "Storage"
+    },
+    {
+      "key": "people",
+      "label": "People areas"
+    },
+    {
+      "key": "building",
+      "label": "Walls, doors and columns"
+    }
+  ],
+  "items": [
+    {
+      "key": "lathe",
+      "label": "Lathe",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "turning cnc lathe",
+      "size": {
+        "w": 3.0,
+        "d": 2.4,
+        "h": 2.6
+      },
+      "parts": [
+        {
+          "model": "lathe",
+          "r": 90
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.5,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.5,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 5
+      }
+    },
+    {
+      "key": "cnc_mill",
+      "label": "CNC mill",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "milling machining centre cnc mill",
+      "size": {
+        "w": 2.4,
+        "d": 3.0,
+        "h": 2.6
+      },
+      "parts": [
+        {
+          "model": "cnc_mill"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.2,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.2,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 8
+      }
+    },
+    {
+      "key": "saw",
+      "label": "Saw",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "band saw cutting",
+      "size": {
+        "w": 2.2,
+        "d": 2.8,
+        "h": 2.4
+      },
+      "parts": [
+        {
+          "model": "saw"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.1,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.1,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 3
+      }
+    },
+    {
+      "key": "press",
+      "label": "Press",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "press stamping forming",
+      "size": {
+        "w": 2.4,
+        "d": 2.4,
+        "h": 2.4
+      },
+      "parts": [
+        {
+          "model": "press"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.2,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.2,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 1
+      }
+    },
+    {
+      "key": "weld_cell",
+      "label": "Weld cell",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "welding robot cell",
+      "size": {
+        "w": 3.0,
+        "d": 3.0,
+        "h": 2.6
+      },
+      "parts": [
+        {
+          "model": "weld_cell",
+          "w": 2.0,
+          "d": 2.4,
+          "h": 2.6,
+          "x": -0.4,
+          "y": 0
+        },
+        {
+          "model": "robot",
+          "w": 1.0,
+          "d": 1.0,
+          "h": 1.6,
+          "x": 1.0,
+          "y": 0.7
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.5,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.5,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 12
+      }
+    },
+    {
+      "key": "paint_booth",
+      "label": "Paint booth",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "painting coating booth",
+      "size": {
+        "w": 4.0,
+        "d": 4.8,
+        "h": 3.8
+      },
+      "parts": [
+        {
+          "model": "paint_booth"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -2.0,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 2.0,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 20
+      }
+    },
+    {
+      "key": "test_bench",
+      "label": "Test bench",
+      "category": "machines",
+      "type": "machine",
+      "keywords": "test rig testing",
+      "size": {
+        "w": 1.4,
+        "d": 3.0,
+        "h": 2.0
+      },
+      "parts": [
+        {
+          "model": "test_bench"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -0.7,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0.7,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 6
+      }
+    },
+    {
+      "key": "assembly_table",
+      "label": "Assembly table",
+      "category": "workstations",
+      "type": "workstation",
+      "keywords": "assembly bench station",
+      "size": {
+        "w": 2.0,
+        "d": 1.1,
+        "h": 0.9
+      },
+      "parts": [
+        {
+          "model": "assembly_table"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.0,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.0,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 10
+      }
+    },
+    {
+      "key": "packing_table",
+      "label": "Packing table",
+      "category": "workstations",
+      "type": "workstation",
+      "keywords": "packing pack shipping",
+      "size": {
+        "w": 1.8,
+        "d": 0.9,
+        "h": 0.75
+      },
+      "parts": [
+        {
+          "model": "packing_table"
+        },
+        {
+          "model": "pallet",
+          "w": 0.6,
+          "d": 0.5,
+          "h": 0.4,
+          "x": 0.4,
+          "y": 0,
+          "z": 0.75
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -0.9,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0.9,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 4
+      }
+    },
+    {
+      "key": "inspection_bench",
+      "label": "Inspection bench",
+      "category": "workstations",
+      "type": "workstation",
+      "keywords": "inspection quality gauge check",
+      "size": {
+        "w": 1.6,
+        "d": 1.2,
+        "h": 0.85
+      },
+      "parts": [
+        {
+          "model": "inspection_bench"
+        },
+        {
+          "model": "screen",
+          "w": 0.7,
+          "d": 0.3,
+          "h": 0.55,
+          "x": 0,
+          "y": -0.4,
+          "z": 0.85
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -0.8,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0.8,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "link": "work_centre",
+      "defaults": {
+        "cycle_minutes": 5
+      }
+    },
+    {
+      "key": "conveyor_straight",
+      "label": "Conveyor, straight",
+      "category": "conveyors",
+      "type": "conveyor",
+      "keywords": "belt roller conveyor straight",
+      "size": {
+        "w": 2.0,
+        "d": 0.9,
+        "h": 0.6
+      },
+      "parts": [
+        {
+          "model": "conveyor_straight"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -1.0,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 1.0,
+          "y": 0,
+          "dir": 0
+        }
+      ],
+      "stretch": "w",
+      "defaults": {
+        "speed_mps": 0.3
+      }
+    },
+    {
+      "key": "conveyor_curve",
+      "label": "Conveyor, curve",
+      "category": "conveyors",
+      "type": "conveyor",
+      "keywords": "belt conveyor curve corner bend",
+      "size": {
+        "w": 1.0,
+        "d": 1.0,
+        "h": 0.6
+      },
+      "parts": [
+        {
+          "model": "conveyor_curve"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -0.5,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0,
+          "y": 0.5,
+          "dir": 90
+        }
+      ],
+      "defaults": {
+        "speed_mps": 0.3
+      }
+    },
+    {
+      "key": "conveyor_junction",
+      "label": "Conveyor, junction",
+      "category": "conveyors",
+      "type": "conveyor",
+      "keywords": "belt conveyor junction tee split merge",
+      "size": {
+        "w": 1.0,
+        "d": 1.0,
+        "h": 0.6
+      },
+      "parts": [
+        {
+          "model": "conveyor_junction"
+        }
+      ],
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": -0.5,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0.5,
+          "y": 0,
+          "dir": 0
+        },
+        {
+          "id": "branch",
+          "kind": "out",
+          "x": 0,
+          "y": 0.5,
+          "dir": 90
+        }
+      ],
+      "defaults": {
+        "speed_mps": 0.3
+      }
+    },
+    {
+      "key": "rack",
+      "label": "Rack",
+      "category": "storage",
+      "type": "storage",
+      "keywords": "rack shelf pallet racking storage",
+      "size": {
+        "w": 2.7,
+        "d": 1.1,
+        "h": 3.0
+      },
+      "parts": [
+        {
+          "model": "rack"
+        },
+        {
+          "model": "pallet",
+          "w": 1.1,
+          "d": 0.9,
+          "h": 0.6,
+          "x": -0.65,
+          "y": 0,
+          "z": 0.05
+        },
+        {
+          "model": "pallet",
+          "w": 1.1,
+          "d": 0.9,
+          "h": 0.6,
+          "x": 0.65,
+          "y": 0,
+          "z": 1.5
+        }
+      ],
+      "link": "storage",
+      "zone": "storage",
+      "defaults": {
+        "places": 6
+      }
+    },
+    {
+      "key": "pallet_place",
+      "label": "Pallet place",
+      "category": "storage",
+      "type": "storage",
+      "keywords": "pallet floor place stock",
+      "size": {
+        "w": 1.2,
+        "d": 1.0,
+        "h": 0.6
+      },
+      "parts": [
+        {
+          "model": "pallet"
+        }
+      ],
+      "paint": {
+        "color": "#f2c94c",
+        "style": "outline"
+      },
+      "link": "storage",
+      "zone": "storage",
+      "defaults": {
+        "places": 1
+      }
+    },
+    {
+      "key": "buffer_area",
+      "label": "Buffer area",
+      "category": "storage",
+      "type": "area",
+      "keywords": "buffer wip queue area",
+      "size": {
+        "w": 3.0,
+        "d": 2.0,
+        "h": 0
+      },
+      "parts": [],
+      "paint": {
+        "color": "#f2994a",
+        "style": "hatch"
+      },
+      "link": "storage",
+      "zone": "buffer",
+      "defaults": {
+        "places": 4
+      }
+    },
+    {
+      "key": "dock_in",
+      "label": "Goods-in dock",
+      "category": "storage",
+      "type": "dock",
+      "keywords": "goods in receiving dock door truck",
+      "size": {
+        "w": 4.0,
+        "d": 3.0,
+        "h": 3.2
+      },
+      "parts": [
+        {
+          "model": "dock_door",
+          "w": 3.6,
+          "d": 0.2,
+          "h": 3.2,
+          "x": 0,
+          "y": -1.4
+        }
+      ],
+      "paint": {
+        "color": "#2f80ed",
+        "style": "hatch"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "kind": "out",
+          "x": 0,
+          "y": 1.5,
+          "dir": 90
+        }
+      ],
+      "link": "storage",
+      "zone": "goods_in",
+      "defaults": {}
+    },
+    {
+      "key": "dock_out",
+      "label": "Goods-out dock",
+      "category": "storage",
+      "type": "dock",
+      "keywords": "goods out dispatch shipping dock door truck",
+      "size": {
+        "w": 4.0,
+        "d": 3.0,
+        "h": 3.2
+      },
+      "parts": [
+        {
+          "model": "dock_door",
+          "w": 3.6,
+          "d": 0.2,
+          "h": 3.2,
+          "x": 0,
+          "y": -1.4
+        }
+      ],
+      "paint": {
+        "color": "#27ae60",
+        "style": "hatch"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "kind": "in",
+          "x": 0,
+          "y": 1.5,
+          "dir": 270
+        }
+      ],
+      "link": "storage",
+      "zone": "goods_out",
+      "defaults": {}
+    },
+    {
+      "key": "aisle",
+      "label": "Aisle",
+      "category": "people",
+      "type": "aisle",
+      "keywords": "aisle forklift lane path",
+      "size": {
+        "w": 10.0,
+        "d": 3.0,
+        "h": 0
+      },
+      "parts": [],
+      "paint": {
+        "color": "#f2c94c",
+        "style": "aisle"
+      },
+      "stretch": "w",
+      "defaults": {
+        "forklifts": true
+      }
+    },
+    {
+      "key": "walkway",
+      "label": "Walkway",
+      "category": "people",
+      "type": "aisle",
+      "keywords": "walkway pedestrian path",
+      "size": {
+        "w": 8.0,
+        "d": 1.2,
+        "h": 0
+      },
+      "parts": [],
+      "paint": {
+        "color": "#27ae60",
+        "style": "walkway"
+      },
+      "stretch": "w",
+      "defaults": {
+        "forklifts": false
+      }
+    },
+    {
+      "key": "break_area",
+      "label": "Break area",
+      "category": "people",
+      "type": "area",
+      "keywords": "break canteen rest area",
+      "size": {
+        "w": 4.0,
+        "d": 3.0,
+        "h": 0.8
+      },
+      "parts": [
+        {
+          "model": "break_table",
+          "w": 1.6,
+          "d": 0.9,
+          "h": 0.75
+        }
+      ],
+      "paint": {
+        "color": "#9b51e0",
+        "style": "fill"
+      },
+      "zone": "break",
+      "defaults": {}
+    },
+    {
+      "key": "wall",
+      "label": "Wall",
+      "category": "building",
+      "type": "wall",
+      "keywords": "wall partition",
+      "size": {
+        "w": 4.0,
+        "d": 0.2,
+        "h": 4.0
+      },
+      "parts": [
+        {
+          "model": "wall"
+        }
+      ],
+      "stretch": "w",
+      "defaults": {}
+    },
+    {
+      "key": "door",
+      "label": "Door",
+      "category": "building",
+      "type": "door",
+      "keywords": "door entrance",
+      "size": {
+        "w": 1.0,
+        "d": 0.3,
+        "h": 2.1
+      },
+      "parts": [
+        {
+          "model": "door"
+        }
+      ],
+      "defaults": {}
+    },
+    {
+      "key": "column",
+      "label": "Column",
+      "category": "building",
+      "type": "column",
+      "keywords": "column pillar steel",
+      "size": {
+        "w": 0.4,
+        "d": 0.4,
+        "h": 6.0
+      },
+      "parts": [
+        {
+          "model": "column"
+        }
+      ],
+      "defaults": {}
+    }
+  ]
+}

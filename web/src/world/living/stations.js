@@ -1,6 +1,10 @@
 // Where people stand and where things are kept (D9), worked out from the layout: the front of a machine is where its operator works,
 // racks hold stock, "goods in" is where pallets arrive and "break" is where people wait when there is nothing to do.
-import { footprint } from "../layoutStore.js";
+/** Width and depth on the floor of a box-form item once it is turned (a quarter turn swaps them). */
+export function footprint(item) {
+  const turned = item.r === 90 || item.r === 270;
+  return turned ? { w: item.d, d: item.w } : { w: item.w, d: item.d };
+}
 
 const STAND_OFF = 0.9; // metres from the machine's edge to where a person stands
 
@@ -46,4 +50,4 @@ export function nearestRack(racks, point) {
 }
 
 /** The solid things the floor must go around: machines, racks, goods-in and the break table. */
-export const obstaclesOf = (items) => items.map((i) => { const f = footprint(i); return { x: i.x, y: i.y, w: f.w, d: f.d }; });
+export const obstaclesOf = (items) => items.filter((i) => i.solid !== false).map((i) => { const f = footprint(i); return { x: i.x, y: i.y, w: f.w, d: f.d }; }); // painted areas and docks are floor

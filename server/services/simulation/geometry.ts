@@ -121,7 +121,7 @@ const cache = new Map<string, Any>();
 let ready: Promise<void> | null = null;
 
 function layoutKey(bounds: Any, items: Item[]) {
-  return JSON.stringify([bounds.x, bounds.y, bounds.w, bounds.d, items.map((i) => { const f = footprint(i); return [i.x, i.y, f.w, f.d].map((n) => Math.round(n * 100)); })]);
+  return JSON.stringify([bounds.x, bounds.y, bounds.w, bounds.d, items.filter((i) => (i as Any).solid !== false).map((i) => { const f = footprint(i); return [i.x, i.y, f.w, f.d].map((n) => Math.round(n * 100)); })]);
 }
 
 function triangles(bounds: Any, items: Item[]) {
@@ -130,6 +130,7 @@ function triangles(bounds: Any, items: Item[]) {
   positions.push(bounds.x, 0, bounds.y, bounds.x + bounds.w, 0, bounds.y, bounds.x + bounds.w, 0, bounds.y + bounds.d, bounds.x, 0, bounds.y + bounds.d);
   indices.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
   for (const it of items) {
+    if ((it as Any).solid === false) continue; // painted areas and docks are floor people walk on
     const f = footprint(it);
     const base = positions.length / 3;
     const [x, z, w, d] = [it.x, it.y, f.w, f.d];

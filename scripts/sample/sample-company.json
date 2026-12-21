@@ -1972,5 +1972,482 @@
     ]
    }
   }
- ]
+ ],
+ "layout": {
+  "name": "Main plant layout",
+  "floor": {
+   "w": 60,
+   "d": 40
+  },
+  "grid": 0.5,
+  "objects": [
+   {
+    "key": "wall-1",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 2,
+    "y": 0.1
+   },
+   {
+    "key": "wall-2",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 6,
+    "y": 0.1
+   },
+   {
+    "key": "wall-3",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 10,
+    "y": 0.1
+   },
+   {
+    "key": "wall-4",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 14,
+    "y": 0.1
+   },
+   {
+    "key": "wall-5",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 18,
+    "y": 0.1
+   },
+   {
+    "key": "wall-6",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 22,
+    "y": 0.1
+   },
+   {
+    "key": "wall-7",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 26,
+    "y": 0.1
+   },
+   {
+    "key": "wall-8",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 30,
+    "y": 0.1
+   },
+   {
+    "key": "wall-9",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 34,
+    "y": 0.1
+   },
+   {
+    "key": "wall-10",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 38,
+    "y": 0.1
+   },
+   {
+    "key": "wall-11",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 42,
+    "y": 0.1
+   },
+   {
+    "key": "wall-12",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 46,
+    "y": 0.1
+   },
+   {
+    "key": "wall-13",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 50,
+    "y": 0.1
+   },
+   {
+    "key": "wall-14",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 54,
+    "y": 0.1
+   },
+   {
+    "key": "wall-15",
+    "item": "wall",
+    "name": "Back wall",
+    "x": 58,
+    "y": 0.1
+   },
+   {
+    "key": "door-1",
+    "item": "door",
+    "name": "Staff door",
+    "x": 30,
+    "y": 0.15
+   },
+   {
+    "key": "col-1",
+    "item": "column",
+    "name": "Column",
+    "x": 12,
+    "y": 14.5
+   },
+   {
+    "key": "col-2",
+    "item": "column",
+    "name": "Column",
+    "x": 24,
+    "y": 14.5
+   },
+   {
+    "key": "col-3",
+    "item": "column",
+    "name": "Column",
+    "x": 40,
+    "y": 22
+   },
+   {
+    "key": "col-4",
+    "item": "column",
+    "name": "Column",
+    "x": 56,
+    "y": 22
+   },
+   {
+    "key": "saw",
+    "item": "saw",
+    "name": "Band saw",
+    "x": 7,
+    "y": 6,
+    "wc": "SAW"
+   },
+   {
+    "key": "lathe-1",
+    "item": "lathe",
+    "name": "CNC lathe 1",
+    "x": 12,
+    "y": 6,
+    "wc": "LATHE1"
+   },
+   {
+    "key": "lathe-2",
+    "item": "lathe",
+    "name": "CNC lathe 2",
+    "x": 17,
+    "y": 6,
+    "wc": "LATHE2"
+   },
+   {
+    "key": "mc",
+    "item": "cnc_mill",
+    "name": "Machining centre",
+    "x": 22.5,
+    "y": 6,
+    "wc": "MC"
+   },
+   {
+    "key": "l1-1",
+    "item": "conveyor_straight",
+    "name": "Line 1 belt 1",
+    "x": 7,
+    "y": 11,
+    "w": 4
+   },
+   {
+    "key": "l1-2",
+    "item": "conveyor_straight",
+    "name": "Line 1 belt 2",
+    "x": 11,
+    "y": 11,
+    "w": 4
+   },
+   {
+    "key": "l1-3",
+    "item": "conveyor_straight",
+    "name": "Line 1 belt 3",
+    "x": 15,
+    "y": 11,
+    "w": 4
+   },
+   {
+    "key": "l1-4",
+    "item": "conveyor_straight",
+    "name": "Line 1 belt 4",
+    "x": 19,
+    "y": 11,
+    "w": 4
+   },
+   {
+    "key": "l1-5",
+    "item": "conveyor_straight",
+    "name": "Line 1 belt 5",
+    "x": 23,
+    "y": 11,
+    "w": 4
+   },
+   {
+    "key": "weld",
+    "item": "weld_cell",
+    "name": "Welding bay",
+    "x": 8,
+    "y": 19,
+    "wc": "WELD"
+   },
+   {
+    "key": "paint",
+    "item": "paint_booth",
+    "name": "Paint booth",
+    "x": 15,
+    "y": 19,
+    "wc": "PAINT"
+   },
+   {
+    "key": "buffer",
+    "item": "buffer_area",
+    "name": "Paint buffer",
+    "x": 22,
+    "y": 19
+   },
+   {
+    "key": "test",
+    "item": "test_bench",
+    "name": "Test rig",
+    "x": 46,
+    "y": 9,
+    "wc": "TEST"
+   },
+   {
+    "key": "assy-1",
+    "item": "assembly_table",
+    "name": "Assembly bench 1",
+    "x": 36,
+    "y": 7,
+    "wc": "ASSY"
+   },
+   {
+    "key": "assy-2",
+    "item": "assembly_table",
+    "name": "Assembly bench 2",
+    "x": 36,
+    "y": 11,
+    "wc": "ASSY"
+   },
+   {
+    "key": "assy-3",
+    "item": "assembly_table",
+    "name": "Assembly bench 3",
+    "x": 40,
+    "y": 11,
+    "wc": "ASSY"
+   },
+   {
+    "key": "inspect",
+    "item": "inspection_bench",
+    "name": "Inspection bench",
+    "x": 41,
+    "y": 7,
+    "wc": "TEST"
+   },
+   {
+    "key": "pack",
+    "item": "packing_table",
+    "name": "Packing table",
+    "x": 52,
+    "y": 7,
+    "wc": "ASSY"
+   },
+   {
+    "key": "l2-1",
+    "item": "conveyor_straight",
+    "name": "Line 2 belt 1",
+    "x": 36,
+    "y": 17,
+    "w": 4
+   },
+   {
+    "key": "l2-2",
+    "item": "conveyor_straight",
+    "name": "Line 2 belt 2",
+    "x": 40,
+    "y": 17,
+    "w": 4
+   },
+   {
+    "key": "l2-3",
+    "item": "conveyor_straight",
+    "name": "Line 2 belt 3",
+    "x": 44,
+    "y": 17,
+    "w": 4
+   },
+   {
+    "key": "l2-4",
+    "item": "conveyor_straight",
+    "name": "Line 2 belt 4",
+    "x": 48,
+    "y": 17,
+    "w": 4
+   },
+   {
+    "key": "l2-turn",
+    "item": "conveyor_curve",
+    "name": "Line 2 turn",
+    "x": 50.5,
+    "y": 17
+   },
+   {
+    "key": "l2-5",
+    "item": "conveyor_straight",
+    "name": "Line 2 belt 5",
+    "x": 50.5,
+    "y": 19.5,
+    "r": 90,
+    "w": 4
+   },
+   {
+    "key": "rack-1",
+    "item": "rack",
+    "name": "Rack A",
+    "x": 14,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "rack-2",
+    "item": "rack",
+    "name": "Rack B",
+    "x": 18,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "rack-3",
+    "item": "rack",
+    "name": "Rack C",
+    "x": 22,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "rack-4",
+    "item": "rack",
+    "name": "Rack D",
+    "x": 26,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "pallet-1",
+    "item": "pallet_place",
+    "name": "Pallet place 1",
+    "x": 33,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "pallet-2",
+    "item": "pallet_place",
+    "name": "Pallet place 2",
+    "x": 35,
+    "y": 34.5,
+    "store": true
+   },
+   {
+    "key": "dock-in",
+    "item": "dock_in",
+    "name": "Goods in",
+    "x": 6,
+    "y": 38.5,
+    "r": 180,
+    "store": true
+   },
+   {
+    "key": "dock-out",
+    "item": "dock_out",
+    "name": "Goods out",
+    "x": 54,
+    "y": 38.5,
+    "r": 180
+   },
+   {
+    "key": "aisle-main",
+    "item": "aisle",
+    "name": "Main aisle",
+    "x": 30,
+    "y": 30,
+    "w": 56,
+    "d": 3.5
+   },
+   {
+    "key": "aisle-cross",
+    "item": "aisle",
+    "name": "Cross aisle",
+    "x": 30,
+    "y": 15,
+    "r": 90,
+    "w": 26,
+    "d": 3
+   },
+   {
+    "key": "aisle-in",
+    "item": "aisle",
+    "name": "Goods-in lane",
+    "x": 6,
+    "y": 34.4,
+    "r": 90,
+    "w": 5.2,
+    "d": 3.5
+   },
+   {
+    "key": "aisle-out",
+    "item": "aisle",
+    "name": "Goods-out lane",
+    "x": 54,
+    "y": 34.4,
+    "r": 90,
+    "w": 5.2,
+    "d": 3.5
+   },
+   {
+    "key": "walk-1",
+    "item": "walkway",
+    "name": "Walkway",
+    "x": 14.5,
+    "y": 25,
+    "w": 25
+   },
+   {
+    "key": "break",
+    "item": "break_area",
+    "name": "Break area",
+    "x": 46,
+    "y": 25
+   }
+  ],
+  "chains": [
+   [
+    "l1-1",
+    "l1-2",
+    "l1-3",
+    "l1-4",
+    "l1-5"
+   ],
+   [
+    "l2-1",
+    "l2-2",
+    "l2-3",
+    "l2-4",
+    "l2-turn",
+    "l2-5"
+   ]
+  ]
+ }
 }
