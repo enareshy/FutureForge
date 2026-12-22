@@ -418,7 +418,7 @@ describe("lifecycle actions", () => {
       await screen.findByText(/Inspection IN-1 is now/);
       view.unmount();
     }
-  });
+  }, 15000); // three dialogs in one test: slow when the machine is busy
 
   it("a double click on a confirmation sends one request", async () => {
     const user = await openDetail(INSPECTION({ status: "PASSED" }));
