@@ -65,7 +65,47 @@
 .legacy-surface a { color: var(--accent); }
 }
 
+/* A screen rebuilt on <Page> needs no dark frame: the simple shell wraps every page but Home in .legacy-surface, so a new page there
+   would sit in a dark box. Outside any layer, so it also wins over that frame's padding utility. */
+.legacy-surface:has([data-ui-page]) { background: transparent; padding: 0; }
+/* The same in the full menu (.shell > .main): a new page fills the whole content area beside the dark menu, edge to edge, instead of floating
+   as a light box in an empty dark page. */
+.main:has([data-ui-page]) { background: var(--ui-bg); padding: 0; }
+.main [data-ui-page] { max-width: none; min-height: 100%; margin: 0; border-radius: 0; padding: 28px 32px 48px; }
+
+/* Older building blocks inside a new screen (the shared DataTable, `.btn`, plain tables and fields) take the new look, so a page can be rebuilt on
+   them before each one is rewritten. Scoped to [data-ui-page]: the older pages keep their look. These sit in the components layer: above the old
+   stylesheet, below the utilities, so a utility class on an element still wins. */
+@layer components {
+[data-ui-page] table { width: 100%; border-collapse: separate; border-spacing: 0; }
+[data-ui-page] :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--ui-border); font-size: 14px; color: var(--ui-text); text-align: left; }
+[data-ui-page] th { background: var(--ui-surface-2); color: var(--ui-muted); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+[data-ui-page] tbody tr:last-child td { border-bottom: 0; }
+[data-ui-page] tfoot td { font-weight: 700; border-top: 1px solid var(--ui-border); border-bottom: 0; }
+[data-ui-page] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 10px; }
+[data-ui-page] .btn { background: var(--ui-accent); color: var(--ui-accent-fg); border: 1px solid var(--ui-accent); border-radius: 10px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+[data-ui-page] .btn.ghost { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
+[data-ui-page] .muted, [data-ui-page] .dt-message, [data-ui-page] .field span { color: var(--ui-muted); }
+[data-ui-page] .dt { border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-surface); }
+[data-ui-page] .dt-toolbar { padding: 12px 12px 0; }
+[data-ui-page] .dt-selection { margin: 12px 12px 0; border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+[data-ui-page] .dt-row-selected td { background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+[data-ui-page] .dt-pager { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border); font-size: 13px; color: var(--ui-muted); }
+[data-ui-page] .dt-menu-list { background: var(--ui-surface); border-color: var(--ui-border); }
+[data-ui-page] .dt-menu-list button { color: var(--ui-text); }
+/* On a phone the DataTable stacks each row as a card (styles.css): one line per field, its label beside the value, a line only between rows. */
+@media (max-width: 720px) {
+  [data-ui-page] .dt-table tr { padding: 10px 4px; border-bottom: 1px solid var(--ui-border); }
+  [data-ui-page] .dt-table td { border: 0; padding: 3px 8px; }
+  [data-ui-page] .dt-table td[data-label] { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; justify-items: start; gap: 8px; }
+  [data-ui-page] .dt-table td.dt-select { display: block; }
+  [data-ui-page] .dt-table td[data-label]::before { display: inline; color: var(--ui-muted); font-size: 12px; text-transform: none; letter-spacing: 0; }
+}
+}
+
 /* Large touch mode: every control is at least 48px, text is larger, spacing opens up. */
 .ui-touch { font-size: 1.0625rem; }
 .ui-touch :is(button, a, select, input) { min-height: 48px; }
+/* A checkbox keeps its size (a 48px-tall checkbox renders as a white block); its row or label is the touch target. */
+.ui-touch input:is([type="checkbox"], [type="radio"]) { min-height: 0; width: 22px; height: 22px; }
 @media (prefers-reduced-motion: reduce) { .ui-shell * { transition: none !important; animation: none !important; } }

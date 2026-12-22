@@ -1,10 +1,16 @@
 export { cn } from "./cn.ts";
 export { Button, buttonVariants } from "./button.tsx";
 export { Card, CardTitle, CardValue } from "./card.tsx";
-export { Badge } from "./badge.tsx";
+export { Badge, toneForStatusKind, type BadgeTone } from "./badge.tsx";
 export { Sheet, SheetTrigger, SheetClose, SheetContent } from "./sheet.tsx";
 export { useLayout, layoutFor, BREAKPOINTS, type Layout } from "./layout.ts";
 export { useTheme, brandStyle, readableOn, type Theme } from "./theme.ts";
 export { WORDS, GLOSSARY, plain, hasJargon, count, jargon } from "./words.ts";
 export { Input, Select, Textarea, Field } from "./input.tsx";
 export { Page } from "./page.tsx";
+export { Tabs, TabsList, TabsTrigger, TabsContent } from "./tabs.tsx";
+export { Banner, useNotice } from "./banner.tsx";
+export { Breadcrumbs, RecordHeader, Section, KeyValues, Steps, type StepState } from "./record.tsx";
+export { SearchPicker, type PickerOption } from "./search-picker.tsx";
+export { SavedViews, MenuButton } from "./saved-views.tsx";
+export { Drawer } from "./drawer.tsx";
