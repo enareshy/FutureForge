@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { procurement } from "../api.js";
+import { SavedViews } from "../ui/index.ts";
 
 // The buyer's side of the supplier portal: who may sign in for a vendor, what vendors asked to change (profile, documents) and what they did.
 // The platform does not send mail: an invitation gives a link to pass on, or a notification rule on ProcPortalInvited can send it.
@@ -97,12 +98,13 @@ export default function ProcurementPortalPage() {
 
   return (
     <section>
-      <h2>Supplier portal</h2>
+      <div className="mb-4">
+        <h1 className="m-0 text-2xl font-semibold">Supplier portal</h1>
+        <p className="m-0 mt-1 text-sm text-muted">What vendors can see and send you: their users, change requests, files, prices and EDI.</p>
+      </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="notice">{message}</p> : null}
-      <div className="tabs" role="tablist">
-        {TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "btn" : "btn ghost"} onClick={() => setTab(key)}>{label}</button>)}
-      </div>
+      <div className="mb-4"><SavedViews label="Views" views={TABS.map(([key, label]) => ({ key, label }))} value={tab} onChange={(key) => setTab(key)} /></div>
 
       {["users", "files", "activity", "prices", "edi"].includes(tab) ? (
         <div className="row">

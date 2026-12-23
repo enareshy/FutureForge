@@ -279,7 +279,7 @@ export default function AccessManagementPage() {
   const directory = useDirectory();
   return (
     <div className="page">
-      <h2>Access management</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Access management</h1>
       <p className="subtle">
         Who can see, change and delete what. Department access comes from roles held in a department and reaches everything below it;
         use direct grants and record sharing for the exceptions.

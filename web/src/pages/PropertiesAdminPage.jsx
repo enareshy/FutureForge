@@ -61,7 +61,7 @@ export default function PropertiesAdminPage({ canGlobal = false }) {
 
   return (
     <section>
-      <h2>Custom properties</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Custom properties</h1>
       <p className="subtle">
         Add your own fields to existing records. A field you add is visible only to your organisation. Fields marked global are added by the platform team and every customer gets them.
       </p>

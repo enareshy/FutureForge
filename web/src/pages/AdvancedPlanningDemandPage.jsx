@@ -77,7 +77,7 @@ export default function AdvancedPlanningDemandPage() {
 
   return (
     <section>
-      <h2>Customer demand</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Customer demand</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
 

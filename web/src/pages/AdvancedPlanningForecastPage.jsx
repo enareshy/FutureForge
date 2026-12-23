@@ -66,7 +66,7 @@ export default function AdvancedPlanningForecastPage() {
 
   return (
     <section>
-      <h2>Forecast</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Forecast</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
 

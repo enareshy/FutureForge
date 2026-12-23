@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { procurement } from "../api.js";
 import { parseContractLines } from "../procurement/contractCsv.js";
+import { Button, SavedViews } from "../ui/index.ts";
 
 // Contracts (price agreements with validity, quantity breaks and limits) and the catalogue of what executed, valid agreements offer.
 // Sending to the ERP and confirming with its reference are the same steps as for an award's agreement.
@@ -86,14 +87,17 @@ export default function ProcurementContractsPage() {
 
   return (
     <section>
-      <h2>Contracts and catalogue</h2>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="m-0 text-2xl font-semibold">Contracts and catalogue</h1>
+          <p className="m-0 mt-1 text-sm text-muted">Agreed prices with vendors for a period, and the catalogue people order from.</p>
+        </div>
+        <Button onClick={() => { setDetail(null); setForm({ vendor: "", title: "", valid_from: new Date().toISOString().slice(0, 10), valid_to: "", currency: "INR", terms: "", lines: "" }); }}>New contract</Button>
+      </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {problems.length ? <ul className="error" aria-label="Problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
 
-      <div className="tabs" role="tablist">
-        {TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "btn" : "btn ghost"} onClick={() => { setTab(key); setDetail(null); setItems([]); }}>{label}</button>)}
-        <button className="btn" onClick={() => { setDetail(null); setForm({ vendor: "", title: "", valid_from: new Date().toISOString().slice(0, 10), valid_to: "", currency: "INR", terms: "", lines: "" }); }}>New contract</button>
-      </div>
+      <div className="mb-4"><SavedViews label="Contract views" views={TABS.map(([key, label]) => ({ key, label }))} value={tab} onChange={(key) => { setTab(key); setDetail(null); setItems([]); }} /></div>
 
       {tab === "catalogue" ? (
         <div className="panel">
