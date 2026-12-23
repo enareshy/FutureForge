@@ -6,12 +6,17 @@ import { cn } from "./cn.ts";
  * a new screen reads the same wherever it is opened. A screen that draws its own heading (a record, a form) leaves out `title`.
  * Older building blocks placed inside (the shared DataTable, `.btn`, plain tables and fields) take the new look here: see theme.css.
  */
-export function Page({ title, actions, children, className }: { title?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Page({ title, subtitle, actions, children, className }: { title?: string; subtitle?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn("mx-auto flex w-full max-w-6xl flex-col gap-5 rounded-ui bg-background p-4 text-foreground 2xl:max-w-[1500px]", className)} data-ui-page>
       {title || actions ? (
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          {title ? <h1 className="text-3xl font-bold tracking-tight">{title}</h1> : <span />}
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          {title ? (
+            <div>
+              <h1 className="m-0 text-2xl font-semibold">{title}</h1>
+              {subtitle ? <p className="m-0 mt-1 text-sm text-muted">{subtitle}</p> : null}
+            </div>
+          ) : <span />}
           {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
       ) : null}
