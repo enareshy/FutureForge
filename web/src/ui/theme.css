@@ -231,6 +231,10 @@
 /* Pages without a .topbar: the sentence under the title is just as quiet. */
 :where(.main, .legacy-surface) h1 + p { margin: 6px 0 20px; max-width: 75ch; font-size: 14px; line-height: 1.45; color: var(--ui-muted); }
 :where(.main, .legacy-surface) h1 { margin-top: 0; }
+/* Every page title looks the same, whichever header markup the page uses (.topbar h1, .page-head h2, .page-header h1). */
+:where(.main, .legacy-surface) :is(.page-head, .page-header) { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+:where(.main, .legacy-surface) :is(.page-head, .page-header) :is(h1, h2):first-child { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 650; }
+:where(.main, .legacy-surface) :is(.page-head, .page-header) :is(h1, h2) + :is(p, .muted, .subtle) { margin: 6px 0 0; max-width: 75ch; font-size: 14px; line-height: 1.45; color: var(--ui-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Panels: hairline, no shadow, a firmer title. */
 :where(.main, .legacy-surface) :is(.panel, .stat) { box-shadow: none; border-radius: 12px; }

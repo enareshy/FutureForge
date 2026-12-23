@@ -203,24 +203,24 @@ describe("Manufacturing & Quality lists", () => {
     wrap(<ManufacturingQualityPage />);
     await user.click(await screen.findByRole("button", { name: "Quality issues" }));
     expect(await screen.findByText("Loading quality issues…")).toBeInTheDocument();
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
     d.resolve({ items: [] });
-    expect(await screen.findByText("No quality issues recorded")).toBeInTheDocument();
+    expect(await screen.findByText("No quality issues recorded.")).toBeInTheDocument();
 
     // Filtering to nothing is "no matches", not "none recorded".
     mq.issues.mockResolvedValue({ items: [] });
-    await user.selectOptions(screen.getAllByRole("combobox", { name: "Status" })[0], "OPEN");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    expect(await screen.findByText("No quality issues match the current filters.")).toBeInTheDocument();
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(await screen.findByText("No quality issues recorded")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Open" }));
+    expect(await screen.findByText("No issues match these filters.")).toBeInTheDocument();
+    expect(mq.issues.mock.calls.at(-1)[0]).toContain("status=OPEN");
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all issues" }));
+    expect(await screen.findByText("No quality issues recorded.")).toBeInTheDocument();
 
     // A failure is an error with a working retry.
     mq.issues.mockRejectedValueOnce(http(500, { requestId: "req-mq" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Severity" }), "HIGH");
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-mq/));
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
     mq.issues.mockResolvedValue({ items: [{ issue_ref: "I-1", code: "NC-1", title: "Crack", severity: "HIGH", status: "OPEN" }] });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("NC-1")).toBeInTheDocument();
@@ -235,7 +235,7 @@ describe("Manufacturing & Quality lists", () => {
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByText("No inspections recorded")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Corrective actions" }));
-    expect(await screen.findByText("No corrective actions recorded")).toBeInTheDocument();
+    expect(await screen.findByText("No corrective actions recorded.")).toBeInTheDocument();
   });
 });
 
