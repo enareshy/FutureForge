@@ -219,7 +219,7 @@ const NAV_SECTIONS = [
       { to: "/manufacturing-quality", label: "Manufacturing & quality", feature: "manufacturing_quality" },
       { to: "/predictive-intelligence", label: "Predictive intelligence", feature: "predictive_intelligence" },
       { to: "/bom", label: "Bill of materials", feature: "bom" },
-      { to: "/change", label: "Change management (ECR/ECO/ECN)", feature: "change_management" },
+      { to: "/change", label: "Change management", feature: "change_management" },
       { to: "/classification", label: "Classification", feature: "classification" },
       { to: "/digital-thread", label: "Digital thread", feature: "digital_thread" },
       { to: "/traceability", label: "Traceability engine", feature: "digital_thread" },

@@ -153,11 +153,10 @@ describe("Change management lists", () => {
     const d = deferred();
     changeBase(() => d.promise, () => ok());
     wrap(<ChangeManagementPage />);
-    await user.click(screen.getByRole("button", { name: "Change requests (ECR)" }));
     expect(await screen.findByText("Loading change requests…")).toBeInTheDocument();
     d.resolve({ items: [] });
     expect(await screen.findByText("No change requests yet")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Change orders (ECO)" }));
+    await user.click(screen.getByRole("tab", { name: /Orders/ }));
     expect(await screen.findByText("No change orders yet")).toBeInTheDocument();
   });
 
@@ -167,7 +166,6 @@ describe("Change management lists", () => {
     wrap(<ChangeManagementPage />);
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-chg/));
     expect(screen.getAllByText(/Reference: req-chg/)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Change requests (ECR)" }));
     expect(screen.queryByText("No change requests yet")).toBeNull();
     change.requests.mockImplementation(() => ok([{ id: 1, request_number: "ECR-1", title: "Seal leak", category: "OTHER", priority: "NORMAL", status: "DRAFT" }]));
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -178,7 +176,7 @@ describe("Change management lists", () => {
     const user = userEvent.setup();
     changeBase(() => Promise.reject(http(403)), () => ok());
     wrap(<ChangeManagementPage />);
-    await user.click(await screen.findByRole("button", { name: "Change requests (ECR)" }));
+    expect((await screen.findAllByText(/Not allowed|permission/i)).length).toBeGreaterThan(0);
     expect(screen.queryByText("No change requests yet")).toBeNull();
   });
 });

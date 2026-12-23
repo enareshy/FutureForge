@@ -8,7 +8,9 @@ vi.mock("../api.js", () => ({
   properties: { columns: vi.fn(async () => ({ definitions: [], defaults: [], values: {} })), get: vi.fn(), set: vi.fn() },
   change: {
     meta: vi.fn(), health: vi.fn(), configuration: vi.fn(), requests: vi.fn(), orders: vi.fn(), notices: vi.fn(),
-    requestHistory: vi.fn(), workflowsInUse: vi.fn(), takeStep: vi.fn(), approvals: vi.fn(async () => ({ items: [] })),
+    requestHistory: vi.fn(), orderHistory: vi.fn(async () => ({ items: [] })), noticeHistory: vi.fn(async () => ({ items: [] })),
+    workflowsInUse: vi.fn(), takeStep: vi.fn(), approvals: vi.fn(async () => ({ items: [] })),
+    affectedItems: vi.fn(async () => ({ items: [] })), request: vi.fn(), order: vi.fn(), notice: vi.fn(),
   },
   pdm: { items: vi.fn(async () => ({ items: [] })) },
   access: { shares: vi.fn(async () => ({ items: [] })) },
@@ -64,19 +66,22 @@ beforeEach(() => {
   change.takeStep.mockResolvedValue({});
 });
 
+// Opens the list of that kind and then the record: the steps are in the record's header.
 async function open(tabName) {
   const user = userEvent.setup();
-  render(<MemoryRouter><ChangeManagementPage /></MemoryRouter>);
-  await user.click(await screen.findByRole("button", { name: tabName }));
+  const order = tabName === "Change orders (ECO)";
+  render(<MemoryRouter initialEntries={[order ? "/change?view=orders" : "/change"]}><ChangeManagementPage /></MemoryRouter>);
+  await user.click(await screen.findByRole("button", { name: order ? "Open ECO-2" : "Open ECR-1" }));
   return user;
 }
+const header = async () => screen.findByRole("group", { name: "Workflow steps" });
 
 describe("the change screens offer the steps of the customer's own workflow", () => {
   it("shows only the steps of the record's current status", async () => {
     await open("Change requests (ECR)");
-    const row = (await screen.findByText("ECR-1")).closest("tr");
-    await waitFor(() => expect(within(row).getByRole("button", { name: "Approve" })).toBeInTheDocument());
-    expect(within(row).queryByRole("button", { name: "Submit" })).toBeNull(); // that step starts from DRAFT, not SUBMITTED
+    const steps = await header();
+    await waitFor(() => expect(within(steps).getByRole("button", { name: "Approve" })).toBeInTheDocument());
+    expect(within(steps).queryByRole("button", { name: "Submit" })).toBeNull(); // that step starts from DRAFT, not SUBMITTED
   });
 
   it("a step marked reason-required asks for a reason first and sends it", async () => {
@@ -186,17 +191,71 @@ describe("the change screens offer the steps of the customer's own workflow", ()
     change.requests.mockResolvedValue({ items: [{ ...REQUEST, status: "INTAKE", status_label: "Intake", status_kind: "start", workflow_id: 9 }] });
     change.workflowsInUse.mockImplementation(async (kind) => ({ published_id: 9, workflows: kind === "request" ? [own] : [{ id: 9, version: 1, statuses: [], steps: [] }] }));
     await open("Change requests (ECR)");
-    expect(await screen.findByText("Intake")).toBeInTheDocument();
+    expect((await screen.findAllByText("Intake")).length).toBeGreaterThan(0);
     expect(await screen.findByRole("button", { name: "Hand over to triage" })).toBeInTheDocument();
   });
 
   it("a change request has a history, as an order does", async () => {
     change.requestHistory.mockResolvedValue({ items: [{ id: 9, action: "STATUS_CHANGED", status: "SUBMITTED", created_at: "2026-12-04 10:00:00" }] });
     const user = await open("Change requests (ECR)");
-    const row = (await screen.findByText("ECR-1")).closest("tr");
-    await user.click(within(row).getByRole("button", { name: "History" }));
-    expect(await screen.findByText("History of ECR-1")).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "History" }));
+    const list = await screen.findByRole("list", { name: "History" });
     expect(change.requestHistory).toHaveBeenCalledWith("ECR-1");
-    expect(screen.getByText("STATUS_CHANGED")).toBeInTheDocument();
+    expect(within(list).getByText(/status changed/)).toBeInTheDocument();
+  });
+});
+
+describe("the change screens: list first, record on its own page", () => {
+  it("lists open requests with their status and priority in words, and counts each list", async () => {
+    render(<MemoryRouter initialEntries={["/change"]}><ChangeManagementPage /></MemoryRouter>);
+    const table = await screen.findByRole("table", { name: /Change requests/ });
+    expect(within(table).getByRole("button", { name: "Open ECR-1" })).toBeInTheDocument();
+    expect(within(table).getByText("High")).toBeInTheDocument();
+    expect(within(table).getByText("Design")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Requests 1" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Orders 1" })).toBeInTheDocument();
+  });
+
+  it("a new request is made in a side panel and opens when created", async () => {
+    const made = { ...REQUEST, id: 7, request_ref: "ECR-7", request_number: "ECR-7", title: "Thicker gasket", status: "DRAFT" };
+    change.createRequest = vi.fn(async () => { change.requests.mockResolvedValue({ items: [REQUEST, made] }); return made; });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/change"]}><ChangeManagementPage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "New change request" }));
+    const form = await screen.findByRole("form", { name: "New change request" });
+    const create = within(form).getByRole("button", { name: "Create request" });
+    expect(create).toBeDisabled();
+    await user.type(within(form).getByLabelText("Title"), "Thicker gasket");
+    await user.click(create);
+    await waitFor(() => expect(change.createRequest).toHaveBeenCalledWith(expect.objectContaining({ title: "Thicker gasket", category: "OTHER", priority: "NORMAL" })));
+    expect(await screen.findByRole("heading", { name: "Thicker gasket" })).toBeInTheDocument();
+    expect(screen.getByText("Change request created.")).toBeInTheDocument();
+  });
+
+  it("an order opens on its affected items, and its path through the workflow is shown", async () => {
+    change.affectedItems.mockResolvedValue({ items: [{ id: 3, object_type: "pdm_item", object_id: "SEAL-4", disposition: "NEW_REVISION" }] });
+    await open("Change orders (ECO)");
+    expect(await screen.findByRole("tab", { name: "Affected items (1)" })).toHaveAttribute("aria-selected", "true");
+    expect(within(screen.getByRole("table", { name: "Affected items" })).getByText("New revision")).toBeInTheDocument();
+    const path = screen.getByRole("list", { name: "Workflow" });
+    expect(within(path).getByText("IN_REVIEW")).toBeInTheDocument();
+  });
+
+  it("a link to a record opens it directly, and the breadcrumb leads back to its list", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/change?view=orders&eco=ECO-2"]}><ChangeManagementPage /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Fix seal" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change orders" }));
+    expect(await screen.findByRole("table", { name: /Change orders/ })).toBeInTheDocument();
+  });
+
+  it("closed records are hidden until “All” is chosen", async () => {
+    change.requests.mockResolvedValue({ items: [REQUEST, { ...REQUEST, id: 5, request_ref: "ECR-5", request_number: "ECR-5", title: "Old one", status: "REJECTED", status_kind: "closed-negative" }] });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/change"]}><ChangeManagementPage /></MemoryRouter>);
+    await screen.findByRole("button", { name: "Open ECR-1" });
+    expect(screen.queryByRole("button", { name: "Open ECR-5" })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Show"), "all");
+    expect(screen.getByRole("button", { name: "Open ECR-5" })).toBeInTheDocument();
   });
 });

@@ -1,120 +1,108 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { change } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
-import { DataState } from "../components/states/States.jsx";
 import DecisionReasonDialog from "../components/DecisionReasonDialog.jsx";
-import AiChangeImpactPanel from "../components/AiChangeImpactPanel.jsx";
 import AiChangeRequestProposer from "../components/AiChangeRequestProposer.jsx";
 import AiHealthPanel from "../components/AiHealthPanel.jsx";
-import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
-import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
-import ItemPicker from "../components/ItemPicker.jsx";
 import usePropertyColumns from "../components/usePropertyColumns.jsx";
-import useWorkflowSteps, { toneForKind } from "../components/useWorkflowSteps.js";
+import useWorkflowSteps from "../components/useWorkflowSteps.js";
 import ChangeWorkflowDesigner from "../components/ChangeWorkflowDesigner.jsx";
 import StepApprovals from "../components/StepApprovals.jsx";
-import AiOrderDecisionProposer from "../components/AiOrderDecisionProposer.jsx";
+import ChangeList from "../change/ChangeList.jsx";
+import ChangeRecord from "../change/ChangeRecord.jsx";
+import { CLOSED_KINDS, DEFAULT_VOCAB, EMPTY_NOTICE, EMPTY_ORDER, EMPTY_REQUEST, KINDS, LIST_VIEWS, VIEWS, kindOfView, words } from "../change/changeModel.js";
+import { Banner, Breadcrumbs, Button, Drawer, Field, Input, Page, SavedViews, Section, Select, Textarea, useNotice } from "../ui/index.ts";
 
-const TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "requests", label: "Change requests (ECR)" },
-  { key: "orders", label: "Change orders (ECO)" },
-  { key: "notices", label: "Change notices (ECN)" },
-  { key: "workflows", label: "Workflows" },
-  { key: "configuration", label: "Configuration" },
-];
-
-const emptyRequest = { title: "", category: "OTHER", priority: "NORMAL", description: "", reason: "" };
-const emptyOrder = { title: "", description: "", effective_strategy: "DATE" };
-const emptyAffectedItem = { object_type: "pdm_item", object_id: "", object_label: "", disposition: "NEW_REVISION", notes: "" };
-const emptyNotice = { change_order_id: "", title: "", distribution: "" };
-
-function Badge({ children, tone }) {
-  return <span className={`badge${tone ? ` ${tone}` : ""}`}>{children}</span>;
-}
-
-// Colour comes from the kind of the status (start, approved, ...), not from the names a customer chose.
-const toneFor = (entry) => toneForKind(entry.status_kind);
+// Engineering change: requests (ECR) become orders (ECO), which are released and announced with notices (ECN). The address says
+// what shows, so a record can be linked to:
+//   ?view=orders         a list (requests, orders, notices), or the workflows and settings
+//   ?ecr= / ?eco= / ?ecn=  one record, by its reference
+//   ?new=request         the side panel for a new request (order, notice)
+// The steps on a record come from the customer's own workflow; the server enforces roles, the board's separation of duties and
+// any second-person approval.
 
 export default function ChangeManagementPage() {
-  const [tab, setTab] = useState("overview");
+  const [params, setParams] = useSearchParams();
+  const { notice, show, clear } = useNotice();
   const [error, setError] = useState("");
-  // loading: the first load has not finished. loadError: it failed (shown once, with retry).
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [meta, setMeta] = useState(null);
-  const [health, setHealth] = useState(null);
   const [configuration, setConfiguration] = useState({});
   const [requests, setRequests] = useState([]);
   const [orders, setOrders] = useState([]);
   const [notices, setNotices] = useState([]);
+  const [fetched, setFetched] = useState(null); // a record opened by link that is not in the loaded lists
+  const [version, setVersion] = useState(0);
 
-  const [requestForm, setRequestForm] = useState(emptyRequest);
-  const [orderForm, setOrderForm] = useState(emptyOrder);
-  const [noticeForm, setNoticeForm] = useState(emptyNotice);
-  const [affectedForm, setAffectedForm] = useState(emptyAffectedItem);
+  const [pendingStep, setPendingStep] = useState(null);
+  const [approvalsVersion, setApprovalsVersion] = useState(0);
+  const steppers = { request: useWorkflowSteps("request"), order: useWorkflowSteps("order"), notice: useWorkflowSteps("notice") };
+  const columns = {
+    request: usePropertyColumns("change_request", requests),
+    order: usePropertyColumns("change_order", orders),
+    notice: usePropertyColumns("change_notice", notices),
+  };
 
-  const [selectedOrder, setSelectedOrder] = useState("");
-  const [affectedItems, setAffectedItems] = useState([]);
-  const [impactQuery, setImpactQuery] = useState({ object_type: "pdm_item", object_id: "" });
-  const [impactResult, setImpactResult] = useState(null);
-  const [history, setHistory] = useState(null);
-  const [requestHistory, setRequestHistory] = useState(null);
-  const [propertiesFor, setPropertiesFor] = useState(null);
-  const [noticePropertiesFor, setNoticePropertiesFor] = useState(null);
-  const requestSteps = useWorkflowSteps("request");
-  const orderSteps = useWorkflowSteps("order");
-  const noticeSteps = useWorkflowSteps("notice");
-  const requestColumns = usePropertyColumns("change_request", requests);
-  const orderColumns = usePropertyColumns("change_order", orders);
-  const noticeColumns = usePropertyColumns("change_notice", notices);
+  const requestedView = params.get("view");
+  const view = VIEWS.some((v) => v.key === requestedView) ? requestedView : "requests";
+  const open = Object.keys(KINDS).map((k) => ({ kind: k, ref: params.get(KINDS[k].param) })).find((o) => o.ref) || null;
+  const creating = ["request", "order", "notice"].includes(params.get("new")) ? params.get("new") : null;
+  const vocab = { ...DEFAULT_VOCAB, ...(meta?.vocabulary || {}) };
 
-  // refresh() runs after every action, so it must leave `error` alone: run() already clears it when an action starts, and
-  // clearing it here hid every refusal (a board member deciding their own change, a bad transition) the moment it appeared.
-  async function refresh() {
+  // refresh() runs after every action, so it leaves `error` alone: clearing it here would hide a refusal the moment it appeared.
+  const refresh = useCallback(async () => {
     setLoadError(null);
     setLoading(true);
     try {
-      const [met, h, cfg, rq, ord, nt] = await Promise.all([
+      const [met, cfg, rq, ord, nt] = await Promise.all([
         change.meta(),
-        change.health(),
         change.configuration(),
         change.requests("?page_size=100"),
         change.orders("?page_size=100"),
         change.notices("?page_size=100"),
       ]);
       setMeta(met);
-      setHealth(h);
       setConfiguration(cfg || {});
       setRequests(rq.items || []);
       setOrders(ord.items || []);
       setNotices(nt.items || []);
+      setVersion((v) => v + 1);
     } catch (err) {
       setLoadError(err);
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => { refresh(); }, [refresh]);
 
-  function bind(setter, form) {
-    return (event) => setter({ ...form, [event.target.name]: event.target.value });
-  }
+  const go = useCallback((next = {}, nextView = view) => {
+    const p = new URLSearchParams();
+    if (nextView !== "requests") p.set("view", nextView);
+    Object.entries(next).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
+    setParams(p);
+  }, [view, setParams]);
+
+  const rowsOf = { request: requests, order: orders, notice: notices };
+  const entry = open ? rowsOf[open.kind].find((e) => KINDS[open.kind].ref(e) === open.ref) || (fetched?.ref === open.ref ? fetched.entry : null) : null;
+
+  // A link to a record that is not among the loaded ones (an old, closed one) is fetched on its own.
+  useEffect(() => {
+    if (!open || loading || entry) return;
+    const get = { request: change.request, order: change.order, notice: change.notice }[open.kind];
+    Promise.resolve().then(() => get(open.ref)).then((e) => setFetched({ ref: open.ref, entry: e })).catch((err) => setFetched({ ref: open.ref, error: err }));
+  }, [open?.kind, open?.ref, loading, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function run(action, message) {
     setBusy(true);
     setError("");
-    setNotice("");
+    clear();
     try {
       const result = await action();
-      if (message) setNotice(message);
+      if (message) show(message);
       return result;
     } catch (err) {
       setError(err.message);
@@ -124,485 +112,139 @@ export default function ChangeManagementPage() {
     }
   }
 
-  const selectedOrderRow = orders.find((entry) => String(entry.id) === String(selectedOrder));
+  const openRecord = (kind, e) => go({ [KINDS[kind].param]: KINDS[kind].ref(e) }, KINDS[kind].view);
 
-  useEffect(() => {
-    if (!selectedOrderRow) {
-      setAffectedItems([]);
-      return;
-    }
-    run(async () => {
-      const result = await change.affectedItems(selectedOrderRow.order_ref);
-      setAffectedItems(result.items || []);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrder]);
-
-  async function seedDemo() {
-    await run(() => change.seed(), "Demonstration ECR -> ECO -> ECN chain seeded.");
-    await refresh();
-  }
-
-  async function createRequest() {
-    const result = await run(() => change.createRequest(requestForm), "Change request created.");
-    if (result) {
-      setRequestForm(emptyRequest);
-      await refresh();
-    }
-  }
-
-  // A step is whatever the customer's own workflow offers from the record's current status. Steps that need a reason (a rejection,
-  // a skip) ask for it first; the server enforces roles, the board's separation of duties and any second-person approval.
-  const [pendingStep, setPendingStep] = useState(null);
-  const [approvalsVersion, setApprovalsVersion] = useState(0);
-  const recordInfo = (kind, entry) => (kind === "request" ? { ref: entry.request_ref, number: entry.request_number } : kind === "order" ? { ref: entry.order_ref, number: entry.order_number } : { ref: entry.notice_ref, number: entry.notice_number });
-
-  async function performStep(kind, entry, step, reason) {
-    const info = recordInfo(kind, entry);
+  async function performStep(kind, e, step, reason) {
+    const number = KINDS[kind].number(e);
     const body = { reason: reason || undefined };
-    if (kind === "request" && step.to_kind === "done") body.promote = { title: `ECO: ${entry.title}`, description: entry.description };
-    const result = await change.takeStep(kind, info.ref, step.code, body);
+    if (kind === "request" && step.to_kind === "done") body.promote = { title: `ECO: ${e.title}`, description: e.description };
+    const result = await change.takeStep(kind, KINDS[kind].ref(e), step.code, body);
     setError("");
     if (result?.pending_approval) {
-      setNotice(`${info.number}: "${step.label}" is waiting for approval by ${step.approval_roles.join(" or ")}.`);
+      show(`${number}: “${step.label}” is waiting for approval by ${step.approval_roles.join(" or ")}.`);
     } else {
       const warned = (result?.warnings || []).map((w) => w.message);
-      setNotice(`${info.number}: ${step.label} done.${warned.length ? ` Warning: ${warned.join(" ")}` : ""}`);
+      show(`${number}: ${step.label} done.${warned.length ? ` Warning: ${warned.join(" ")}` : ""}`);
     }
     await refresh();
-    requestSteps.reload();
-    orderSteps.reload();
-    noticeSteps.reload();
+    Object.values(steppers).forEach((s) => s.reload());
     setApprovalsVersion((v) => v + 1);
-    if (kind === "request" && result?.order) {
-      setSelectedOrder(String(result.order.id));
-      setTab("orders");
-    }
+    if (kind === "request" && result?.order) openRecord("order", result.order);
   }
 
-  function takeStep(kind, entry, step) {
-    const needsReason = step.requires_reason || step.is_skip;
-    if (needsReason) {
-      setPendingStep({ kind, entry, step });
+  function takeStep(kind, e, step) {
+    if (step.requires_reason || step.is_skip) {
+      setPendingStep({ kind, entry: e, step });
       return;
     }
-    run(() => performStep(kind, entry, { ...step }, ""));
+    run(() => performStep(kind, e, step, ""));
   }
 
-  function renderSteps(kind, entry, stepper) {
-    return stepper.stepsFor(entry).map((step) => {
-      const toKind = stepper.kindOfStatus(entry, step.to_status);
-      return (
-        <button key={step.code} className={toKind === "released" || toKind === "done" ? "btn" : "btn ghost"} disabled={busy} title={step.is_skip ? `Skips: ${step.skips.join(", ")}` : undefined} onClick={() => takeStep(kind, entry, { ...step, to_kind: toKind })}>
-          {step.label}
-          {step.is_skip ? " (skip)" : ""}
-        </button>
-      );
-    });
-  }
-
-  async function createOrder() {
-    const result = await run(() => change.createOrder(orderForm), "Change order created.");
-    if (result) {
-      setOrderForm(emptyOrder);
-      await refresh();
-      setSelectedOrder(String(result.id));
-    }
-  }
-
-  async function addAffectedItem() {
-    if (!selectedOrderRow || !affectedForm.object_id) return;
-    await run(() => change.addAffectedItem(selectedOrderRow.order_ref, affectedForm), "Affected item added.");
-    setAffectedForm(emptyAffectedItem);
-    const result = await change.affectedItems(selectedOrderRow.order_ref);
-    setAffectedItems(result.items || []);
-  }
-
-  async function removeAffectedItem(item) {
-    if (!selectedOrderRow) return;
-    await run(() => change.removeAffectedItem(selectedOrderRow.order_ref, item.id), "Affected item removed.");
-    const result = await change.affectedItems(selectedOrderRow.order_ref);
-    setAffectedItems(result.items || []);
-  }
-
-  async function runImpact() {
-    if (!impactQuery.object_id) return;
-    const result = await run(() => change.impact(`?objectType=${encodeURIComponent(impactQuery.object_type)}&objectId=${encodeURIComponent(impactQuery.object_id)}`));
-    setImpactResult(result);
-  }
-
-  async function loadRequestHistory(entry) {
-    const result = await run(() => change.requestHistory(entry.request_ref));
-    if (result) setRequestHistory({ number: entry.request_number, items: result.items || [] });
-  }
-
-  async function loadOrderHistory(entry) {
-    const result = await run(() => change.orderHistory(entry.order_ref));
-    setHistory(result?.items || []);
-  }
-
-  const releasedOrders = orders.filter((entry) => entry.status_kind === "released");
-
-  async function createNotice() {
-    if (!noticeForm.change_order_id) return;
-    const order = orders.find((entry) => String(entry.id) === String(noticeForm.change_order_id));
-    const distribution = noticeForm.distribution.split(",").map((v) => v.trim()).filter(Boolean);
-    const result = await run(
-      () => change.createNotice({ change_order_id: Number(noticeForm.change_order_id), title: noticeForm.title || `Notice: ${order?.title || ""}`, distribution }),
-      "Change notice created."
-    );
-    if (result) {
-      setNoticeForm(emptyNotice);
-      await refresh();
-    }
-  }
-
-  async function issueNotice(entry) {
-    await run(() => change.issueNotice(entry.notice_ref), `${entry.notice_number} issued.`);
+  async function create(kind, body) {
+    const call = { request: change.createRequest, order: change.createOrder, notice: change.createNotice }[kind];
+    const result = await run(() => call(body), `${KINDS[kind].noun.charAt(0).toUpperCase()}${KINDS[kind].noun.slice(1)} created.`);
+    if (!result) return false;
     await refresh();
-  }
-
-  async function acknowledgeNotice(entry) {
-    await run(() => change.acknowledgeNotice(entry.notice_ref), `${entry.notice_number} acknowledged.`);
-    await refresh();
+    if (KINDS[kind].ref(result)) openRecord(kind, result);
+    else go({}, KINDS[kind].view);
+    return true;
   }
 
   async function saveConfig(key, value) {
     let parsed = value;
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      parsed = value;
-    }
-    await run(() => change.setConfiguration(key, parsed), `Configuration ${key} updated.`);
+    try { parsed = JSON.parse(value); } catch { parsed = value; }
+    await run(() => change.setConfiguration(key, parsed), `Setting “${key}” saved.`);
     await refresh();
   }
 
+  async function seedDemo() {
+    await run(() => change.seed(), "Example request, order and notice added.");
+    await refresh();
+  }
+
+  const listKind = LIST_VIEWS.includes(view) ? kindOfView(view) : null;
+  const newKind = creating || null;
+  const released = orders.filter((o) => o.status_kind === "released");
+
+  let body;
+  if (open) {
+    body = entry ? (
+      <ChangeRecord
+        key={`${open.kind}:${open.ref}`}
+        kind={open.kind}
+        entry={entry}
+        stepper={steppers[open.kind]}
+        busy={busy}
+        onStep={takeStep}
+        onBack={() => go({}, KINDS[open.kind].view)}
+        onOpenOrder={(o) => openRecord("order", o)}
+        onOpenNotice={(n) => openRecord("notice", n)}
+        onNewNotice={(o) => go({ new: "notice", order: String(o.id) }, "notices")}
+        onPropertiesSaved={() => { columns[open.kind].reload(); refresh(); }}
+        vocab={vocab}
+        orders={orders}
+        notices={notices}
+        version={version}
+      />
+    ) : fetched?.ref === open.ref && fetched.error ? (
+      <div className="flex flex-col gap-4">
+        <Breadcrumbs items={[{ label: "Engineering" }, { label: KINDS[open.kind].plural, onClick: () => go({}, KINDS[open.kind].view) }, { label: open.ref }]} />
+        <ErrorNotice error={fetched.error} ctx={{ method: "GET" }} onRetry={() => { setFetched(null); refresh(); }} />
+      </div>
+    ) : loadError ? null : <p className="text-muted">Loading {KINDS[open.kind].noun}…</p>;
+  } else {
+    body = (
+      <>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="m-0 text-2xl font-semibold">Change management</h1>
+            <p className="m-0 mt-1 text-sm text-muted">Raise a request, turn it into an order with the items it changes, release it, then tell everyone with a notice.</p>
+          </div>
+          {listKind && (listKind !== "notice" || released.length) ? <Button onClick={() => go({ new: listKind })}>New {KINDS[listKind].noun}</Button> : null}
+        </div>
+        <SavedViews
+          label="Change views"
+          views={VIEWS.map((v) => (LIST_VIEWS.includes(v.key) && !loading && !loadError ? { ...v, label: `${v.label} ${rowsOf[kindOfView(v.key)].filter((e) => !CLOSED_KINDS.includes(e.status_kind)).length}` } : v))}
+          value={view}
+          onChange={(v) => go({}, v)}
+        />
+        {listKind ? (
+          <ChangeList
+            kind={listKind}
+            rows={rowsOf[listKind]}
+            loading={loading}
+            error={loadError}
+            onRetry={refresh}
+            onOpen={(e) => openRecord(listKind, e)}
+            onNew={listKind !== "notice" || released.length ? () => go({ new: listKind }) : null}
+            propertyColumns={columns[listKind]}
+            orders={orders}
+          />
+        ) : null}
+        {view === "workflows" ? <ChangeWorkflowDesigner onPublished={() => Object.values(steppers).forEach((s) => s.reload())} /> : null}
+        {view === "settings" ? <Settings configuration={configuration} onSave={saveConfig} onSeed={seedDemo} busy={busy} onAiApplied={refresh} /> : null}
+      </>
+    );
+  }
+
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <h1>Change management</h1>
-          <p className="subtle">Engineering change control: Change Request (ECR) → Change Order (ECO) → Change Notice (ECN). Release creates a real effectivity assignment and a frozen baseline for every affected item, via the platform's Versioning kernel.</p>
-        </div>
-      </div>
+    <Page>
+      {notice ? <Banner tone="good" onClose={clear}>{notice}</Banner> : null}
+      {error ? <Banner tone="alert" onClose={() => setError("")}>{error}</Banner> : null}
+      {loadError && (open || !listKind) ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
+      <StepApprovals version={approvalsVersion} onDecided={() => { refresh(); Object.values(steppers).forEach((s) => s.reload()); }} />
+      {body}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => { setTab(entry.key); setNotice(""); setError(""); }}>{entry.label}</button>
-        ))}
-      </div>
+      <Drawer open={Boolean(newKind)} onClose={() => go({})} title={newKind ? `New ${KINDS[newKind].noun}` : ""}>
+        {newKind === "request" ? <RequestForm vocab={vocab} busy={busy} onCancel={() => go({})} onCreate={(b) => create("request", b)} onAiApplied={refresh} /> : null}
+        {newKind === "order" ? <OrderForm vocab={vocab} busy={busy} onCancel={() => go({})} onCreate={(b) => create("order", b)} /> : null}
+        {newKind === "notice" ? <NoticeForm released={released} preset={params.get("order") || ""} busy={busy} onCancel={() => go({})} onCreate={(b) => create("notice", b)} /> : null}
+      </Drawer>
 
-      {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
-      {error ? <div className="error">{error}</div> : null}
-      {notice ? <div className="notice">{notice}</div> : null}
-      <StepApprovals version={approvalsVersion} onDecided={() => { refresh(); requestSteps.reload(); orderSteps.reload(); noticeSteps.reload(); }} />
-
-      {tab === "overview" ? (
-        <>
-          <div className="stack-row" style={{ flexWrap: "wrap" }}>
-            <div className="panel grow"><h3>Requests</h3><div className="mono">{health?.counts?.requests ?? "-"}</div></div>
-            <div className="panel grow"><h3>Orders</h3><div className="mono">{health?.counts?.orders ?? "-"}</div></div>
-            <div className="panel grow"><h3>Notices</h3><div className="mono">{health?.counts?.notices ?? "-"}</div></div>
-            <div className="panel grow"><h3>Affected items</h3><div className="mono">{health?.counts?.affected_items ?? "-"}</div></div>
-          </div>
-
-          <AiHealthPanel onApplied={refresh} />
-
-          <div className="panel">
-            <div className="stack-row" style={{ justifyContent: "space-between" }}>
-              <h3>Demonstration data</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed ECR → ECO → ECN chain</button>
-            </div>
-            <p className="subtle">Installs a full example: a seal-leakage ECR, screened and promoted to an ECO against the seeded DEMO-PUMP-ASSY product, an affected item, approval and release (creating a real effectivity + frozen baseline), and an issued ECN.</p>
-          </div>
-
-          <div className="panel">
-            <h3>Recent orders</h3>
-            <DataState loading={loading} error={loadError} suppressError hasData={orders.length > 0} noun="change orders" emptyTitle="No change orders yet" emptyMessage="Recent change orders will appear here.">
-              <table className="table">
-                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th>{orderColumns.headers}<th>{orderColumns.chooser}</th></tr></thead>
-                <tbody>
-                  {orders.slice(0, 8).map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="mono">{entry.order_number}</td>
-                      <td>{entry.title}</td>
-                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
-                      <td className="mono">{entry.baseline_id ?? "-"}</td>
-                      {orderColumns.cells(entry)}
-                      <td><button className="btn ghost" onClick={() => { setSelectedOrder(String(entry.id)); setTab("orders"); }}>Open</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DataState>
-          </div>
-        </>
-      ) : null}
-
-      {tab === "requests" ? (
-        <>
-          <div className="panel">
-            <h3>Create a change request (ECR)</h3>
-            <div className="grid">
-              <label className="field"><span>Title</span><input name="title" value={requestForm.title} onChange={bind(setRequestForm, requestForm)} /></label>
-              <label className="field"><span>Category</span>
-                <select name="category" value={requestForm.category} onChange={bind(setRequestForm, requestForm)}>
-                  {(meta?.vocabulary?.request_categories || ["DESIGN", "PROCESS", "DOCUMENTATION", "SUPPLIER", "QUALITY", "OTHER"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Priority</span>
-                <select name="priority" value={requestForm.priority} onChange={bind(setRequestForm, requestForm)}>
-                  {(meta?.vocabulary?.request_priorities || ["LOW", "NORMAL", "HIGH", "URGENT"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Description</span><input name="description" value={requestForm.description} onChange={bind(setRequestForm, requestForm)} /></label>
-              <label className="field grow"><span>Reason</span><input name="reason" value={requestForm.reason} onChange={bind(setRequestForm, requestForm)} /></label>
-            </div>
-            <button className="btn" disabled={busy || !requestForm.title} onClick={createRequest}>Create</button>
-          </div>
-
-          <AiChangeRequestProposer onApplied={refresh} />
-
-          <div className="panel">
-            <h3>Change requests ({requests.length})</h3>
-            <DataState loading={loading} error={loadError} suppressError hasData={requests.length > 0} noun="change requests" emptyTitle="No change requests yet" emptyMessage="Raise a change request with the form above. Requests will be listed here.">
-              <table className="table">
-                <thead><tr><th>Number</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th>{requestColumns.headers}<th>{requestColumns.chooser}</th></tr></thead>
-                <tbody>
-                  {requests.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="mono">{entry.request_number}</td>
-                      <td>{entry.title}</td>
-                      <td className="mono">{entry.category}</td>
-                      <td className="mono">{entry.priority}</td>
-                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
-                      {requestColumns.cells(entry)}
-                      <td className="stack-row">
-                        {renderSteps("request", entry, requestSteps)}
-                        <button className="btn ghost" disabled={busy} onClick={() => loadRequestHistory(entry)}>History</button>
-                        <button className="btn ghost" disabled={busy} onClick={() => setPropertiesFor(propertiesFor?.id === entry.id ? null : entry)}>Properties</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DataState>
-            {propertiesFor ? <CustomPropertiesPanel onSaved={requestColumns.reload} kind="change_request" recordId={propertiesFor.id} label={propertiesFor.request_number} /> : null}
-            {requestHistory ? (
-              <>
-                <h4>History of {requestHistory.number}</h4>
-                <table className="table">
-                  <thead><tr><th>Action</th><th>Status</th><th>When</th></tr></thead>
-                  <tbody>
-                    {requestHistory.items.map((entry) => (
-                      <tr key={entry.id}>
-                        <td className="mono">{entry.action}</td>
-                        <td className="mono">{entry.status}</td>
-                        <td className="subtle">{entry.created_at}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-
-      {tab === "orders" ? (
-        <>
-          <div className="panel">
-            <h3>Create a change order (ECO)</h3>
-            <div className="grid">
-              <label className="field"><span>Title</span><input name="title" value={orderForm.title} onChange={bind(setOrderForm, orderForm)} /></label>
-              <label className="field"><span>Effective strategy</span>
-                <select name="effective_strategy" value={orderForm.effective_strategy} onChange={bind(setOrderForm, orderForm)}>
-                  {(meta?.vocabulary?.effective_strategies || ["DATE", "IMMEDIATE", "SERIAL"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Description</span><input name="description" value={orderForm.description} onChange={bind(setOrderForm, orderForm)} /></label>
-            </div>
-            <button className="btn" disabled={busy || !orderForm.title} onClick={createOrder}>Create</button>
-          </div>
-
-          <div className="panel">
-            <h3>Change orders ({orders.length})</h3>
-            <DataState loading={loading} error={loadError} suppressError hasData={orders.length > 0} noun="change orders" emptyTitle="No change orders yet" emptyMessage="Change orders are created from change requests. None exist yet.">
-              <table className="table">
-                <thead><tr><th>Number</th><th>Title</th><th>Status</th><th>Baseline</th><th></th></tr></thead>
-                <tbody>
-                  {orders.map((entry) => (
-                    <tr key={entry.id} className={String(entry.id) === String(selectedOrder) ? "selected" : ""}>
-                      <td className="mono">{entry.order_number}</td>
-                      <td>{entry.title}</td>
-                      <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
-                      <td className="mono">{entry.baseline_id ?? "-"}</td>
-                      <td className="stack-row">
-                        <button className="btn ghost" onClick={() => setSelectedOrder(String(entry.id))}>Select</button>
-                        {renderSteps("order", entry, orderSteps)}
-                        <button className="btn ghost" onClick={() => loadOrderHistory(entry)}>History</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DataState>
-          </div>
-
-          {selectedOrderRow ? (
-            <div className="panel">
-              <h3>{selectedOrderRow.order_number} — affected items ({affectedItems.length})</h3>
-              <ItemPicker disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind)} onPick={(p) => setAffectedForm((f) => ({ ...f, object_type: "pdm_item", object_id: p.item_number, object_label: p.name }))} />
-              <div className="grid">
-                <label className="field"><span>Object type</span><input name="object_type" value={affectedForm.object_type} onChange={bind(setAffectedForm, affectedForm)} /></label>
-                <label className="field"><span>Object id</span><input name="object_id" value={affectedForm.object_id} onChange={bind(setAffectedForm, affectedForm)} placeholder="DEMO-SEAL-004" /></label>
-                <label className="field"><span>Disposition</span>
-                  <select name="disposition" value={affectedForm.disposition} onChange={bind(setAffectedForm, affectedForm)}>
-                    {(meta?.vocabulary?.affected_item_dispositions || ["NEW_REVISION", "OBSOLETE", "NO_CHANGE", "SUPERSEDED"]).map((v) => <option key={v}>{v}</option>)}
-                  </select>
-                </label>
-                <label className="field grow"><span>Notes</span><input name="notes" value={affectedForm.notes} onChange={bind(setAffectedForm, affectedForm)} /></label>
-              </div>
-              <button className="btn" disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind) || !affectedForm.object_id} onClick={addAffectedItem}>Add affected item</button>
-
-              <table className="table">
-                <thead><tr><th>Object type</th><th>Object id</th><th>Disposition</th><th>Effectivity</th><th></th></tr></thead>
-                <tbody>
-                  {affectedItems.map((item) => (
-                    <tr key={item.id}>
-                      <td className="mono">{item.object_type}</td>
-                      <td className="mono">{item.object_id}</td>
-                      <td className="mono">{item.disposition}</td>
-                      <td className="mono">{item.effectivity_assignment_id ? `assignment #${item.effectivity_assignment_id}` : "-"}</td>
-                      <td><button className="btn ghost" disabled={busy || !["start", "working", "decision"].includes(selectedOrderRow.status_kind)} onClick={() => removeAffectedItem(item)}>Remove</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <CustomPropertiesPanel onSaved={orderColumns.reload} kind="change_order" recordId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
-
-              <RecordSharingPanel objectType="change_order" objectId={selectedOrderRow.id} label={`change order ${selectedOrderRow.order_number}`} />
-
-              <AiOrderDecisionProposer
-                orderRef={selectedOrderRow.order_ref}
-                orderNumber={selectedOrderRow.order_number}
-                status={selectedOrderRow.status}
-                onApplied={refresh}
-              />
-
-              <AiChangeImpactPanel
-                orderNumber={selectedOrderRow.order_number}
-                orderRef={selectedOrderRow.order_ref}
-                status={selectedOrderRow.status}
-                affectedItems={affectedItems}
-                onApplied={async () => setAffectedItems((await change.affectedItems(selectedOrderRow.order_ref)).items || [])}
-              />
-
-              <h4>Impact suggestion (BOM where-used)</h4>
-              <div className="stack-row">
-                <label className="field"><span>Object type</span><input value={impactQuery.object_type} onChange={(e) => setImpactQuery({ ...impactQuery, object_type: e.target.value })} /></label>
-                <label className="field grow"><span>Object id</span><input value={impactQuery.object_id} onChange={(e) => setImpactQuery({ ...impactQuery, object_id: e.target.value })} placeholder="DEMO-SEAL-004" /></label>
-                <button className="btn secondary" disabled={busy || !impactQuery.object_id} onClick={runImpact}>Find affected assemblies</button>
-              </div>
-              {impactResult ? (
-                <ul>
-                  {(impactResult.items || impactResult.nodes || []).length === 0 ? <li className="subtle">No consuming assemblies found (or impact analysis unavailable for this object type).</li> : null}
-                  {(impactResult.items || impactResult.nodes || []).map((node, idx) => (
-                    <li key={idx} className="mono">{JSON.stringify(node)}</li>
-                  ))}
-                </ul>
-              ) : null}
-
-              {history ? (
-                <>
-                  <h4>History</h4>
-                  <table className="table">
-                    <thead><tr><th>Action</th><th>Status</th><th>When</th></tr></thead>
-                    <tbody>
-                      {history.map((entry) => (
-                        <tr key={entry.id}>
-                          <td className="mono">{entry.action}</td>
-                          <td className="mono">{entry.status}</td>
-                          <td className="subtle">{entry.created_at}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {tab === "notices" ? (
-        <>
-          <div className="panel">
-            <h3>Issue a change notice (ECN)</h3>
-            <p className="subtle">Only released change orders can have a notice.</p>
-            <div className="grid">
-              <label className="field"><span>Change order</span>
-                <select name="change_order_id" value={noticeForm.change_order_id} onChange={bind(setNoticeForm, noticeForm)}>
-                  <option value="">Select a released order…</option>
-                  {releasedOrders.map((entry) => <option key={entry.id} value={entry.id}>{entry.order_number} — {entry.title}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Title (optional)</span><input name="title" value={noticeForm.title} onChange={bind(setNoticeForm, noticeForm)} /></label>
-              <label className="field grow"><span>Distribution (comma-separated)</span><input name="distribution" value={noticeForm.distribution} onChange={bind(setNoticeForm, noticeForm)} placeholder="engineering, manufacturing, quality" /></label>
-            </div>
-            <button className="btn" disabled={busy || !noticeForm.change_order_id} onClick={createNotice}>Create</button>
-          </div>
-
-          <div className="panel">
-            <h3>Change notices ({notices.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Order</th><th>Status</th>{noticeColumns.headers}<th>{noticeColumns.chooser}</th></tr></thead>
-              <tbody>
-                {notices.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.notice_number}</td>
-                    <td>{entry.title}</td>
-                    <td className="mono">{orders.find((o) => o.id === entry.change_order_id)?.order_number || entry.change_order_id}</td>
-                    <td><Badge tone={toneFor(entry)}>{entry.status_label || entry.status}</Badge></td>
-                    {noticeColumns.cells(entry)}
-                    <td className="stack-row">
-                      {renderSteps("notice", entry, noticeSteps)}
-                      <button className="btn ghost" disabled={busy} onClick={() => setNoticePropertiesFor(noticePropertiesFor?.id === entry.id ? null : entry)}>Properties</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {noticePropertiesFor ? <CustomPropertiesPanel onSaved={noticeColumns.reload} kind="change_notice" recordId={noticePropertiesFor.id} label={noticePropertiesFor.notice_number} /> : null}
-          </div>
-        </>
-      ) : null}
-
-      {tab === "workflows" ? <ChangeWorkflowDesigner onPublished={() => { requestSteps.reload(); orderSteps.reload(); noticeSteps.reload(); }} /> : null}
-
-      {tab === "configuration" ? (
-        <div className="panel">
-          <h3>Domain configuration</h3>
-          <table className="table">
-            <thead><tr><th>Key</th><th>Value</th><th></th></tr></thead>
-            <tbody>
-              {Object.entries(configuration).map(([key, value]) => (
-                <tr key={key}>
-                  <td className="mono">{key}</td>
-                  <td><input defaultValue={typeof value === "object" ? JSON.stringify(value) : String(value)} onBlur={(event) => saveConfig(key, event.target.value)} /></td>
-                  <td className="subtle">edit to update</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
       {pendingStep ? (
         <DecisionReasonDialog
           title={`${pendingStep.step.label}?`}
-          subject={`${recordInfo(pendingStep.kind, pendingStep.entry).number} - ${pendingStep.entry.title}`}
+          subject={`${KINDS[pendingStep.kind].number(pendingStep.entry)} - ${pendingStep.entry.title}`}
           help={
             pendingStep.step.is_skip
               ? `This skips: ${pendingStep.step.skips.join(", ")}. The skip, who did it and why is kept in the change history.${pendingStep.step.approval_roles.length ? ` It also needs a second person (${pendingStep.step.approval_roles.join(" or ")}) to approve it before anything changes.` : ""}`
@@ -617,6 +259,105 @@ export default function ChangeManagementPage() {
           onCancel={() => setPendingStep(null)}
         />
       ) : null}
+    </Page>
+  );
+}
+
+function Actions({ busy, disabled, label, onCancel }) {
+  return (
+    <div className="flex gap-2">
+      <Button type="submit" disabled={busy || disabled}>{label}</Button>
+      <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+    </div>
+  );
+}
+
+function RequestForm({ vocab, busy, onCancel, onCreate, onAiApplied }) {
+  const [form, setForm] = useState(EMPTY_REQUEST);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <div className="flex flex-col gap-5">
+      <form aria-label="New change request" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ ...form, title: form.title.trim() }); }}>
+        <Field label="Title"><Input value={form.title} onChange={set("title")} autoFocus placeholder="What should change?" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Category"><Select value={form.category} onChange={set("category")}>{vocab.request_categories.map((v) => <option key={v} value={v}>{words(v)}</option>)}</Select></Field>
+          <Field label="Priority"><Select value={form.priority} onChange={set("priority")}>{vocab.request_priorities.map((v) => <option key={v} value={v}>{words(v)}</option>)}</Select></Field>
+        </div>
+        <Field label="Description"><Textarea value={form.description} onChange={set("description")} rows={3} /></Field>
+        <Field label="Reason"><Textarea value={form.reason} onChange={set("reason")} rows={2} placeholder="Why is it needed? A field failure, a cost saving, a supplier change…" /></Field>
+        <Actions busy={busy} disabled={!form.title.trim()} label="Create request" onCancel={onCancel} />
+      </form>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-semibold text-muted">Draft it with the assistant</summary>
+        <div className="mt-3"><AiChangeRequestProposer onApplied={onAiApplied} /></div>
+      </details>
+    </div>
+  );
+}
+
+function OrderForm({ vocab, busy, onCancel, onCreate }) {
+  const [form, setForm] = useState(EMPTY_ORDER);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <form aria-label="New change order" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ ...form, title: form.title.trim() }); }}>
+      <p className="m-0 text-sm text-muted">Orders usually come from an approved request. Start one here for a change that needs no request.</p>
+      <Field label="Title"><Input value={form.title} onChange={set("title")} autoFocus /></Field>
+      <Field label="Takes effect"><Select value={form.effective_strategy} onChange={set("effective_strategy")}>{vocab.effective_strategies.map((v) => <option key={v} value={v}>{words(v)}</option>)}</Select></Field>
+      <Field label="Description"><Textarea value={form.description} onChange={set("description")} rows={3} /></Field>
+      <Actions busy={busy} disabled={!form.title.trim()} label="Create order" onCancel={onCancel} />
+    </form>
+  );
+}
+
+function NoticeForm({ released, preset, busy, onCancel, onCreate }) {
+  const [form, setForm] = useState({ ...EMPTY_NOTICE, change_order_id: preset });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const order = released.find((o) => String(o.id) === String(form.change_order_id));
+  return (
+    <form aria-label="New change notice" className="flex flex-col gap-4" onSubmit={(e) => {
+      e.preventDefault();
+      onCreate({ change_order_id: Number(form.change_order_id), title: form.title.trim() || `Notice: ${order?.title || ""}`, distribution: form.distribution.split(",").map((v) => v.trim()).filter(Boolean) });
+    }}>
+      <p className="m-0 text-sm text-muted">Tell the people who build, buy and inspect it that a released change takes effect.</p>
+      <Field label="Change order">
+        <Select value={form.change_order_id} onChange={set("change_order_id")}>
+          <option value="">Choose a released order…</option>
+          {released.map((o) => <option key={o.id} value={o.id}>{o.order_number} {o.title}</option>)}
+        </Select>
+      </Field>
+      <Field label="Title" hint="Optional. The order's title is used if empty."><Input value={form.title} onChange={set("title")} /></Field>
+      <Field label="Send to" hint="Departments or groups, separated by commas."><Input value={form.distribution} onChange={set("distribution")} placeholder="engineering, manufacturing, quality" /></Field>
+      <Actions busy={busy} disabled={!form.change_order_id} label="Create notice" onCancel={onCancel} />
+    </form>
+  );
+}
+
+function Settings({ configuration, onSave, onSeed, busy, onAiApplied }) {
+  const entries = Object.entries(configuration);
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Settings">
+        {entries.length ? (
+          <div className="overflow-x-auto">
+            <table aria-label="Change settings">
+              <thead><tr><th>Setting</th><th>Value</th></tr></thead>
+              <tbody>
+                {entries.map(([key, value]) => (
+                  <tr key={key}>
+                    <td>{words(key)}<span className="block text-xs text-muted">{key}</span></td>
+                    <td><Input aria-label={key} defaultValue={typeof value === "object" ? JSON.stringify(value) : String(value)} onBlur={(e) => onSave(key, e.target.value)} className="h-9 text-sm" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="m-0 mt-2 text-xs text-muted">A setting is saved when you leave its box.</p>
+          </div>
+        ) : <p className="m-0 text-sm text-muted">No settings.</p>}
+      </Section>
+      <AiHealthPanel onApplied={onAiApplied} />
+      <Section title="Example data" actions={<Button size="small" variant="secondary" disabled={busy} onClick={onSeed}>Add example change</Button>}>
+        <p className="m-0 text-sm text-muted">Adds a seal-leakage request, promoted to an order against the sample pump with one affected item, approved and released, and a notice.</p>
+      </Section>
     </div>
   );
 }
