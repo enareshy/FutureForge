@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Button, Drawer } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -67,10 +68,10 @@ function StockForm({ title, signed, locations, onDone, label }) {
   const listId = `sk-locations-${signed ? "correct" : "receive"}`; // one list per form: ids must be unique on the page
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   return (
-    <section className="sk-form" aria-label={title}>
-      <h4>{title}</h4>
+    <section className="flex flex-col gap-3" aria-label={title}>
+      <p className="m-0 text-sm text-muted">{signed ? "Set what is really there after a count. A positive quantity adds, a negative one removes; say why." : "Book material into a location, with its lot or serial number when it has one."}</p>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-      <div className="row">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="field">
           <span>Item</span>
           <input value={form.item} onChange={(e) => set({ item: e.target.value })} />
@@ -96,9 +97,11 @@ function StockForm({ title, signed, locations, onDone, label }) {
           <span>{signed ? "Why (required)" : "Note"}</span>
           <input value={form.reason} onChange={(e) => set({ reason: e.target.value })} />
         </label>
+      </div>
+      <div className="flex gap-2">
         <button
           type="button"
-          className="btn secondary"
+          className="btn"
           disabled={w.busy}
           onClick={async () => {
             const built = buildStockBody(form, { signed });
@@ -121,17 +124,22 @@ function OnHand({ locations }) {
   const query = stockQuery(filters);
   const { status, data, error, reload } = useAsync(() => mes.stock(query), query);
   const items = data?.items || [];
+  const [panel, setPanel] = useState(null); // "receive" | "correct"
   return (
     <>
-      <div className="row">
+      <div className="flex flex-wrap items-end gap-3">
         <label className="field">
           <span>Item</span>
-          <input value={filters.item} onChange={(e) => setFilters({ ...filters, item: e.target.value })} />
+          <input type="search" value={filters.item} onChange={(e) => setFilters({ ...filters, item: e.target.value })} />
         </label>
         <label className="field">
           <span>Location</span>
-          <input value={filters.location} onChange={(e) => setFilters({ ...filters, location: e.target.value })} />
+          <input type="search" value={filters.location} onChange={(e) => setFilters({ ...filters, location: e.target.value })} />
         </label>
+        <span className="ml-auto flex gap-2">
+          <Button variant="secondary" onClick={() => setPanel("correct")}>Correct stock</Button>
+          <Button onClick={() => setPanel("receive")}>Receive stock</Button>
+        </span>
       </div>
       <DataState loading={status === "loading"} error={error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="stock" emptyTitle="No stock recorded" emptyMessage="Receive material into a location to see it here." onClearFilters={() => setFilters({ item: "", location: "" })} onRetry={reload}>
         <table aria-label="On hand">
@@ -150,7 +158,7 @@ function OnHand({ locations }) {
                 <td>{r.item_number}</td>
                 <td>{r.lot_number || r.serial_number || ""}</td>
                 <td>{r.location}</td>
-                <td>
+                <td className="tabular-nums">
                   {r.quantity} {r.uom}
                 </td>
                 <td className={r.expired ? "pb-out" : ""}>
@@ -162,10 +170,12 @@ function OnHand({ locations }) {
           </tbody>
         </table>
       </DataState>
-      <div className="sk-forms">
+      <Drawer open={panel === "receive"} onClose={() => setPanel(null)} title="Receive stock">
         <StockForm title="Receive stock" signed={false} locations={locations} onDone={reload} label="Stock received." />
+      </Drawer>
+      <Drawer open={panel === "correct"} onClose={() => setPanel(null)} title="Correct stock">
         <StockForm title="Correct stock" signed locations={locations} onDone={reload} label="Stock corrected." />
-      </div>
+      </Drawer>
     </>
   );
 }

@@ -36,6 +36,7 @@ describe("StockPage: on hand", () => {
     mes.receive.mockResolvedValue({});
     const user = userEvent.setup();
     render(<StockPage />);
+    await user.click(await screen.findByRole("button", { name: "Receive stock" }));
     const form = await screen.findByRole("region", { name: "Receive stock" });
     await user.click(within(form).getByRole("button", { name: "Receive" }));
     expect(within(form).getByRole("alert")).toHaveTextContent(/Enter the item/);
@@ -51,6 +52,7 @@ describe("StockPage: on hand", () => {
     mes.adjust.mockRejectedValue(Object.assign(new Error("Only 5 on hand at STORES"), { status: 409, method: "POST" }));
     const user = userEvent.setup();
     render(<StockPage />);
+    await user.click(await screen.findByRole("button", { name: "Correct stock" }));
     const form = await screen.findByRole("region", { name: "Correct stock" });
     await user.type(within(form).getByLabelText("Item"), "BOLT");
     await user.type(within(form).getByLabelText("Location"), "STORES");
