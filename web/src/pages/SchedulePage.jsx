@@ -3,7 +3,9 @@ import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import DataTable from "../components/DataTable.jsx";
 import Gantt from "../schedule/Gantt.jsx";
+import { Banner, Button, Drawer, Page, Select } from "../ui/index.ts";
 import ScheduleEditor from "../schedule/ScheduleEditor.jsx";
 import AutoSchedulePanel from "./schedule/AutoSchedulePanel.jsx";
 import MaterialBadge, { useMaterialOutlooks } from "./schedule/MaterialBadge.jsx";
@@ -72,109 +74,99 @@ export default function SchedulePage() {
   const selectedId = target?.kind === "scheduled" ? target.item.operation_id : null;
   const types = [...new Set((resources.data?.items || []).map((r) => r.resource_type))].sort();
 
+  const [autoOpen, setAutoOpen] = useState(false);
+  const seg = (on) => `h-10 cursor-pointer border-0 px-4 text-sm font-semibold ${on ? "bg-accent text-accent-foreground" : "bg-surface text-foreground hover:bg-surface-2"}`;
+  const dateText = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const queuedCount = queue.data?.total ?? 0;
+
+  const queueColumns = [
+    { key: "work_order", header: "Work order", render: (q) => <span><span className="font-semibold">{q.work_order}</span> <span className="block text-xs text-muted">{q.work_order_name}</span></span> },
+    { key: "operation", header: "Operation", render: (q) => <span>{q.operation} <span className="text-muted">{q.operation_name}</span></span> },
+    { key: "work_centre", header: "Work centre" },
+    { key: "planned_minutes", header: "Planned", align: "right", render: (q) => <span className="tabular-nums">{Math.round(q.planned_minutes)} min</span> },
+    { key: "due_date", header: "Due", render: (q) => q.due_date || <span className="text-muted">No date</span> },
+    { key: "material", header: "Material", render: (q) => <MaterialBadge outlook={outlooks[q.operation_id]} /> },
+    { key: "act", header: "", align: "right", render: (q) => <Button size="small" variant="secondary" aria-label={`Schedule ${q.work_order} ${q.operation}`} onClick={() => setTarget({ kind: "queue", item: q })}>Schedule</Button> },
+  ];
+
   return (
-    <div className="sc-page">
-      <div className="page-head">
+    <Page>
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2>Schedule</h2>
-          <p className="muted">Operations on each resource, in your local time. Drag a bar sideways to move it, or choose it to set the start and the resources.</p>
+          <h1 className="m-0 text-2xl font-semibold">Schedule</h1>
+          <p className="m-0 mt-1 text-sm text-muted">Operations on each resource, in your local time. Drag a bar sideways to move it, or choose it to set the start and the resources.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => document.getElementById("sc-queue")?.scrollIntoView({ behavior: "smooth" })}>
+            To schedule{queue.data ? ` (${queuedCount})` : ""}
+          </Button>
+          <Button variant={autoOpen ? "secondary" : "primary"} aria-expanded={autoOpen} onClick={() => setAutoOpen((o) => !o)}>{autoOpen ? "Hide auto schedule" : "Auto schedule"}</Button>
         </div>
       </div>
-      <div className="row">
-        <div className="pb-tabs" role="group" aria-label="Range">
+
+      {autoOpen ? <AutoSchedulePanel onProposal={setProposal} onApplied={() => { setProposal(null); reloadAll(); }} /> : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex overflow-hidden rounded-ui border border-solid border-border" role="group" aria-label="Range">
           {Object.entries(VIEWS).map(([key, v]) => (
-            <button key={key} type="button" className={`btn ${view === key ? "" : "ghost"}`} aria-pressed={view === key} onClick={() => setView(key)}>
-              {v.label}
-            </button>
+            <button key={key} type="button" className={seg(view === key)} aria-pressed={view === key} onClick={() => setView(key)}>{v.label}</button>
           ))}
         </div>
-        <div className="pb-tabs">
-          <button type="button" className="btn ghost" aria-label="Earlier" onClick={() => setAnchor(shiftAnchor(anchor, view, -1))}>
-            ◀
-          </button>
-          <button type="button" className="btn ghost" onClick={() => setAnchor(shiftAnchor(anchor, view, 0))}>
-            Today
-          </button>
-          <button type="button" className="btn ghost" aria-label="Later" onClick={() => setAnchor(shiftAnchor(anchor, view, 1))}>
-            ▶
-          </button>
+        <div className="inline-flex items-center gap-1">
+          <Button size="small" variant="secondary" aria-label="Earlier" onClick={() => setAnchor(shiftAnchor(anchor, view, -1))}>‹</Button>
+          <Button size="small" variant="secondary" onClick={() => setAnchor(shiftAnchor(anchor, view, 0))}>Today</Button>
+          <Button size="small" variant="secondary" aria-label="Later" onClick={() => setAnchor(shiftAnchor(anchor, view, 1))}>›</Button>
         </div>
-        <strong className="sc-range">
-          {range.from.toLocaleDateString()}
-          {view === "week" ? ` to ${new Date(range.to.getTime() - 1).toLocaleDateString()}` : ""}
+        <strong className="text-base">
+          {dateText(range.from)}
+          {view === "week" ? ` – ${dateText(new Date(range.to.getTime() - 1))}` : ""}
         </strong>
-        <label className="field">
-          <span>Show</span>
-          <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">All resources</option>
-            {types.map((t) => (
-              <option key={t} value={t}>
-                {t.charAt(0) + t.slice(1).toLowerCase()}s
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select aria-label="Show" className="ml-auto h-10 w-auto text-sm" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">All resources</option>
+          {types.map((t) => <option key={t} value={t}>{t.charAt(0) + t.slice(1).toLowerCase()}s</option>)}
+        </Select>
       </div>
+
       <ErrorNotice error={moveError} ctx={{ method: "POST" }} onDismiss={() => setMoveError(null)} />
-      {moveError && conflictText(moveError) ? <p className="sf-errors">{conflictText(moveError)}</p> : null}
+      {moveError && conflictText(moveError) ? <Banner tone="alert">{conflictText(moveError)}</Banner> : null}
+      {proposal ? <Banner tone="info">The proposed schedule is drawn on the chart. Nothing is saved until you apply it.</Banner> : null}
       <DataState loading={dispatch.status === "loading" || resources.status === "loading"} error={dispatch.error || resources.error} hasData={Boolean(resources.data && dispatch.data)} noun="the schedule" onRetry={reloadAll}>
         <Gantt items={[...items, ...proposed]} resources={resources.data?.items || []} range={range} view={view} type={type} selectedId={selectedId} onSelect={(item) => setTarget({ kind: "scheduled", item })} onMove={move} />
       </DataState>
-      {target ? (
-        <ScheduleEditor
-          key={`${target.kind}-${target.item.operation_id}`}
-          target={target}
-          resources={resources.data?.items || []}
-          onClose={() => setTarget(null)}
-          onDone={async () => {
-            setTarget(null);
-            reloadAll();
-          }}
-        />
-      ) : null}
-      <AutoSchedulePanel onProposal={setProposal} onApplied={() => { setProposal(null); reloadAll(); }} />
-      <section className="panel" aria-label="To schedule">
-        <div className="panel-head">
-          <h3>To schedule</h3>
-          <span className="muted">{queue.data ? `${queue.data.total} operation${queue.data.total === 1 ? "" : "s"}` : ""}</span>
+
+      <Drawer open={Boolean(target)} onClose={() => setTarget(null)} title={target ? `${target.item.work_order} ${target.item.operation}` : ""}>
+        {target ? (
+          <ScheduleEditor
+            key={`${target.kind}-${target.item.operation_id}`}
+            target={target}
+            resources={resources.data?.items || []}
+            embedded
+            onClose={() => setTarget(null)}
+            onDone={async () => {
+              setTarget(null);
+              reloadAll();
+            }}
+          />
+        ) : null}
+      </Drawer>
+
+      <section id="sc-queue" className="flex flex-col gap-3" aria-label="To schedule">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="m-0 text-lg font-semibold">To schedule</h2>
+          <span className="text-sm text-muted">{queue.data ? `${queuedCount} operation${queuedCount === 1 ? "" : "s"}` : ""}</span>
         </div>
-        <DataState loading={queue.status === "loading"} error={queue.error} hasData={queued.length > 0} noun="operations to schedule" emptyTitle="Everything is scheduled" emptyMessage="Operations of released work orders that have no start yet appear here, most urgent first." onRetry={queue.reload}>
-          <table aria-label="To schedule operations">
-            <thead>
-              <tr>
-                <th>Work order</th>
-                <th>Operation</th>
-                <th>Work centre</th>
-                <th>Planned</th>
-                <th>Due</th>
-                <th>Material</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {queued.map((q) => (
-                <tr key={q.operation_id}>
-                  <td>
-                    {q.work_order} <span className="muted">{q.work_order_name}</span>
-                  </td>
-                  <td>
-                    {q.operation} {q.operation_name}
-                  </td>
-                  <td>{q.work_centre}</td>
-                  <td>{Math.round(q.planned_minutes)} min</td>
-                  <td>{q.due_date || ""}</td>
-                  <td><MaterialBadge outlook={outlooks[q.operation_id]} /></td>
-                  <td>
-                    <button type="button" className="btn secondary" aria-label={`Schedule ${q.work_order} ${q.operation}`} onClick={() => setTarget({ kind: "queue", item: q })}>
-                      Schedule
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </DataState>
+        <DataTable
+          label="To schedule operations"
+          noun="operations to schedule"
+          columns={queueColumns}
+          rows={queued}
+          rowKey={(q) => q.operation_id}
+          loading={queue.status === "loading"}
+          error={queue.error}
+          onRetry={queue.reload}
+          emptyMessage="Everything is scheduled. Operations of released work orders that have no start yet appear here, most urgent first."
+        />
       </section>
-    </div>
+    </Page>
   );
 }
