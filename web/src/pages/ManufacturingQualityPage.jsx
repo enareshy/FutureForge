@@ -317,6 +317,7 @@ export default function ManufacturingQualityPage() {
       setReadinessResult(result);
       await loadReadiness();
     }
+    return Boolean(result);
   }
 
   async function refreshReadiness(ref) {
@@ -555,79 +556,69 @@ export default function ManufacturingQualityPage() {
       </Drawer>
 
       {tab === "readiness" ? (
-        <>
-          <div className="panel">
-            <h3>Evaluate release readiness</h3>
-            <div className="grid">
-              <label className="field"><span>Subject type</span>
-                <select name="subject_type" value={readinessForm.subject_type} onChange={set(setReadinessForm, readinessForm)}>
-                  {Object.keys(meta?.subject_types || { PRODUCT_REVISION: 1, OPERATION: 1 }).map((entry) => (
-                    <option key={entry} value={entry}>{entry}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="field grow"><span>Subject</span>
-                {readinessForm.subject_type === "OPERATION" ? (
-                  <select name="subject_ref" value={readinessForm.subject_ref} onChange={set(setReadinessForm, readinessForm)}>
-                    <option value="">Select an operation…</option>
-                    {operationOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                  </select>
-                ) : (
-                  <select name="subject_ref" value={readinessForm.subject_ref} onChange={set(setReadinessForm, readinessForm)}>
-                    <option value="">Select a product…</option>
-                    {productOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                  </select>
-                )}
-              </label>
-            </div>
-            <button className="btn" disabled={busy || !readinessForm.subject_ref} onClick={evaluateReadiness}>Evaluate</button>
-          </div>
-
+        <div className="flex flex-col gap-4">
+          <ListHead title="Release readiness" sub="Whether a product or an operation is ready to release: open issues, inspections and actions, scored against the threshold." action="Evaluate" onAction={() => setCreating("readiness")} />
           {readinessResult?.evaluation ? (
-            <div className="panel">
-              <h3>Evaluation — {readinessResult.evaluation.evaluation_ref}</h3>
-              <div className="stack-row" style={{ flexWrap: "wrap" }}>
-                <Badge tone={resultTone(readinessResult.evaluation.overall_result)}>{readinessResult.evaluation.overall_result}</Badge>
-                <span className="mono">score {fmt(readinessResult.evaluation.score)} / threshold {fmt(readinessResult.evaluation.threshold)}</span>
-                {readinessResult.evaluation.stale ? <Badge tone="warn">STALE</Badge> : null}
-              </div>
-              <table className="table">
-                <thead><tr><th>Check</th><th>Severity</th><th>Result</th><th>Message</th></tr></thead>
-                <tbody>
-                  {(readinessResult.evaluation.checks || []).map((check) => (
-                    <tr key={check.code}>
-                      <td className="mono">{check.code}</td>
-                      <td><Badge tone={statusTone(check.severity)}>{check.severity}</Badge></td>
-                      <td><Badge tone={resultTone(check.result)}>{check.result}</Badge></td>
-                      <td className="subtle">{check.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          <div className="panel">
-            <h3>Recent evaluations ({readinessList.length})</h3>
-            <DataState loading={stateOf("readiness").loading} error={stateOf("readiness").error} onRetry={() => track("readiness", loadReadiness)} hasData={readinessList.length > 0} noun="readiness evaluations" emptyTitle="No evaluations yet" emptyMessage="Run an evaluation above. Results will be listed here.">
-              <table className="table">
-                <thead><tr><th>Ref</th><th>Subject</th><th>Result</th><th>Score</th><th>Stale</th><th></th></tr></thead>
-                <tbody>
-                  {readinessList.map((entry) => (
-                    <tr key={entry.evaluation_ref}>
-                      <td className="mono">{entry.evaluation_ref}</td>
-                      <td className="mono">{entry.subject_type}:{entry.subject_ref}</td>
-                      <td><Badge tone={resultTone(entry.overall_result)}>{entry.overall_result}</Badge></td>
-                      <td className="mono">{fmt(entry.score)}</td>
-                      <td className="mono">{entry.stale ? "yes" : "no"}</td>
-                      <td><button className="btn ghost" onClick={() => refreshReadiness(entry.evaluation_ref)}>View</button></td>
-                    </tr>
-                  ))}
+            <Section
+              aria-label="Evaluation result"
+              title={<span className="flex flex-wrap items-center gap-2">{readinessResult.evaluation.evaluation_ref} <UiBadge tone={kitTone(readinessResult.evaluation.overall_result === "PASS" ? "VERIFIED" : readinessResult.evaluation.overall_result === "FAIL" ? "CRITICAL" : "OPEN")}>{words(readinessResult.evaluation.overall_result)}</UiBadge>{readinessResult.evaluation.stale ? <UiBadge tone="attention">Out of date</UiBadge> : null}</span>}
+              actions={<Button size="small" variant="secondary" onClick={() => setReadinessResult(null)}>Close</Button>}
+            >
+              <p className="m-0 text-sm text-muted">Score {fmt(readinessResult.evaluation.score)}, threshold {fmt(readinessResult.evaluation.threshold)}.</p>
+              <div className="overflow-x-auto">
+                <table aria-label="Readiness checks">
+                  <thead><tr><th>Check</th><th>Severity</th><th>Result</th><th>What it found</th></tr></thead>
+                  <tbody>
+                    {(readinessResult.evaluation.checks || []).map((check) => (
+                      <tr key={check.code}>
+                        <td className="font-semibold">{words(check.code)}</td>
+                        <td><UiBadge tone={kitTone(check.severity)} size="small">{words(check.severity)}</UiBadge></td>
+                        <td><UiBadge tone={check.result === "PASS" ? "good" : check.result === "FAIL" ? "alert" : "attention"} size="small">{words(check.result)}</UiBadge></td>
+                        <td className="text-muted">{check.message}</td>
+                      </tr>
+                    ))}
                   </tbody>
-              </table>
-            </DataState>
-          </div>
-        </>
+                </table>
+              </div>
+            </Section>
+          ) : null}
+          <DataTable
+            label="Readiness evaluations"
+            noun="readiness evaluations"
+            columns={[
+              { key: "evaluation_ref", header: "Evaluation", render: (e) => <button type="button" aria-label={`Open ${e.evaluation_ref}`} onClick={() => refreshReadiness(e.evaluation_ref)} className="cursor-pointer border-0 bg-transparent p-0 text-left font-semibold text-accent hover:underline">{e.evaluation_ref}</button> },
+              { key: "subject", header: "Subject", render: (e) => <span>{words(e.subject_type)} <span className="text-muted">{e.subject_ref}</span></span> },
+              { key: "overall_result", header: "Result", render: (e) => <UiBadge tone={e.overall_result === "PASS" ? "good" : e.overall_result === "FAIL" ? "alert" : "attention"} size="small">{words(e.overall_result)}</UiBadge> },
+              { key: "score", header: "Score", align: "right", render: (e) => <span className="tabular-nums">{fmt(e.score)}</span> },
+              { key: "stale", header: "Up to date", render: (e) => (e.stale ? <UiBadge tone="attention" size="small">Out of date</UiBadge> : "Yes") },
+            ]}
+            rows={readinessList}
+            rowKey={(e) => e.evaluation_ref}
+            loading={stateOf("readiness").loading}
+            error={stateOf("readiness").error}
+            onRetry={() => track("readiness", loadReadiness)}
+            emptyMessage="No evaluations yet. Choose “Evaluate” to check a product or an operation."
+          />
+          <Drawer open={creating === "readiness"} onClose={() => setCreating(null)} title="Evaluate release readiness">
+            <form aria-label="Evaluate release readiness" className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (await evaluateReadiness()) setCreating(null); }}>
+              <Field label="What to check">
+                <Select value={readinessForm.subject_type} onChange={(e) => setReadinessForm({ subject_type: e.target.value, subject_ref: "" })}>
+                  {Object.keys(meta?.subject_types || { PRODUCT_REVISION: 1, OPERATION: 1 }).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+                </Select>
+              </Field>
+              <Field label={readinessForm.subject_type === "OPERATION" ? "Operation" : "Product"}>
+                <Select value={readinessForm.subject_ref} onChange={(e) => setReadinessForm({ ...readinessForm, subject_ref: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {(readinessForm.subject_type === "OPERATION" ? operationOptions : productOptions).map((entry) => <option key={entry.id} value={entry.id}>{entry.code} {entry.name}</option>)}
+                </Select>
+              </Field>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={busy || !readinessForm.subject_ref}>Evaluate</Button>
+                <Button type="button" variant="secondary" onClick={() => setCreating(null)}>Cancel</Button>
+              </div>
+            </form>
+          </Drawer>
+        </div>
       ) : null}
 
       {tab === "summaries" ? (
