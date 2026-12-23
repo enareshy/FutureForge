@@ -3,6 +3,8 @@ import { mes, procurementLicensed } from "../api.js";
 import SourcingExtrasPanel from "../components/SourcingExtrasPanel.jsx";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
+import DataTable from "../components/DataTable.jsx";
+import { Badge, Breadcrumbs, Button, Drawer, Input, Page, RecordHeader, SavedViews, Section, Select, Steps } from "../ui/index.ts";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { AGREEMENT_LABEL, EVENT_LABEL, VENDOR_LABEL, buildBidBody, buildEventBody, buildRecommendBody, buildTechnicalBody, buildVendorBody, listQuery, money, stepsOf, unreviewed } from "../procurement/model.js";
 
@@ -156,6 +158,15 @@ function Vendors() {
     </div>
   );
 }
+
+const EVENT_TONE = { DRAFT: "neutral", RFP_ISSUED: "info", UNDER_REVIEW: "attention", RECOMMENDED: "attention", APPROVED: "good", AWARDED: "good", CANCELLED: "neutral" };
+const EVENT_PATH = ["DRAFT", "RFP_ISSUED", "UNDER_REVIEW", "RECOMMENDED", "APPROVED", "AWARDED"];
+const AGREEMENT_TONE = { DRAFT: "neutral", SENT: "info", EXECUTED: "good", CANCELLED: "neutral" };
+const pathSteps = (path, labels, status) => {
+  const at = path.indexOf(status);
+  return path.map((s, i) => ({ label: labels[s], state: at < 0 ? "todo" : i < at || (i === at && i === path.length - 1) ? "done" : i === at ? "current" : "todo" }));
+};
+const toolbarBox = "h-10 text-sm";
 
 // ── Sourcing ────────────────────────────────────────────────────────────────
 
@@ -398,7 +409,7 @@ function Receipts({ agreement, onDone }) {
   );
 }
 
-function SourcingDetail({ number, onChanged }) {
+function SourcingDetail({ number, onChanged, onBack }) {
   const { status, data, error, reload } = useAsync(() => mes.sourcingEvent(number), number);
   const vendors = useAsync(() => mes.vendors("?status=QUALIFIED"), 0);
   const [due, setDue] = useState("");
@@ -412,26 +423,29 @@ function SourcingDetail({ number, onChanged }) {
     onChanged?.();
   };
   const w = useWrite(done);
-  if (status === "loading" && !data) return <p role="status" className="muted">Loading…</p>;
-  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  const crumbs = <Breadcrumbs items={[{ label: "Procurement" }, { label: "Sourcing", onClick: onBack }, { label: number }]} />;
+  if (status === "loading" && !data) return <div className="flex flex-col gap-4">{crumbs}<p role="status" className="text-muted">Loading…</p></div>;
+  if (error && !data) return <div className="flex flex-col gap-4">{crumbs}<ErrorNotice error={error} ctx={{ method: "GET" }} onRetry={reload} /></div>;
   const e = data;
   const can = stepsOf(e.status);
   const act = (path, body, message) => w.run(() => mes.sourcingStep(e.number, path, body), message);
   const open = unreviewed(e.bids);
   const available = (vendors.data?.items || []).filter((v) => !e.bidders.some((b) => b.code === v.code));
   return (
-    <section className="sv-detail" aria-label={`Sourcing ${e.number}`}>
-      <h3>
-        {e.number} <span className="pill info">{EVENT_LABEL[e.status]}</span>
-      </h3>
-      <p>
-        <strong>{e.title}</strong>
-        {e.work_order ? ` · for ${e.work_order}` : ""}
-        {e.bids_due ? ` · bids due ${new Date(e.bids_due).toLocaleDateString()}` : ""}
-      </p>
-      {e.scope ? <p className="muted">{e.scope}</p> : null}
+    <section className="sv-detail flex flex-col gap-4" aria-label={`Sourcing ${e.number}`}>
+      {crumbs}
+      <RecordHeader
+        title={e.title || e.number}
+        status={<Badge tone={EVENT_TONE[e.status]}>{EVENT_LABEL[e.status]}</Badge>}
+        meta={[e.number, e.work_order ? `for ${e.work_order}` : null, e.bids_due ? `bids due ${new Date(e.bids_due).toLocaleDateString()}` : null].filter(Boolean).join(" · ")}
+      >
+        {e.status !== "CANCELLED" ? <Steps label="Progress" steps={pathSteps(EVENT_PATH, EVENT_LABEL, e.status)} /> : null}
+        {e.scope ? <p className="m-0 text-sm text-muted">{e.scope}</p> : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
       <Errors list={problems} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <Section title="What to buy">
       <table aria-label="Items to buy">
         <thead>
           <tr><th>Item</th><th>Quantity</th></tr>
@@ -445,11 +459,12 @@ function SourcingDetail({ number, onChanged }) {
           ))}
         </tbody>
       </table>
-      <h4>Bidders</h4>
-      <ul aria-label="Bidders">
+      </Section>
+      <Section title="Bidders">
+      <ul aria-label="Bidders" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
         {e.bidders.map((b) => (
           <li key={b.id}>
-            {b.code} {b.name} <span className="muted">{b.status.toLowerCase().replace("_", " ")}</span>
+            <span className="font-semibold">{b.name || b.code}</span> <span className="muted">{b.code} · {b.status.toLowerCase().replace("_", " ")}</span>{" "}
             {can.bidders ? (
               <button type="button" className="link" disabled={w.busy} aria-label={`Remove ${b.code}`} onClick={() => w.run(() => mes.removeBidder(e.number, b.code), "Bidder removed.")}>
                 remove
@@ -459,6 +474,8 @@ function SourcingDetail({ number, onChanged }) {
         ))}
         {!e.bidders.length ? <li className="muted">No bidders yet.</li> : null}
       </ul>
+      </Section>
+      </div>
       {can.bidders ? (
         <div className="row" role="group" aria-label="Prepare the RFP">
           <Field label="Invite a qualified vendor">
@@ -650,108 +667,106 @@ function Sourcing() {
   const query = listQuery(filters);
   const list = useAsync(() => mes.sourcing(query), query);
   const [open, setOpen] = useState(null);
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ title: "", scope: "", lines: "", work_order: "" });
   const [problems, setProblems] = useState([]);
   const w = useWrite((created) => {
     list.reload();
-    if (created?.number) setOpen(created.number);
+    if (created?.number) { setCreating(false); setOpen(created.number); }
   });
   const items = list.data?.items || [];
+  if (open) return <SourcingDetail key={open} number={open} onChanged={list.reload} onBack={() => setOpen(null)} />;
   return (
-    <div>
-      <section className="sk-form" aria-label="New sourcing event">
-        <h4>Start a sourcing event</h4>
-        <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-        <div className="row">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="m-0 text-sm text-muted">From scope of work to bids, review, a recommendation and approval.</p>
+        <Button onClick={() => setCreating(true)}>New sourcing event</Button>
+      </div>
+      <DataTable
+        label="Sourcing events"
+        noun="sourcing events"
+        columns={[
+          {
+            key: "number", header: "Event",
+            render: (s) => (
+              <button type="button" aria-label={s.number} onClick={() => setOpen(s.number)} className="flex cursor-pointer flex-col items-start border-0 bg-transparent p-0 text-left">
+                <span className="font-semibold text-accent hover:underline">{s.title || s.number}</span>
+                <span className="text-xs text-muted">{s.number}</span>
+              </button>
+            ),
+          },
+          { key: "status", header: "Status", render: (s) => <Badge tone={EVENT_TONE[s.status]} size="small">{EVENT_LABEL[s.status]}</Badge> },
+          { key: "bidders", header: "Bidders", align: "right" },
+          { key: "bids", header: "Bids", align: "right" },
+        ]}
+        rows={items}
+        loading={list.status === "loading"}
+        error={list.error}
+        onRetry={list.reload}
+        isFiltered={Boolean(query)}
+        emptyMessage="No sourcing events. Start one when something has to be bought."
+        emptyFilteredMessage="No sourcing events match."
+        emptyAction={!query ? <Button size="small" onClick={() => setCreating(true)}>New sourcing event</Button> : null}
+        toolbar={
+          <div className="flex w-full flex-wrap items-center gap-2 pb-3">
+            <Input type="search" aria-label="Search sourcing events" placeholder="Search number or title" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} className={`${toolbarBox} max-w-sm flex-[1_1_240px]`} />
+            <Select aria-label="Status" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className={`${toolbarBox} w-auto`}>
+              <option value="">Any status</option>
+              {Object.entries(EVENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </div>
+        }
+      />
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New sourcing event">
+        <section className="flex flex-col gap-4" aria-label="New sourcing event">
+          <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
           <Field label="Title">
             <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          </Field>
+          <Field label="Scope of work">
+            <textarea rows={2} value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
+          </Field>
+          <Field label="What to buy, one per line: ITEM=QUANTITY">
+            <textarea rows={4} value={form.lines} onChange={(e) => setForm({ ...form, lines: e.target.value })} placeholder={"SEAL-MECH=40\nBRG-6205=100"} />
           </Field>
           <Field label="For work order (optional)">
             <input value={form.work_order} onChange={(e) => setForm({ ...form, work_order: e.target.value })} />
           </Field>
-          <Field label="Scope of work" grow>
-            <input value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
-          </Field>
-        </div>
-        <div className="row">
-          <label className="field grow">
-            <span>What to buy, one per line: ITEM=QUANTITY</span>
-            <textarea rows={3} value={form.lines} onChange={(e) => setForm({ ...form, lines: e.target.value })} />
-          </label>
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={w.busy}
-            onClick={async () => {
-              const built = buildEventBody(form);
-              setProblems(built.errors || []);
-              if (built.errors) return;
-              if (await w.run(() => mes.createSourcing(built.body), "Sourcing event started.")) setForm({ title: "", scope: "", lines: "", work_order: "" });
-            }}
-          >
-            Start
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            disabled={w.busy}
-            onClick={async () => {
-              if (!form.work_order.trim()) return setProblems(["Give the work order to draft from."]);
-              setProblems([]);
-              const made = await w.run(() => mes.sourcingFromShortages({ work_order: form.work_order.trim(), ...(form.title.trim() ? { title: form.title.trim() } : {}) }), "Drafted from the shortages.");
-              if (made?.event?.number) setOpen(made.event.number);
-            }}
-          >
-            Draft from the work order's shortages
-          </button>
-        </div>
-        <Errors list={problems} />
-      </section>
-      <div className="row">
-        <Field label="Status">
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">All</option>
-            {Object.entries(EVENT_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Search sourcing events">
-          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
-        </Field>
-      </div>
-      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="sourcing events" emptyTitle="No sourcing events" emptyMessage="Start one above when something has to be bought.">
-        <table aria-label="Sourcing events">
-          <thead>
-            <tr><th>Event</th><th>Title</th><th>Status</th><th>Bidders</th><th>Bids</th></tr>
-          </thead>
-          <tbody>
-            {items.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  <button type="button" className="link" onClick={() => setOpen(s.number)}>
-                    {s.number}
-                  </button>
-                </td>
-                <td>{s.title}</td>
-                <td>{EVENT_LABEL[s.status]}</td>
-                <td>{s.bidders}</td>
-                <td>{s.bids}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DataState>
-      {open ? <SourcingDetail key={open} number={open} onChanged={list.reload} /> : null}
+          <Errors list={problems} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={w.busy}
+              onClick={async () => {
+                const built = buildEventBody(form);
+                setProblems(built.errors || []);
+                if (built.errors) return;
+                if (await w.run(() => mes.createSourcing(built.body), "Sourcing event started.")) setForm({ title: "", scope: "", lines: "", work_order: "" });
+              }}
+            >
+              Start
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={w.busy}
+              onClick={async () => {
+                if (!form.work_order.trim()) return setProblems(["Give the work order to draft from."]);
+                setProblems([]);
+                const made = await w.run(() => mes.sourcingFromShortages({ work_order: form.work_order.trim(), ...(form.title.trim() ? { title: form.title.trim() } : {}) }), "Drafted from the shortages.");
+                if (made?.event?.number) { setCreating(false); setOpen(made.event.number); }
+              }}
+            >
+              Draft from the work order's shortages
+            </Button>
+          </div>
+        </section>
+      </Drawer>
     </div>
   );
 }
 
 // ── Purchase agreements ─────────────────────────────────────────────────────
 
-function AgreementDetail({ number, onChanged }) {
+function AgreementDetail({ number, onChanged, onBack }) {
   const { status, data, error, reload } = useAsync(() => mes.agreement(number), number);
   const [text, setText] = useState({ erp: "", reason: "" });
   const [problems, setProblems] = useState([]);
@@ -759,20 +774,22 @@ function AgreementDetail({ number, onChanged }) {
     reload();
     onChanged?.();
   });
-  if (status === "loading" && !data) return <p role="status" className="muted">Loading…</p>;
-  if (error && !data) return <ErrorNotice error={error} ctx={{ method: "GET" }} />;
+  const crumbs = <Breadcrumbs items={[{ label: "Procurement" }, { label: "Purchase agreements", onClick: onBack }, { label: number }]} />;
+  if (status === "loading" && !data) return <div className="flex flex-col gap-4">{crumbs}<p role="status" className="text-muted">Loading…</p></div>;
+  if (error && !data) return <div className="flex flex-col gap-4">{crumbs}<ErrorNotice error={error} ctx={{ method: "GET" }} onRetry={reload} /></div>;
   const a = data;
   const act = (path, body, message) => w.run(() => mes.agreementStep(a.number, path, body), message);
   return (
-    <section className="sv-detail" aria-label={`Agreement ${a.number}`}>
-      <h3>
-        {a.number} <span className="pill info">{AGREEMENT_LABEL[a.status]}</span>
-      </h3>
-      <p>
-        {a.vendor.code} {a.vendor.name} · from {a.event.number} · <strong>{money(a.total, a.currency)}</strong>
-        {a.erp_reference ? ` · ERP reference ${a.erp_reference}` : ""}
-      </p>
-      {a.terms ? <p className="muted">{a.terms}</p> : null}
+    <section className="sv-detail flex flex-col gap-4" aria-label={`Agreement ${a.number}`}>
+      {crumbs}
+      <RecordHeader
+        title={a.vendor.name || a.number}
+        status={<Badge tone={AGREEMENT_TONE[a.status]}>{AGREEMENT_LABEL[a.status]}</Badge>}
+        meta={[a.number, `from ${a.event.number}`, money(a.total, a.currency), a.erp_reference ? `ERP reference ${a.erp_reference}` : null].filter(Boolean).join(" · ")}
+      >
+        {a.status !== "CANCELLED" ? <Steps label="Progress" steps={pathSteps(["DRAFT", "SENT", "EXECUTED"], AGREEMENT_LABEL, a.status)} /> : null}
+        {a.terms ? <p className="m-0 text-sm text-muted">{a.terms}</p> : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
       <Errors list={problems} />
       <table aria-label="Agreement lines">
@@ -846,71 +863,57 @@ function Agreements() {
   const list = useAsync(() => mes.agreements(query), query);
   const [open, setOpen] = useState(null);
   const items = list.data?.items || [];
+  if (open) return <AgreementDetail key={open} number={open} onChanged={list.reload} onBack={() => setOpen(null)} />;
   return (
-    <div>
-      <div className="row">
-        <Field label="Status">
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">All</option>
-            {Object.entries(AGREEMENT_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Search agreements">
-          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
-        </Field>
-      </div>
-      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="purchase agreements" emptyTitle="No purchase agreements" emptyMessage="They are made when an approved sourcing event is awarded.">
-        <table aria-label="Purchase agreements">
-          <thead>
-            <tr><th>Agreement</th><th>Vendor</th><th>From</th><th>Total</th><th>Status</th><th>ERP reference</th></tr>
-          </thead>
-          <tbody>
-            {items.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  <button type="button" className="link" onClick={() => setOpen(a.number)}>
-                    {a.number}
-                  </button>
-                </td>
-                <td>{a.vendor.name}</td>
-                <td>{a.event}</td>
-                <td>{money(a.total, a.currency)}</td>
-                <td>{AGREEMENT_LABEL[a.status]}</td>
-                <td>{a.erp_reference}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DataState>
-      {open ? <AgreementDetail key={open} number={open} onChanged={list.reload} /> : null}
-    </div>
+    <DataTable
+      label="Purchase agreements"
+      noun="purchase agreements"
+      columns={[
+        {
+          key: "number", header: "Agreement",
+          render: (a) => (
+            <button type="button" aria-label={a.number} onClick={() => setOpen(a.number)} className="flex cursor-pointer flex-col items-start border-0 bg-transparent p-0 text-left">
+              <span className="font-semibold text-accent hover:underline">{a.vendor.name}</span>
+              <span className="text-xs text-muted">{a.number} · from {a.event}</span>
+            </button>
+          ),
+        },
+        { key: "status", header: "Status", render: (a) => <Badge tone={AGREEMENT_TONE[a.status]} size="small">{AGREEMENT_LABEL[a.status]}</Badge> },
+        { key: "total", header: "Total", align: "right", render: (a) => <span className="tabular-nums">{money(a.total, a.currency)}</span> },
+        { key: "erp_reference", header: "ERP reference", render: (a) => a.erp_reference || <span className="text-muted">Not yet</span> },
+      ]}
+      rows={items}
+      loading={list.status === "loading"}
+      error={list.error}
+      onRetry={list.reload}
+      isFiltered={Boolean(query)}
+      emptyMessage="No purchase agreements. They are made when an approved sourcing event is awarded."
+      emptyFilteredMessage="No agreements match."
+      toolbar={
+        <div className="flex w-full flex-wrap items-center gap-2 pb-3">
+          <Input type="search" aria-label="Search agreements" placeholder="Search number or vendor" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} className={`${toolbarBox} max-w-sm flex-[1_1_240px]`} />
+          <Select aria-label="Status" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className={`${toolbarBox} w-auto`}>
+            <option value="">Any status</option>
+            {Object.entries(AGREEMENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Select>
+        </div>
+      }
+    />
   );
 }
 
 export default function ProcurementPage() {
   const [tab, setTab] = useState("sourcing");
   return (
-    <div className="pc-page">
-      <div className="page-head">
-        <div>
-          <h2>Procurement</h2>
-          <p className="muted">Qualified vendors, sourcing events from scope of work to recommendation and approval, and the purchase agreements that follow.</p>
-        </div>
+    <Page>
+      <div>
+        <h1 className="m-0 text-2xl font-semibold">Sourcing & agreements</h1>
+        <p className="m-0 mt-1 text-sm text-muted">Sourcing events from scope of work to an approved award, the purchase agreements that follow, and who may bid.</p>
       </div>
-      <div className="pb-tabs" role="tablist" aria-label="Views">
-        {[["sourcing", "Sourcing"], ["vendors", "Vendors"], ["agreements", "Purchase agreements"]].map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`btn ${tab === key ? "" : "ghost"}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <SavedViews label="Views" views={[{ key: "sourcing", label: "Sourcing" }, { key: "agreements", label: "Purchase agreements" }, { key: "vendors", label: "Vendors" }]} value={tab} onChange={setTab} />
       {tab === "sourcing" ? <Sourcing /> : null}
       {tab === "vendors" ? <Vendors /> : null}
       {tab === "agreements" ? <Agreements /> : null}
-    </div>
+    </Page>
   );
 }
