@@ -23,7 +23,7 @@ export function Drawer({ open, onClose, title, children, className }: { open: bo
         >
           <div className="flex items-start justify-between gap-2">
             <Dialog.Title className="m-0 text-lg font-bold">{title}</Dialog.Title>
-            <Dialog.Close aria-label="Close preview" className="h-9 w-9 cursor-pointer rounded-ui border border-border bg-surface text-lg leading-none text-muted hover:bg-surface-2 hover:text-foreground">
+            <Dialog.Close aria-label="Close" className="h-9 w-9 cursor-pointer rounded-ui border border-border bg-surface text-lg leading-none text-muted hover:bg-surface-2 hover:text-foreground">
               ×
             </Dialog.Close>
           </div>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Bell } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { notifications } from "../api.js";
 import { internalPath, timeAgo } from "./notificationLinks.js";
@@ -57,7 +58,7 @@ export default function NotificationBell({ enabled = true }) {
   return (
     <div className="notif-bell" ref={wrapRef}>
       <button type="button" className="btn ghost notif-bell-btn" onClick={() => setOpen(!open)} title="Notifications" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} aria-expanded={open}>
-        <span aria-hidden="true">Bell</span>
+        <Bell aria-hidden="true" size={18} /><span>Notifications</span>
         {unread ? <span className="notif-badge">{unread > 99 ? "99+" : unread}</span> : null}
       </button>
       {open ? (

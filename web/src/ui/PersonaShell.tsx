@@ -6,6 +6,7 @@ import { cn } from "./cn.ts";
 import { iconFor, MoreIcon, SunIcon, MoonIcon, GridIcon } from "./icons.ts";
 import { useLayout, type Layout } from "./layout.ts";
 import { brandStyle, useTheme } from "./theme.ts";
+import { CommandPalette } from "./command-palette.tsx";
 import { WORDS } from "./words.ts";
 
 export interface ShellData {
@@ -107,6 +108,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
           aria-label={WORDS.menu}
         >
           {brandBlock}
+          {layout === "laptop" ? <div className="mt-3"><CommandPalette items={items} /></div> : null}
           <nav className={cn("mt-4 flex flex-1 flex-col gap-1", layout === "tablet" && "gap-2")}>
             {items.map((m) => link(m, layout === "tablet"))}
           </nav>

@@ -286,7 +286,7 @@ export default function DeliveryProviderPanel({ meta, scope }) {
         </div>
 
         {selected ? (
-          <div className="panel" style={{ marginTop: 14, background: "#10192f" }}>
+          <div className="panel" style={{ marginTop: 14, background: "var(--field)" }}>
             <h3>Connection test</h3>
             <div className="row">
               <label className="field grow"><span>Optional recipient email</span>

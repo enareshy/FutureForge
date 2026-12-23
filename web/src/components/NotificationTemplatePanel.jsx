@@ -205,7 +205,7 @@ export default function NotificationTemplatePanel({ meta }) {
           <textarea rows={3} value={draft.text_body} onChange={(e) => patch("text_body", e.target.value)} />
         </label>
 
-        <div className="panel" style={{ background: "#10192f" }}>
+        <div className="panel" style={{ background: "var(--field)" }}>
           <h3>Variable reference</h3>
           <p className="sub">Use <code>{"{{root.path}}"}</code> placeholders. Allowed roots:</p>
           <div className="chips">
@@ -231,7 +231,7 @@ export default function NotificationTemplatePanel({ meta }) {
         </div>
 
         {preview ? (
-          <div className="panel" style={{ marginTop: 14, background: "#10192f" }}>
+          <div className="panel" style={{ marginTop: 14, background: "var(--field)" }}>
             <h3>Preview</h3>
             <div className="notif-preview-subject">{preview.rendered?.subject}</div>
             <div className="notif-drawer-body" dangerouslySetInnerHTML={{ __html: preview.rendered?.html || "" }} />
@@ -243,7 +243,7 @@ export default function NotificationTemplatePanel({ meta }) {
         ) : null}
 
         {selected ? (
-          <div className="panel" style={{ marginTop: 14, background: "#10192f" }}>
+          <div className="panel" style={{ marginTop: 14, background: "var(--field)" }}>
             <h3>Send test notification</h3>
             <div className="row">
               <label className="field grow"><span>Recipient username or id</span>

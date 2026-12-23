@@ -4,13 +4,13 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "./cn.ts";
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ui font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-ui border-0 border-solid font-semibold no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
         primary: "bg-accent text-accent-foreground hover:opacity-90",
         secondary: "bg-surface-2 text-foreground border border-border hover:bg-border",
-        ghost: "text-foreground hover:bg-surface-2",
+        ghost: "bg-transparent text-foreground hover:bg-surface-2",
         danger: "bg-danger text-white hover:opacity-90",
       },
       size: { default: "h-11 px-5 text-base", large: "h-14 px-6 text-lg", small: "h-9 px-3 text-sm", icon: "h-11 w-11" },

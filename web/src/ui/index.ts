@@ -14,3 +14,4 @@ export { Breadcrumbs, RecordHeader, Section, KeyValues, Steps, type StepState } 
 export { SearchPicker, type PickerOption } from "./search-picker.tsx";
 export { SavedViews, MenuButton } from "./saved-views.tsx";
 export { Drawer } from "./drawer.tsx";
+export { TreeTable, type TreeNode, type TreeColumn } from "./tree-table.tsx";

@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -79,6 +80,8 @@ describe("Manufacturing and Quality navigation", () => {
   it("does not hide the entries when capabilities can't be loaded", async () => {
     iam.workspace.mockRejectedValue(Object.assign(new Error("x"), { status: 500 }));
     renderAt("/my-work");
+    // Only the section of the open page starts open; the others open on a click.
+    await userEvent.click(await screen.findByRole("button", { name: "Engineering" }));
     expect(await screen.findByRole("link", { name: "Quality workspace" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manufacturing workspace" })).toBeInTheDocument();
   });

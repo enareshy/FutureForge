@@ -127,13 +127,13 @@ describe("BOM headers list", () => {
     const { unmount } = wrap(<BomPage />);
     expect(await screen.findByText("Loading BOMs…")).toBeInTheDocument();
     d.resolve({ items: [] });
-    expect(await screen.findByText("No BOMs yet")).toBeInTheDocument();
+    expect(await screen.findByText("No bills of material yet.")).toBeInTheDocument();
     unmount();
 
     bomBase(() => Promise.reject(http(503, { requestId: "req-bom" })));
     wrap(<BomPage />);
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-bom/));
-    expect(screen.queryByText("No BOMs yet")).toBeNull();
+    expect(screen.queryByText("No bills of material yet.")).toBeNull();
   });
 });
 

@@ -14,6 +14,12 @@ const UserDetailPage = React.lazy(() => import("./pages/UserDetailPage.jsx"));
 const GroupsPage = React.lazy(() => import("./pages/GroupsPage.jsx"));
 const PersonasPage = React.lazy(() => import("./pages/PersonasPage.jsx"));
 import { PersonaShell } from "./ui/PersonaShell.tsx";
+import { CommandPalette } from "./ui/command-palette.tsx";
+import { BarChart3, Boxes, CalendarClock, ChevronRight, Cog, Factory, FileText, Handshake, Home, Layers, LogOut, Moon, ShieldCheck, ShoppingCart, Sparkles, Sun, Users } from "lucide-react";
+
+// One picture per menu section, so the menu reads at a glance instead of as a list of words.
+const SECTION_ICONS = { "platform-admin": ShieldCheck, mydata: Home, engineering: Layers, production: Factory, procurement: ShoppingCart, advanced_planning: CalendarClock, sales: Handshake, analytics: BarChart3, ai: Sparkles, documents: FileText, jobs: Cog, admin: Users };
+import { useTheme } from "./ui/theme.ts";
 import { PersonaHome } from "./ui/PersonaHome.tsx";
 const GroupDetailPage = React.lazy(() => import("./pages/GroupDetailPage.jsx"));
 const RolesPage = React.lazy(() => import("./pages/RolesPage.jsx"));
@@ -224,7 +230,7 @@ const NAV_SECTIONS = [
     key: "production",
     label: "Production",
     items: [
-      { to: "/production", label: "Production board", feature: "mes_core" },
+      { to: "/production", label: "Work orders", feature: "mes_core" },
       { to: "/schedule", label: "Schedule", feature: "mes_core" },
       { to: "/shop-floor", label: "Shop floor", feature: "mes_core" },
       { to: "/trace", label: "Trace", feature: "mes_core" },
@@ -472,7 +478,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
   const isActive = (item) =>
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
 
-  const [open, setOpen] = useState(() => new Set(["platform-admin", "mydata", "engineering"]));
+  const [open, setOpen] = useState(() => new Set());
   const mainRef = useRef(null);
 
   const visibleGroups = (section) =>
@@ -494,13 +500,21 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
         });
       }
     });
-    if (next.size) setOpen((prev) => new Set([...prev, ...next]));
+    if (next.size) setOpen(next); // only the section you are in stays open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, canPlatform, canMetadata]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [location.pathname]);
+
+  const { theme, toggle: toggleTheme } = useTheme();
+  // Every screen this user can open, for Ctrl+K, and the trail to the current one, shown above the page.
+  const screens = NAV_SECTIONS.flatMap((section) => [
+    ...(section.items || []).filter(visible).map((item) => ({ ...item, group: section.label, trail: [section.label] })),
+    ...visibleGroups(section).flatMap((group) => group.items.map((item) => ({ ...item, group: group.label ? `${section.label} · ${group.label}` : section.label, trail: [section.label, group.label].filter(Boolean) }))),
+  ]);
+  const current = screens.filter(isActive).sort((a, b) => b.to.length - a.to.length)[0];
 
   const toggle = (key) =>
     setOpen((prev) => {
@@ -514,6 +528,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
     <div className="shell">
       <aside className="nav">
         <div className="brand">Helix IAM</div>
+        <CommandPalette items={screens} />
         {tenants?.length ? (
           <label className="field">
             <span>Tenant context</span>
@@ -530,9 +545,10 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
             const expanded = open.has(section.key);
             return (
               <div className={`nav-section ${expanded ? "open" : ""}`} key={section.key}>
-                <button type="button" className="nav-section-head" onClick={() => toggle(section.key)}>
-                  <span className="caret">{expanded ? "▾" : "▸"}</span>
-                  {section.label}
+                <button type="button" className="nav-section-head" aria-expanded={expanded} onClick={() => toggle(section.key)}>
+                  {React.createElement(SECTION_ICONS[section.key] || Boxes, { className: "nav-icon", "aria-hidden": true })}
+                  <span className="nav-label">{section.label}</span>
+                  <ChevronRight className="nav-chevron" aria-hidden />
                 </button>
                 {expanded ? (
                   <div className="nav-section-body">
@@ -557,9 +573,9 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
                       const groupExpanded = open.has(group.key);
                       return (
                         <div className={`nav-group ${groupExpanded ? "open" : ""}`} key={group.key}>
-                          <button type="button" className="nav-group-head" onClick={() => toggle(group.key)}>
-                            <span className="caret">{groupExpanded ? "▾" : "▸"}</span>
-                            {group.label}
+                          <button type="button" className="nav-group-head" aria-expanded={groupExpanded} onClick={() => toggle(group.key)}>
+                            <span className="nav-label">{group.label}</span>
+                            <ChevronRight className="nav-chevron" aria-hidden />
                           </button>
                           {groupExpanded ? (
                             <div className="nav-group-body">
@@ -579,12 +595,28 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
             );
           })}
         </div>
-        <NotificationBell />
-        <div className="mono">{me.display_name}</div>
-        {onSimple ? <button className="btn ghost" onClick={onSimple}>Simple menu</button> : null}
-        <button className="btn ghost" onClick={onLogout}>Sign out</button>
+        <div className="nav-foot">
+          <NotificationBell />
+          <div className="nav-user">
+            <span className="nav-avatar" aria-hidden>{(me.display_name || "?").trim().charAt(0).toUpperCase()}</span>
+            <span className="nav-name">{me.display_name}</span>
+            <button className="nav-iconbtn" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"}>
+              {theme === "dark" ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
+            </button>
+            <button className="nav-iconbtn" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut aria-hidden size={16} /></button>
+          </div>
+          {onSimple ? <button className="btn ghost" onClick={onSimple}>Simple menu</button> : null}
+        </div>
       </aside>
-      <main className="main" ref={mainRef}>{children}</main>
+      <main className="main" ref={mainRef}>
+        {current ? (
+          <nav className="shell-crumbs" aria-label="You are here">
+            {current.trail.map((part) => <span key={part}>{part}</span>)}
+            <span aria-current="page">{current.label}</span>
+          </nav>
+        ) : null}
+        {children}
+      </main>
       <LiveAlerts />
     </div>
   );

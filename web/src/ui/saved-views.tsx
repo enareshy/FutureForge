@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "./cn.ts";
+import { buttonVariants } from "./button.tsx";
 
 /**
  * The ready-made ways of looking at a list (My orders, Late, Waiting for me...), as chips above it. They are tabs of the one list, so the list
@@ -31,7 +32,7 @@ export function SavedViews({ views, value, onChange, label = "Saved views" }: { 
 }
 
 /** A button that opens a short list of choices under it ("Create from ▾"). Closes on a choice, on Escape and when focus leaves it. */
-export function MenuButton({ label, items, variantClass }: { label: string; items: Array<{ label: string; hint?: string; onSelect: () => void }>; variantClass?: string }) {
+export function MenuButton({ label, items, variantClass = buttonVariants({ variant: "secondary", size: "small" }) }: { label: string; items: Array<{ label: string; hint?: string; onSelect: () => void }>; variantClass?: string }) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   const wrap = React.useRef<HTMLDivElement>(null);

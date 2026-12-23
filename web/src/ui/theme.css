@@ -40,6 +40,31 @@
   --ui-ring: #5b8cff;
 }
 
+/* The older stylesheet's variables follow the theme: every older screen is light or dark with the rest, and takes the customer's colour.
+   Set again on each element that changes the theme or the colour, because a variable that names another is resolved where it is set. */
+:root, [data-theme], .ui-shell, .shell, .nav {
+  --bg: var(--ui-bg);
+  --bg-elev: var(--ui-surface);
+  --bg-panel: var(--ui-surface);
+  --panel: var(--ui-surface);
+  --field: var(--ui-surface);
+  --hover: var(--ui-surface-2);
+  --raise: var(--ui-surface-2);
+  --line: var(--ui-border);
+  --line-strong: color-mix(in srgb, var(--ui-border) 70%, var(--ui-muted));
+  --text: var(--ui-text);
+  --muted: var(--ui-muted);
+  --accent: var(--ui-accent);
+  --accent-2: var(--ui-ok);
+  --on-accent: var(--ui-accent-fg);
+  --danger: var(--ui-danger);
+  --warn: var(--ui-warn);
+  --ok: var(--ui-ok);
+  --shadow: 0 10px 30px color-mix(in srgb, var(--ui-text) 10%, transparent);
+  --control-h: 38px;
+}
+[data-theme="dark"] { --shadow: 0 18px 50px rgba(4, 8, 20, 0.45); }
+
 @theme inline {
   --color-background: var(--ui-bg);
   --color-surface: var(--ui-surface);
@@ -60,9 +85,10 @@
 @layer base {
 .ui-shell { background: var(--ui-bg); color: var(--ui-text); font-family: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif; min-height: 100%; }
 .ui-shell a { color: inherit; }
-/* Older pages keep their own (dark) look inside the new frame. */
-.legacy-surface { background: var(--bg); color: var(--text); border-radius: var(--ui-radius); min-height: 100%; }
+/* Older pages sit straight on the page background, in the same theme as the new ones. */
+.legacy-surface { background: transparent; color: var(--text); min-height: 100%; }
 .legacy-surface a { color: var(--accent); }
+.main { background: var(--ui-bg); color: var(--ui-text); }
 }
 
 /* A screen rebuilt on <Page> needs no dark frame: the simple shell wraps every page but Home in .legacy-surface, so a new page there
@@ -73,34 +99,73 @@
 .main:has([data-ui-page]) { background: var(--ui-bg); padding: 0; }
 .main [data-ui-page] { max-width: none; min-height: 100%; margin: 0; border-radius: 0; padding: 28px 32px 48px; }
 
-/* Older building blocks inside a new screen (the shared DataTable, `.btn`, plain tables and fields) take the new look, so a page can be rebuilt on
-   them before each one is rewritten. Scoped to [data-ui-page]: the older pages keep their look. These sit in the components layer: above the old
+/* The shared look of every screen. The older building blocks (DataTable, `.btn`, `.panel`, `.stat`, `.tab`, tables, fields) take the new look on
+   every page, old and new, so the whole app reads as one before each page is rewritten. These sit in the components layer: above the old
    stylesheet, below the utilities, so a utility class on an element still wins. */
 @layer components {
-[data-ui-page] table { width: 100%; border-collapse: separate; border-spacing: 0; }
-[data-ui-page] :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--ui-border); font-size: 14px; color: var(--ui-text); text-align: left; }
-[data-ui-page] th { background: var(--ui-surface-2); color: var(--ui-muted); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
-[data-ui-page] tbody tr:last-child td { border-bottom: 0; }
-[data-ui-page] tfoot td { font-weight: 700; border-top: 1px solid var(--ui-border); border-bottom: 0; }
-[data-ui-page] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 10px; }
-[data-ui-page] .btn { background: var(--ui-accent); color: var(--ui-accent-fg); border: 1px solid var(--ui-accent); border-radius: 10px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
-[data-ui-page] .btn.ghost { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
-[data-ui-page] .muted, [data-ui-page] .dt-message, [data-ui-page] .field span { color: var(--ui-muted); }
-[data-ui-page] .dt { border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-surface); }
-[data-ui-page] .dt-toolbar { padding: 12px 12px 0; }
-[data-ui-page] .dt-selection { margin: 12px 12px 0; border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
-[data-ui-page] .dt-row-selected td { background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
-[data-ui-page] .dt-pager { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border); font-size: 13px; color: var(--ui-muted); }
-[data-ui-page] .dt-menu-list { background: var(--ui-surface); border-color: var(--ui-border); }
-[data-ui-page] .dt-menu-list button { color: var(--ui-text); }
+:where(.main, .legacy-surface, [data-ui-page]) :is(h1, h2, h3) { color: var(--ui-text); letter-spacing: -0.01em; }
+:where(.main, .legacy-surface, [data-ui-page]) h1 { font-size: 24px; font-weight: 650; }
+:where(.main, .legacy-surface, [data-ui-page]) h2 { font-size: 18px; font-weight: 650; }
+:where(.main, .legacy-surface, [data-ui-page]) h3 { font-size: 15px; font-weight: 650; }
+:where(.main, .legacy-surface, [data-ui-page]) .topbar { align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--ui-border); }
+:where(.main, .legacy-surface, [data-ui-page]) .sub, :where(.main, .legacy-surface, [data-ui-page]) .subtle { color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) :is(.panel, .stat) { background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-text) 6%, transparent); }
+:where(.main, .legacy-surface, [data-ui-page]) .panel .panel { box-shadow: none; background: var(--ui-surface-2); }
+:where(.main, .legacy-surface, [data-ui-page]) .panel-head { margin-bottom: 12px; }
+:where(.main, .legacy-surface, [data-ui-page]) .stat { color: var(--ui-muted); font-size: 13px; }
+:where(.main, .legacy-surface, [data-ui-page]) .stat b { color: var(--ui-text); font-weight: 650; }
+:where(.main, .legacy-surface, [data-ui-page]) table { width: 100%; border-collapse: separate; border-spacing: 0; }
+:where(.main, .legacy-surface, [data-ui-page]) :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--ui-border); font-size: 14px; color: var(--ui-text); text-align: left; }
+:where(.main, .legacy-surface, [data-ui-page]) th { background: var(--ui-surface-2); color: var(--ui-muted); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+:where(.main, .legacy-surface, [data-ui-page]) thead th:first-child { border-top-left-radius: 10px; }
+:where(.main, .legacy-surface, [data-ui-page]) thead th:last-child { border-top-right-radius: 10px; }
+:where(.main, .legacy-surface, [data-ui-page]) tbody tr:hover td { background: color-mix(in srgb, var(--ui-accent) 4%, transparent); }
+:where(.main, .legacy-surface, [data-ui-page]) tbody tr:last-child td { border-bottom: 0; }
+:where(.main, .legacy-surface, [data-ui-page]) tfoot td { font-weight: 700; border-top: 1px solid var(--ui-border); border-bottom: 0; }
+:where(.main, .legacy-surface, [data-ui-page]) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 10px; padding: 8px 12px; }
+:where(.main, .legacy-surface, [data-ui-page]) :is(input, select, textarea):focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 1px; border-color: var(--ui-ring); }
+:where(.main, .legacy-surface, [data-ui-page]) :is(input, select, textarea):disabled { background: var(--ui-surface-2); color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .field span { font-weight: 600; color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .btn { background: var(--ui-accent); color: var(--ui-accent-fg); border: 1px solid var(--ui-accent); border-radius: 10px; min-height: 36px; padding: 6px 14px; font-size: 14px; font-weight: 600; transition: filter .15s, background .15s; }
+:where(.main, .legacy-surface, [data-ui-page]) .btn:hover:not(:disabled) { filter: brightness(1.06); }
+:where(.main, .legacy-surface, [data-ui-page]) .btn:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
+:where(.main, .legacy-surface, [data-ui-page]) :is(.btn.ghost, .btn.secondary) { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
+:where(.main, .legacy-surface, [data-ui-page]) :is(.btn.ghost, .btn.secondary):hover:not(:disabled) { background: var(--ui-surface-2); filter: none; }
+:where(.main, .legacy-surface, [data-ui-page]) .btn.danger { background: var(--ui-danger); color: #fff; border-color: var(--ui-danger); }
+:where(.main, .legacy-surface, [data-ui-page]) .btn.ghost.danger { background: var(--ui-surface); color: var(--ui-danger); border-color: color-mix(in srgb, var(--ui-danger) 40%, var(--ui-border)); }
+:where(.main, .legacy-surface, [data-ui-page]) :is(.link, .link-btn) { color: var(--ui-accent); font-weight: 500; }
+:where(.main, .legacy-surface, [data-ui-page]) :is(.link, .link-btn):hover { text-decoration: underline; }
+:where(.main, .legacy-surface, [data-ui-page]) .tabs { gap: 2px; border-bottom: 1px solid var(--ui-border); }
+:where(.main, .legacy-surface, [data-ui-page]) .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--ui-muted); font-weight: 500; }
+:where(.main, .legacy-surface, [data-ui-page]) .tab:hover { color: var(--ui-text); }
+:where(.main, .legacy-surface, [data-ui-page]) .tab.active { background: transparent; color: var(--ui-text); border-bottom-color: var(--ui-accent); }
+:where(.main, .legacy-surface, [data-ui-page]) .badge { font-weight: 600; background: var(--ui-surface-2); color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .chip { background: var(--ui-surface-2); color: var(--ui-text); border-color: var(--ui-border); }
+:where(.main, .legacy-surface, [data-ui-page]) .chip.active { background: var(--ui-accent); color: var(--ui-accent-fg); border-color: var(--ui-accent); }
+:where(.main, .legacy-surface, [data-ui-page]) .notice { border-radius: 10px; }
+:where(.main, .legacy-surface, [data-ui-page]) .error { font-weight: 500; }
+:where(.main, .legacy-surface, [data-ui-page]) .mono { color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .muted, :where(.main, .legacy-surface, [data-ui-page]) .dt-message { color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt { border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-surface); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt thead th:first-child, :where(.main, .legacy-surface, [data-ui-page]) .dt thead th:last-child { border-radius: 0; }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-toolbar { padding: 12px 12px 0; }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-selection { margin: 12px 12px 0; border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-row-selected td { background: color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-pager { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border); font-size: 13px; color: var(--ui-muted); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-menu-list { background: var(--ui-surface); border-color: var(--ui-border); }
+:where(.main, .legacy-surface, [data-ui-page]) .dt-menu-list button { color: var(--ui-text); }
+/* A wide table scrolls inside its panel instead of pushing the page sideways. */
+:where(.main, .legacy-surface, [data-ui-page]) .panel:has(> table) { overflow-x: auto; }
 /* On a phone the DataTable stacks each row as a card (styles.css): one line per field, its label beside the value, a line only between rows. */
 @media (max-width: 720px) {
-  [data-ui-page] .dt-table tr { padding: 10px 4px; border-bottom: 1px solid var(--ui-border); }
-  [data-ui-page] .dt-table td { border: 0; padding: 3px 8px; }
-  [data-ui-page] .dt-table td[data-label] { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; justify-items: start; gap: 8px; }
-  [data-ui-page] .dt-table td.dt-select { display: block; }
-  [data-ui-page] .dt-table td[data-label]::before { display: inline; color: var(--ui-muted); font-size: 12px; text-transform: none; letter-spacing: 0; }
+  :where(.main, .legacy-surface, [data-ui-page]) .dt-table tr { padding: 10px 4px; border-bottom: 1px solid var(--ui-border); }
+  :where(.main, .legacy-surface, [data-ui-page]) .dt-table td { border: 0; padding: 3px 8px; }
+  :where(.main, .legacy-surface, [data-ui-page]) .dt-table td[data-label] { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; justify-items: start; gap: 8px; }
+  :where(.main, .legacy-surface, [data-ui-page]) .dt-table td.dt-select { display: block; }
+  :where(.main, .legacy-surface, [data-ui-page]) .dt-table td[data-label]::before { display: inline; color: var(--ui-muted); font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .main { padding: 18px 16px 40px; }
 }
+
 }
 
 /* Large touch mode: every control is at least 48px, text is larger, spacing opens up. */
@@ -109,3 +174,103 @@
 /* A checkbox keeps its size (a 48px-tall checkbox renders as a white block); its row or label is the touch target. */
 .ui-touch input:is([type="checkbox"], [type="radio"]) { min-height: 0; width: 22px; height: 22px; }
 @media (prefers-reduced-motion: reduce) { .ui-shell * { transition: none !important; animation: none !important; } }
+
+/* The trail above each page in the full menu: section › group › page. */
+.shell-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; font-size: 12.5px; color: var(--ui-muted); }
+.shell-crumbs span + span::before { content: "›"; margin-right: 6px; opacity: .6; }
+.shell-crumbs [aria-current] { color: var(--ui-text); font-weight: 600; }
+.main:has([data-ui-page]) > .shell-crumbs { display: none; } /* a new page draws its own trail */
+
+/* ---------------------------------------------------------------------------------------------------------------
+   The design layer. One strong element, the graphite menu with a picture per section; everything else is quiet:
+   short page headers, empty sections that take one line, and row actions that read as links instead of buttons.
+   --------------------------------------------------------------------------------------------------------------- */
+@layer components {
+/* The menu is graphite in both themes; its own variables make the search, the bell and the buttons inside follow. */
+.nav {
+  --ui-surface: #1f2724; --ui-surface-2: #2a3330; --ui-border: #34403b; --ui-text: #eef3f0; --ui-muted: #9cada6;
+  background: var(--ui-surface); border-right: 0; color: var(--ui-text); padding: 18px 12px 14px; gap: 10px;
+}
+.nav .brand { color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; padding: 2px 8px 6px; }
+.nav .field { margin: 0; }
+.nav .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.nav :is(select, input) { min-height: 34px; padding: 4px 8px; font-size: 13px; background: var(--ui-surface-2); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 8px; }
+.nav-scroll { gap: 1px; margin: 4px -4px 0; padding: 0 4px; }
+.nav-scope { display: none; }
+.nav-section-head, .nav-group-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 8px; border-radius: 8px; color: var(--ui-muted); font-size: 13.5px; font-weight: 500; }
+.nav-section-head:hover, .nav-group-head:hover, .nav a:hover { background: var(--ui-surface-2); color: var(--ui-text); }
+.nav-section.open > .nav-section-head { color: var(--ui-text); }
+.nav-icon { width: 18px; height: 18px; flex: none; }
+.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-chevron { width: 14px; height: 14px; flex: none; opacity: .55; transition: transform .15s; }
+[aria-expanded="true"] > .nav-chevron { transform: rotate(90deg); }
+.nav-section-body { padding: 2px 0 6px; }
+.nav-group-head { padding-left: 36px; font-size: 13px; min-height: 32px; }
+.nav a { position: relative; display: block; padding: 6px 8px 6px 36px; border-radius: 8px; color: var(--ui-muted); font-size: 13px; }
+.nav-group-body a, .nav-group.plain a { padding-left: 48px; }
+.nav-section.plain a { padding-left: 36px; }
+.nav a.active { background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-surface)); color: #fff; font-weight: 600; }
+.nav a.active::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--ui-accent); }
+.nav-foot { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--ui-border); padding-top: 10px; }
+.nav-foot .btn.notif-bell-btn { width: 100%; justify-content: flex-start; gap: 10px; min-height: 36px; padding: 6px 8px; font-size: 13.5px; font-weight: 500; background: transparent; border: 0; color: var(--ui-muted); }
+.nav-foot .btn.notif-bell-btn:hover { background: var(--ui-surface-2); color: var(--ui-text); }
+.nav-user { display: flex; align-items: center; gap: 8px; padding: 2px 4px; }
+.nav-avatar { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--ui-accent); color: var(--ui-accent-fg); font-weight: 700; font-size: 13px; }
+.nav-name { flex: 1; min-width: 0; font-size: 13px; color: var(--ui-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-iconbtn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ui-muted); cursor: pointer; }
+.nav-iconbtn:hover { background: var(--ui-surface-2); color: var(--ui-text); }
+.nav-iconbtn:focus-visible, .nav :is(a, button):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.nav .btn.ghost { min-height: 32px; padding: 4px 10px; font-size: 12.5px; font-weight: 500; background: transparent; color: var(--ui-muted); border: 1px solid var(--ui-border); }
+
+/* Page headers: the title and one quiet line under it. The small label above the title and the rule under the header go. */
+:where(.main, .legacy-surface) .topbar { align-items: flex-end; margin-bottom: 20px; padding-bottom: 0; border-bottom: 0; }
+:where(.main, .legacy-surface) .topbar .brand { display: none; }
+:where(.main, .legacy-surface) .topbar h1 { margin: 0; font-size: 26px; line-height: 1.15; }
+:where(.main, .legacy-surface) .topbar .sub { margin: 6px 0 0; max-width: 75ch; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.shell-crumbs { margin-bottom: 8px; }
+/* Pages without a .topbar: the sentence under the title is just as quiet. */
+:where(.main, .legacy-surface) h1 + p { margin: 6px 0 20px; max-width: 75ch; font-size: 14px; line-height: 1.45; color: var(--ui-muted); }
+:where(.main, .legacy-surface) h1 { margin-top: 0; }
+
+/* Panels: hairline, no shadow, a firmer title. */
+:where(.main, .legacy-surface) :is(.panel, .stat) { box-shadow: none; border-radius: 12px; }
+:where(.main, .legacy-surface) .panel { padding: 18px 20px; }
+:where(.main, .legacy-surface) .panel-head h3, :where(.main, .legacy-surface) .panel > h3:first-child { font-size: 15px; }
+
+/* An empty section takes one line, not a card of prose. */
+.state-empty, .state-unavailable { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; margin: 4px 0; border: 1px dashed var(--ui-border); border-radius: 10px; background: transparent; text-align: left; }
+.state-empty .state-title, .state-unavailable .state-title { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--ui-muted); }
+.state-empty .state-message, .state-unavailable .state-message { margin: 0; font-size: 13px; }
+.state-empty .state-action { margin: 0 0 0 auto; }
+
+/* Counts: large, tabular, aligned. */
+:where(.main, .legacy-surface) :is(.ws-counters strong, .ws-stat dd, .stat b) { font-size: 28px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--ui-text); }
+:where(.main, .legacy-surface) :is(.ws-counters span, .ws-stat dt) { font-size: 12.5px; }
+
+/* A panel that holds only a title and a number is a count tile: small label, large number. */
+:where(.main, .legacy-surface) .panel:has(> h3:first-child + .mono:last-child) { padding: 14px 18px; }
+:where(.main, .legacy-surface) .panel > h3:first-child:has(+ .mono:last-child) { margin: 0 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ui-muted); }
+:where(.main, .legacy-surface) .panel > h3:first-child + .mono:last-child { font-family: inherit; font-size: 28px; font-weight: 650; line-height: 1.1; color: var(--ui-text); font-variant-numeric: tabular-nums; }
+
+/* Row actions in a table read as links: the row stays the thing you look at. */
+:where(.main, .legacy-surface) td :is(.btn.ghost, .btn.secondary) { min-height: 30px; padding: 2px 8px; border-color: transparent; background: transparent; color: var(--ui-accent); font-weight: 600; font-size: 13.5px; }
+:where(.main, .legacy-surface) td :is(.btn.ghost, .btn.secondary):hover:not(:disabled) { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); }
+:where(.main, .legacy-surface) td .btn:not(.ghost):not(.secondary) { min-height: 30px; padding: 2px 10px; font-size: 13px; }
+:where(.main, .legacy-surface) td:last-child:has(.btn) { text-align: right; white-space: nowrap; }
+/* Codes in tables keep their monospace, at body colour. */
+:where(.main, .legacy-surface) td .mono, :where(.main, .legacy-surface) td.mono { color: var(--ui-text); font-size: 12.5px; }
+
+}
+
+/* The tree table (BOM structure): an indented first column with a toggle, a faint guide per level, and search hits marked. */
+@layer components {
+.tree-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.tree-table th { position: sticky; top: 0; z-index: 1; }
+.tree-table td { padding-top: 7px; padding-bottom: 7px; }
+.tree-cell { display: inline-flex; align-items: center; gap: 6px; }
+.tree-toggle-btn { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--ui-muted); cursor: pointer; }
+.tree-toggle-btn:hover { background: var(--ui-surface-2); color: var(--ui-text); }
+.tree-toggle-btn:focus-visible { outline: 2px solid var(--ui-ring); }
+.tree-leaf { width: 24px; flex: none; }
+.tree-table tr.tree-hit td { background: color-mix(in srgb, var(--ui-warn) 14%, transparent); }
+}

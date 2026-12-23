@@ -301,7 +301,7 @@ export default function NotificationRulePanel({ meta }) {
         </div>
 
         {selected ? (
-          <div className="panel" style={{ marginTop: 14, background: "#10192f" }}>
+          <div className="panel" style={{ marginTop: 14, background: "var(--field)" }}>
             <h3>Simulate</h3>
             <p className="sub">Evaluate this rule against a sample event payload without publishing to other rules.</p>
             <label className="field"><span>Event payload (JSON)</span>

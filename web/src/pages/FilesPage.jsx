@@ -214,7 +214,7 @@ export default function FilesPage() {
       {notice ? <div className="valid">{notice}</div> : null}
 
       {uploadOpen ? (
-        <div className="panel" style={{ background: "#10192f" }}>
+        <div className="panel" style={{ background: "var(--field)" }}>
           <h3>Upload files</h3>
           <div className="row">
             <label className="field grow"><span>Files</span>
