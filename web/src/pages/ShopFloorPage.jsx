@@ -9,6 +9,7 @@ import { STATE_LABEL, formatMinutes, stateOf } from "../shopfloor/model.js";
 import { applyQueue, describeAction, isNetworkError, loadCachedList, loadQueue, queueSummary, saveCachedList } from "../shopfloor/offline.js";
 import { createTerminal } from "../shopfloor/terminal.js";
 import { useFloorLive } from "../live/useLive.ts";
+import { Badge, Button, Page } from "../ui/index.ts";
 
 // The operator's terminal: the operations assigned to the signed-in user, and for the one they open, what they need to do it and the
 // buttons for where it stands (start, pause, record material and measurements, end). It works on a shared terminal because signing in is
@@ -268,59 +269,68 @@ export default function ShopFloorPage({ me }) {
     if (running) setSelected(keyOf(running));
   }, [items, selected]);
 
+  const TONE = { running: "info", paused: "attention", ready: "good", blocked: "alert" };
+  const EDGE = { running: "border-l-accent", paused: "border-l-warn", ready: "border-l-ok", blocked: "border-l-danger" };
+
   return (
     <TerminalContext.Provider value={terminal}>
-      <div className="sf-page">
-        <div className="page-head">
+      <Page>
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2>Shop floor</h2>
-            <p className="muted">Your operations{data?.operator?.username ? `, ${data.operator.username}` : ""}. Start one, record what you use and measure, then end it.</p>
+            <h1 className="m-0 text-2xl font-semibold">Shop floor</h1>
+            <p className="m-0 mt-1 text-base text-muted">
+              {data?.operator?.username ? <><span className="font-semibold text-foreground">{data.operator.username}</span>: </> : null}start an operation, record what you use and measure, then end it.
+            </p>
           </div>
-          <button type="button" className="btn ghost" onClick={reload}>
-            Refresh
-          </button>
+          <Button variant="secondary" size="large" onClick={reload}>Refresh</Button>
         </div>
         <OfflineBanner online={online} queue={queue} cachedAt={cachedAt} onSend={send} onDismiss={(id) => terminal?.dismiss(id)} />
         {result ? <EndedPanel result={result} onClose={() => setResult(null)} /> : null}
-        <DataState loading={status === "loading"} error={error} hasData={items.length > 0} noun="operations" emptyTitle="Nothing assigned to you" emptyMessage="When a planner books you on an operation of a released work order, it appears here." onRetry={reload}>
-          <ul className="sf-list" aria-label="Your operations">
-            {items.map((item) => {
-              const state = stateOf(item);
-              return (
-                <li key={keyOf(item)}>
-                  <button type="button" className={`sf-card ${state}${keyOf(item) === selected ? " selected" : ""}`} aria-pressed={keyOf(item) === selected} onClick={() => setSelected(keyOf(item))}>
-                    <span className="sf-card-title">
-                      {item.work_order} · {item.operation}
-                    </span>
-                    <span>{item.operation_name}</span>
-                    <span className="muted">
-                      {item.quantity} {item.uom} · {item.planned_duration}
-                      {item.planned_start ? ` · ${item.planned_start.slice(0, 16).replace("T", " ")}` : ""}
-                    </span>
-                    <span className={`badge ${state === "blocked" ? "locked" : state === "ready" ? "active" : "pending"}`}>
-                      {STATE_LABEL[state]}
-                      {item.open_execution?.offline ? " (saved on this device)" : ""}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </DataState>
-        {current ? (
-          <OperationPanel
-            key={keyOf(current)}
-            item={current}
-            onChanged={async () => reload()}
-            onEnded={(res) => {
-              setResult(res);
-              setSelected(null);
-            }}
-          />
-        ) : items.length ? (
-          <p className="muted">Choose an operation to see what to do.</p>
-        ) : null}
-      </div>
+        <div className={`grid items-start gap-4${items.length ? " xl:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]" : ""}`}>
+          <DataState loading={status === "loading"} error={error} hasData={items.length > 0} noun="operations" emptyTitle="Nothing assigned to you" emptyMessage="When a planner books you on an operation of a released work order, it appears here." onRetry={reload}>
+            <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-1" aria-label="Your operations">
+              {items.map((item) => {
+                const state = stateOf(item);
+                const on = keyOf(item) === selected;
+                return (
+                  <li key={keyOf(item)}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setSelected(keyOf(item))}
+                      className={`flex min-h-28 w-full cursor-pointer flex-col items-start gap-1.5 rounded-ui border border-l-[6px] border-solid bg-surface p-4 text-left text-foreground ${EDGE[state] || "border-l-border"} ${on ? "border-accent ring-2 ring-accent" : "border-border"}`}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span className="text-lg font-semibold">{item.work_order} · {item.operation}</span>
+                        <Badge tone={TONE[state] || "neutral"}>{STATE_LABEL[state]}</Badge>
+                      </span>
+                      <span className="text-base">{item.operation_name}</span>
+                      <span className="text-sm text-muted">
+                        {item.quantity} {item.uom} · {item.planned_duration}
+                        {item.planned_start ? ` · ${item.planned_start.slice(0, 16).replace("T", " ")}` : ""}
+                      </span>
+                      {item.open_execution?.offline ? <span className="text-sm font-semibold text-warn">Saved on this device</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </DataState>
+          {current ? (
+            <OperationPanel
+              key={keyOf(current)}
+              item={current}
+              onChanged={async () => reload()}
+              onEnded={(res) => {
+                setResult(res);
+                setSelected(null);
+              }}
+            />
+          ) : items.length ? (
+            <div className="flex min-h-40 items-center justify-center rounded-ui border border-dashed border-border p-6 text-center text-lg text-muted">Choose an operation to see what to do.</div>
+          ) : null}
+        </div>
+      </Page>
     </TerminalContext.Provider>
   );
 }
