@@ -38,7 +38,7 @@ Test results on the finished branch:
   was still in the files starting with "a". At that pace the whole run takes most of a day here, so it was left running in the background
   (log: `C:/Users/NARESH/AppData/Local/Temp/claude/s/899375122964/scratchpad/server-full.log`). CI runs the same suite in 12 shards in about
   40 minutes; it was not started because no pull request was to be opened.
-- Server tests run and passed for this branch: every game test (`game-d14` to `game-d23`, 47 tests), and the existing files the changes touch:
+- Server tests run and passed for this branch: every game test (`game-d14` to `game-d23`, 46 tests; D22 has no server test of its own), and the existing files the changes touch:
   `personas-shell`, `missions`, `walkthrough`, `plan-alerts`, `procurement-path` and `migrations-schema` (the schema test now lists the three new
   migrations' tables).
 - Each step's own tests are listed under its section below.
