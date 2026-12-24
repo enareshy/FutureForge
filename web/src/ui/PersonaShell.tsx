@@ -43,7 +43,7 @@ const PHONE_TABS = 4;
 export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, alertCount, children }: Props) {
   const detected = useLayout();
   const layout = forced ?? detected;
-  const { theme, toggle } = useTheme();
+  const { theme, toggle } = useTheme("game");
   const items = shell.menu.filter((m) => !isHidden?.(m.to));
   const brand = shell.brand;
   const touch = layout !== "laptop";
@@ -83,8 +83,8 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
 
   const themeButton = (
     <Button variant="ghost" size={touch ? "large" : "default"} onClick={toggle} aria-label={WORDS.switchTheme} className="justify-start">
-      {theme === "dark" ? <SunIcon aria-hidden className="h-5 w-5" /> : <MoonIcon aria-hidden className="h-5 w-5" />}
-      <span className={layout === "tablet" ? "sr-only" : ""}>{theme === "dark" ? WORDS.lightTheme : WORDS.darkTheme}</span>
+      {theme !== "light" ? <SunIcon aria-hidden className="h-5 w-5" /> : <MoonIcon aria-hidden className="h-5 w-5" />}
+      <span className={layout === "tablet" ? "sr-only" : ""}>{theme !== "light" ? WORDS.lightTheme : WORDS.gameTheme}</span>
     </Button>
   );
   const allApps = canOpenAllApps ? (
@@ -138,7 +138,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
             >
               <BellIcon aria-hidden className="h-6 w-6" />
               <span>{WORDS.alerts}</span>
-              {alertCount > 0 ? <span className="absolute right-2 top-1 rounded-full bg-danger px-1.5 text-xs font-bold text-white" data-open-alerts>{alertCount}</span> : null}
+              {alertCount > 0 ? <span className="absolute right-2 top-1 rounded-full bg-danger px-1.5 text-xs font-bold text-danger-foreground" data-open-alerts>{alertCount}</span> : null}
             </NavLink>
           ) : null}
           {phoneMore.length || canOpenAllApps ? (

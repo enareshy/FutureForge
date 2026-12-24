@@ -263,6 +263,12 @@ export const registryLimits = {
 };
 
 // Personas: the kinds of person in a customer's company (Buyer, Planner, Operator ...). Each gives its people their access and home screen.
+// The quest log (D15): everything waiting for the signed-in person, and "Not now".
+export const quests = {
+  list: (place) => api(`/api/quests${place ? `?place=${encodeURIComponent(place)}` : ""}`),
+  snooze: (key, until) => api("/api/quests/snooze", { method: "POST", body: until ? { key, until } : { key } }),
+};
+
 export const personas = {
   list: () => api("/api/personas"),
   me: () => api("/api/personas/me"),

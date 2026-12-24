@@ -3,6 +3,7 @@ import { queryAllAsync, queryOneAsync, runAsync } from "../db-async.js";
 import { HttpError } from "../validation.js";
 import { writeAudit, writeAuditAsync } from "./audit.js";
 import { getSetting, getSettingAsync, getSettings, getSettingsAsync } from "./hierarchy.js";
+import { GAME_DEFINITIONS } from "./game/settings.js";
 
 export const SCOPES = ["system", "tenant", "organization"];
 export const VALUE_TYPES = ["boolean", "number", "string", "json"];
@@ -1215,6 +1216,8 @@ export const DEFAULT_DEFINITIONS = [
     feature: "onboarding",
     description: "Customer onboarding progress for the tenant (managed by the Getting started guide)",
   },
+  // The game-first UI (D14 to D23): place and helper names, game features and their defaults. See server/services/game/settings.js.
+  ...GAME_DEFINITIONS,
 ];
 
 function parseScopes(raw) {

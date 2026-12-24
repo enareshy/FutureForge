@@ -184,13 +184,15 @@ describe("the shell", () => {
     expect(readableOn("#102040")).toBe("#ffffff");
   });
 
-  it("switches between light and dark and remembers it", async () => {
+  it("starts persona users in the game look, switches to light and back, and remembers it", async () => {
     render(tree());
     const before = document.documentElement.getAttribute("data-theme");
-    await userEvent.click(screen.getByRole("button", { name: "Switch between light and dark" }));
+    expect(before).toBe("game"); // 00b rule 8: the game theme is the default for persona users
+    await userEvent.click(screen.getByRole("button", { name: "Switch the look of the screens" }));
     const after = document.documentElement.getAttribute("data-theme");
     expect(after).not.toBe(before);
     expect(window.localStorage.getItem("ff.theme")).toBe(after);
+    expect(after).toBe("light");
   });
 });
 

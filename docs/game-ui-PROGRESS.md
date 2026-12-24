@@ -18,13 +18,17 @@ If the session restarts: read this file, then carry on from the first step not m
 | Step | Decision | Setting |
 | --- | --- | --- |
 | D14 | A persona whose home is not "home" lands on its home_path after sign-in (once, only from the front page). | homes.json + the persona's home_key |
+| D15 | The ten places' names, helper names and colours default to the 00b list (Echo, Ada, Atlas, Nova, Dex, Sage, Bolt, Iris, Gear, Vela; colours chosen from outside the status colours). | `places.<key>.name`, `.helper_name`, `.helper_color` |
+| D15 | Which place a quest belongs to: by its module (server/services/game/places.json); a plan alert by its cause (a late supplier is the Buying gate's, a machine down the Shop floor's, else Planning); My work items without a module place go to the person's own home place. | places.json |
+| D15 | AI agent approvals come from the AI service, which the browser reads (as My work does), so the quest log adds them on the client as kind "suggestion"; the server feed has the other six sources. | none |
+| D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
 
 | Step | Status |
 | --- | --- |
 | D14 Fix links, names and the receiving route | done |
-| D15 The quest log | not started |
+| D15 The quest log | done |
 | D16 The factory as home, with ten places | not started |
 | D17 Helpers | not started |
 | D18 Event quests | not started |
@@ -56,6 +60,34 @@ Tests: server `game-d14-links.test.js` (6) and `personas-shell.test.js` (7): 13 
 feed the missions): 17 passed. Web: App shell, PersonaShell, live alerts, Dock and the three procurement pages: 66 passed. Web build passed.
 Changed tests: the procurement page tests now render inside a router (the pages read `?filter=` and `?tab=`); the App shell test's persona now has
 the workspace home (a persona with another home now lands on it, which has its own new test).
+
+## D15 The quest log: done
+
+What changed:
+- Server: `GET /api/quests` (new module `server/services/quests`, TypeScript, in the existing server). One shape per item (key, kind, place, title,
+  impact, due_at, severity, reward, progress, actions, source, thread_ref) from six sources read with the person's own permissions: plan alerts, My
+  work (tasks and approvals), purchase requests and purchase orders waiting for the person's approval, today's missions, and unread notifications.
+  Events (critical plan alerts) first, then by due time, then by reward. A source that fails is reported as "could not load", never as zero.
+  `POST /api/quests/snooze` ("Not now"): hidden for that person until the next day; the business record is not touched.
+- Data: migration `0034_quest_snooze.sql` (quest_snoozes, with tenant_id); every snooze writes the outbox event `GameQuestSnoozed` (new game event types,
+  registered at boot like the other modules').
+- Live: the existing SSE stream now also sends a bare `quest.changed` (no record data, at most one a second) when an event of a source module commits;
+  the quest log reloads only itself.
+- Web: `web/src/quests/QuestLog.tsx` on the ui kit: "Today's quests" with open and done counts, a row per quest (icon tile, events in the alert colour
+  with "!", title, sub-line, thin progress bar, reward in gold), a side panel on a laptop and a sheet on a tablet or phone with What happened, What it
+  touches, the module's own actions (decisions through the same call and dialog My work uses), Show the details and Not now. `/quests` is the full page;
+  the persona home shows the log above the cards (D16 replaces the home).
+- The game theme (00b rule 8): `data-theme="game"` with the given tokens, Fredoka and Inter self-hosted under `web/public/fonts` (SIL OFL, listed in
+  `web/public/models/LICENSES.md`), the default for persona users; light stays a choice (the theme button switches between them). A visible focus ring
+  on every control; the alert colour's text is dark so it keeps 4.5:1 contrast.
+- Words: quest, event, move, place, helper, level, points, reward, Not now, Show the details in `ui/words.ts` (GAME_WORDS).
+- Settings: `places.<key>.name`, `.helper_name`, `.helper_color` for the ten places.
+
+Tests: server `game-d15-quests.test.js`: 6 passed (merge from each source, never what the person may not read, a failing source gives a marker,
+critical alert first, Not now until the next day with an outbox event and the record unchanged, the HTTP route). Web `QuestLog.test.jsx`: 5 passed
+(events first, an approval through the same call and dialog as My work, Not now hides and saves, quest.changed reloads, a failed source is named and
+AI suggestions appear). Full web suite on the branch: 139 files, 1348 tests passed. Web build passed.
+Changed test: the persona shell's theme test now finds the button by its new name ("Switch the look of the screens") and checks the game default.
 
 ## Open problems
 

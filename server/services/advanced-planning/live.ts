@@ -24,6 +24,14 @@ export const TOPICS: Record<string, string> = {
   MesOperationBlocked: "operation.blocked",
 };
 
+/**
+ * The events that can change what waits for a person (D15): plan alerts, tasks and approvals, purchase requests and orders, receipts and inspections,
+ * work orders and operations, quality, quotes, and the game's own quest snoozes. Any of them sends the browser a bare "quest.changed" (no record data,
+ * only a hint to reload the quest log, which reads every source again with the person's own permissions). At most one per second per connection.
+ */
+export const QUEST_SOURCES = /^(PlanAlert|Proc|MesWorkOrder|MesOperation|MesMaterial|MesDispatch|MesService|Workflow|workflow|Lifecycle|lifecycle|Change|change|Quality|quality|Mfq|mfq|Sales|sales|Notification|notification|GameQuestSnoozed)/;
+const QUEST_THROTTLE_MS = 1000;
+
 const CHANNEL = "ff_live";
 const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -122,8 +130,14 @@ export function liveHandler(db: Db) {
     let mine = await personasOf(db, tenant, userId);
     const refresh = setInterval(() => { personasOf(db, tenant, userId).then((s) => { mine = s; }).catch(() => undefined); }, 30000);
     const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+    let questTimer: ReturnType<typeof setTimeout> | null = null;
+    const questChanged = () => {
+      if (questTimer) return;
+      questTimer = setTimeout(() => { questTimer = null; res.write(`event: quest.changed\ndata: ${JSON.stringify({ topic: "quest.changed", at: new Date().toISOString() })}\n\n`); }, QUEST_THROTTLE_MS);
+    };
     const off = onLive((e) => {
       if (e.tenant !== tenant) return; // never another customer's events
+      if (QUEST_SOURCES.test(e.type) && (!wanted.size || wanted.has("quest.changed"))) questChanged();
       const topic = TOPICS[e.type];
       if (!topic || (wanted.size && !wanted.has(topic))) return;
       const ids: number[] = Array.isArray(e.payload.persona_ids) ? e.payload.persona_ids.map(Number) : [];
@@ -131,7 +145,7 @@ export function liveHandler(db: Db) {
       const { persona_ids: _hidden, ...open } = e.payload;
       res.write(`event: ${topic}\ndata: ${JSON.stringify({ topic, at: new Date().toISOString(), ...open })}\n\n`);
     });
-    const end = () => { clearInterval(refresh); clearInterval(ping); off(); };
+    const end = () => { clearInterval(refresh); clearInterval(ping); if (questTimer) clearTimeout(questTimer); off(); };
     req.on("close", end);
     res.on("error", end);
   };

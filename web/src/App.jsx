@@ -48,6 +48,8 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 // the factory in 3D (D8 edit, D9 live, D10 simulate): its own chunks, loaded only on /factory
 const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
 const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
+const QuestLog = React.lazy(() => import("./quests/QuestLog.tsx").then((m) => ({ default: m.QuestLog })));
+const QuestsPage = React.lazy(() => import("./quests/QuestsPage.tsx").then((m) => ({ default: m.QuestsPage })));
 const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
 const DailyMissions = React.lazy(() => import("./missions/DailyMissions.tsx").then((m) => ({ default: m.DailyMissions })));
 const ControlTower = React.lazy(() => import("./controltower/ControlTower.tsx").then((m) => ({ default: m.ControlTower })));
@@ -765,8 +767,9 @@ export default function App() {
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
       <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} /> : <DashboardPage me={me} />} />
+        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><QuestLog me={me} compact /><DailyMissions /></React.Suspense>} /> : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
+        <Route path="/quests" element={<QuestsPage me={me} />} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
         <Route path="/quality" element={<QualityWorkspacePage />} />

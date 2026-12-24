@@ -17,7 +17,8 @@ export const WORDS = {
   couldNotLoad: "We could not load this. Try again in a moment.",
   lightTheme: "Light",
   darkTheme: "Dark",
-  switchTheme: "Switch between light and dark",
+  gameTheme: "Game look",
+  switchTheme: "Switch the look of the screens",
   menu: "Menu",
   // quotes
   quotes: "Quotes",
@@ -48,7 +49,34 @@ export const WORDS = {
   suggested: "Suggested",
   useSuggestion: "Use",
   compare: "Compare",
+  // the game-first UI (D15 to D23)
+  quests: "Quests",
+  todaysQuests: "Today's quests",
+  questOpen: "open",
+  questDone: "done today",
+  notNow: "Not now",
+  showDetails: "Show the details",
+  reward: "Reward",
+  couldNotLoadSource: "could not load",
+  noQuests: "Nothing is waiting for you. Well done.",
 } as const;
+
+/**
+ * The words of the game layer and what each means in plain terms (00b rule 7). A screen that uses one of these words uses it in this sense, and a person can
+ * always read what it means.
+ */
+export const GAME_WORDS: Record<string, string> = {
+  quest: "A piece of work waiting for you, from whichever department raised it.",
+  event: "Something that broke across departments (a late supplier, a machine down) that you decide how to fix.",
+  move: "One of the ready fixes for an event, with its chance of keeping the customers on time.",
+  place: "A department in your factory view, such as the Buying gate or the Quality lab.",
+  helper: "The department's assistant. It suggests; nothing changes until you say yes.",
+  level: "How far you have grown in your own role. Only you see it, and it never goes down.",
+  points: "What clearing real work earns your team. Points only grow.",
+  reward: "The points a quest earns when the work is done.",
+  "not now": "Hide this quest until tomorrow. The work itself is not changed.",
+  "show the details": "Open the full page for the same record.",
+};
 
 /** What a short technical term is called to a person, and one line on what it means. */
 export const GLOSSARY: Record<string, { say: string; means: string }> = {
