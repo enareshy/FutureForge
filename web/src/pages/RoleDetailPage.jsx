@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Badge, Button, Page, RecordHeader } from "../ui/index.ts";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
 import DeleteConfirm from "../components/DeleteConfirm.jsx";
@@ -34,11 +35,9 @@ export default function RoleDetailPage() {
   if (!role) return error ? <div className="error">{error}</div> : null;
 
   return (
-    <>
-      <div className="topbar">
-        <div><Link to="/roles">Roles</Link><h1>{role.name}</h1><div className="mono">{role.code}</div></div>
-        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
-      </div>
+    <Page>
+      <nav aria-label="Breadcrumb" className="text-sm text-muted"><Link to="/roles" className="font-semibold">Roles</Link> / <span className="font-semibold text-foreground">{role.name}</span></nav>
+      <RecordHeader title={role.name} meta={<span>{role.code}</span>} actions={<Button variant="danger" onClick={() => setConfirmingDelete(true)}>Delete…</Button>} />
       {error ? <div className="error">{error}</div> : null}
       {confirmingDelete ? (
         <DeleteConfirm
@@ -118,6 +117,6 @@ export default function RoleDetailPage() {
           onCancel={() => setRevoking(null)}
         />
       ) : null}
-    </>
+    </Page>
   );
 }

@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { iam } from "../api.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { Form, FormField, FormActions, useFormSubmit, requiredErrors } from "../components/forms/index.js";
+import DataTable from "../components/DataTable.jsx";
+import { Button, Drawer, Page } from "../ui/index.ts";
 
 const empty = { name: "", code: "", description: "", parent_id: "", organization_id: "" };
 
@@ -13,6 +15,7 @@ export default function GroupsPage() {
   const [q, setQ] = useState("");
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
 
   function load() {
     const qs = q ? `?q=${encodeURIComponent(q)}&pageSize=100` : "?pageSize=100";
@@ -30,6 +33,7 @@ export default function GroupsPage() {
       });
       feedback.success(`Group ${form.name.trim()} created.`, { title: "Created" });
       setForm(empty);
+      setCreating(false);
       load();
     },
   });
@@ -38,31 +42,31 @@ export default function GroupsPage() {
     f.clearFieldError(key);
   };
 
+  const columns = [
+    { key: "name", header: "Name", sortable: true, render: (g) => <Link to={`/groups/${g.id}`} className="font-semibold">{g.name}</Link> },
+    { key: "code", header: "Code", mono: true },
+    { key: "member_count", header: "Members", align: "right", sortable: true },
+  ];
+
   return (
-    <>
-      <div className="topbar"><div><div className="brand">Directory</div><h1>Groups</h1></div></div>
-      <div className="panel row">
-        <label className="field grow"><span>Search</span><input value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <button className="btn secondary" onClick={load}>Search</button>
-      </div>
-      <div className="split">
-        <div className="panel">
-          {error ? <div className="error">{error}</div> : null}
-          <table>
-            <thead><tr><th>Name</th><th>Code</th><th>Members</th></tr></thead>
-            <tbody>
-              {data.items.map((g) => (
-                <tr key={g.id}>
-                  <td><Link to={`/groups/${g.id}`}>{g.name}</Link></td>
-                  <td className="mono">{g.code}</td>
-                  <td>{g.member_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+    <Page title="Groups" subtitle="Teams of people who share access. Give a group a role once instead of each person." actions={<Button onClick={() => setCreating(true)}>New group</Button>}>
+      {error ? <div className="error">{error}</div> : null}
+      <DataTable
+        label="Groups"
+        noun="groups"
+        columns={columns}
+        rows={data.items}
+        isFiltered={Boolean(q)}
+        emptyAction={<Button variant="secondary" onClick={() => setCreating(true)}>New group</Button>}
+        toolbar={
+          <form className="flex flex-wrap items-center gap-2" role="search" onSubmit={(e) => { e.preventDefault(); load(); }}>
+            <input type="search" aria-label="Search groups" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or code" className="min-w-[240px]" />
+            <Button variant="secondary" type="submit">Search</Button>
+          </form>
+        }
+      />
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New group" className="legacy-surface">
         <Form
-          className="panel"
           onSubmit={f.handleSubmit}
           submitting={f.submitting}
           fieldErrors={f.fieldErrors}
@@ -70,7 +74,6 @@ export default function GroupsPage() {
           focusSignal={f.focusSignal}
           labels={{ name: "Name", code: "Code", parent_id: "Parent group", organization_id: "Organization" }}
         >
-          <h3>Create group</h3>
           <FormField name="name" label="Name" required error={f.fieldErrors.name}>
             <input value={form.name} onChange={set("name")} />
           </FormField>
@@ -94,7 +97,7 @@ export default function GroupsPage() {
           </FormField>
           <FormActions submitLabel="Create" busyLabel="Creating…" submitting={f.submitting} />
         </Form>
-      </div>
-    </>
+      </Drawer>
+    </Page>
   );
 }

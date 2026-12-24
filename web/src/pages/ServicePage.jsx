@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Breadcrumbs, Button, Drawer, Page, SavedViews } from "../ui/index.ts";
+import { Badge, Breadcrumbs, Button, Drawer, Page, RecordHeader, SavedViews } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -216,20 +216,21 @@ function Detail({ number, onChanged }) {
   const can = allowed(r.status);
   const step = (name, body, message) => w.run(() => mes.serviceStep(r.number, name, body), message);
   return (
-    <section className="sv-detail" aria-label={`Request ${r.number}`}>
-      <h3>
-        {r.number} <span className={`pill ${STATUS_TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
-      </h3>
-      <p>
-        <strong>{r.title}</strong> · {r.serial.item_number} serial {r.serial.serial_number}
-        {r.customer_ref ? ` · ${r.customer_ref}` : ""}
-      </p>
-      {r.description ? <p className="muted">{r.description}</p> : null}
-      <p className="muted">
-        Priority {r.priority}
-        {r.planned_start ? ` · planned ${new Date(r.planned_start).toLocaleString()}` : ""}
-        {r.assigned_to ? ` · ${r.assigned_to.name}` : ""}
-      </p>
+    <section className="flex flex-col gap-4" aria-label={`Request ${r.number}`}>
+      <RecordHeader
+        title={r.title || r.number}
+        status={<Badge tone={{ ok: "good", warn: "attention", info: "info" }[STATUS_TONE[r.status]] || "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
+        meta={
+          <span>
+            {r.number} · {r.serial.item_number} serial {r.serial.serial_number}
+            {r.customer_ref ? ` · ${r.customer_ref}` : ""} · Priority {r.priority}
+            {r.planned_start ? ` · planned ${new Date(r.planned_start).toLocaleString()}` : ""}
+            {r.assigned_to ? ` · ${r.assigned_to.name}` : ""}
+          </span>
+        }
+      >
+        {r.description ? <p className="m-0 text-sm text-muted">{r.description}</p> : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
       <Errors list={problems} />
       {can.plan ? (

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Breadcrumbs, Button, Drawer, Page } from "../ui/index.ts";
+import { Badge, Breadcrumbs, Button, Drawer, Page, RecordHeader } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -235,48 +235,54 @@ function PlanDetail({ id, onChanged, onOpen }) {
   const operations = ops.data?.items || [];
   const unassigned = coverage.data?.unassigned || [];
   return (
-    <section className="sv-detail" aria-label={`Plan ${p.code}`}>
-      <h3>
-        {p.code} rev {p.revision} <span className="pill info">{STATUS_LABEL[p.status]}</span>
-      </h3>
-      <p>
-        <strong>{p.name}</strong>
-        {p.totals ? <span className="muted"> · {p.totals.operations ?? operations.length} operations</span> : null}
-      </p>
-      {p.description ? <p className="muted">{p.description}</p> : null}
-      {p.revisions?.length > 1 ? (
-        <p className="muted">
-          Revisions:{" "}
-          {p.revisions.map((r) => (
-            <button key={r.id} type="button" className="link" onClick={() => onOpen(r.id)}>
-              {r.revision} ({STATUS_LABEL[r.status].toLowerCase()})
-            </button>
-          ))}
-        </p>
-      ) : null}
+    <section className="flex flex-col gap-5" aria-label={`Plan ${p.code}`}>
+      <RecordHeader
+        title={`${p.code} rev ${p.revision}`}
+        status={<Badge tone={p.status === "RELEASED" ? "good" : p.status === "OBSOLETE" ? "neutral" : "info"}>{STATUS_LABEL[p.status]}</Badge>}
+        meta={
+          <span>
+            {p.name}
+            {p.totals ? ` · ${p.totals.operations ?? operations.length} operations` : ""}
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Plan actions">
+            {can.release ? (
+              <button type="button" className="btn" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "release"), "Plan released.")}>
+                Release
+              </button>
+            ) : null}
+            {can.revise ? (
+              <button type="button" className="btn secondary" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "revise"), "A new draft revision was made.").then((r) => r?.id && onOpen(r.id))}>
+                Revise
+              </button>
+            ) : null}
+            {can.obsolete ? (
+              <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "obsolete"), "Marked obsolete.")}>
+                Mark obsolete
+              </button>
+            ) : null}
+            {can.delete ? (
+              <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.deletePlan(p.id), "Draft deleted.").then((r) => r && onOpen(null))}>
+                Delete draft
+              </button>
+            ) : null}
+          </div>
+        }
+      >
+        {p.description ? <p className="m-0 text-sm text-muted">{p.description}</p> : null}
+        {p.revisions?.length > 1 ? (
+          <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-muted">
+            Revisions:
+            {p.revisions.map((r) => (
+              <button key={r.id} type="button" className="link" onClick={() => onOpen(r.id)}>
+                {r.revision} ({STATUS_LABEL[r.status].toLowerCase()})
+              </button>
+            ))}
+          </p>
+        ) : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-      <div className="row" role="group" aria-label="Plan actions">
-        {can.release ? (
-          <button type="button" className="btn" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "release"), "Plan released.")}>
-            Release
-          </button>
-        ) : null}
-        {can.revise ? (
-          <button type="button" className="btn secondary" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "revise"), "A new draft revision was made.").then((r) => r?.id && onOpen(r.id))}>
-            Revise
-          </button>
-        ) : null}
-        {can.obsolete ? (
-          <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "obsolete"), "Marked obsolete.")}>
-            Mark obsolete
-          </button>
-        ) : null}
-        {can.delete ? (
-          <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.deletePlan(p.id), "Draft deleted.").then((r) => r && onOpen(null))}>
-            Delete draft
-          </button>
-        ) : null}
-      </div>
       {!can.edit ? <p className="muted">A {STATUS_LABEL[p.status].toLowerCase()} revision is frozen. Revise it to change it.</p> : null}
 
       {coverage.data && coverage.data.total > 0 ? (

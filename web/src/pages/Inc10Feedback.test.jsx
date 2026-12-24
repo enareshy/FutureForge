@@ -182,6 +182,7 @@ describe("GroupsPage create feedback", () => {
     const user = userEvent.setup();
     iam.createGroup.mockRejectedValueOnce(fail(500, { method: "POST" })).mockResolvedValueOnce({});
     wrap(<GroupsPage />);
+    await user.click((await screen.findAllByRole("button", { name: "New group" }))[0]);
     await user.type(await screen.findByLabelText(/^Name/), "QA");
     await user.type(screen.getByLabelText(/^Code/), "qa");
     await user.click(screen.getByRole("button", { name: "Create" }));

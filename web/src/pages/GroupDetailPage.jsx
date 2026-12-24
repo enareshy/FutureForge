@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Badge, Button, Page, RecordHeader } from "../ui/index.ts";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
 import DeleteConfirm from "../components/DeleteConfirm.jsx";
@@ -35,11 +36,9 @@ export default function GroupDetailPage() {
   if (!group) return error ? <div className="error">{error}</div> : null;
 
   return (
-    <>
-      <div className="topbar">
-        <div><Link to="/groups">Groups</Link><h1>{group.name}</h1><div className="mono">{group.code}</div></div>
-        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
-      </div>
+    <Page>
+      <nav aria-label="Breadcrumb" className="text-sm text-muted"><Link to="/groups" className="font-semibold">Groups</Link> / <span className="font-semibold text-foreground">{group.name}</span></nav>
+      <RecordHeader title={group.name} meta={<span>{group.code}</span>} actions={<Button variant="danger" onClick={() => setConfirmingDelete(true)}>Delete…</Button>} />
       {error ? <div className="error">{error}</div> : null}
       {confirmingDelete ? (
         <DeleteConfirm
@@ -105,6 +104,6 @@ export default function GroupDetailPage() {
           </div>
         </div>
       </div>
-    </>
+    </Page>
   );
 }
