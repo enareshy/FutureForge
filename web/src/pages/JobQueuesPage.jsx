@@ -114,6 +114,47 @@ export default function JobQueuesPage() {
         </div>
         <button className="btn ghost" type="button" onClick={load}>Refresh</button>
       </div>
+      <CreatePanel title="New queue">
+        <div className="row">
+          <label className="field grow"><span>Code</span>
+            <input value={draft.code} placeholder="CUSTOM_QUEUE" onChange={(e) => patch("code", e.target.value)} />
+          </label>
+          <label className="field grow"><span>Name</span>
+            <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <label className="field"><span>Priority</span>
+            <input type="number" value={draft.priority} onChange={(e) => patch("priority", e.target.value)} />
+          </label>
+          <label className="field"><span>Max concurrency</span>
+            <input type="number" min="1" value={draft.max_concurrency} onChange={(e) => patch("max_concurrency", e.target.value)} />
+          </label>
+          <label className="field"><span>Rate limit / min</span>
+            <input type="number" min="0" value={draft.rate_limit_per_minute} onChange={(e) => patch("rate_limit_per_minute", e.target.value)} />
+          </label>
+          <label className="field"><span>Timeout (s)</span>
+            <input type="number" min="0" value={draft.timeout_seconds} onChange={(e) => patch("timeout_seconds", e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <label className="field"><span>Retry strategy</span>
+            <select value={draft.retry_strategy} onChange={(e) => patch("retry_strategy", e.target.value)}>
+              {strategies.map((strategy) => <option key={strategy} value={strategy}>{strategy}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Max attempts</span>
+            <input type="number" min="0" value={draft.retry_max_attempts} onChange={(e) => patch("retry_max_attempts", e.target.value)} />
+          </label>
+          <label className="field"><span>Retry delay (s)</span>
+            <input type="number" min="0" value={draft.retry_delay_seconds} onChange={(e) => patch("retry_delay_seconds", e.target.value)} />
+          </label>
+        </div>
+        <label className="field"><span>Description</span>
+          <textarea rows={2} value={draft.description} onChange={(e) => patch("description", e.target.value)} />
+        </label>
+        <button className="btn" type="button" disabled={busy || !draft.code.trim()} onClick={create}>Create queue</button>
+      </CreatePanel>
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="valid">{notice}</div> : null}
@@ -218,49 +259,7 @@ export default function JobQueuesPage() {
             </label>
             <button className="btn" type="button" onClick={saveEdit}>Save changes</button>
           </div>
-        ) : (
-          <CreatePanel title="New queue">
-            <div className="row">
-              <label className="field grow"><span>Code</span>
-                <input value={draft.code} placeholder="CUSTOM_QUEUE" onChange={(e) => patch("code", e.target.value)} />
-              </label>
-              <label className="field grow"><span>Name</span>
-                <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
-              </label>
-            </div>
-            <div className="row">
-              <label className="field"><span>Priority</span>
-                <input type="number" value={draft.priority} onChange={(e) => patch("priority", e.target.value)} />
-              </label>
-              <label className="field"><span>Max concurrency</span>
-                <input type="number" min="1" value={draft.max_concurrency} onChange={(e) => patch("max_concurrency", e.target.value)} />
-              </label>
-              <label className="field"><span>Rate limit / min</span>
-                <input type="number" min="0" value={draft.rate_limit_per_minute} onChange={(e) => patch("rate_limit_per_minute", e.target.value)} />
-              </label>
-              <label className="field"><span>Timeout (s)</span>
-                <input type="number" min="0" value={draft.timeout_seconds} onChange={(e) => patch("timeout_seconds", e.target.value)} />
-              </label>
-            </div>
-            <div className="row">
-              <label className="field"><span>Retry strategy</span>
-                <select value={draft.retry_strategy} onChange={(e) => patch("retry_strategy", e.target.value)}>
-                  {strategies.map((strategy) => <option key={strategy} value={strategy}>{strategy}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Max attempts</span>
-                <input type="number" min="0" value={draft.retry_max_attempts} onChange={(e) => patch("retry_max_attempts", e.target.value)} />
-              </label>
-              <label className="field"><span>Retry delay (s)</span>
-                <input type="number" min="0" value={draft.retry_delay_seconds} onChange={(e) => patch("retry_delay_seconds", e.target.value)} />
-              </label>
-            </div>
-            <label className="field"><span>Description</span>
-              <textarea rows={2} value={draft.description} onChange={(e) => patch("description", e.target.value)} />
-            </label>
-            <button className="btn" type="button" disabled={busy || !draft.code.trim()} onClick={create}>Create queue</button>
-          </CreatePanel>
-        )}
+        ) : null}
       </div>
     </>
   );

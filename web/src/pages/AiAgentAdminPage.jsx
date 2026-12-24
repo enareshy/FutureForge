@@ -531,6 +531,35 @@ export default function AiAgentAdminPage() {
         <div className="split">
           <div className="panel">
             <div className="panel-head"><h3>Catalog</h3></div>
+            <CreatePanel title="New draft agent">
+              <form onSubmit={createAgent}>
+                <label className="field">
+                  <span>Code</span>
+                  <input
+                    value={agentForm.code}
+                    onChange={(e) => setAgentForm({ ...agentForm, code: e.target.value })}
+                    placeholder="knowledge-reporter"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    value={agentForm.name}
+                    onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Category</span>
+                  <input
+                    value={agentForm.category}
+                    onChange={(e) => setAgentForm({ ...agentForm, category: e.target.value })}
+                  />
+                </label>
+                <button className="btn">Create draft</button>
+              </form>
+            </CreatePanel>
             <table>
               <thead>
                 <tr><th>Code</th><th>Lifecycle</th><th>Version</th><th>Owner</th></tr>
@@ -553,34 +582,6 @@ export default function AiAgentAdminPage() {
                 ) : null}
               </tbody>
             </table>
-            <div className="panel-head"><h3>Create draft</h3></div>
-            <form onSubmit={createAgent}>
-              <label className="field">
-                <span>Code</span>
-                <input
-                  value={agentForm.code}
-                  onChange={(e) => setAgentForm({ ...agentForm, code: e.target.value })}
-                  placeholder="knowledge-reporter"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  value={agentForm.name}
-                  onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Category</span>
-                <input
-                  value={agentForm.category}
-                  onChange={(e) => setAgentForm({ ...agentForm, category: e.target.value })}
-                />
-              </label>
-              <button className="btn">Create draft</button>
-            </form>
           </div>
 
           <div className="panel">
@@ -725,6 +726,28 @@ export default function AiAgentAdminPage() {
         <div className="split">
           <div className="panel">
             <div className="panel-head"><h3>Tool registry</h3></div>
+            <CreatePanel title="New tool">
+              <form onSubmit={createTool}>
+                <label className="field">
+                  <span>Code</span>
+                  <input
+                    value={toolForm.code}
+                    onChange={(e) => setToolForm({ ...toolForm, code: e.target.value })}
+                    placeholder="record.create"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    value={toolForm.name}
+                    onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })}
+                    required
+                  />
+                </label>
+                <button className="btn">Register tool</button>
+              </form>
+            </CreatePanel>
             <table>
               <thead>
                 <tr><th>Code</th><th>Lifecycle</th><th>Version</th><th>Enabled</th></tr>
@@ -747,27 +770,6 @@ export default function AiAgentAdminPage() {
                 ) : null}
               </tbody>
             </table>
-            <div className="panel-head"><h3>Register tool</h3></div>
-            <form onSubmit={createTool}>
-              <label className="field">
-                <span>Code</span>
-                <input
-                  value={toolForm.code}
-                  onChange={(e) => setToolForm({ ...toolForm, code: e.target.value })}
-                  placeholder="record.create"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  value={toolForm.name}
-                  onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })}
-                  required
-                />
-              </label>
-              <button className="btn">Register tool</button>
-            </form>
           </div>
           <div className="panel">
             <div className="panel-head">

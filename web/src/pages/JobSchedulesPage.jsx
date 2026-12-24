@@ -236,6 +236,28 @@ export default function JobSchedulesPage() {
           <span>All tenants</span>
         </label>
       </div>
+      <CreatePanel title="New schedule">
+        <div className="row">
+          <label className="field"><span>Code</span>
+            <input value={draft.code} placeholder="MY_SCHEDULE" onChange={(e) => patch("code", e.target.value)} />
+          </label>
+          <label className="field grow"><span>Name</span>
+            <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
+          </label>
+          <label className="field grow"><span>Job type</span>
+            <select value={draft.job_type_code} onChange={(e) => patch("job_type_code", e.target.value)}>
+              {types.map((type) => <option key={type.code} value={type.code}>{type.code}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Queue</span>
+            <select value={draft.queue} onChange={(e) => patch("queue", e.target.value)}>
+              {(queues.length ? queues.map((q) => q.code) : ["DEFAULT"]).map((code) => <option key={code} value={code}>{code}</option>)}
+            </select>
+          </label>
+        </div>
+        {cadenceFields(draft, (value) => setDraft(value))}
+        <button className="btn" type="button" disabled={busy || !draft.code.trim() || !draft.job_type_code} onClick={create}>Create schedule</button>
+      </CreatePanel>
 
       {error ? <div className="error">{error}</div> : null}
 
@@ -363,30 +385,7 @@ export default function JobSchedulesPage() {
             }, setEdit)}
             <button className="btn" type="button" onClick={saveEdit}>Save changes</button>
           </div>
-        ) : (
-          <CreatePanel title="New schedule">
-            <div className="row">
-              <label className="field"><span>Code</span>
-                <input value={draft.code} placeholder="MY_SCHEDULE" onChange={(e) => patch("code", e.target.value)} />
-              </label>
-              <label className="field grow"><span>Name</span>
-                <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
-              </label>
-              <label className="field grow"><span>Job type</span>
-                <select value={draft.job_type_code} onChange={(e) => patch("job_type_code", e.target.value)}>
-                  {types.map((type) => <option key={type.code} value={type.code}>{type.code}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Queue</span>
-                <select value={draft.queue} onChange={(e) => patch("queue", e.target.value)}>
-                  {(queues.length ? queues.map((q) => q.code) : ["DEFAULT"]).map((code) => <option key={code} value={code}>{code}</option>)}
-                </select>
-              </label>
-            </div>
-            {cadenceFields(draft, (value) => setDraft(value))}
-            <button className="btn" type="button" disabled={busy || !draft.code.trim() || !draft.job_type_code} onClick={create}>Create schedule</button>
-          </CreatePanel>
-        )}
+        ) : null}
       </div>
     </>
   );

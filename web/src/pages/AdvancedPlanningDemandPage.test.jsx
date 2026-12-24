@@ -29,6 +29,7 @@ describe("AdvancedPlanningDemandPage", () => {
   it("adds a line, and shows the server's message when it is refused", async () => {
     advancedPlanning.createDemand.mockRejectedValueOnce(new Error("item NOPE is not one of the customer's items"));
     render(<AdvancedPlanningDemandPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add demand" }));
     await userEvent.type(await screen.findByLabelText("Item"), "NOPE");
     await userEvent.type(screen.getByLabelText("Quantity"), "5");
     await userEvent.type(screen.getByLabelText("Due date"), "2027-05-01");
@@ -58,6 +59,7 @@ describe("AdvancedPlanningDemandPage", () => {
     advancedPlanning.importDemand.mockImplementation(async (body) => result(body.dry_run));
     render(<AdvancedPlanningDemandPage />);
     const file = new File(["item,qty,due_date\nSHAFT,5,2027-05-01"], "orders.csv", { type: "text/csv" });
+    await userEvent.click(await screen.findByRole("button", { name: "Import from a file" }));
     await userEvent.upload(await screen.findByLabelText("Demand file"), file);
     await userEvent.click(screen.getByRole("button", { name: "Dry run" }));
     await waitFor(() => expect(advancedPlanning.importDemand).toHaveBeenCalledWith({ format: "csv", text: "item,qty,due_date\nSHAFT,5,2027-05-01", dry_run: true }));
@@ -72,6 +74,7 @@ describe("AdvancedPlanningDemandPage", () => {
 
   it("asks for a file before importing", async () => {
     render(<AdvancedPlanningDemandPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Import from a file" }));
     await userEvent.click(await screen.findByRole("button", { name: "Dry run" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose a file first");
     expect(advancedPlanning.importDemand).not.toHaveBeenCalled();
@@ -91,6 +94,7 @@ describe("AdvancedPlanningDemandPage", () => {
     advancedPlanning.demandList.mockResolvedValue({ items: [row({ variant: "EU" })], total: 1, page: 1, page_size: 50 });
     render(<AdvancedPlanningDemandPage />);
     expect(await screen.findByText("EU")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add demand" }));
     await userEvent.type(screen.getByLabelText("Item"), "SHAFT");
     await userEvent.type(screen.getByLabelText("Quantity"), "5");
     await userEvent.type(screen.getByLabelText("Due date"), "2027-05-01");
