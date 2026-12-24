@@ -263,6 +263,11 @@ export const registryLimits = {
 };
 
 // Personas: the kinds of person in a customer's company (Buyer, Planner, Operator ...). Each gives its people their access and home screen.
+// Places (D16): the ten departments of the home site, with their lights, quests and helpers.
+export const places = {
+  list: (site) => api(`/api/places${site ? `?site=${encodeURIComponent(site)}` : ""}`),
+};
+
 // The quest log (D15): everything waiting for the signed-in person, and "Not now".
 export const quests = {
   list: (place) => api(`/api/quests${place ? `?place=${encodeURIComponent(place)}` : ""}`),

@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { LINKABLE } from "../../../shared/layout/geometry.ts";
+import { LINKABLE, PLACE_KEYS } from "../../../shared/layout/geometry.ts";
+
+// D16: a painted area can be one of the ten departments (a place in the factory home). One area per department per site; the layout check says so. The
+// names are the customer's (refs.placeNames, from the places settings); without them the key is shown in plain words.
+const placeChoices = (names) => PLACE_KEYS.map((key) => [key, names?.[key] || key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())]);
 
 // The right-hand panel of the layout editor: what is selected, in plain words, with its one link (a work centre or a stock location) up front and the expert
 // fields (place, turn, size, machine record, ports, properties) behind "More".
@@ -46,7 +50,7 @@ function One({ o, def, issues, refs, act, onFit, onCreateWorkCentre }) {
   const linkable = LINKABLE.has(o.type) || def?.link === "work_centre";
   const wc = refs.workCentres.find((w) => w.id === o.work_centre_id);
   const mine = issues.filter((i) => i.keys.includes(o.key));
-  const props = { ...(def?.defaults || {}), ...(o.props || {}) };
+  const { place: _place, ...props } = { ...(def?.defaults || {}), ...(o.props || {}) };
   return (
     <div className="f3-one">
       <label className="f3-field f3-name">
@@ -101,6 +105,16 @@ function One({ o, def, issues, refs, act, onFit, onCreateWorkCentre }) {
               <select value={o.resource_id ?? ""} onChange={(e) => update({ resource_id: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">The work centre's machine (automatic)</option>
                 {refs.machines.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {o.type === "area" ? (
+            <label className="f3-field">
+              <span>Department</span>
+              <select value={typeof o.props?.place === "string" ? o.props.place : ""} data-place-choice
+                onChange={(e) => { const { place: _old, ...rest } = o.props || {}; update({ props: e.target.value ? { ...rest, place: e.target.value } : rest }); }}>
+                <option value="">None: only paint on the floor</option>
+                {placeChoices(refs.placeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </select>
             </label>
           ) : null}

@@ -91,7 +91,8 @@ describe("the simple shell", () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.persona.code, "operator");
     assert.ok(r.body.menu.length <= 7);
-    assert.deepEqual(r.body.menu.map((m) => m.to), ["/", "/shop-floor", "/notifications"]);
+    // D16: the menu is the persona's places (Home, Quests, then the Shop floor, which for an operator is the terminal)
+    assert.deepEqual(r.body.menu.map((m) => m.to), ["/", "/quests", "/shop-floor"]);
     assert.ok(r.body.cards.every((c) => ["my_machine", "next_job"].includes(c.key)));
     assert.equal(typeof r.body.alerts.count, "number");
     assert.equal(typeof r.body.missions.count, "number");

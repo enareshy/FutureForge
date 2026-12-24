@@ -6,13 +6,26 @@ import { resolveConfigAsync } from "../config.js";
 import { CARDS, alertCounts, mayRead, type CardContext } from "./cards.ts";
 import { getMyWork } from "../mywork.js";
 import { testEventsAllowed } from "../advanced-planning/alerts.ts";
+import { PLACES, placeSettings } from "../game/places.ts";
 import { homeOf } from "./index.ts";
 
 type Db = any;
 const SHELL = JSON.parse(readFileSync(new URL("./shell.json", import.meta.url), "utf8"));
 
 export const shellLimits = (): { menu: number; cards: number } => SHELL.limits;
-export const shellProfiles = (): Record<string, { menu: Array<{ to: string; label: string }>; cards: string[] }> => SHELL.profiles;
+export type PlaceEntry = string | { key: string; to: string };
+export const shellProfiles = (): Record<string, { menu: Array<{ to: string; label: string }>; cards: string[]; places?: PlaceEntry[] }> => SHELL.profiles;
+
+/**
+ * The menu of a profile (D16): Home, Quests, then the persona's places by the customer's names, at most the menu limit in all. A profile without places keeps
+ * its own menu.
+ */
+export async function menuOf(db: Db, tenantId: number, profile: { menu: Array<{ to: string; label: string }>; places?: PlaceEntry[] }) {
+  if (!profile.places?.length) return profile.menu.slice(0, SHELL.limits.menu).map((m) => ({ ...m }));
+  const named = await placeSettings(db, tenantId);
+  const entries = profile.places.map((e) => (typeof e === "string" ? { key: e, to: PLACES.find((p) => p.key === e)?.route ?? "/" } : e));
+  return [{ to: "/", label: "Home" }, { to: "/quests", label: "Quests" }, ...entries.map((e) => ({ to: e.to, label: named[e.key]?.name ?? e.key, place: e.key }))].slice(0, SHELL.limits.menu);
+}
 export const cardKeys = (): string[] => CARDS.map((c) => c.key);
 
 /** The customer's own look: name, logo and colour, from its settings (ui.brand_name, ui.logo_url, ui.accent_color). */
@@ -56,12 +69,14 @@ export async function shellOf(db: Db, tenantId: number, actor: { id: number; [k:
     persona: home.persona ? { code: home.persona.code, name: home.persona.name } : null,
     home_key: home.home_key,
     home_path: home.home_path,
-    menu: profile.menu.slice(0, SHELL.limits.menu),
+    menu: await menuOf(db, tenantId, profile),
     cards,
     missions: { count: missions, to: "/my-work" },
     alerts: { count: alerts.total, plan: alerts.plan, unread: alerts.unread, to: "/planning/alerts" },
     // the sample company (the customers the platform administrator named for test events): only there the sample panel is offered
     sample: await testEventsAllowed(db, Number(tenantId)).catch(() => false),
     brand: await brandOf(db, tenantId),
+    // D16: the factory is the home for every persona unless the customer switched it off (home.factory)
+    factory_home: await resolveConfigAsync(db, "home.factory", { tenantId }).then((r: any) => !["0", "false", "off", "no", ""].includes(String(r?.value ?? "1").trim().toLowerCase())).catch(() => true),
   };
 }

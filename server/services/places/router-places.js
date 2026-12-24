@@ -1,0 +1,21 @@
+// REST router for places (D16). Mounted at /api/places and /api/v1/places. Any signed-in person reads the places of their own customer; each place's
+// numbers are read with that person's own permissions (a department they may not read comes back restricted, with no numbers).
+import * as places from "./index.ts";
+import { missionsFor } from "../missions/index.ts";
+import { HttpError } from "../../validation.js";
+
+export function createPlacesRouter({ express, db, authAsync, wrap }) {
+  const router = express.Router();
+  const tenantOf = (req) => {
+    if (!req.tenantId) throw new HttpError(409, "Select a customer to see your factory");
+    return Number(req.tenantId);
+  };
+  router.get("/", authAsync, wrap(async (req, res) => {
+    const tenant = tenantOf(req);
+    const out = await places.placesFor(db, tenant, req.actor, { site: req.query.site });
+    // points today come from the missions service (one source of truth for points)
+    const m = await missionsFor(db, tenant, req.actor).catch(() => null);
+    res.json({ ...out, view: await places.homeView(db, tenant), points_today: m?.enabled ? m.points_today : null });
+  }));
+  return router;
+}

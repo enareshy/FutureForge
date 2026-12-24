@@ -389,6 +389,7 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
         return {
           key: o.key, type: part.type, item: o.item, name: o.name, x: o.x, y: o.y, r: o.r ?? 0, w: o.w ?? part.size.w, d: o.d ?? part.size.d, h: o.h ?? part.size.h,
           ...(o.wc ? { work_centre_id: Number(cells[o.wc].id) } : {}), ...(o.store && store?.id ? { storage_location_id: Number(store.id) } : {}),
+          ...(o.props ? { props: o.props } : {}), // D16: a painted area marked as a department (a place)
         };
       });
       for (const chain of data.layout.chains ?? []) for (let i = 1; i < chain.length; i += 1) objects = connect(objects, { key: chain[i - 1], port: "out" }, { key: chain[i], port: "in" });

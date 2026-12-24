@@ -96,6 +96,11 @@
 /* A visible focus ring on every control (00b rule 5). */
 .ui-shell :is(a, button, [role="button"], input, select, textarea, summary):focus-visible { outline: 3px solid var(--ui-ring); outline-offset: 2px; }
 .ui-shell a { color: inherit; }
+/* Without Tailwind's reset (the older pages keep theirs), a plain button or list would take the browser's own grey box and bullets: the new screens start
+   from nothing instead. Pages inside .legacy-surface keep their own look. */
+.ui-shell button:not(.btn):not(:where(.legacy-surface *)) { color: inherit; background-color: transparent; border: 0 solid; }
+.ui-shell :is(ul, ol):not(:where(.legacy-surface *)) { list-style: none; margin: 0; padding: 0; }
+.ui-shell blockquote:not(:where(.legacy-surface *)) { margin: 0; }
 /* Older pages keep their own (dark) look inside the new frame. */
 .legacy-surface { background: var(--bg); color: var(--text); border-radius: var(--ui-radius); min-height: 100%; }
 .legacy-surface a { color: var(--accent); }

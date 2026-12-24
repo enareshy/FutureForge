@@ -105,6 +105,7 @@ import { createRegistryRouter } from "./services/registry/router-registry.js";
 import { createRegistryLimitsRouter } from "./services/registry/router-registry-limits.js";
 import { createPersonasRouter } from "./services/personas/router-personas.js";
 import { createQuestsRouter } from "./services/quests/router-quests.js";
+import { createPlacesRouter } from "./services/places/router-places.js";
 import * as personas from "./services/personas/index.ts";
 import { createRecordsRouter } from "./services/records/router-records.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
@@ -10924,6 +10925,10 @@ export function createApp(db) {
   const questsRouter = createQuestsRouter({ express, db, authAsync, wrap });
   app.use("/api/quests", questsRouter);
   app.use("/api/v1/quests", questsRouter);
+  // Places (D16): the ten departments of a site in the factory view
+  const placesRouter = createPlacesRouter({ express, db, authAsync, wrap });
+  app.use("/api/places", placesRouter);
+  app.use("/api/v1/places", placesRouter);
 
   // Size classes and per-customer index limits: platform administrators only
   const registryLimitsRouter = createRegistryLimitsRouter({ express, db, authAsync, canAsync, wrap });

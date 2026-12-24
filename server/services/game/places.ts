@@ -52,3 +52,4 @@ export async function placeSettings(db: Db, tenantId: number): Promise<Record<st
   }
   return out;
 }
+

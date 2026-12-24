@@ -48,7 +48,7 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 // the factory in 3D (D8 edit, D9 live, D10 simulate): its own chunks, loaded only on /factory
 const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
 const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
-const QuestLog = React.lazy(() => import("./quests/QuestLog.tsx").then((m) => ({ default: m.QuestLog })));
+const HomeWorld = React.lazy(() => import("./game/HomeWorld.tsx").then((m) => ({ default: m.HomeWorld })));
 const QuestsPage = React.lazy(() => import("./quests/QuestsPage.tsx").then((m) => ({ default: m.QuestsPage })));
 const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
 const DailyMissions = React.lazy(() => import("./missions/DailyMissions.tsx").then((m) => ({ default: m.DailyMissions })));
@@ -699,11 +699,12 @@ export default function App() {
     };
   }, [me?.id, tenant?.id]);
 
-  // A persona whose home is not the workspace lands on its own home (homes.json home_path) after sign-in, once, and only from the front page.
+  // A persona whose home is not the workspace lands on its own home (homes.json home_path) after sign-in, once, and only from the front page; unless the
+  // factory is the home (D16, the customer's home.factory setting, on by default), where everybody starts.
   const landed = useRef(false);
   useEffect(() => {
     if (!me) { landed.current = false; return; }
-    if (!shell || landed.current || fullMenu) return;
+    if (!shell || landed.current || fullMenu || shell.factory_home) return; // D16: with the factory as home, everybody starts there
     landed.current = true;
     if (location.pathname === "/" && shell.home_key && shell.home_key !== "home" && shell.home_path && shell.home_path !== "/") navigate(shell.home_path, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -767,7 +768,11 @@ export default function App() {
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
       <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><QuestLog me={me} compact /><DailyMissions /></React.Suspense>} /> : <DashboardPage me={me} />} />
+        <Route path="/" element={simple ? (
+          // D16: a persona user's home is their factory, with the places, the quest log beside it, and their cards and missions under it
+          <HomeWorld me={me} persona={shell.persona} brand={shell.brand} isAdmin={isAdmin}
+            cards={<PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
+        ) : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/quests" element={<QuestsPage me={me} />} />
         <Route path="/edition" element={<EditionPage access={access} />} />

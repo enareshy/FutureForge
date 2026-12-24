@@ -70,7 +70,7 @@ describe("the simple shell in the app", () => {
     iam.me.mockResolvedValue(me([{ code: "buyer" }]));
     personas.shell.mockResolvedValue(shell);
     renderAt("/");
-    expect(await screen.findByText("Open purchase orders")).toBeInTheDocument();
+    expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument(); // the factory home loads lazily
     expect(screen.getByRole("link", { name: /My missions/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Buying" })).toBeInTheDocument();
     expect(screen.queryByText("Platform administration")).toBeNull(); // the full menu is not there
@@ -82,6 +82,14 @@ describe("the simple shell in the app", () => {
     personas.shell.mockResolvedValue({ ...shell, home_key: "engineering", home_path: "/pdm" });
     renderAt("/");
     expect(await screen.findByRole("heading", { name: "Product data page" })).toBeInTheDocument();
+  });
+
+  it("keeps every persona on the factory home when the factory is the home (D16)", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue({ ...shell, home_key: "engineering", home_path: "/pdm", factory_home: true });
+    renderAt("/");
+    expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument(); // the factory home loads lazily
+    expect(screen.queryByRole("heading", { name: "Product data page" })).toBeNull();
   });
 
   it("shows the customer's brand in the full menu, never the old product name (D14)", async () => {
@@ -127,7 +135,7 @@ describe("the simple shell in the app", () => {
     await userEvent.click(screen.getByRole("link", { name: "Product data (PDM)" }));
     expect(await screen.findByText("Product data page")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Simple menu" }));
-    expect(await screen.findByText("Open purchase orders")).toBeInTheDocument();
+    expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument(); // the factory home loads lazily
   });
 
   it("still opens an old page inside the simple shell when it is reached by its address", async () => {

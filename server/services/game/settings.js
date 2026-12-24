@@ -6,6 +6,10 @@ const PLACES = JSON.parse(readFileSync(new URL("./places.json", import.meta.url)
 const tenant = (key, value_type, default_value, description, extra = {}) => ({ key, value_type, default_value, scopes: ["system", "tenant"], system_only: 0, feature: "ui", description, ...extra });
 
 export const GAME_DEFINITIONS = [
+  // D16: the factory as home
+  tenant("home.factory", "boolean", "1", "Home: every persona opens into the factory with its places (off: each persona lands on its own home page instead)"),
+  tenant("home.site", "string", "", "Home: the site the factory home shows (its id or code); empty means the first site with a published layout"),
+  tenant("home.view", "string", "auto", "Home: how the factory is drawn: auto (3D where the device has WebGL2 and passes a quick speed check, else flat), flat or 3d"),
   ...PLACES.flatMap((p) => [
     tenant(`places.${p.key}.name`, "string", p.name, `Place: the name of the ${p.name} (one of the ten departments in the factory view)`),
     tenant(`places.${p.key}.helper_name`, "string", p.helper_name, `Place: the name of the ${p.name}'s helper`),

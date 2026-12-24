@@ -71,6 +71,8 @@ const addDays = (day: string, n: number) => { const d = new Date(`${day}T00:00:0
 export function questOrder(a: Quest, b: Quest): number {
   const ev = Number(b.kind === "event") - Number(a.kind === "event");
   if (ev) return ev;
+  const rank = { act: 0, look: 1, ok: 2 } as Record<string, number>;
+  if (a.kind === "event" && rank[a.severity] !== rank[b.severity]) return rank[a.severity] - rank[b.severity]; // a critical event before a warning one
   const da = a.due_at ? Date.parse(a.due_at) : Number.POSITIVE_INFINITY;
   const dbt = b.due_at ? Date.parse(b.due_at) : Number.POSITIVE_INFINITY;
   if (da !== dbt) return da < dbt ? -1 : 1;
@@ -89,15 +91,17 @@ async function fromPlanAlerts(db: Db, tenant: number, actor: any): Promise<Quest
     const actions: QuestAction[] = [];
     if (a.fix_preview_id) actions.push({ id: "see_fix", label: "See the fix", method: "GET", path: `/planning/previews?focus=${a.fix_preview_id}` });
     actions.push({ id: "dismiss", label: "Dismiss", method: "POST", path: `${PLANNING}/alerts/${a.id}/dismiss`, body: {}, confirm: true });
+    // an event: a critical alert, or one that will make customer orders late (the game's reading; the alert's own severity is not changed)
+    const event = critical || orders.length > 0;
     return {
       key: `plan_alert:${a.id}`,
-      kind: critical ? "event" : "info",
+      kind: event ? "event" : "info",
       place: placeOfAlert(a),
       title: a.title,
       impact,
       due_at: null,
       severity: critical ? "act" : "look",
-      reward: critical ? BONUS : PER_ITEM,
+      reward: event ? BONUS : PER_ITEM,
       progress: null,
       actions,
       source: { module: "advanced-planning", type: "plan_alert", id: a.id, link: "/planning/alerts" },
@@ -239,19 +243,21 @@ export async function questsFor(db: Db, tenantId: number, actor: { id: number; [
       sources[name] = { status: "error", label: SOURCE_LABELS[name] };
     }
   };
-  await Promise.all([
-    run("plan_alert", await may(db, tenant, actor, "iam.advanced-planning.previews"), () => fromPlanAlerts(db, tenant, actor)),
-    run("my_work", true, async () => {
+  // one source after another on the request's connection (a source run alongside others could fail under load and look like missing work)
+  const steps: Array<() => Promise<void>> = [
+    async () => run("plan_alert", await may(db, tenant, actor, "iam.advanced-planning.previews"), () => fromPlanAlerts(db, tenant, actor)),
+    async () => run("my_work", true, async () => {
       const r = await fromMyWork(db, tenant, actor, home);
       // a My work source that failed is a failed quest source too: never a silent zero
       if (Object.values(r.sources).some((s: any) => s?.status === "error")) throw new Error("a My work source could not be read");
       return r.items;
     }),
-    run("requisition_approval", await may(db, tenant, actor, "iam.procurement.requisition-approval", "execute"), () => fromRequisitionApprovals(db, tenant, actor)),
-    run("order_approval", await may(db, tenant, actor, "iam.procurement.order-approval", "execute"), () => fromOrderApprovals(db, tenant, actor)),
-    run("mission", true, () => fromMissions(db, tenant, actor)),
-    run("notification", true, () => fromNotifications(db, tenant, actor, home)),
-  ]);
+    async () => run("requisition_approval", await may(db, tenant, actor, "iam.procurement.requisition-approval", "execute"), () => fromRequisitionApprovals(db, tenant, actor)),
+    async () => run("order_approval", await may(db, tenant, actor, "iam.procurement.order-approval", "execute"), () => fromOrderApprovals(db, tenant, actor)),
+    async () => run("mission", true, () => fromMissions(db, tenant, actor)),
+    async () => run("notification", true, () => fromNotifications(db, tenant, actor, home)),
+  ];
+  for (const step of steps) await step();
   const hidden = await snoozed(db, tenant, Number(actor.id), day);
   const byKey = new Map<string, Quest>();
   for (const q of all) if (!byKey.has(q.key) && !hidden.has(q.key)) byKey.set(q.key, q);

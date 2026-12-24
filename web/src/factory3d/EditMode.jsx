@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { layouts, mes } from "../api.js";
+import { layouts, mes, places as placesApi } from "../api.js";
 import { clashKeys, exportLayout, findIssues, importLayout, snapAngle } from "../../../shared/layout/geometry.ts";
 import { editorReducer, initialState, keysInBox } from "./editorModel.js";
 import LibraryPanel from "./LibraryPanel.jsx";
@@ -23,13 +23,15 @@ function useRefs() {
   const [refs, setRefs] = useState({ workCentres: [], locations: [], machines: [], areaId: null });
   const load = useCallback(async () => {
     const flat = (nodes, root = null) => nodes.flatMap((n) => [{ ...n, root: root ?? n.id }, ...flat(n.children || [], root ?? n.id)]);
-    const [tree, locs, res] = await Promise.all([mes.factoryTree().catch(() => ({ items: [] })), mes.locations().catch(() => ({ items: [] })), mes.resources("?type=MACHINE&pageSize=500").catch(() => ({ items: [] }))]);
+    const [tree, locs, res, pl] = await Promise.all([mes.factoryTree().catch(() => ({ items: [] })), mes.locations().catch(() => ({ items: [] })), mes.resources("?type=MACHINE&pageSize=500").catch(() => ({ items: [] })), Promise.resolve(placesApi?.list?.()).catch(() => null)]);
     const nodes = flat(tree.items || []);
     setRefs({
       workCentres: nodes.filter((n) => n.node_type === "LINE" || n.node_type === "CELL").map((n) => ({ id: n.id, code: n.code, name: n.name })),
       locations: (locs.items || locs || []).map((l) => ({ id: l.id, code: l.code, name: l.name })),
       machines: (res.items || []).filter((r) => r.resource_type === "MACHINE").map((r) => ({ id: r.id, code: r.code, name: r.name })),
       nodes,
+      // the customer's names of the ten departments, for the "Department" choice of a painted area (D16)
+      placeNames: Object.fromEntries(((pl && pl.places) || []).map((p) => [p.key, p.name])),
     });
   }, []);
   useEffect(() => { load(); }, [load]);

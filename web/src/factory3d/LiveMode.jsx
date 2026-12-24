@@ -84,7 +84,11 @@ function PlacePanel({ o, def, stored, onClose }) {
  * (D9 behaviour, from the factory's data); the forklift stores pallets as they arrive. Overlays: one order's route, the load heat map, late orders,
  * traffic per area over the last hour. Tap anything for what it is doing and the one thing your role can do about it.
  */
-export default function LiveMode({ site, lib, quality, apiRef: outerApi }) {
+/**
+ * `extra` (D16): more to draw inside the same scene (the home's places); never a second scene. `compact` (D16): the home's version, without the edit bar,
+ * with the machine details only while something is selected.
+ */
+export default function LiveMode({ site, lib, quality, apiRef: outerApi, extra = null, compact = false }) {
   const world = useWorld();
   const pub = usePublished(site.id);
   const [people, setPeople] = useState(true);
@@ -179,8 +183,8 @@ export default function LiveMode({ site, lib, quality, apiRef: outerApi }) {
   const counts = objects.reduce((m, o) => { const st = stateOf(o); if (o.type === "machine" || o.type === "workstation") m[st] = (m[st] || 0) + 1; return m; }, {});
   const toggle = (k) => setOverlay((x) => ({ ...x, [k]: !x[k] }));
   return (
-    <div className="f3-live">
-      <div className="f3-editbar">
+    <div className={`f3-live${compact ? " f3-compact" : ""}`}>
+      {compact ? null : <div className="f3-editbar">
         <div className="f3-legend" aria-label="Machine states">
           {["running", "idle", "down", "setup", "waiting"].map((k) => <span key={k}><span className="dot" style={{ background: STATE_COLORS[k] }} /> {STATE_LABELS[k]} {counts[k] ? <b>{counts[k]}</b> : null}</span>)}
         </div>
@@ -209,8 +213,8 @@ export default function LiveMode({ site, lib, quality, apiRef: outerApi }) {
             {menu === "events" ? <div className="f3-menu-list" role="menu">{events.map((ev) => <button key={ev.key} type="button" role="menuitem" onClick={() => trigger(ev)}>{ev.label}</button>)}</div> : null}
           </div>
         ) : null}
-      </div>
-      {view.fromRecords ? <p className="f3-message warn" role="status">No layout is published for this site yet, so the machines stand where the factory records place them. Draw the real layout in Edit.</p> : null}
+      </div>}
+      {view.fromRecords && !compact ? <p className="f3-message warn" role="status">No layout is published for this site yet, so the machines stand where the factory records place them. Draw the real layout in Edit.</p> : null}
       {notice ? <p className="f3-message ok" role="status">{notice}</p> : null}
       <div className="f3-workspace live">
         <div className="f3-stage">
@@ -226,6 +230,7 @@ export default function LiveMode({ site, lib, quality, apiRef: outerApi }) {
               {overlay.late ? <LateHalos objects={objects} isLate={isLate} /> : null}
               {overlay.traffic ? <TrafficPads objects={objects} traffic={crowd.traffic || []} /> : null}
               {flow ? <FlowPath points={flow} /> : null}
+              {extra}
               {people && view.bounds ? (
                 <Suspense fallback={null}>
                   <LivingLayer items={view.items} bounds={view.bounds} people={crowd.people} pallets={crowd.pallets} stored={stored} selectedId={personId} poolSize={quality === "high" ? 28 : 14}
@@ -235,12 +240,12 @@ export default function LiveMode({ site, lib, quality, apiRef: outerApi }) {
             </FactoryScene>
           </Suspense>
         </div>
-        <aside className="f3-inspector" aria-label="Details">
+        {compact && !selObj && !person ? null : <aside className="f3-inspector" aria-label="Details">
           {selObj && !selMachine && isPlace(selObj, selDef) ? <PlacePanel o={selObj} def={selDef} stored={stored} onClose={() => setSelected(null)} /> : null}
           {selObj && !selMachine && !isPlace(selObj, selDef) ? <div className="f3-one"><h3>{selObj.name}</h3><p className="f3-what">{selDef?.label}</p><p className="f3-hint">{view.resourceOf(selObj.key) ? "Idle: nothing is running here now." : "Not linked to a machine record, so it has no live state. Link it to a work centre in Edit."}</p></div> : null}
           <SidePanel machine={selMachine} person={person} place={null} stored={stored} machines={live} persona={persona} onClose={() => { setSelected(null); setPersonId(null); }} onChanged={world.reload} onFlow={chooseOrder} />
           {!selObj && !person ? <p className="f3-hint">Tap a machine, a person or a rack for what it is doing and what you can do about it. {crowd.people.length ? `${crowd.people.length} people on shift.` : "Nobody is on shift now."}</p> : null}
-        </aside>
+        </aside>}
       </div>
     </div>
   );

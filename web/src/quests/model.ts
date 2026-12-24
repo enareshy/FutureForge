@@ -15,6 +15,8 @@ export interface Quest {
 export function questOrder(a: Quest, b: Quest): number {
   const ev = Number(b.kind === "event") - Number(a.kind === "event");
   if (ev) return ev;
+  const rank: Record<string, number> = { act: 0, look: 1, ok: 2 };
+  if (a.kind === "event" && rank[a.severity] !== rank[b.severity]) return rank[a.severity] - rank[b.severity];
   const da = a.due_at ? Date.parse(a.due_at) : Number.POSITIVE_INFINITY;
   const dbt = b.due_at ? Date.parse(b.due_at) : Number.POSITIVE_INFINITY;
   if (da !== dbt) return da < dbt ? -1 : 1;

@@ -21,6 +21,13 @@ If the session restarts: read this file, then carry on from the first step not m
 | D15 | The ten places' names, helper names and colours default to the 00b list (Echo, Ada, Atlas, Nova, Dex, Sage, Bolt, Iris, Gear, Vela; colours chosen from outside the status colours). | `places.<key>.name`, `.helper_name`, `.helper_color` |
 | D15 | Which place a quest belongs to: by its module (server/services/game/places.json); a plan alert by its cause (a late supplier is the Buying gate's, a machine down the Shop floor's, else Planning); My work items without a module place go to the person's own home place. | places.json |
 | D15 | AI agent approvals come from the AI service, which the browser reads (as My work does), so the quest log adds them on the client as kind "suggestion"; the server feed has the other six sources. | none |
+| D16 | Home: the 3D factory is the home for every persona (the D14 landing on a persona's own page applies only when this is switched off), with the quest log beside it on a laptop, below it on a tablet, and as the second tab on a phone. | `home.factory` (default on) |
+| D16 | Places: a painted area marked with the department is the place; without one, the outline is derived from what is linked to the department (machines: Shop floor; storage: Stores; inspection bench: Quality lab; docks: Receiving, or Shipping when marked or named for shipping; a work centre's own metadata_json.department wins); with nothing linked the place is off the map and only listed. | layout areas, `metadata_json.department` |
+| D16 | Devices: 3D where WebGL2 is there and the device is not a software renderer or a very weak machine; otherwise the flat map. Phones start on the flat map with "Show in 3D". | `home.view` (auto, flat, 3d) |
+| D16 | The site the home shows: the setting, else the first site with a published layout. | `home.site` |
+| D16 | A place's light is the control tower department's light made worse (never better) by what waits there (an event or urgent quest: Needs action; something to look at: Needs a look). A plan alert that will make customer orders late is an event in the game (the alert's own severity is unchanged). | places.json `tower` |
+| D16 | The three places with no control tower department (Engineering lab, Stores, Maintenance bay) are restricted by their own read permission (places.json `resource`). | places.json |
+| D16 | The sample company's layout gained five painted department areas (Buying gate, Sales office, Planning tower, Engineering lab, Maintenance bay); the others are derived. Sample data only. | scripts/sample/sample-company.json |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -29,7 +36,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | --- | --- |
 | D14 Fix links, names and the receiving route | done |
 | D15 The quest log | done |
-| D16 The factory as home, with ten places | not started |
+| D16 The factory as home, with ten places | done |
 | D17 Helpers | not started |
 | D18 Event quests | not started |
 | D19 The order road | not started |
@@ -89,6 +96,39 @@ critical alert first, Not now until the next day with an outbox event and the re
 AI suggestions appear). Full web suite on the branch: 139 files, 1348 tests passed. Web build passed.
 Changed test: the persona shell's theme test now finds the button by its new name ("Switch the look of the screens") and checks the game default.
 
+## D16 The factory as home, with ten places: done
+
+What changed:
+- Shared geometry (`shared/layout/geometry.ts`): the ten place keys; a department used twice in one layout, or an unknown department, is a blocking
+  issue; `placeOutlines` finds each place's outline (the painted area, else derived from what is linked, else off the map).
+- Server: `GET /api/places` (new module `server/services/places`): the ten places with name, outline, light and reason (the matching control tower
+  department), quest count and top quest (the D15 feed, with the person's permissions), helper, main screen and one plain sentence; a department the
+  person may not read is restricted with no numbers. Team goal (on-time delivery against its target) and points today for the top bar.
+- Web: `web/src/game/HomeWorld.tsx` is "/" for persona users: a top bar (brand, person, persona, points today, team goal, Ask a helper, which opens the
+  existing AI chat in a side panel with the place's record attached), the D9 Live scene of the site with the places drawn in it (`PlaceLayer`: outline in
+  the helper's colour, a glow in the light colour, a label that is a real button, a gold quest mark that bobs and stops under reduced motion), the quest
+  log beside it, and the persona's cards and missions under it. Selecting a place (click, tap, or Tab and Enter) moves the camera to it and opens the place
+  card (`PlaceCard`: helper avatar `Helper.tsx`, an original SVG robot; the helper's sentence; one main button, a quick action when the top quest has a
+  one-step action, Show the details; and the line "Helpers suggest; nothing changes until you say yes. Every move is saved in the digital thread.").
+  An event's main button opens its ready fix until D18.
+- Flat fallback (`PlaceMap`): the same places, lights and quest marks from above, clickable the same way; the default on phones; places off the map
+  are listed. No published layout: a card with the ten places and, for administrators, "Draw your factory".
+- Layout editor: a painted area has a "Department" choice (the customer's names).
+- Persona menus are place lists (shell.json `places`): Home, Quests, then the persona's places by the customer's names, at most seven.
+- New screen-wide reset for the new screens (a plain button or list no longer takes the browser's own grey box or bullets); older pages keep theirs.
+- Fixes found in the browser check: LiveMode already used the name `overlay` (the new prop is `extra`); the quest log's and places' readers now run one
+  after another on the request's connection (run side by side, a reader could fail under load and its work would look missing).
+
+Checked in the browser on the sample company (laptop 1440 x 900 and phone 390 x 844): after "Supplier confirms late", the Buying gate shows "Needs
+action" with its quest mark and Nova's sentence; the phone shows the same on the flat map. Screenshots (not committed):
+`C:/Users/NARESH/AppData/Local/Temp/claude/s/899375122964/scratchpad/shots/d16-home-laptop.png`, `d16-place-card.png`, `d16-home-phone.png` in the same folder.
+The Edit, Live and Simulate modes of /factory are the D9 and D10 screens, unchanged apart from the Department choice.
+
+Tests: server `game-d16-places.test.js` 7 passed, with D14, D15 and the shell tests: 26 passed. Web: home, places, quest log, shell, 3D and the AI
+chat page: 56 passed. Web build passed.
+Changed tests: the operator's menu is now Home, Quests and the Shop floor terminal; the App shell tests wait up to 5 seconds for the lazily loaded home.
+Not done: a frame-rate test of the places on the sample factory (the D9 frame-rate script `npm run world:fps` was not run).
+
 ## Open problems
 
-(none yet)
+- D16: the frame-rate target with places and labels was not measured (`npm run world:fps`); the place labels are HTML over the canvas, which costs little.
