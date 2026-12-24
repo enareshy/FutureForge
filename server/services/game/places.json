@@ -125,7 +125,8 @@
     "change_queue": "engineering",
     "lifecycle_approval": "engineering",
     "pdm": "engineering",
-    "change": "engineering"
+    "change": "engineering",
+    "quality_inspection": "quality"
   },
   "alert_places": [
     {

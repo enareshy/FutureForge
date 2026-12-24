@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, quests as questsApi, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -75,6 +75,7 @@ const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedP
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
 import { LiveAlerts } from "./live/LiveAlerts.tsx";
 import { useAlertCount } from "./live/useAlertCount.ts";
+import { useLive } from "./live/useLive.ts";
 import { useLayout } from "./ui/layout.ts";
 const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
 const BuyingList = React.lazy(() => import("./procurement/BuyingList.tsx").then((m) => ({ default: m.BuyingList })));
@@ -614,8 +615,13 @@ function PersonaFrame({ children, ...props }) {
   const layout = useLayout();
   const alerts = useAlertCount();
   const phone = layout === "phone";
+  // D20: on the phone the bar carries the quest count (Factory, Quests, Orders, Me); the alerts are among the quests
+  const [questCount, setQuestCount] = useState(null);
+  const loadQuests = useCallback(() => { Promise.resolve().then(() => questsApi.list()).then((r) => setQuestCount(Number(r?.open ?? r?.items?.length ?? 0))).catch(() => setQuestCount(0)); }, []);
+  useEffect(() => { if (phone) loadQuests(); }, [phone, loadQuests]);
+  useLive("quest.changed", () => { if (phone) loadQuests(); });
   return (
-    <PersonaShell {...props} layout={layout} alertCount={phone ? alerts.total : null}>
+    <PersonaShell {...props} layout={layout} alertCount={phone && questCount == null ? alerts.total : null} questCount={phone ? questCount : null}>
       {children}
       <LiveAlerts badge={!phone} />
     </PersonaShell>

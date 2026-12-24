@@ -38,6 +38,9 @@ If the session restarts: read this file, then carry on from the first step not m
 | D18 | Event reward: the mission bonus, doubled for a critical alert (D21 makes rewards a table). | missions.json |
 | D19 | Which stop is stuck: from the late-order causes (controltower/late.ts) by their own route (procurement: Buy, production: Make, quality: Test, dispatch: Ship); the plan alert's own cause by its words (a supplier's date: Buy, a machine: Make, a lot: Test, else Plan). | none |
 | D19 | The road is cached 30 seconds per person and order; `?fresh=1` and live events read it again. | none |
+| D20 | The dock challenge is what `/procurement/dock` shows in the game look; the classic Dock stays behind Show the details (and `?classic=1`), and in the light look. | the person's theme |
+| D20 | "Not sure: ask Iris" sends a direct message to the people in the quality personas; it is a quest at the Quality lab (object type quality_inspection). | places.json by_source |
+| D20 | On a phone the bottom bar is Factory, Quests (with the open count), Orders and Me; Alerts and the persona's places are under More. | none |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -50,7 +53,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D17 Helpers | done with problems |
 | D18 Event quests | done with problems |
 | D19 The order road | done with problems |
-| D20 Dock challenge, job missions, quick decisions | not started |
+| D20 Dock challenge, job missions, quick decisions | done with problems |
 | D21 Levels, rewards, team scores | not started |
 | D22 Control room, one menu, older screens | not started |
 | D23 First five AI helper suggestions | not started |
@@ -230,6 +233,34 @@ Open problems:
 - "See it in the factory" opens the home with `?place=` and `?order=`; the home does not yet read them to select the place and highlight the machines.
 - Team score per order is hidden until D21, as the step says. The AI "suggested by / approved by" lines are not in the story (they live in the AI service).
 - The thread engine was not asked for links (the road reads the records directly); no thread definitions were added.
+
+## D20 Dock challenge, job missions and quick decisions: done with problems
+
+What changed:
+- Dock challenge (`web/src/game/DockChallenge.tsx`, shown at `/procurement/dock` in the game look): pick a truck, Dex's line ("3 crates on this truck.
+  Clear them and the order road moves on."), a crate per open line with Count (a large number with 100 px − and + buttons, the lot from the label, and a
+  line comparing the count to what was expected), Check (only when the lot is held: All good, Not sure: ask Iris, Something is wrong with its reason),
+  Put away (the location large on a grid of the stock locations), then "Crate cleared in <minutes>" and "+1 for the dock team", and stars for the truck.
+  Every step is the Dock's own call (receive a line, decide a lot), so tolerances, inspection plans and the supplier return are unchanged. Counts made
+  without a network are kept on the device and sent in order when it is back.
+- Server: `POST /api/game/dock/ask-quality` (anyone who may read the lot's inspection): the lot stays held; the quality people get a direct message,
+  which is a quest at the Quality lab.
+- Job missions (`web/src/game/JobMission.tsx` on the operator terminal): "Your next job" with work order, operation, machine and quantity, Start, Pause,
+  Go on and End as 72 px buttons that are the terminal's own actions (same calls and offline queue); End opens the job's own end form; Bolt says what is
+  missing when the job is not ready; "+1 for the shop-floor team" when a job ends. No screen shows another person's points.
+- Quick decisions on the phone (`web/src/game/QuickDecisions.tsx`, at the top of the phone home): "<n> quick decisions", the three biggest as cards
+  (helper, due, the title as a question, three facts, Yes worded from the action, Other moves or Show the details), the rest as rows. Yes is the same
+  call the quest log makes. The phone's bottom bar is Factory, Quests with the count, Orders, Me.
+
+Tests: server `game-d20-dock.test.js` 2 passed on the sample company (asking keeps the lot held and gives the Quality lab a quest; a note is needed and a
+decided lot cannot be asked about). Web `D20.test.jsx` 9 passed; the shop floor and terminal tests (79) and the procurement tests passed.
+
+Open problems:
+- The put-away place is the location the receipt is booked to (the Dock's default, STORES): there is no putaway rule service to ask, and the stores map
+  is a grid of the stock locations, not the layout's racks.
+- Quick decision cards show the quest's own facts (what, what it touches, reward); the event's chance and cost are on its card after "Pick a move".
+- Measurements and material are still in the terminal's operation panel under the mission card, not as steps of the mission itself.
+- The walkthrough's scenes 5 and 6 were not played as automated end-to-end tests.
 
 ## Open problems
 

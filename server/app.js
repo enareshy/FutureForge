@@ -106,7 +106,7 @@ import { createRegistryLimitsRouter } from "./services/registry/router-registry-
 import { createPersonasRouter } from "./services/personas/router-personas.js";
 import { createQuestsRouter } from "./services/quests/router-quests.js";
 import { createPlacesRouter } from "./services/places/router-places.js";
-import { createGameEventsRouter } from "./services/gameevents/router-gameevents.js";
+import { createGameEventsRouter, createGameDockRouter } from "./services/gameevents/router-gameevents.js";
 import { createOrderRoadRouter } from "./services/orderroad/router-orderroad.js";
 import * as personas from "./services/personas/index.ts";
 import { createRecordsRouter } from "./services/records/router-records.js";
@@ -10935,6 +10935,9 @@ export function createApp(db) {
   const gameEventsRouter = createGameEventsRouter({ express, db, authAsync, canAsync, wrap, clientIp });
   app.use("/api/game/events", gameEventsRouter);
   app.use("/api/v1/game/events", gameEventsRouter);
+  const gameDockRouter = createGameDockRouter({ express, db, authAsync, canAsync, wrap });
+  app.use("/api/game/dock", gameDockRouter);
+  app.use("/api/v1/game/dock", gameDockRouter);
   // The order road (D19): one customer order from quote to shipment
   const orderRoadRouter = createOrderRoadRouter({ express, db, authAsync, wrap });
   app.use("/api/orders", orderRoadRouter);

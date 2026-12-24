@@ -278,6 +278,11 @@ export const gameEvents = {
   go: (id, body) => api(`/api/game/events/${encodeURIComponent(id)}/go`, { method: "POST", body }),
 };
 
+// The dock challenge (D20): "Not sure: ask Iris" keeps the lot held and asks the Quality lab.
+export const gameDock = {
+  askQuality: (inspectionId, note) => api("/api/game/dock/ask-quality", { method: "POST", body: { inspection_id: inspectionId, note } }),
+};
+
 // The order road (D19): one customer order from quote to shipment, and the list of orders by risk.
 export const orderRoad = {
   list: (q) => api(`/api/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`),

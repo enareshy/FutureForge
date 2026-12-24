@@ -30,6 +30,11 @@ interface Props {
   layout?: Layout;
   /** The person's alert number (open plan alerts plus unread notifications). On the phone it is a badge on the bottom bar's Alerts entry. */
   alertCount?: number | null;
+  /**
+   * D20: the game's phone bar: Factory, Quests (with this count), Orders and Me, then More with the persona's menu. When given, it replaces the Alerts
+   * entry (the alerts are in the quests, and their screen is under More).
+   */
+  questCount?: number | null;
   children: React.ReactNode;
 }
 
@@ -40,7 +45,7 @@ const PHONE_TABS = 4;
  * The simple shell: a short menu chosen for the persona (7 entries at most), laid out for the device. Laptop: a sidebar. Tablet: a
  * rail of large touch targets. Phone: a bottom tab bar, with the rest under More.
  */
-export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, alertCount, children }: Props) {
+export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, alertCount, questCount, children }: Props) {
   const detected = useLayout();
   const layout = forced ?? detected;
   const { theme, toggle } = useTheme("game");
@@ -48,10 +53,13 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
   const brand = shell.brand;
   const touch = layout !== "laptop";
   // The phone bar: the first entries as tabs, the Alerts entry (when there is a count) and More with the rest. The alert screen is not repeated as a tab.
-  const phoneItems = alertCount != null ? items.filter((m) => m.to !== "/planning/alerts") : items;
+  // D20: with a quest count, the bar is the game's own: Factory, Quests, Orders, Me, and the persona's menu under More.
+  const GAME_BAR = [{ to: "/", label: "Factory" }, { to: "/quests", label: WORDS.quests }, { to: "/orders", label: "Orders" }, { to: "/me", label: "Me" }];
+  const gameBar = questCount != null;
+  const phoneItems = gameBar ? items.filter((m) => !GAME_BAR.some((g) => g.to === m.to)) : alertCount != null ? items.filter((m) => m.to !== "/planning/alerts") : items;
   const tabRoom = alertCount != null ? PHONE_TABS - 1 : PHONE_TABS;
-  const phoneTabs = phoneItems.slice(0, phoneItems.length > tabRoom + 1 ? tabRoom : phoneItems.length);
-  const phoneMore = phoneItems.slice(phoneTabs.length);
+  const phoneTabs = gameBar ? [] : phoneItems.slice(0, phoneItems.length > tabRoom + 1 ? tabRoom : phoneItems.length);
+  const phoneMore = gameBar ? [...phoneItems, { to: "/planning/alerts", label: WORDS.alerts }] : phoneItems.slice(phoneTabs.length);
 
   const brandBlock = (
     <div className="flex items-center gap-3 px-1" data-testid="brand">
@@ -129,7 +137,15 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
       {layout === "phone" ? (
         <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-border bg-surface p-2" aria-label={WORDS.menu}>
           {phoneTabs.map((m) => link(m, true))}
-          {alertCount != null ? (
+          {gameBar ? GAME_BAR.map((m) => m.to === "/quests" ? (
+            <NavLink key={m.to} to={m.to} aria-label={`${WORDS.quests}, ${questCount} open`} data-phone-quests
+              className={({ isActive }) => cn("relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-ui px-1 text-xs font-semibold no-underline", isActive ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-surface-2")}>
+              {React.createElement(iconFor("/my-work"), { "aria-hidden": true, className: "h-6 w-6" })}
+              <span>{m.label}</span>
+              {questCount ? <span className="absolute right-2 top-1 rounded-full bg-gold px-1.5 text-xs font-bold text-[#0B1426]" data-open-quests>{questCount}</span> : null}
+            </NavLink>
+          ) : link(m, true)) : null}
+          {!gameBar && alertCount != null ? (
             <NavLink
               to="/planning/alerts"
               aria-label={`${WORDS.alerts}, ${alertCount} open`}

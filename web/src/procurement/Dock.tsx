@@ -107,7 +107,15 @@ const DETAILS: Array<[string, string, string]> = [
   ["setup", "Inspection plans and limits", "What is checked, how much is sampled, and the receiving limits."],
 ];
 
+/** /procurement/dock (D20): the dock challenge when the game look is on, the classic receiving screen otherwise (and behind Show the details). */
 export function Dock() {
+  const [classic, setClassic] = React.useState(() => typeof document === "undefined" || document.documentElement.getAttribute("data-theme") !== "game" || new URLSearchParams(window.location.search).get("classic") === "1");
+  if (!classic) return <React.Suspense fallback={null}><DockChallengeLazy onClassic={() => setClassic(true)} /></React.Suspense>;
+  return <DockClassic />;
+}
+const DockChallengeLazy = React.lazy(() => import("../game/DockChallenge.tsx").then((m) => ({ default: m.DockChallenge })));
+
+function DockClassic() {
   const layout = useLayout();
   const touch = layout !== "laptop";
   const [params, setParams] = useSearchParams();

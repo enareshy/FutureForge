@@ -9,6 +9,7 @@ import { QuestLog } from "../quests/QuestLog.tsx";
 import { questRequest } from "../quests/model.ts";
 import { useLive } from "../live/useLive.ts";
 import { PlaceCard } from "./PlaceCard.tsx";
+import { QuickDecisions } from "./QuickDecisions.tsx";
 import { PlaceMap } from "./PlaceMap.tsx";
 import { canDraw3D, outlineBox, startView, type PlaceView } from "./placesModel.ts";
 import "./game.css";
@@ -155,6 +156,8 @@ export function HomeWorld({ me, persona, brand, isAdmin = false, cards, forceVie
       {error && data ? <p role="alert" className="text-danger">{error}</p> : null}
       {layout === "phone" ? (
         <>
+          {/* D20: a phone opens to the person's quick decisions */}
+          <QuickDecisions me={me} />
           <div role="tablist" aria-label="Home" className="grid grid-cols-2 gap-2">
             <Button role="tab" aria-selected={tab === "factory"} variant={tab === "factory" ? "primary" : "secondary"} onClick={() => setTab("factory")}>Factory</Button>
             <Button role="tab" aria-selected={tab === "quests"} variant={tab === "quests" ? "primary" : "secondary"} onClick={() => setTab("quests")}>{WORDS.quests}</Button>
