@@ -49,6 +49,8 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
 const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
 const HomeWorld = React.lazy(() => import("./game/HomeWorld.tsx").then((m) => ({ default: m.HomeWorld })));
+const OrderRoadPage = React.lazy(() => import("./game/OrderRoad.tsx").then((m) => ({ default: m.OrderRoadPage })));
+const OrdersPage = React.lazy(() => import("./game/OrderRoad.tsx").then((m) => ({ default: m.OrdersPage })));
 const EventPage = React.lazy(() => import("./game/EventPage.tsx").then((m) => ({ default: m.EventPage })));
 const QuestsPage = React.lazy(() => import("./quests/QuestsPage.tsx").then((m) => ({ default: m.QuestsPage })));
 const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
@@ -777,6 +779,8 @@ export default function App() {
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/quests" element={<QuestsPage me={me} />} />
         <Route path="/events/:alertId" element={<EventPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/orders/:ref" element={<OrderRoadPage />} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
         <Route path="/quality" element={<QualityWorkspacePage />} />

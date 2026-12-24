@@ -278,6 +278,12 @@ export const gameEvents = {
   go: (id, body) => api(`/api/game/events/${encodeURIComponent(id)}/go`, { method: "POST", body }),
 };
 
+// The order road (D19): one customer order from quote to shipment, and the list of orders by risk.
+export const orderRoad = {
+  list: (q) => api(`/api/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  get: (ref, fresh = false) => api(`/api/orders/${encodeURIComponent(ref)}/road${fresh ? "?fresh=1" : ""}`),
+};
+
 // The quest log (D15): everything waiting for the signed-in person, and "Not now".
 export const quests = {
   list: (place) => api(`/api/quests${place ? `?place=${encodeURIComponent(place)}` : ""}`),

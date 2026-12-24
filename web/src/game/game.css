@@ -17,3 +17,5 @@
 @media (max-width: 1023px) { .game-world .f3-stage { height: 56vh; min-height: 360px; } }
 .game-ring { transition: stroke-dasharray 0.8s ease-out; }
 @media (prefers-reduced-motion: reduce) { .game-ring { transition: none !important; } }
+.game-stuck { box-shadow: 0 0 14px rgba(248, 113, 113, 0.6); }
+.game-moving { animation: game-bob 2.4s ease-in-out infinite; }

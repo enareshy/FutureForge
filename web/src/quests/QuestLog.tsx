@@ -2,7 +2,7 @@
 // quests. Each quest opens in a side panel (a sheet on a tablet or phone) with what happened, what it touches, the actions the owning module offers, Show the
 // details (the record's own page) and Not now (hidden until tomorrow). Decisions run through the same calls and dialog My work uses.
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { myWork, quests as questsApi } from "../api.js";
 import { ai } from "../aiApi.js";
 import DecisionDialog from "../mywork/DecisionDialog.jsx";
@@ -107,6 +107,8 @@ function Detail({ q, busy, message, onAction, onNotNow, onDetails, me, onDone }:
       </div>
       <div className="flex flex-wrap gap-2 border-t border-border pt-3">
         {q.source.link ? <Button variant="ghost" onClick={onDetails} data-show-details>{WORDS.showDetails}</Button> : null}
+        {/* D19: a quest about customer orders opens their road */}
+        {(q.thread_ref?.orders ?? []).slice(0, 3).map((o) => <Button key={o} asChild variant="ghost"><Link to={`/orders/${encodeURIComponent(o)}`}>Road of {o}</Link></Button>)}
         <Button variant="ghost" onClick={onNotNow} disabled={busy} data-not-now>{WORDS.notNow}</Button>
       </div>
     </div>

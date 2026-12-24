@@ -36,6 +36,8 @@ If the session restarts: read this file, then carry on from the first step not m
 | D18 | The moves are the alert's ready fix plus every preview made since the alert was raised. Before playing forward, a move's chance is its preview's share of orders on time. | none |
 | D18 | Play 30 days forward: each move's plan (its preview's run) is simulated with seeds seed..seed+runs-1 for 30 days; a run counts as on time when none of the event's work orders finishes after its due date. | `planning.event_runs` (100), `planning.event_seed` (1), `planning.event_days` (30) |
 | D18 | Event reward: the mission bonus, doubled for a critical alert (D21 makes rewards a table). | missions.json |
+| D19 | Which stop is stuck: from the late-order causes (controltower/late.ts) by their own route (procurement: Buy, production: Make, quality: Test, dispatch: Ship); the plan alert's own cause by its words (a supplier's date: Buy, a machine: Make, a lot: Test, else Plan). | none |
+| D19 | The road is cached 30 seconds per person and order; `?fresh=1` and live events read it again. | none |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -47,7 +49,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D16 The factory as home, with ten places | done |
 | D17 Helpers | done with problems |
 | D18 Event quests | done with problems |
-| D19 The order road | not started |
+| D19 The order road | done with problems |
 | D20 Dock challenge, job missions, quick decisions | not started |
 | D21 Levels, rewards, team scores | not started |
 | D22 Control room, one menu, older screens | not started |
@@ -202,6 +204,32 @@ Open problems:
 - "Make another move" and "Compare them in Plan previews" open Plan previews with `?alert=` and `?compare=`; Plan previews does not read those yet.
 - The 3D world beside the event on a laptop (highlighting the places and machines involved) is not built.
 - The end-to-end run on the sample company (pick, Go, preview committed, purchase order drafted, alert cleared) was not run as an automated test.
+
+## D19 The order road: done with problems
+
+What changed:
+- Server: new module `server/services/orderroad` (`GET /api/orders` and `GET /api/orders/:ref/road`). The road of one customer order (by its number or
+  its quote's number): the order with its state from the late-order list (On time, At risk, Late, with days); seven stops in order (Quote, Plan, Buy,
+  Receive, Make, Test, Ship), each with state, the helper of its place and a plain sentence, the date, the next action and the records behind it (quote,
+  plan commit, purchase orders, receipts, work orders, quality issues, dispatch lists); the parts collected (the planning workbench's coverage of the
+  order, plus the parts an open alert says are short for it); the story so far, newest first (quote, order, plan commit, events and their clearing,
+  the moves played forward, work orders finished, shipments); the main fix (the open event) and what to highlight in the factory. A person who may
+  not read a module sees that stop's state without record numbers. The Orders list is by risk, then due date, with search.
+- Web: `web/src/game/OrderRoad.tsx`: `/orders` (the list) and `/orders/:ref` (the road of round stops joined by a line filled to the current stop,
+  "<order> is here", each stop a button with its helper card; parts collected as rings; the story with coloured dots; Show the details with the
+  records table and a link to the full digital thread view; the main fix and "See it in the factory"). Links in: the control tower's late orders
+  ("See its road"), quests about customer orders ("Road of <order>"), and the event's What it hits tiles.
+
+Tests: server `game-d19-road.test.js` 4 passed on the sample company (seven stops in order with Buy stuck after "Supplier confirms late", the late part
+among the parts, the alert and the plan commit in the story, a person without purchase order access sees no purchase order numbers, late orders first
+in the list). Web `OrderRoad.test.jsx` 5 passed; control tower and quest log tests passed.
+
+Open problems:
+- The sample order the step names (SO-1042) does not exist in the sample company (its customer orders are DM-000001 to DM-000003); the test uses the
+  order the late delivery hits.
+- "See it in the factory" opens the home with `?place=` and `?order=`; the home does not yet read them to select the place and highlight the machines.
+- Team score per order is hidden until D21, as the step says. The AI "suggested by / approved by" lines are not in the story (they live in the AI service).
+- The thread engine was not asked for links (the road reads the records directly); no thread definitions were added.
 
 ## Open problems
 
