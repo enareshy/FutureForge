@@ -19,5 +19,5 @@ langgraph==1.2.14
 litellm==1.112.2
 jsonschema==4.26.0
 python-multipart==0.0.32
-pypdf==6.21.4
+pypdf==7.2.0
 boto3==1.43.117
