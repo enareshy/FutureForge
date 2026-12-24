@@ -68,7 +68,7 @@ describe("D20: ask the Quality lab from the dock", { timeout: 1500000 }, () => {
 
   test("a note is needed, and a decided lot cannot be asked about", async () => {
     assert.equal((await request(port, "POST", "/api/game/dock/ask-quality", { token: tokens.receiving, body: { inspection_id: inspection.id, note: "" } })).status, 422);
-    const decided = await request(port, "POST", `/api/v1/procurement/inspections/${inspection.id}/decide`, { token: tokens["quality-inspector"], body: { decision: "ACCEPT" } });
+    const decided = await request(port, "POST", `/api/v1/procurement/inspections/${inspection.id}/lot-decision`, { token: tokens.receiving, body: { decision: "REJECT", reason: "pallet damaged" } });
     assert.equal(decided.status, 200, JSON.stringify(decided.body));
     assert.equal((await request(port, "POST", "/api/game/dock/ask-quality", { token: tokens.receiving, body: { inspection_id: inspection.id, note: "still not sure" } })).status, 409);
   });
