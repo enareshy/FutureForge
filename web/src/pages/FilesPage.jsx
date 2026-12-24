@@ -236,7 +236,7 @@ export default function FilesPage() {
         </div>
       ) : null}
 
-      <div className="split" style={{ marginTop: 14 }}>
+      <div className="mt-3 grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div>
           <div className="panel">
             <div className="panel-head">

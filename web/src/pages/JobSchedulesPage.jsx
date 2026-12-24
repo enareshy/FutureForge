@@ -3,6 +3,7 @@ import { jobExecution, jobs } from "../api.js";
 import { ScheduleStatusBadge, describeCadence, formatDateTime } from "../components/JobEngineBadges.jsx";
 import { useDebouncedValue } from "../hooks.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const EMPTY = {
   code: "",
@@ -322,9 +323,9 @@ export default function JobSchedulesPage() {
         </div>
       ) : null}
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="mt-4">
         {edit ? (
-          <>
+          <div className="panel">
             <div className="panel-head">
               <h3>Edit {edit.code}</h3>
               <button className="btn ghost" type="button" onClick={() => setEdit(null)}>Close</button>
@@ -361,10 +362,9 @@ export default function JobSchedulesPage() {
               concurrency_policy: edit.concurrency_policy,
             }, setEdit)}
             <button className="btn" type="button" onClick={saveEdit}>Save changes</button>
-          </>
+          </div>
         ) : (
-          <>
-            <div className="panel-head"><h3>Create a schedule</h3></div>
+          <CreatePanel title="New schedule">
             <div className="row">
               <label className="field"><span>Code</span>
                 <input value={draft.code} placeholder="MY_SCHEDULE" onChange={(e) => patch("code", e.target.value)} />
@@ -385,7 +385,7 @@ export default function JobSchedulesPage() {
             </div>
             {cadenceFields(draft, (value) => setDraft(value))}
             <button className="btn" type="button" disabled={busy || !draft.code.trim() || !draft.job_type_code} onClick={create}>Create schedule</button>
-          </>
+          </CreatePanel>
         )}
       </div>
     </>

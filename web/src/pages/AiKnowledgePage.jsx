@@ -5,6 +5,7 @@ import { formatError } from "../errors.js";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const emptySource = { code: "", name: "", kind: "manual", classification: "internal" };
 const emptyDoc = { external_id: "", title: "", text: "" };
@@ -331,8 +332,8 @@ export default function AiKnowledgePage() {
             </table>
           </DataState>
 
-          <form onSubmit={createSource}>
-            <h3>Create source</h3>
+          <CreatePanel title="New source">
+          <form onSubmit={createSource} className="flex flex-col">
             <label className="field">
               <span>Code</span>
               <input
@@ -374,6 +375,7 @@ export default function AiKnowledgePage() {
             </label>
             <button className="btn">Create source</button>
           </form>
+          </CreatePanel>
         </div>
 
         <div className="panel">

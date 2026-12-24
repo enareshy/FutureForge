@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { jobExecution } from "../api.js";
 import { QueueStatusBadge } from "../components/JobEngineBadges.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const EMPTY = {
   code: "",
@@ -167,9 +168,9 @@ export default function JobQueuesPage() {
         </tbody>
       </table>
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="mt-4">
         {edit ? (
-          <>
+          <div className="panel">
             <div className="panel-head">
               <h3>Edit {edit.code}</h3>
               <button className="btn ghost" type="button" onClick={() => setEdit(null)}>Close</button>
@@ -216,10 +217,9 @@ export default function JobQueuesPage() {
               <textarea rows={2} value={edit.description || ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
             </label>
             <button className="btn" type="button" onClick={saveEdit}>Save changes</button>
-          </>
+          </div>
         ) : (
-          <>
-            <div className="panel-head"><h3>Register a queue</h3></div>
+          <CreatePanel title="New queue">
             <div className="row">
               <label className="field grow"><span>Code</span>
                 <input value={draft.code} placeholder="CUSTOM_QUEUE" onChange={(e) => patch("code", e.target.value)} />
@@ -259,7 +259,7 @@ export default function JobQueuesPage() {
               <textarea rows={2} value={draft.description} onChange={(e) => patch("description", e.target.value)} />
             </label>
             <button className="btn" type="button" disabled={busy || !draft.code.trim()} onClick={create}>Create queue</button>
-          </>
+          </CreatePanel>
         )}
       </div>
     </>
