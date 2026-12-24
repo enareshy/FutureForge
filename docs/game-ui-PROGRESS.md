@@ -1,5 +1,50 @@
 # Game-first UI, D14 to D23: progress
 
+## Summary for testing tonight
+
+All ten steps are built, each as its own commit on `feat/game-ui-d14-d23` (pushed; no pull request opened, as asked):
+724eafc D14, ae12456 D15, bf9c313 D16, 233df01 D17, b5a0519 D18, 5d25825 D19, 6ff1c92 D20, 761877a D21, 63fffe3 D22, 21e673c D23.
+
+What was built, in one line each:
+- D14: every home card opens the list it names with the same number; one receiving screen (the Dock); one alert number and one alert screen; the
+  customer's brand; the sample panel only in the sample company; the phone's alert count on the bottom bar.
+- D15: the quest log (`/quests`): one feed of everything waiting for a person, events first, with Not now; the game theme with Fredoka and Inter.
+- D16: the factory as home: the live 3D factory with the ten places (outline, light, label, quest mark), the place card with its helper, the quest
+  log beside it, the flat map on phones; persona menus as place lists.
+- D17: one helper card for every AI suggestion (Yes, Change, Not now), helper names and colours as settings.
+- D18: event quests (`/events/<alert>`): the story, what it hits, the moves with their chance (Play 30 days forward), and Go.
+- D19: the order road (`/orders`, `/orders/<order>`): seven stops from quote to shipment, parts collected, the story.
+- D20: the dock challenge (Count, Check, Put away), job missions on the operator terminal, quick decisions on the phone.
+- D21: rewards from real events only, private levels, the Me page (`/me`) and the team board for a wall screen (`/team?tv=1`).
+- D22: one menu definition (every route has one owner), the Control room (`/control-room`), All apps (`/apps`), the persona shell for everyone.
+- D23: five helpers' suggestions from real data in the quest log (supply triage, on-time odds, effectiveness loss, line-side run-out, quote total cost).
+
+How to run and try it:
+1. Check out `feat/game-ui-d14-d23` (or use the worktree `../FutureForge-game`), `npm ci`, start the server and the web app as usual.
+2. Migrations 0034 (quest snoozes), 0035 (event runs) and 0036 (rewards) run at start.
+3. Load the sample company (`npm run sample:seed` with SAMPLE_PASSWORD, SAMPLE_ADMIN_USER and SAMPLE_ADMIN_PASSWORD), then the living factory
+   (`npm run sample:live`). The sample layout now has five painted department areas, and the game is on for the sample company.
+4. Sign in as `sample.planner`: the factory home. As `sample.planning-head`, commit a plan preview; as `sample.admin`, use "Supplier confirms late" on
+   the alerts screen or the sample panel (in the Control room): the Buying gate turns to Needs action, the event opens from the place card, the quest
+   log and the pop-up, and the hit customer orders have a road with Buy stuck.
+5. On a tablet width, `/procurement/dock` is the dock challenge (after "Truck arrives with a bad pallet"). On a phone width, the home opens to quick
+   decisions and the bottom bar is Factory, Quests, Orders, Me.
+6. A demo of this branch was left running: API on port 3002 and web app on http://127.0.0.1:5174, on a separate database `helix_game_demo` in the local
+   test PostgreSQL (sample users with password Sample!Pass42). It already has a committed plan and the Supplier storm.
+
+Test results on the finished branch:
+- Full web suite: 145 files, 1390 tests, all passed.
+- Full server suite: started on this laptop at 15:50 one file at a time (380 files); at 17:20 it had passed 127 top-level suites with 0 failing and
+  was still in the files starting with "a". At that pace the whole run takes most of a day here, so it was left running in the background
+  (log: `C:/Users/NARESH/AppData/Local/Temp/claude/s/899375122964/scratchpad/server-full.log`). CI runs the same suite in 12 shards in about
+  40 minutes; it was not started because no pull request was to be opened.
+- Server tests run and passed for this branch: every game test (`game-d14` to `game-d23`, 47 tests), and the existing files the changes touch:
+  `personas-shell`, `missions`, `walkthrough`, `plan-alerts`, `procurement-path` and `migrations-schema` (the schema test now lists the three new
+  migrations' tables).
+- Each step's own tests are listed under its section below.
+
+Every open problem is listed under its step below and collected at the end. Every default decision is in the table below.
+
 Branch: `feat/game-ui-d14-d23`, created from `origin/main` at 7d13355 (D13). Instructions: `docs/UNATTENDED-D14-to-D23.md`.
 Built in a separate worktree (`../FutureForge-game`) so the open UI restyle pull request (#192, branch `feat/ui-restyle`) is not touched.
 
@@ -352,6 +397,13 @@ Open problems:
 - The quote total cost uses the bid's total and unit prices; freight, tooling and currency are only as far as they are in the bid's total.
 - Helpers 3, 4 and 5 were tested through their calculations with given numbers; the database path was tested for 1 and 2.
 
-## Open problems
+## Open problems (all steps)
 
+The open problems of each step are in its section above. The most important:
+- D22: the restyle of every older page is left to pull request #192 (feat/ui-restyle), which is not on main; the D22 items that depend on it
+  (StatusWord, ConfirmDialog, one Tabs, Show the details in a side panel, the styles.css lint check and deleting the unused CSS) come after it.
+- D23: the helpers' suggestions are not written to the AI service's action log (no service credential between the main server and the AI service).
+- D18: the simulator does not run on this laptop, so Play 30 days forward was tested with a stand-in; against the real simulator it makes
+  runs x moves synchronous runs.
+- D20 and D21: the put-away rule, the on-time bonus's dispatch path and the walkthrough scenes 5 and 6 were not tested end to end.
 - D16: the frame-rate target with places and labels was not measured (`npm run world:fps`); the place labels are HTML over the canvas, which costs little.
