@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { objects } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const CARDINALITIES = ["1:1", "1:N", "N:1", "N:N"];
 const SEMANTICS = ["association", "aggregation", "composition"];
@@ -103,10 +104,8 @@ export default function RelationshipTypesPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <p className="sub valid">{notice}</p> : null}
 
-      <form className="panel" onSubmit={create}>
-        <div className="panel-head">
-          <h3>Create relationship type</h3>
-        </div>
+      <CreatePanel title="New relationship type">
+        <form className="flex flex-col" onSubmit={create}>
         <div className="row">
           <label className="field grow">
             <span>Code</span>
@@ -176,7 +175,8 @@ export default function RelationshipTypesPage() {
         <button className="btn" style={{ marginTop: 8 }}>
           Create relationship type
         </button>
-      </form>
+        </form>
+      </CreatePanel>
 
       <div className="panel">
         <h3>Relationship types</h3>

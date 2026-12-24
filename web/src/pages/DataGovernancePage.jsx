@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { dataGovernance, dataQuality } from "../api.js";
 import ViewTabs from "../components/ViewTabs.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -266,7 +267,8 @@ export default function DataGovernancePage() {
 
       {tab === "domains" ? (
         <>
-          <form className="panel" onSubmit={createDomain}>
+          <CreatePanel title="New domain">
+            <form className="flex flex-col" onSubmit={createDomain}>
             <div className="row">
               <label className="field grow">
                 <span>Code</span>
@@ -284,7 +286,8 @@ export default function DataGovernancePage() {
             <button className="btn" disabled={busy}>
               Create domain
             </button>
-          </form>
+            </form>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Domains ({domains.length})</h3>
@@ -317,7 +320,8 @@ export default function DataGovernancePage() {
 
       {tab === "rules" ? (
         <>
-          <form className="panel" onSubmit={createRule}>
+          <CreatePanel title="New quality rule">
+            <form className="flex flex-col" onSubmit={createRule}>
             <div className="row">
               <label className="field grow">
                 <span>Code</span>
@@ -365,7 +369,8 @@ export default function DataGovernancePage() {
             <button className="btn" disabled={busy}>
               Create rule
             </button>
-          </form>
+            </form>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Rules ({rules.length})</h3>
@@ -469,7 +474,8 @@ export default function DataGovernancePage() {
 
       {tab === "duplicates" ? (
         <>
-          <form className="panel" onSubmit={createMatchRule}>
+          <CreatePanel title="New match rule">
+            <form className="flex flex-col" onSubmit={createMatchRule}>
             <div className="row">
               <label className="field grow">
                 <span>Code</span>
@@ -499,7 +505,8 @@ export default function DataGovernancePage() {
             <button className="btn" disabled={busy}>
               Create match rule
             </button>
-          </form>
+            </form>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Match rules ({matchRules.length})</h3>

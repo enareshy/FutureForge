@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { objects } from "../api.js";
 import FormRenderer from "../components/FormRenderer.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const OBJECT_STATUSES = ["draft", "active", "released", "obsolete", "archived"];
 
@@ -143,10 +144,8 @@ export default function ObjectsPage() {
       ) : null}
 
       {showCreate ? (
-        <form className="panel" onSubmit={submitCreate}>
-          <div className="panel-head">
-            <h3>Create object</h3>
-          </div>
+        <CreatePanel title="New object">
+          <form className="flex flex-col" onSubmit={submitCreate}>
           <div className="row" style={{ marginBottom: 12 }}>
             <label className="field grow">
               <span>Object type</span>
@@ -180,7 +179,8 @@ export default function ObjectsPage() {
           <button className="btn" disabled={!createTypeId || busy} style={{ marginTop: 12 }}>
             {busy ? "Creating…" : "Create object"}
           </button>
-        </form>
+          </form>
+        </CreatePanel>
       ) : null}
 
       <div className="panel">

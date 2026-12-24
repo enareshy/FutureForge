@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { iam } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const ACTIONS = ["create", "read", "update", "delete", "execute"];
 
@@ -187,9 +188,9 @@ export default function PermissionsPage() {
           </tbody>
         </table>
       </div>
-      <div className="split">
-        <form className="panel" onSubmit={createResource}>
-          <h3>Register resource</h3>
+      <div className="flex flex-col">
+        <CreatePanel title="Register resource">
+          <form className="flex flex-col" onSubmit={createResource}>
           <label className="field">
             <span>Application</span>
             <select
@@ -222,9 +223,10 @@ export default function PermissionsPage() {
             </select>
           </label>
           <button className="btn">Create + CRUDX permissions</button>
-        </form>
-        <form className="panel" onSubmit={createPermission}>
-          <h3>Add permission</h3>
+          </form>
+        </CreatePanel>
+        <CreatePanel title="Add permission">
+          <form className="flex flex-col" onSubmit={createPermission}>
           <label className="field">
             <span>Resource</span>
             <select value={permForm.resource_id} onChange={(e) => setPermForm({ ...permForm, resource_id: e.target.value })} required>
@@ -241,7 +243,8 @@ export default function PermissionsPage() {
             </select>
           </label>
           <button className="btn secondary">Create permission</button>
-        </form>
+          </form>
+        </CreatePanel>
       </div>
     </>
   );

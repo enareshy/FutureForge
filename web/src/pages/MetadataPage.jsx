@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { iam, metadata as meta } from "../api.js";
 import FormRenderer from "../components/FormRenderer.jsx";
 import ViewTabs from "../components/ViewTabs.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const TABS = [
   ["types", "Types"],
@@ -950,31 +951,9 @@ function AttributesTab({ attributes, lovOptions, onCreate, onStatus, onDelete })
   }
 
   return (
-    <div className="split">
-      <div className="panel">
-        <h3>Attributes</h3>
-        <table>
-          <thead><tr><th>Code</th><th>Type</th><th>Required</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {attributes.map((a) => (
-              <tr key={a.id}>
-                <td className="mono">{a.code}</td>
-                <td><span className="badge">{a.data_type}</span></td>
-                <td>{a.required ? "yes" : "no"}</td>
-                <td><StatusBadge status={a.status} /></td>
-                <td className="inline">
-                  <button type="button" className="btn ghost" onClick={() => onStatus(a, a.status === "active" ? "inactive" : "active")}>
-                    {a.status === "active" ? "Disable" : "Enable"}
-                  </button>
-                  <button type="button" className="btn ghost" onClick={() => onDelete(a)}>Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <form className="panel" onSubmit={submit}>
-        <h3>Create attribute</h3>
+    <div className="flex flex-col">
+      <CreatePanel title="New attribute">
+        <form className="flex flex-col" onSubmit={submit}>
         <label className="field"><span>Code</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
         <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
         <label className="field">
@@ -1011,7 +990,30 @@ function AttributesTab({ attributes, lovOptions, onCreate, onStatus, onDelete })
         ) : null}
         <label className="field"><span>Required</span><input type="checkbox" checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} /></label>
         <button className="btn secondary">Create</button>
-      </form>
+        </form>
+      </CreatePanel>
+      <div className="panel">
+        <h3>Attributes</h3>
+        <table>
+          <thead><tr><th>Code</th><th>Type</th><th>Required</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {attributes.map((a) => (
+              <tr key={a.id}>
+                <td className="mono">{a.code}</td>
+                <td><span className="badge">{a.data_type}</span></td>
+                <td>{a.required ? "yes" : "no"}</td>
+                <td><StatusBadge status={a.status} /></td>
+                <td className="inline">
+                  <button type="button" className="btn ghost" onClick={() => onStatus(a, a.status === "active" ? "inactive" : "active")}>
+                    {a.status === "active" ? "Disable" : "Enable"}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => onDelete(a)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -1259,32 +1261,9 @@ function RulesTab({ rules, types, forms, onCreate, onStatus, onDelete }) {
   }
 
   return (
-    <div className="split">
-      <div className="panel">
-        <h3>Rules</h3>
-        <table>
-          <thead><tr><th>Code</th><th>Category</th><th>Target</th><th>Priority</th><th>Status</th><th /></tr></thead>
-          <tbody>
-            {rules.map((r) => (
-              <tr key={r.id}>
-                <td className="mono">{r.code}</td>
-                <td><span className="badge">{r.category}</span></td>
-                <td className="mono">{r.type_code || r.form_code || "—"}</td>
-                <td>{r.priority}</td>
-                <td><StatusBadge status={r.status} /></td>
-                <td className="inline">
-                  <button type="button" className="btn ghost" onClick={() => onStatus(r, r.status === "active" ? "inactive" : "active")}>
-                    {r.status === "active" ? "Disable" : "Activate"}
-                  </button>
-                  <button type="button" className="btn ghost" onClick={() => onDelete(r)}>Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <form className="panel" onSubmit={submit}>
-        <h3>Create rule</h3>
+    <div className="flex flex-col">
+      <CreatePanel title="New rule">
+        <form className="flex flex-col" onSubmit={submit}>
         <label className="field"><span>Code</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
         <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
         <label className="field">
@@ -1310,7 +1289,31 @@ function RulesTab({ rules, types, forms, onCreate, onStatus, onDelete }) {
         </label>
         <p className="mono">Expressions use a whitelisted interpreter; arbitrary code is rejected.</p>
         <button className="btn secondary">Create rule</button>
-      </form>
+        </form>
+      </CreatePanel>
+      <div className="panel">
+        <h3>Rules</h3>
+        <table>
+          <thead><tr><th>Code</th><th>Category</th><th>Target</th><th>Priority</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {rules.map((r) => (
+              <tr key={r.id}>
+                <td className="mono">{r.code}</td>
+                <td><span className="badge">{r.category}</span></td>
+                <td className="mono">{r.type_code || r.form_code || "—"}</td>
+                <td>{r.priority}</td>
+                <td><StatusBadge status={r.status} /></td>
+                <td className="inline">
+                  <button type="button" className="btn ghost" onClick={() => onStatus(r, r.status === "active" ? "inactive" : "active")}>
+                    {r.status === "active" ? "Disable" : "Activate"}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => onDelete(r)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

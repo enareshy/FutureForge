@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
 import DeleteConfirm from "../components/DeleteConfirm.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 export default function OrganizationDetailPage() {
   const { id } = useParams();
@@ -127,8 +128,8 @@ export default function OrganizationDetailPage() {
             ))}
             {(org.children || []).length === 0 ? <p className="mono">None</p> : null}
           </div>
-          <form className="panel" onSubmit={(e) => { e.preventDefault(); act(async () => { await iam.createOrganization({ ...child, parent_id: Number(id) }); setChild({ code: "", name: "", kind: child.kind }); }); }}>
-            <h3>Add child</h3>
+          <CreatePanel title="Add child">
+            <form className="flex flex-col" onSubmit={(e) => { e.preventDefault(); act(async () => { await iam.createOrganization({ ...child, parent_id: Number(id) }); setChild({ code: "", name: "", kind: child.kind }); }); }}>
             <label className="field"><span>Name</span><input value={child.name} onChange={(e) => setChild({ ...child, name: e.target.value })} required /></label>
             <label className="field"><span>Code</span><input value={child.code} onChange={(e) => setChild({ ...child, code: e.target.value })} required /></label>
             <label className="field">
@@ -140,7 +141,8 @@ export default function OrganizationDetailPage() {
               </select>
             </label>
             <button className="btn secondary">Create child</button>
-          </form>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <h3>Assigned people</h3>
             <div className="row">
