@@ -4,6 +4,7 @@
 import * as personas from "./index.ts";
 import * as shell from "./shell.ts";
 import * as missions from "../missions/index.ts";
+import { myGame } from "../missions/rewards.ts";
 import { HttpError } from "../../validation.js";
 
 const RESOURCE = "iam.personas";
@@ -43,6 +44,11 @@ export function createPersonasRouter({ express, db, authAsync, canAsync, wrap })
     res.json({ ...mine, board: mine.enabled ? await missions.teamBoard(db, Number(req.tenantId), mine.day) : null });
   }));
 
+  // D21: the signed-in person's own level, points this week and last rewards (nobody else's)
+  router.get("/game", authAsync, wrap(async (req, res) => {
+    if (!req.tenantId) throw new HttpError(409, "Select a customer first");
+    res.json(await myGame(db, Number(req.tenantId), req.actor));
+  }));
   router.get("/homes", ...read, wrap(async (_req, res) => res.json({ items: personas.homes() })));
   router.get("/roles", ...read, wrap(async (_req, res) => res.json({ items: await personas.availableRoles(db) })));
   router.get("/people/unassigned", ...read, wrap(async (req, res) => res.json({ items: await personas.peopleWithoutPersona(db, tenantOf(req)) })));

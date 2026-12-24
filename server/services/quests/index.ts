@@ -25,6 +25,7 @@ import { homeOf } from "../personas/index.ts";
 import { listInboxAsync } from "../notifications/inbox.js";
 import { placeOfAlert, placeOfHome, placeOfSource } from "../game/places.ts";
 import { publishGameEvent } from "../game/events.ts";
+import { gameSettings } from "../missions/rewards.ts";
 
 type Db = any;
 const MISSIONS = JSON.parse(readFileSync(new URL("../missions/missions.json", import.meta.url), "utf8"));
@@ -270,6 +271,8 @@ export async function questsFor(db: Db, tenantId: number, actor: { id: number; [
   return {
     day,
     home_place: home,
+    // D21: rewards are shown only while the customer has the game on
+    rewards_shown: (await gameSettings(db, tenant).catch(() => ({ enabled: false }))).enabled,
     items,
     open: items.length,
     done_today: missions.reduce((t, m) => t + (m.progress?.cleared ?? 0), 0),

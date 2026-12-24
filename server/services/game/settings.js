@@ -14,6 +14,11 @@ export const GAME_DEFINITIONS = [
   tenant("planning.event_runs", "number", "100", "Events: how many simulated runs \"Play 30 days forward\" makes for each move (the same seeds for every move)", { min_value: "1", max_value: "1000", feature: "advanced_planning" }),
   tenant("planning.event_seed", "number", "1", "Events: the first seed of the simulated runs (run n uses seed + n), so every move is played against the same days", { min_value: "1", max_value: "1000000", feature: "advanced_planning" }),
   tenant("planning.event_days", "number", "30", "Events: how many days forward the moves are played", { min_value: "1", max_value: "60", feature: "advanced_planning" }),
+  // D21: levels, rewards and team scores
+  tenant("game.enabled", "boolean", "0", "Game: points, levels, rewards and the team scores on the screens (off for a new customer until its administrator turns them on; the sample company has them on)"),
+  tenant("game.levels", "boolean", "1", "Game: each person's private level in their own role (only shown to that person)"),
+  tenant("game.level_curve", "json", "", "Game: the points each level needs, growing, e.g. [100, 250, 500, 1000] (empty: the built-in curve)"),
+  tenant("game.rewards", "json", "", "Game: the reward table for work that is not a daily mission (empty: the built-in table in missions.json)"),
   // D17: helpers
   tenant("helpers.enabled", "boolean", "1", "Helpers: AI suggestions are said by the department's helper (off: they show as plain suggestions)"),
   tenant("helpers.style", "string", "characters", "Helpers: characters (a helper character per department) or plain (the department's name and a neutral icon)"),

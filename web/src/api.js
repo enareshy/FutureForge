@@ -300,6 +300,8 @@ export const personas = {
   me: () => api("/api/personas/me"),
   shell: () => api("/api/personas/shell"),
   missions: () => api("/api/personas/missions"),
+  // D21: the person's own level, points this week and last rewards
+  game: () => api("/api/personas/game"),
   homes: () => api("/api/personas/homes"),
   roles: () => api("/api/personas/roles"),
   unassigned: () => api("/api/personas/people/unassigned"),

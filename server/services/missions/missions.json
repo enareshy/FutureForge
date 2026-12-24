@@ -406,5 +406,63 @@
         "to": "/notifications"
       }
     ]
+  },
+  "rewards": {
+    "note": "D21: points for work that is not a daily mission, each from an event the server already records. person: the person who did it; departments: every department named. Points only grow.",
+    "decision": {
+      "events": [
+        "ProcRequisitionDecided",
+        "ProcOrderApproved",
+        "PlanCommitted"
+      ],
+      "points": 1,
+      "to": "person"
+    },
+    "event_cleared": {
+      "events": [
+        "PlanAlertCleared"
+      ],
+      "points": {
+        "critical": 10,
+        "warning": 5,
+        "info": 2
+      },
+      "to": "departments"
+    },
+    "delivery_received": {
+      "events": [
+        "ProcStockReceived"
+      ],
+      "points": 1,
+      "to": "department",
+      "department": "receiving"
+    },
+    "job_ended": {
+      "events": [
+        "MesOperationDone"
+      ],
+      "points": 1,
+      "to": "person"
+    },
+    "on_time_bonus": {
+      "events": [
+        "MesDispatchListChanged"
+      ],
+      "points": 10,
+      "to": "road_departments"
+    }
+  },
+  "levels": {
+    "curve": [
+      100,
+      250,
+      500,
+      1000,
+      2000,
+      4000,
+      8000,
+      16000
+    ],
+    "note": "Level n is reached at curve[n-2] points (level 1 from 0). Named by role: \"Planner level 7\". Levels never go down."
   }
 }

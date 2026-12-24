@@ -18,6 +18,7 @@ vi.mock("../api.js", () => ({
   layouts: { published: vi.fn() },
   myWork: { perform: vi.fn() },
   quests: { list: vi.fn(() => Promise.resolve({ items: [], sources: {}, done_today: 0 })), snooze: vi.fn() },
+  personas: { game: vi.fn(() => Promise.resolve({ enabled: true, levels: true, level: { level: 3, name: "Planner level 3", points_total: 300, floor: 250, next: 500, share: 0.2 }, rewards: [], points_week: 30 })) },
 }));
 vi.mock("../aiApi.js", () => ({ ai: { agentApprovals: vi.fn(() => Promise.resolve({ items: [] })) } }));
 import { places as placesApi, layouts } from "../api.js";
@@ -52,6 +53,7 @@ describe("the factory home", () => {
     const hud = await screen.findByText("Acme Works");
     expect(hud.closest("[data-hud]")).toHaveTextContent("Priya Planner");
     expect(document.querySelector("[data-team-goal]")).toHaveTextContent("91% on time");
+    expect(await screen.findByText("Planner level 3")).toBeInTheDocument(); // D21: the person's own level, in the top bar
     expect(document.querySelector("[data-points-today]")).toHaveTextContent("+12");
   });
 

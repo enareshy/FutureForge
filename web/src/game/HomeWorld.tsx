@@ -3,7 +3,7 @@
 // target, or on a phone, the same places are drawn on the flat map. This screen reads only: every button goes to the module that owns the work.
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { layouts, places as placesApi, myWork } from "../api.js";
+import { layouts, places as placesApi, myWork, personas as personasApi } from "../api.js";
 import { Button, Card, Sheet, SheetContent, WORDS, cn, useLayout } from "../ui/index.ts";
 import { QuestLog } from "../quests/QuestLog.tsx";
 import { questRequest } from "../quests/model.ts";
@@ -13,6 +13,7 @@ import { QuickDecisions } from "./QuickDecisions.tsx";
 import { PlaceMap } from "./PlaceMap.tsx";
 import { canDraw3D, outlineBox, startView, type PlaceView } from "./placesModel.ts";
 import "./game.css";
+import { XpBar, gameHidden } from "./MePage.tsx";
 
 const LiveMode = React.lazy(() => import("../factory3d/LiveMode.jsx"));
 const PlaceLayer = React.lazy(() => import("./PlaceLayer.jsx"));
@@ -62,6 +63,9 @@ export function HomeWorld({ me, persona, brand, isAdmin = false, cards, forceVie
   const [tab, setTab] = React.useState<"factory" | "quests">("factory");
   const [ask, setAsk] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [game, setGame] = React.useState<any>(null);
+  React.useEffect(() => { Promise.resolve().then(() => personasApi.game()).then(setGame).catch(() => setGame(null)); }, []);
+  const showGame = Boolean(game?.enabled) && !gameHidden();
   const apiRef = React.useRef<any>(null);
 
   const load = React.useCallback(async () => {
@@ -110,7 +114,8 @@ export function HomeWorld({ me, persona, brand, isAdmin = false, cards, forceVie
         {persona ? <span className="block text-sm text-muted">{persona.name}</span> : null}
       </span>
       <span className="flex-1" />
-      {data?.points_today != null ? <span className="font-semibold" data-points-today><span className="text-gold">+{data.points_today}</span> <span className="text-sm text-muted">points today</span></span> : null}
+      {showGame && game?.level ? <XpBar level={game.level} /> : null}
+      {showGame && data?.points_today != null ? <span className="font-semibold" data-points-today><span className="text-gold">+{data.points_today}</span> <span className="text-sm text-muted">points today</span></span> : null}
       {goal && goal.value != null ? (
         <span className="text-sm" data-team-goal>Team goal: <b>{goal.value}%</b> on time{goal.target != null ? <span className="text-muted"> (target {goal.target}%)</span> : null}</span>
       ) : null}

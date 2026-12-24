@@ -39,7 +39,7 @@ function Tile({ q }: { q: Quest }) {
   );
 }
 
-function Row({ q, selected, onOpen }: { q: Quest; selected: boolean; onOpen: () => void }) {
+function Row({ q, selected, onOpen, rewards = true }: { q: Quest; selected: boolean; onOpen: () => void; rewards?: boolean }) {
   const sub = q.progress ? `${q.progress.cleared} cleared · ${q.progress.remaining} left` : q.impact;
   return (
     <li>
@@ -63,7 +63,7 @@ function Row({ q, selected, onOpen }: { q: Quest; selected: boolean; onOpen: () 
             </span>
           ) : null}
         </span>
-        {q.reward > 0 ? <span className="shrink-0 font-bold text-gold" aria-label={`${WORDS.reward}: ${q.reward} points`}>+{q.reward}</span> : null}
+        {rewards && q.reward > 0 ? <span className="shrink-0 font-bold text-gold" aria-label={`${WORDS.reward}: ${q.reward} points`}>+{q.reward}</span> : null}
       </button>
     </li>
   );
@@ -192,7 +192,7 @@ export function QuestLog({ place = null, onSelect, me = null, compact = false, i
         {!data && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
         {data && total === 0 ? <p className="text-muted">{WORDS.noQuests}</p> : null}
         <ul className="flex flex-col gap-2">
-          {items.map((q) => <Row key={q.key} q={q} selected={q.key === selectedKey} onOpen={() => select(q)} />)}
+          {items.map((q) => <Row key={q.key} q={q} rewards={data?.rewards_shown !== false} selected={q.key === selectedKey} onOpen={() => select(q)} />)}
         </ul>
       </div>
       {side ? (

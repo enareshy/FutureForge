@@ -41,6 +41,10 @@ If the session restarts: read this file, then carry on from the first step not m
 | D20 | The dock challenge is what `/procurement/dock` shows in the game look; the classic Dock stays behind Show the details (and `?classic=1`), and in the light look. | the person's theme |
 | D20 | "Not sure: ask Iris" sends a direct message to the people in the quality personas; it is a quest at the Quality lab (object type quality_inspection). | places.json by_source |
 | D20 | On a phone the bottom bar is Factory, Quests (with the open count), Orders and Me; Alerts and the persona's places are under More. | none |
+| D21 | Game features (points, levels, rewards, the team board's reward lines) are on for the sample company and off for a new customer until its administrator turns them on. The D12 daily missions keep their own switch (missions.enabled). | `game.enabled` (default off; the sample seed sets it on), `game.levels` (on) |
+| D21 | The reward table and level curve are in missions.json and can be replaced per customer (validated: a curve must grow). | `game.rewards`, `game.level_curve` |
+| D21 | Rewards: a decision made (requisition or order decided, plan committed) 1 to the person; an event cleared (plan alert cleared by the plan) 10 critical, 5 warning, 2 info to each department of its personas; a delivery received 1 to Receiving; a job ended 1 to the person; an order shipped on time 10 to each department on its road (planning, production, dispatch, and buying and receiving when it waited for purchased parts). | missions.json `rewards` |
+| D21 | "Game features" on the Me page hides points and levels on that browser for that person. | the browser's own storage |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -54,7 +58,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D18 Event quests | done with problems |
 | D19 The order road | done with problems |
 | D20 Dock challenge, job missions, quick decisions | done with problems |
-| D21 Levels, rewards, team scores | not started |
+| D21 Levels, rewards, team scores | done with problems |
 | D22 Control room, one menu, older screens | not started |
 | D23 First five AI helper suggestions | not started |
 
@@ -261,6 +265,31 @@ Open problems:
 - Quick decision cards show the quest's own facts (what, what it touches, reward); the event's chance and cost are on its card after "Pick a move".
 - Measurements and material are still in the terminal's operation panel under the mission card, not as steps of the mission itself.
 - The walkthrough's scenes 5 and 6 were not played as automated end-to-end tests.
+
+## D21 Levels, rewards and team scores: done with problems
+
+What changed:
+- Data: migration `0036_game_rewards.sql`: `reward_events` (a person's or a department's, naming the record that earned it; one per earning event and
+  recipient), `person_levels`, and `reward_cursors` (how far the rewards have read the outbox). Written only by the missions service.
+- Server: `server/services/missions/rewards.ts` reads the outbox in order from where it stopped and turns the events in the reward table into rewards
+  (outbox events `GameRewardEarned`, `GameLevelChanged`); with the game off, events are passed over and earn nothing then or later. Levels grow with a
+  person's own points over the curve, named by role ("Planner level 7"), and never go down. `GET /api/personas/game`: the signed-in person's own level,
+  points this week and last ten rewards; there is no route that adds points. The team board adds each department's rewards and an on-time bonus line.
+  The quest feed says whether rewards are shown.
+- Web: `/me` (level and XP bar, points this week, last rewards linked to their records, the missions and the team board, and the Game features switch),
+  `/team?tv=1` (the team board for a wall screen), the level and XP in the factory's top bar. With the game off, no point, level or reward shows.
+
+Tests: server `game-d21-rewards.test.js` 6 passed (off by default and nothing back-paid when turned on; a decision gives its points once; an event
+cleared gives each department of the alert its points once and nothing to the others; levels follow the curve and never go down; the on-time rule;
+no client call adds points). `missions.test.js` and `game-d15-quests.test.js`: 16 passed. Web `MePage.test.jsx` 4 passed; the home and quest log tests
+passed.
+
+Open problems:
+- The on-time bonus path (a dispatch list marked dispatched, its work orders, their customer orders) was tested as its rule only; building a dispatched
+  list in a test needs serials or lots and process plans.
+- The admin screen for the level curve and reward table (with a preview) is not built; both are JSON settings, validated when read.
+- missions.individual_board still governs the people list on the team board; levels are only ever shown to their owner (there is no screen of other
+  people's levels at all).
 
 ## Open problems
 
