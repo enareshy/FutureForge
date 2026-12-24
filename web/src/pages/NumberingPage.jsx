@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { numbering } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -138,13 +140,7 @@ export default function NumberingPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="badge active" style={{ marginBottom: 12 }}>{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button key={item.key} type="button" className={`tab ${tab === item.key ? "active" : ""}`} onClick={() => setTab(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -183,7 +179,17 @@ export default function NumberingPage() {
       ) : null}
 
       {tab === "schemes" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New scheme">
+            <form onSubmit={createScheme} className="stack">
+              <label className="field"><span>Code</span><input value={schemeForm.code} onChange={(e) => setSchemeForm({ ...schemeForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={schemeForm.name} onChange={(e) => setSchemeForm({ ...schemeForm, name: e.target.value })} required /></label>
+              <label className="field"><span>Object type</span><input value={schemeForm.objectType} onChange={(e) => setSchemeForm({ ...schemeForm, objectType: e.target.value })} required /></label>
+              <label className="field"><span>Pattern</span><input value={schemeForm.pattern} onChange={(e) => setSchemeForm({ ...schemeForm, pattern: e.target.value })} required /></label>
+              <label className="field"><span>Padding</span><input type="number" min="0" value={schemeForm.padding} onChange={(e) => setSchemeForm({ ...schemeForm, padding: e.target.value })} /></label>
+              <button className="btn" type="submit">Create scheme</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Schemes</h3></div>
             <div className="stack">
@@ -208,17 +214,6 @@ export default function NumberingPage() {
               ))}
               {!schemes.length ? <p className="sub">No schemes defined.</p> : null}
             </div>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create scheme</h3></div>
-            <form onSubmit={createScheme} className="stack">
-              <label className="field"><span>Code</span><input value={schemeForm.code} onChange={(e) => setSchemeForm({ ...schemeForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={schemeForm.name} onChange={(e) => setSchemeForm({ ...schemeForm, name: e.target.value })} required /></label>
-              <label className="field"><span>Object type</span><input value={schemeForm.objectType} onChange={(e) => setSchemeForm({ ...schemeForm, objectType: e.target.value })} required /></label>
-              <label className="field"><span>Pattern</span><input value={schemeForm.pattern} onChange={(e) => setSchemeForm({ ...schemeForm, pattern: e.target.value })} required /></label>
-              <label className="field"><span>Padding</span><input type="number" min="0" value={schemeForm.padding} onChange={(e) => setSchemeForm({ ...schemeForm, padding: e.target.value })} /></label>
-              <button className="btn" type="submit">Create scheme</button>
-            </form>
           </div>
         </div>
       ) : null}

@@ -3,6 +3,7 @@ import { AiApiError, ai } from "../aiApi.js";
 import { formatError } from "../errors.js";
 import { PredictionExplanation, RecommendationRationale } from "../ai-trust/AiTrust.jsx";
 import { DataState } from "../components/states/States.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 function describe(err) {
   return formatError(err);
@@ -1300,8 +1301,7 @@ export default function AiPredictiveIntelligencePage() {
 
       {tab === "Schedules" ? (
         <div className="stack">
-          <div className="panel">
-            <div className="panel-head"><h3>Create a schedule</h3></div>
+          <CreatePanel title="New schedule">
             <form className="row" style={{ gap: 8, flexWrap: "wrap" }} onSubmit={createSchedule}>
               <input
                 placeholder="Schedule key"
@@ -1344,7 +1344,7 @@ export default function AiPredictiveIntelligencePage() {
               Schedules are claimed and executed by the existing worker cadence;
               this page does not start any new daemon.
             </p>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <div className="panel-head">

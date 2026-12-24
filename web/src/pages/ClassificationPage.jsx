@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { classification } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
+import HealthSummary from "../components/HealthSummary.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -144,11 +147,7 @@ export default function ClassificationPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>{entry.label}</button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -165,26 +164,21 @@ export default function ClassificationPage() {
           </div>
           <div className="panel">
             <h3>Health checks</h3>
-            <div className="chips">
-              {(health?.checks || []).map((check) => (
-                <Badge key={check.name} tone={check.status === "ok" ? "ok" : "danger"}>{check.name}: {check.status}</Badge>
-              ))}
-            </div>
+            <HealthSummary checks={health?.checks} />
           </div>
         </>
       ) : null}
 
       {tab === "classifications" ? (
         <>
-          <div className="panel">
-            <h3>Create a classification</h3>
+          <CreatePanel title="New classification">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={classificationForm.code} onChange={bind(setClassificationForm, classificationForm)} /></label>
               <label className="field"><span>Name</span><input name="name" value={classificationForm.name} onChange={bind(setClassificationForm, classificationForm)} /></label>
               <label className="field"><span>Description</span><input name="description" value={classificationForm.description} onChange={bind(setClassificationForm, classificationForm)} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => classification.createClassification(classificationForm), "Classification created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Classifications ({classifications.length})</h3>
@@ -214,8 +208,7 @@ export default function ClassificationPage() {
 
       {tab === "classes" ? (
         <>
-          <div className="panel">
-            <h3>Create a class</h3>
+          <CreatePanel title="New class">
             <div className="grid">
               <label className="field"><span>Classification</span>
                 <select name="classification_id" value={classForm.classification_id} onChange={bind(setClassForm, classForm)}>
@@ -233,7 +226,7 @@ export default function ClassificationPage() {
               <label className="field"><span>Name</span><input name="name" value={classForm.name} onChange={bind(setClassForm, classForm)} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => classification.createClass({ ...classForm, classification_id: Number(classForm.classification_id), parent_class_id: classForm.parent_class_id ? Number(classForm.parent_class_id) : null }), "Class created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Classes ({classes.length})</h3>
@@ -282,8 +275,7 @@ export default function ClassificationPage() {
 
       {tab === "characteristics" ? (
         <>
-          <div className="panel">
-            <h3>Create a characteristic</h3>
+          <CreatePanel title="New characteristic">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={characteristicForm.code} onChange={bind(setCharacteristicForm, characteristicForm)} /></label>
               <label className="field"><span>Name</span><input name="name" value={characteristicForm.name} onChange={bind(setCharacteristicForm, characteristicForm)} /></label>
@@ -306,7 +298,7 @@ export default function ClassificationPage() {
               if (!body.unit) delete body.unit;
               return classification.createCharacteristic(body);
             }, "Characteristic created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Characteristics ({characteristics.length})</h3>

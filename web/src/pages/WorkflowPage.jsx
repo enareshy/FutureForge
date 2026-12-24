@@ -8,6 +8,7 @@ import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import DelegationsPane from "../workflow/DelegationsPane.jsx";
 import { approvalRefusalText, approvalStatusText, canDecide, decisionText, offeredDecisions, instanceStatusText, taskStatusText, titleCase, waitingFor } from "../workflow/model.js";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "tasks", label: "My Tasks", scope: "user" },
@@ -734,13 +735,7 @@ export default function WorkflowPage({ mode = "user", initialTab, me }) {
         </div>
       </div>
 
-      <div className="tabs">
-        {visibleTabs.map((t) => (
-          <button key={t.key} className={`tab ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={visibleTabs} value={tab} onChange={(next) => setTab(next)} />
 
       {mode === "config" ? <TemplatesPane /> : null}
       {mode === "user" && tab === "tasks" ? <TasksPane scope={taskScope} /> : null}

@@ -4,6 +4,7 @@ import DeliveryOverviewPanel from "../components/DeliveryOverviewPanel.jsx";
 import DeliveryRequestPanel from "../components/DeliveryRequestPanel.jsx";
 import DeliveryProviderPanel from "../components/DeliveryProviderPanel.jsx";
 import DeliverySchedulePanel from "../components/DeliverySchedulePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["overview", "Overview"],
@@ -38,13 +39,7 @@ export default function DeliveryAdminPage() {
         </label>
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
 

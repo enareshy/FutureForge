@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { dataExchange } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
+import HealthSummary from "../components/HealthSummary.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -152,13 +155,7 @@ export default function DataExchangePage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} type="button" className={`tab ${tab === entry.key ? "active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -179,16 +176,8 @@ export default function DataExchangePage() {
           </div>
 
           <div className="panel">
-            <h3>Health · {health?.status || "unknown"}</h3>
-            {health?.checks?.length ? (
-              <div className="chips">
-                {health.checks.map((check) => (
-                  <Badge key={check.name} tone={check.status === "ok" ? "ok" : "warn"}>{check.name}: {check.status}</Badge>
-                ))}
-              </div>
-            ) : (
-              <div className="mono">No health data.</div>
-            )}
+            <h3>Health</h3>
+            <HealthSummary checks={health?.checks} />
           </div>
         </>
       ) : null}
@@ -216,8 +205,7 @@ export default function DataExchangePage() {
 
       {tab === "imports" ? (
         <>
-          <div className="panel">
-            <h3>Create an import definition</h3>
+          <CreatePanel title="New import definition">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={importForm.code} onChange={onChangeImport} /></label>
               <label className="field"><span>Name</span><input name="name" value={importForm.name} onChange={onChangeImport} /></label>
@@ -235,7 +223,7 @@ export default function DataExchangePage() {
               <label className="field"><span>Description</span><input name="description" value={importForm.description} onChange={onChangeImport} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => dataExchange.createImportDefinition(importForm), "Import definition created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Preview &amp; run ({importDefs.length})</h3>
@@ -279,8 +267,7 @@ export default function DataExchangePage() {
 
       {tab === "exports" ? (
         <>
-          <div className="panel">
-            <h3>Create an export definition</h3>
+          <CreatePanel title="New export definition">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={exportForm.code} onChange={onChangeExport} /></label>
               <label className="field"><span>Name</span><input name="name" value={exportForm.name} onChange={onChangeExport} /></label>
@@ -298,7 +285,7 @@ export default function DataExchangePage() {
               <label className="field"><span>Description</span><input name="description" value={exportForm.description} onChange={onChangeExport} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => dataExchange.createExportDefinition(exportForm), "Export definition created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Preview &amp; run ({exportDefs.length})</h3>

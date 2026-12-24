@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { iam, metadata as meta } from "../api.js";
 import FormRenderer from "../components/FormRenderer.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["types", "Types"],
@@ -108,13 +109,7 @@ export default function MetadataPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <p className="sub valid">{notice}</p> : null}
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "types" ? (
         <TypeManager

@@ -115,7 +115,7 @@ const DELEGATIONS = [
 async function openDelegations() {
   const user = userEvent.setup();
   wrap(<WorkflowPage mode="user" me={ME} />);
-  await user.click(screen.getByRole("button", { name: "Delegations" }));
+  await user.click(screen.getByRole("tab", { name: "Delegations" }));
   return user;
 }
 
@@ -166,7 +166,7 @@ describe("Workflow delegations", () => {
     workflow.delegations.mockReturnValueOnce(d.promise);
     const user = userEvent.setup();
     wrap(<WorkflowPage mode="user" me={ME} />);
-    await user.click(screen.getByRole("button", { name: "Delegations" }));
+    await user.click(screen.getByRole("tab", { name: "Delegations" }));
     expect(await screen.findByText("Loading delegations…")).toBeInTheDocument();
     d.resolve({ items: [] });
     expect(await screen.findByText("You haven't delegated your approvals")).toBeInTheDocument();

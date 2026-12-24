@@ -199,7 +199,7 @@ describe("Manufacturing & Quality lists", () => {
     const d = deferred();
     mq.issues.mockReturnValueOnce(d.promise);
     wrap(<ManufacturingQualityPage />);
-    await user.click(await screen.findByRole("button", { name: "Quality issues" }));
+    await user.click(await screen.findByRole("tab", { name: "Quality issues" }));
     expect(await screen.findByText("Loading quality issues…")).toBeInTheDocument();
     expect(screen.queryByText("No quality issues recorded.")).toBeNull();
     d.resolve({ items: [] });
@@ -229,10 +229,10 @@ describe("Manufacturing & Quality lists", () => {
     mqBase();
     mq.inspections.mockImplementation(() => Promise.reject(http(500)));
     wrap(<ManufacturingQualityPage />);
-    await user.click(await screen.findByRole("button", { name: "Inspections" }));
+    await user.click(await screen.findByRole("tab", { name: "Inspections" }));
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByText("No inspections recorded")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Corrective actions" }));
+    await user.click(screen.getByRole("tab", { name: "Corrective actions" }));
     expect(await screen.findByText("No corrective actions recorded.")).toBeInTheDocument();
   });
 });

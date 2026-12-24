@@ -12,6 +12,7 @@ import {
   EventRetentionPanel,
   EventTopologyPanel,
 } from "../components/events/EventsPanels.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["overview", "Overview"],
@@ -42,11 +43,7 @@ export default function EventsPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>{label}</button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? <EventsOverviewPanel /> : null}
       {tab === "records" ? <EventRecordsPanel /> : null}

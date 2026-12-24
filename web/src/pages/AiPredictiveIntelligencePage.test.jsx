@@ -376,6 +376,7 @@ describe("AiPredictiveIntelligencePage", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(screen.getByRole("button", { name: "Schedules" }));
+    await user.click(screen.getByRole("button", { name: "New schedule" }));
     await user.type(screen.getByPlaceholderText("Schedule key"), "weekly-defect");
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(ai.upsertPredictiveSchedule).toHaveBeenCalledWith({

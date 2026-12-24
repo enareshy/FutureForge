@@ -7,6 +7,7 @@ import QualityTransitionDialog from "../components/QualityTransitionDialog.jsx";
 import InspectionsPanel from "./InspectionsPanel.jsx";
 import DataTable from "../components/DataTable.jsx";
 import { Badge as UiBadge, Banner, Breadcrumbs, Button, Drawer, Field, Input, RecordHeader, SavedViews, Section, Select } from "../ui/index.ts";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -347,13 +348,7 @@ export default function ManufacturingQualityPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}

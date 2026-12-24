@@ -126,7 +126,7 @@ describe("NotificationsPage", () => {
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
 
     notifications.inbox.mockRejectedValueOnce(fail(503, { method: "GET" }));
-    await user.click(screen.getByRole("button", { name: "Unread" }));
+    await user.click(screen.getByRole("tab", { name: "Unread" }));
     const notice = (await screen.findByText("Temporarily unavailable")).closest(".error-notice");
     expect(notice).toHaveTextContent("Reference: req-7");
     expect(screen.queryByText("No notifications yet")).toBeNull();

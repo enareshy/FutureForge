@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { observability } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -254,13 +256,7 @@ export default function DataObservabilityPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -345,8 +341,7 @@ export default function DataObservabilityPage() {
 
       {tab === "metrics" ? (
         <>
-          <div className="panel">
-            <h3>Create metric definition</h3>
+          <CreatePanel title="New metric definition">
             <div className="grid">
               <label className="field"><span>Code</span><input value={metricForm.code} onChange={(e) => setMetricForm({ ...metricForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={metricForm.name} onChange={(e) => setMetricForm({ ...metricForm, name: e.target.value })} /></label>
@@ -372,7 +367,7 @@ export default function DataObservabilityPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !metricForm.code || !metricForm.name} onClick={createMetric}>Create metric</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Metric catalogue</h3>
             <table className="table">
@@ -453,8 +448,7 @@ export default function DataObservabilityPage() {
 
       {tab === "alerts" ? (
         <>
-          <div className="panel">
-            <h3>Create alert rule</h3>
+          <CreatePanel title="New alert rule">
             <div className="grid">
               <label className="field"><span>Code</span><input value={alertRuleForm.code} onChange={(e) => setAlertRuleForm({ ...alertRuleForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={alertRuleForm.name} onChange={(e) => setAlertRuleForm({ ...alertRuleForm, name: e.target.value })} /></label>
@@ -477,7 +471,7 @@ export default function DataObservabilityPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !alertRuleForm.code || !alertRuleForm.metric_code} onClick={createAlertRule}>Create rule</button>
-          </div>
+          </CreatePanel>
           <div className="grid">
             <div className="panel"><h3>Open</h3><div className="mono">{alertSummary?.open ?? alerts.length}</div></div>
             <div className="panel"><h3>Critical</h3><div className="mono">{alertSummary?.by_severity?.CRITICAL ?? 0}</div></div>
@@ -527,8 +521,7 @@ export default function DataObservabilityPage() {
 
       {tab === "incidents" ? (
         <>
-          <div className="panel">
-            <h3>Create incident</h3>
+          <CreatePanel title="New incident">
             <div className="grid">
               <label className="field"><span>Title</span><input value={incidentForm.title} onChange={(e) => setIncidentForm({ ...incidentForm, title: e.target.value })} /></label>
               <label className="field"><span>Service</span><input value={incidentForm.service_code} onChange={(e) => setIncidentForm({ ...incidentForm, service_code: e.target.value })} /></label>
@@ -540,7 +533,7 @@ export default function DataObservabilityPage() {
               <label className="field"><span>Description</span><input value={incidentForm.description} onChange={(e) => setIncidentForm({ ...incidentForm, description: e.target.value })} /></label>
             </div>
             <button className="btn" disabled={busy || !incidentForm.title} onClick={createIncident}>Create incident</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Incidents</h3>
             <table className="table">

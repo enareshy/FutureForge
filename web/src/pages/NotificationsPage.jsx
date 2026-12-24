@@ -6,6 +6,7 @@ import { timeAgo } from "../components/notificationLinks.js";
 import { EmptyState, LoadingState } from "../components/states/States.jsx";
 import NotificationPreferencesPanel from "../components/NotificationPreferencesPanel.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["all", "All"],
@@ -182,13 +183,7 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => { setTab(key); setPage(1); }}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => { setTab(next); setPage(1); }} />
 
       {error ? <ErrorNotice error={error} ctx={{ method: "GET" }} onRetry={() => load(page)} /> : null}
 

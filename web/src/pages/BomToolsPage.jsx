@@ -3,6 +3,9 @@ import { bom } from "../api.js";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { Breadcrumbs } from "../ui/index.ts";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
+import HealthSummary from "../components/HealthSummary.jsx";
 
 // The BOM engine's specialist tools, opened from the Bills of material list ("Tools"). The everyday work (the list, a BOM's structure, its
 // revisions and lines) is on the redesigned screens in ../bom/.
@@ -356,11 +359,7 @@ export default function BomToolsPage({ initialTab = "analysis", onBack }) {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>{entry.label}</button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
@@ -380,13 +379,9 @@ export default function BomToolsPage({ initialTab = "analysis", onBack }) {
           <div className="panel">
             <div className="stack-row" style={{ justifyContent: "space-between" }}>
               <h3>Health checks</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed demonstration BOM</button>
+              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Add an example BOM</button>
             </div>
-            <div className="chips">
-              {(health?.checks || []).map((check) => (
-                <Badge key={check.name} tone={check.status === "ok" ? "ok" : "danger"}>{check.name}: {check.status}</Badge>
-              ))}
-            </div>
+            <HealthSummary checks={health?.checks} />
           </div>
 
         </>
@@ -467,8 +462,7 @@ export default function BomToolsPage({ initialTab = "analysis", onBack }) {
           </div>
 
           {selectedRevisionRow ? (
-            <div className="panel">
-              <h3>Add a line</h3>
+            <CreatePanel title="Add a line">
               <div className="grid">
                 <label className="field"><span>Child object</span><input name="child_object_id" value={lineForm.child_object_id} onChange={bind(setLineForm, lineForm)} /></label>
                 <label className="field"><span>Quantity</span><input name="quantity" value={lineForm.quantity} onChange={bind(setLineForm, lineForm)} /></label>
@@ -486,7 +480,7 @@ export default function BomToolsPage({ initialTab = "analysis", onBack }) {
                 </label>
               </div>
               <button className="btn" disabled={busy || !lineForm.child_object_id} onClick={addLine}>Add line</button>
-            </div>
+            </CreatePanel>
           ) : null}
 
           <div className="panel">

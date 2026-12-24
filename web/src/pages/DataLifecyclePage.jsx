@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { dataLifecycle } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
+import HealthSummary from "../components/HealthSummary.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -146,13 +149,7 @@ export default function DataLifecyclePage() {
 
       {error ? <div className="error">{error}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} type="button" className={`tab ${tab === entry.key ? "active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -184,16 +181,8 @@ export default function DataLifecyclePage() {
           </div>
 
           <div className="panel">
-            <h3>Health · {health?.status || "unknown"}</h3>
-            {health?.checks?.length ? (
-              <div className="chips">
-                {health.checks.map((check) => (
-                  <Badge key={check.name} tone={check.status === "ok" ? "ok" : "warn"}>{check.name}: {check.status}</Badge>
-                ))}
-              </div>
-            ) : (
-              <div className="mono">No health data.</div>
-            )}
+            <h3>Health</h3>
+            <HealthSummary checks={health?.checks} />
           </div>
 
           <div className="panel">
@@ -213,8 +202,7 @@ export default function DataLifecyclePage() {
 
       {tab === "objects" ? (
         <>
-          <div className="panel">
-            <h3>Register / refresh an object</h3>
+          <CreatePanel title="Register / refresh an object">
             <div className="grid">
               <label className="field"><span>Object type</span><input name="object_type" value={objectForm.object_type} onChange={onChangeObject} /></label>
               <label className="field"><span>Object id</span><input name="object_id" value={objectForm.object_id} onChange={onChangeObject} /></label>
@@ -228,7 +216,7 @@ export default function DataLifecyclePage() {
               <label className="field"><span>Retention anchor (optional)</span><input name="retention_anchor" value={objectForm.retention_anchor} onChange={onChangeObject} placeholder="ISO date" /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => dataLifecycle.registerObject({ ...objectForm, retention_anchor: objectForm.retention_anchor || undefined }))}>Register</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Tracked objects ({objects.length})</h3>
@@ -295,8 +283,7 @@ export default function DataLifecyclePage() {
 
       {tab === "policies" ? (
         <>
-          <div className="panel">
-            <h3>Create a retention policy</h3>
+          <CreatePanel title="New retention policy">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={policyForm.code} onChange={onChangePolicy} /></label>
               <label className="field"><span>Name</span><input name="name" value={policyForm.name} onChange={onChangePolicy} /></label>
@@ -317,7 +304,7 @@ export default function DataLifecyclePage() {
               </label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => dataLifecycle.createPolicy(policyForm))}>Create policy</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Policies ({policies.length})</h3>
@@ -348,8 +335,7 @@ export default function DataLifecyclePage() {
 
       {tab === "legalholds" ? (
         <>
-          <div className="panel">
-            <h3>Create a legal hold</h3>
+          <CreatePanel title="New legal hold">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={holdForm.code} onChange={onChangeHold} /></label>
               <label className="field"><span>Name</span><input name="name" value={holdForm.name} onChange={onChangeHold} /></label>
@@ -376,7 +362,7 @@ export default function DataLifecyclePage() {
             >
               Create hold
             </button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Legal holds ({holds.length})</h3>

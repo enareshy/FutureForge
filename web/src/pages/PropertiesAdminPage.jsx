@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { properties } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 // Administration of custom properties. A customer's administrator adds fields for that customer only;
 // the platform team can also add global fields that every customer gets.
@@ -73,8 +74,7 @@ export default function PropertiesAdminPage({ canGlobal = false }) {
         </select>
       </label>
 
-      <div className="panel">
-        <h3>Add a property</h3>
+      <CreatePanel title="Add a property">
         <div className="grid">
           <label className="field"><span>Label</span><input value={form.label} onChange={bind("label")} /></label>
           <label className="field"><span>Code (lower case, no spaces)</span><input value={form.code} onChange={bind("code")} /></label>
@@ -96,7 +96,7 @@ export default function PropertiesAdminPage({ canGlobal = false }) {
           ) : null}
         </div>
         <button className="btn" disabled={busy || !form.label || !form.code} onClick={add}>Add property</button>
-      </div>
+      </CreatePanel>
 
       <table className="table">
         <thead><tr><th>Label</th><th>Code</th><th>Type</th><th>Scope</th><th>Required</th><th>In lists</th><th>Active</th><th /></tr></thead>

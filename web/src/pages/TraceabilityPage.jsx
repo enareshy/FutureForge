@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { traceability } from "../api.js";
 import ObjectGraphView from "../components/ObjectGraphView.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -224,13 +226,7 @@ export default function TraceabilityPage() {
         <button className="btn secondary" disabled={busy} onClick={refresh}>Refresh</button>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}      {notice ? <div className="notice">{notice}</div> : null}
 
@@ -479,8 +475,7 @@ export default function TraceabilityPage() {
 
       {tab === "links" ? (
         <>
-          <div className="panel">
-            <h3>Create trace link</h3>
+          <CreatePanel title="New trace link">
             <div className="grid">
               <label className="field grow"><span>Relationship type code</span><input value={linkForm.relationshipType} onChange={(e) => setLinkForm({ ...linkForm, relationshipType: e.target.value })} /></label>
               <label className="field"><span>Source type</span><input value={linkForm.sourceType} onChange={(e) => setLinkForm({ ...linkForm, sourceType: e.target.value })} /></label>
@@ -490,7 +485,7 @@ export default function TraceabilityPage() {
               <label className="field"><span>Valid from</span><input value={linkForm.start} onChange={(e) => setLinkForm({ ...linkForm, start: e.target.value })} /></label>
             </div>
             <button className="btn" disabled={busy || !linkForm.relationshipType || !linkForm.sourceId || !linkForm.targetId} onClick={createLink}>Create link</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>{`Trace links (${links.length})`}</h3>

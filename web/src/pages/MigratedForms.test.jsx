@@ -154,8 +154,9 @@ describe("ReferenceDataPage create value form", () => {
 
   async function openForm(user) {
     render(<FeedbackProvider><ReferenceDataPage /></FeedbackProvider>);
-    await user.click(await screen.findByRole("button", { name: "Values" }));
-    await screen.findByRole("heading", { name: "Create value" });
+    await user.click(await screen.findByRole("tab", { name: "Values" }));
+    await user.click(await screen.findByRole("button", { name: "New value" }));
+    await screen.findByRole("heading", { name: "New value" });
     await waitFor(() => expect(field("domainCode").querySelectorAll("option").length).toBe(2));
   }
   const field = (name) => document.querySelector(`form [name="${name}"]`);
