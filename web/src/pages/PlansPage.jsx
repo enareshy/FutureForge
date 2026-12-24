@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Breadcrumbs, Button, Drawer, Page } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -383,26 +385,35 @@ export default function PlansPage() {
   const [filters, setFilters] = useState({ status: "", q: "", latest: true });
   const query = listQuery(filters);
   const list = useAsync(() => mes.plans(query), query);
-  const [open, setOpen] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const open = params.get("plan") ? Number(params.get("plan")) : null;
+  const setOpen = (id) => setParams(id ? { plan: String(id) } : {});
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ code: "", name: "", item: "", mbom_revision_id: "", description: "" });
   const [problems, setProblems] = useState([]);
   const w = useWrite((created) => {
     list.reload();
-    if (created?.id) setOpen(created.id);
+    if (created?.id) {
+      setCreating(false);
+      setOpen(created.id);
+    }
   });
   const items = list.data?.items || [];
+  if (open) {
+    const code = items.find((p) => p.id === open)?.code;
+    return (
+      <Page>
+        <Breadcrumbs items={[{ label: "Plans", onClick: () => setOpen(null) }, { label: code || "Plan" }]} />
+        <PlanDetail key={open} id={open} onChanged={list.reload} onOpen={setOpen} />
+      </Page>
+    );
+  }
   return (
-    <div className="pl-page">
-      <div className="page-head">
-        <div>
-          <h2>Plans</h2>
-          <p className="muted">How each product is made: operations, what they need, what to measure and the steps for the operator.</p>
-        </div>
-      </div>
-      <section className="sk-form" aria-label="New plan">
-        <h4>Start a process plan</h4>
+    <Page title="Plans" subtitle="How each product is made: operations, what they need, what to measure and the steps for the operator." actions={<Button onClick={() => setCreating(true)}>New plan</Button>}>
+      <Drawer open={creating} onClose={() => setCreating(false)} title="Start a process plan" className="legacy-surface">
+      <section className="flex flex-col gap-1" aria-label="New plan">
         <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-        <div className="row">
+        <div className="flex flex-col">
           <Field label="Code">
             <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
           </Field>
@@ -417,7 +428,7 @@ export default function PlansPage() {
           </Field>
           <button
             type="button"
-            className="btn secondary"
+            className="btn self-start"
             disabled={w.busy}
             onClick={async () => {
               const built = buildPlanBody(form);
@@ -431,6 +442,7 @@ export default function PlansPage() {
         </div>
         <Errors list={problems} />
       </section>
+      </Drawer>
       <div className="row">
         <Field label="Status">
           <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
@@ -443,14 +455,14 @@ export default function PlansPage() {
           </select>
         </Field>
         <Field label="Search plans">
-          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+          <input type="search" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
         </Field>
-        <label className="field">
-          <span>Latest revision only</span>
+        <label className="flex h-10 items-center gap-2 text-sm">
           <input type="checkbox" checked={filters.latest} onChange={(e) => setFilters({ ...filters, latest: e.target.checked })} />
+          Latest revision only
         </label>
       </div>
-      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(filters.status || filters.q.trim())} noun="plans" emptyTitle="No process plans" emptyMessage="Start one above.">
+      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(filters.status || filters.q.trim())} noun="plans" emptyTitle="No process plans" emptyMessage="Use New plan to start one.">
         <table aria-label="Process plans">
           <thead>
             <tr><th>Plan</th><th>Revision</th><th>Name</th><th>Status</th></tr>
@@ -471,7 +483,6 @@ export default function PlansPage() {
           </tbody>
         </table>
       </DataState>
-      {open ? <PlanDetail key={open} id={open} onChanged={list.reload} onOpen={setOpen} /> : null}
-    </div>
+    </Page>
   );
 }

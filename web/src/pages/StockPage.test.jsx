@@ -8,6 +8,7 @@ vi.mock("../api.js", () => ({
 }));
 
 import { mes } from "../api.js";
+import { MemoryRouter } from "react-router-dom";
 import StockPage from "./StockPage.jsx";
 
 const request = (over = {}) => ({ number: "MR-000001", work_order: "WO-000001", purpose: "First five", status: "SUBMITTED", decision_note: null, lines: [{ id: 1, item_number: "NUT-M8", quantity_requested: 10, quantity_issued: 0, pending: 10, uom: "EA" }], ...over });
@@ -23,7 +24,7 @@ beforeEach(() => {
 describe("StockPage: on hand", () => {
   it("shows what is where, flags an expired lot, and filters through the server", async () => {
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     const table = await screen.findByRole("table", { name: "On hand" });
     expect(within(table).getByText("94 EA")).toBeInTheDocument();
     expect(within(table).getByText(/2020-01-01 \(expired\)/)).toBeInTheDocument();
@@ -35,7 +36,7 @@ describe("StockPage: on hand", () => {
   it("receives stock after checking the form", async () => {
     mes.receive.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "Receive stock" }));
     const form = await screen.findByRole("region", { name: "Receive stock" });
     await user.click(within(form).getByRole("button", { name: "Receive" }));
@@ -51,7 +52,7 @@ describe("StockPage: on hand", () => {
   it("corrects stock only with a reason, and shows the refusal the server gives", async () => {
     mes.adjust.mockRejectedValue(Object.assign(new Error("Only 5 on hand at STORES"), { status: 409, method: "POST" }));
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "Correct stock" }));
     const form = await screen.findByRole("region", { name: "Correct stock" });
     await user.type(within(form).getByLabelText("Item"), "BOLT");
@@ -69,7 +70,7 @@ describe("StockPage: on hand", () => {
 describe("StockPage: movements", () => {
   it("lists the ledger with signs and filters by kind", async () => {
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await user.click(await screen.findByRole("tab", { name: "Movements" }));
     const table = await screen.findByRole("table", { name: "Movements" });
     expect(within(table).getByText("-6")).toBeInTheDocument();
@@ -85,7 +86,7 @@ describe("StockPage: requests", () => {
   it("approves a submitted request", async () => {
     mes.decideRequest.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await open(user);
     const card = await screen.findByRole("listitem", { name: "MR-000001" });
     expect(within(card).getByText("NUT-M8: 0 of 10 EA issued")).toBeInTheDocument();
@@ -96,7 +97,7 @@ describe("StockPage: requests", () => {
   it("rejects only with a reason", async () => {
     mes.decideRequest.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await open(user);
     const card = await screen.findByRole("listitem", { name: "MR-000001" });
     await user.click(within(card).getByRole("button", { name: "Reject" }));
@@ -111,7 +112,7 @@ describe("StockPage: requests", () => {
     mes.requests.mockResolvedValue({ items: [request({ status: "APPROVED" })], total: 1 });
     mes.issue.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await open(user);
     const card = await screen.findByRole("listitem", { name: "MR-000001" });
     await user.click(within(card).getByRole("button", { name: "Issue" }));
@@ -128,7 +129,7 @@ describe("StockPage: requests", () => {
     mes.requests.mockResolvedValue({ items: [request({ status: "FULFILLED" })], total: 1 });
     mes.createRequest.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await open(user);
     const card = await screen.findByRole("listitem", { name: "MR-000001" });
     expect(within(card).queryByRole("button")).not.toBeInTheDocument();
@@ -147,7 +148,7 @@ describe("StockPage: against the MBOM", () => {
   it("shows needed against on hand and flags a shortage", async () => {
     mes.inventory.mockResolvedValue({ lines: [{ find_number: "10", item_number: "NUT-M8", required: 10, uom: "EA", inventory_qty: 104, requested_qty: 0, issued_qty: 6, shortage: false, short_by: 0 }, { find_number: "30", item_number: "GHOST", required: 5, uom: "EA", inventory_qty: 0, requested_qty: 0, issued_qty: 0, shortage: true, short_by: 5 }] });
     const user = userEvent.setup();
-    render(<StockPage />);
+    render(<MemoryRouter><StockPage /></MemoryRouter>);
     await user.click(await screen.findByRole("tab", { name: "Against the MBOM" }));
     await user.type(screen.getByLabelText("Work order"), "WO-000001");
     await user.click(screen.getByRole("button", { name: "Show" }));
