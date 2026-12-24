@@ -28,6 +28,9 @@ If the session restarts: read this file, then carry on from the first step not m
 | D16 | A place's light is the control tower department's light made worse (never better) by what waits there (an event or urgent quest: Needs action; something to look at: Needs a look). A plan alert that will make customer orders late is an event in the game (the alert's own severity is unchanged). | places.json `tower` |
 | D16 | The three places with no control tower department (Engineering lab, Stores, Maintenance bay) are restricted by their own read permission (places.json `resource`). | places.json |
 | D16 | The sample company's layout gained five painted department areas (Buying gate, Sales office, Planning tower, Engineering lab, Maintenance bay); the others are derived. Sample data only. | scripts/sample/sample-company.json |
+| D17 | One helper per department; renaming is off by default and allowed only when the customer switches it on. | `helpers.renaming` (default off), `helpers.enabled` (on), `helpers.style` (characters or plain) |
+| D17 | Which helper says a suggestion: by the AI action's type or the agent's tool prefix (web/src/game/agentPlaces.json: change.* Engineering lab, order decisions Planning tower, quality.* Quality lab, procurement.* Buying gate, maintenance.* Maintenance bay, ...); anything else is the neutral "FutureForge helper". | agentPlaces.json |
+| D17 | Helper colours may be picked from the game palette and the ten default helper colours only. | none |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -37,7 +40,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D14 Fix links, names and the receiving route | done |
 | D15 The quest log | done |
 | D16 The factory as home, with ten places | done |
-| D17 Helpers | not started |
+| D17 Helpers | done with problems |
 | D18 Event quests | not started |
 | D19 The order road | not started |
 | D20 Dock challenge, job missions, quick decisions | not started |
@@ -128,6 +131,36 @@ Tests: server `game-d16-places.test.js` 7 passed, with D14, D15 and the shell te
 chat page: 56 passed. Web build passed.
 Changed tests: the operator's menu is now Home, Quests and the Shop floor terminal; the App shell tests wait up to 5 seconds for the lazily loaded home.
 Not done: a frame-rate test of the places on the sample factory (the D9 frame-rate script `npm run world:fps` was not run).
+
+## D17 Helpers: done with problems
+
+What changed:
+- `web/src/game/HelperCard.tsx`: one card for every AI suggestion: the helper and department ("Ada, your engineering lab helper"), the suggestion as
+  the helper's sentence, a "how sure" chip built only from what the agent returned (a confidence, a check it says it made, or simulated runs), what it
+  touches as links, Yes (worded as the act), Change, Not now, and "Nothing changes until you say yes. It runs with your permissions and is saved in the
+  thread." Yes makes exactly the calls the AI action queue made (approve unless already approved, then apply; an agent approval's own approve), so the
+  change runs with the person's permissions and the server's checks; a refusal shows the server's reason in plain words; an expired suggestion or the
+  person's own request has no Yes.
+- Used in the Change management proposers (change requests, order decisions, quality actions all go through `AiActionQueue`, which now shows helper
+  cards; turning one down still needs a reason) and in the quest log (agent approvals, kind "suggestion"). The AI health panel on the AI admin pages
+  keeps its table (the step says not to change those pages).
+- Server: `GET /api/places/helpers` (helpers, style, renaming, palette) and `PUT /api/places/helpers` (persona administrators, only with renaming on,
+  names of 1 to 40 characters, palette colours; saved through the settings service, which audits it). Settings `helpers.enabled`, `helpers.style`,
+  `helpers.renaming`.
+- People and roles has a Helpers section with each helper's preview, and name and colour fields when renaming is on.
+
+Tests: server `game-d17-helpers.test.js` 4 passed. Web `HelperCard.test.jsx` 9 passed; component tests (AI action queue, order decisions, quality and
+change proposers, health panel) 167 passed; personas page passed. "Apply needs an approved action" is the AI service's own rule, tested there
+(`ai-platform/apps/ai-api/tests/test_copilot_tools_actions.py::test_action_requires_decision_before_execution`, run by CI).
+Changed tests: the AI action queue and order decision tests click the card's Yes instead of separate Approve and Apply buttons and render inside a router.
+
+Open problems:
+- "Ask a helper" opens the existing AI chat with the place's record attached; the chat's answers are not yet turned into helper cards (the chat page
+  would need to show its proposed actions through HelperCard).
+- The place card shows a helper card only through the quest log: the places' top quest comes from the server feed, which does not hold AI suggestions
+  (they live in the AI service the browser reads).
+- The approving person is recorded by the AI service (approved_by_name); the helper's place is not written into the AI audit, but it is the fixed
+  mapping of the action type (agentPlaces.json), so the order road (D19) can say "Nova suggested" from the type.
 
 ## Open problems
 

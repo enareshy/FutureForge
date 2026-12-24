@@ -8,6 +8,7 @@ import { ai } from "../aiApi.js";
 import DecisionDialog from "../mywork/DecisionDialog.jsx";
 import { useLive } from "../live/useLive.ts";
 import { Badge, Button, Sheet, SheetContent, WORDS, cn, useLayout } from "../ui/index.ts";
+import { HelperCard } from "../game/HelperCard.tsx";
 import { opensScreen, questOrder, questRequest, suggestionQuest, type Quest, type QuestAction } from "./model.ts";
 
 interface Props {
@@ -68,8 +69,17 @@ function Row({ q, selected, onOpen }: { q: Quest; selected: boolean; onOpen: () 
   );
 }
 
-function Detail({ q, busy, message, onAction, onNotNow, onDetails }: { q: Quest; busy: boolean; message: string; onAction: (a: QuestAction) => void; onNotNow: () => void; onDetails: () => void }) {
+function Detail({ q, busy, message, onAction, onNotNow, onDetails, me, onDone }: { q: Quest; busy: boolean; message: string; onAction: (a: QuestAction) => void; onNotNow: () => void; onDetails: () => void; me?: any; onDone?: () => void }) {
   const sev = SEVERITY[q.severity] ?? SEVERITY.ok;
+  // D17: an AI suggestion is said by its department's helper, with Yes / Change / Not now
+  if (q.kind === "suggestion" && q.agent) {
+    return (
+      <div className="flex flex-col gap-3" data-quest-detail={q.key}>
+        <HelperCard suggestion={{ ...q.agent, kind: "agent_approval", summary: q.agent.expected_effect || q.title, expected_effect: "" }} me={me} place={q.place} onNotNow={onNotNow} onDone={onDone} />
+        {q.source.link ? <Button variant="ghost" className="self-start" onClick={onDetails} data-show-details>{WORDS.showDetails}</Button> : null}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-4" data-quest-detail={q.key}>
       <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +176,7 @@ export function QuestLog({ place = null, onSelect, me = null, compact = false, i
 
   const total = items.length;
   const side = layout === "laptop" && !compact;
-  const detail = selected ? <Detail q={selected} busy={busy} message={message} onAction={(a) => onAction(selected, a)} onNotNow={() => void notNow(selected)} onDetails={() => selected.source.link && navigate(selected.source.link)} /> : null;
+  const detail = selected ? <Detail q={selected} me={me} onDone={() => void load()} busy={busy} message={message} onAction={(a) => onAction(selected, a)} onNotNow={() => void notNow(selected)} onDetails={() => selected.source.link && navigate(selected.source.link)} /> : null;
 
   return (
     <section className={cn("flex flex-col gap-4", side && "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6")} aria-label={WORDS.todaysQuests} data-quest-log>

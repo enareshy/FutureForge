@@ -1,0 +1,28 @@
+{
+  "note": "D17: which helper says a suggestion, from the AI action's type or the agent's tool (the first rule whose prefix matches). An action that matches none speaks as a neutral \"FutureForge helper\". Data, not code.",
+  "rules": [
+    { "prefix": "change.approve_order", "place": "planning" },
+    { "prefix": "change.release_order", "place": "planning" },
+    { "prefix": "order.", "place": "planning" },
+    { "prefix": "planning.", "place": "planning" },
+    { "prefix": "plan.", "place": "planning" },
+    { "prefix": "change.", "place": "engineering" },
+    { "prefix": "pdm.", "place": "engineering" },
+    { "prefix": "quality.", "place": "quality" },
+    { "prefix": "mfq.", "place": "quality" },
+    { "prefix": "manufacturing_quality.", "place": "quality" },
+    { "prefix": "procurement.", "place": "buying" },
+    { "prefix": "buying.", "place": "buying" },
+    { "prefix": "supply.", "place": "buying" },
+    { "prefix": "receiving.", "place": "receiving" },
+    { "prefix": "stock.", "place": "stores" },
+    { "prefix": "stores.", "place": "stores" },
+    { "prefix": "maintenance.", "place": "maintenance" },
+    { "prefix": "service.", "place": "maintenance" },
+    { "prefix": "shop_floor.", "place": "shop_floor" },
+    { "prefix": "execution.", "place": "shop_floor" },
+    { "prefix": "dispatch.", "place": "shipping" },
+    { "prefix": "sales.", "place": "sales" },
+    { "prefix": "quote.", "place": "sales" }
+  ]
+}

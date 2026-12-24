@@ -10926,7 +10926,7 @@ export function createApp(db) {
   app.use("/api/quests", questsRouter);
   app.use("/api/v1/quests", questsRouter);
   // Places (D16): the ten departments of a site in the factory view
-  const placesRouter = createPlacesRouter({ express, db, authAsync, wrap });
+  const placesRouter = createPlacesRouter({ express, db, authAsync, canAsync, wrap, clientIp });
   app.use("/api/places", placesRouter);
   app.use("/api/v1/places", placesRouter);
 

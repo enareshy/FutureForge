@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("../api.js", () => ({ personas: { list: vi.fn(), homes: vi.fn(), roles: vi.fn(), unassigned: vi.fn(), people: vi.fn(), addPerson: vi.fn(), removePerson: vi.fn(), create: vi.fn(), update: vi.fn(), setRoles: vi.fn(), copy: vi.fn(), remove: vi.fn() } }));
+vi.mock("../api.js", () => ({ personas: { list: vi.fn(), homes: vi.fn(), roles: vi.fn(), unassigned: vi.fn(), people: vi.fn(), addPerson: vi.fn(), removePerson: vi.fn(), create: vi.fn(), update: vi.fn(), setRoles: vi.fn(), copy: vi.fn(), remove: vi.fn() },
+  // D17: the helpers section reads the helpers (renaming off here)
+  places: { helpers: vi.fn(() => Promise.resolve({ enabled: true, style: "characters", renaming: false, palette: [], places: [] })), saveHelpers: vi.fn() } }));
 import { personas } from "../api.js";
 import PersonasPage from "./PersonasPage.jsx";
 

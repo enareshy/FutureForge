@@ -266,6 +266,9 @@ export const registryLimits = {
 // Places (D16): the ten departments of the home site, with their lights, quests and helpers.
 export const places = {
   list: (site) => api(`/api/places${site ? `?site=${encodeURIComponent(site)}` : ""}`),
+  // D17: the helpers of the ten places and how they are shown
+  helpers: () => api("/api/places/helpers"),
+  saveHelpers: (helpers) => api("/api/places/helpers", { method: "PUT", body: { helpers } }),
 };
 
 // The quest log (D15): everything waiting for the signed-in person, and "Not now".

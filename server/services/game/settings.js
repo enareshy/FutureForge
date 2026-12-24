@@ -10,6 +10,10 @@ export const GAME_DEFINITIONS = [
   tenant("home.factory", "boolean", "1", "Home: every persona opens into the factory with its places (off: each persona lands on its own home page instead)"),
   tenant("home.site", "string", "", "Home: the site the factory home shows (its id or code); empty means the first site with a published layout"),
   tenant("home.view", "string", "auto", "Home: how the factory is drawn: auto (3D where the device has WebGL2 and passes a quick speed check, else flat), flat or 3d"),
+  // D17: helpers
+  tenant("helpers.enabled", "boolean", "1", "Helpers: AI suggestions are said by the department's helper (off: they show as plain suggestions)"),
+  tenant("helpers.style", "string", "characters", "Helpers: characters (a helper character per department) or plain (the department's name and a neutral icon)"),
+  tenant("helpers.renaming", "boolean", "0", "Helpers: let the customer's administrator rename the helpers and pick their colours (off by default)"),
   ...PLACES.flatMap((p) => [
     tenant(`places.${p.key}.name`, "string", p.name, `Place: the name of the ${p.name} (one of the ten departments in the factory view)`),
     tenant(`places.${p.key}.helper_name`, "string", p.helper_name, `Place: the name of the ${p.name}'s helper`),
