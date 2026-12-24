@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { procurement } from "../api.js";
 import { EMPTY_ORDER_LINE, fromOrder, money, toLines, typedSubtotal } from "../procurement/orderModel.js";
 
 // Purchase orders: raise one (by hand, from an approved requisition, from an award or a contract), send it for approval, send it to the vendor,
 // record the vendor's confirmed dates, receive goods against its lines, amend it, and keep an eye on late and unacknowledged orders.
 // Statuses and steps are the customer's own (see "Approval setup"); limits only warn.
-const TABS = [["mine", "My orders"], ["all", "All"], ["waiting", "Waiting for me"], ["late", "Late"], ["due_week", "Due this week"], ["unacknowledged", "Not acknowledged"], ["at_vendor", "At vendors"]];
+const TABS = [["mine", "My orders"], ["all", "All"], ["open", "Open"], ["waiting", "Waiting for me"], ["late", "Late"], ["due_week", "Due this week"], ["unacknowledged", "Not acknowledged"], ["at_vendor", "At vendors"]];
 const DECISION_VERBS = ["approve", "reject", "return"];
 const RECEIVING_VERBS = ["receive_partial", "receive_all"];
 
+// ?filter= opens one list directly (the home cards "Late deliveries" and "Open purchase orders" link to ?filter=late and ?filter=open)
+const FILTERS = ["open", "late", "due_week", "unacknowledged", "at_vendor", "waiting", "all", "mine"];
+
 export default function ProcurementOrdersPage() {
-  const [tab, setTab] = useState("mine");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => (FILTERS.includes(params.get("filter")) ? params.get("filter") : "mine"));
   const [items, setItems] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [detail, setDetail] = useState(null);
@@ -34,7 +39,7 @@ export default function ProcurementOrdersPage() {
     try {
       if (tab === "at_vendor") { setAtVendor((await procurement.outside("?view=at_vendor")).items || []); setItems([]); return; }
       if (tab === "waiting") setItems((await procurement.orderApprovals()).items || []);
-      else setItems((await procurement.orders(tab === "mine" ? "?mine=1" : ["late", "due_week", "unacknowledged"].includes(tab) ? `?view=${tab}` : "")).items || []);
+      else setItems((await procurement.orders(tab === "mine" ? "?mine=1" : ["open", "late", "due_week", "unacknowledged"].includes(tab) ? `?view=${tab}` : "")).items || []);
     } catch (err) {
       setError(err.message);
     }

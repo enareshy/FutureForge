@@ -43,12 +43,14 @@ const me = (roles) => ({
 });
 const shell = {
   persona: { code: "buyer", name: "Buyer" },
-  home_key: "buying",
-  home_path: "/procurement",
+  // the workspace home: the person stays on the front page after sign-in (a persona with another home lands there, see below)
+  home_key: "home",
+  home_path: "/",
   menu: [{ to: "/", label: "Home" }, { to: "/procurement", label: "Buying" }, { to: "/pdm", label: "Products" }],
   cards: [{ key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", unit: "orders", value: 6, hint: null, action: { label: "Open buying", to: "/procurement" } }],
-  missions: { count: 2, to: "/workflows" },
-  alerts: { count: 0, to: "/notifications" },
+  missions: { count: 2, to: "/my-work" },
+  alerts: { count: 0, to: "/planning/alerts" },
+  sample: false,
   brand: { name: "Acme", logo_url: "", accent_color: "" },
 };
 const renderAt = (path) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
@@ -73,6 +75,37 @@ describe("the simple shell in the app", () => {
     expect(screen.getByRole("link", { name: "Buying" })).toBeInTheDocument();
     expect(screen.queryByText("Platform administration")).toBeNull(); // the full menu is not there
     expect(screen.queryByRole("button", { name: "All apps" })).toBeNull(); // and a buyer is not offered it
+  });
+
+  it("lands a persona whose home is not the workspace on its own home after sign-in (D14)", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue({ ...shell, home_key: "engineering", home_path: "/pdm" });
+    renderAt("/");
+    expect(await screen.findByRole("heading", { name: "Product data page" })).toBeInTheDocument();
+  });
+
+  it("shows the customer's brand in the full menu, never the old product name (D14)", async () => {
+    iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
+    personas.shell.mockResolvedValue({ ...shell, persona: null, brand: { name: "Acme Works", logo_url: "", accent_color: "" } });
+    renderAt("/");
+    expect(await screen.findByText("Acme Works")).toBeInTheDocument();
+    expect(screen.queryByText("Helix IAM")).toBeNull();
+  });
+
+  it("offers the sample company panel only in the sample company (D14)", async () => {
+    iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
+    personas.shell.mockResolvedValue({ ...shell, persona: null, sample: false });
+    const { unmount } = renderAt("/");
+    await screen.findByText("Organization administration");
+    await userEvent.click(screen.getByRole("button", { name: /Organization administration/ }));
+    expect(screen.queryByRole("link", { name: "Sample company panel" })).toBeNull();
+    unmount();
+    personas.shell.mockResolvedValue({ ...shell, persona: null, sample: true });
+    renderAt("/");
+    await screen.findByText("Organization administration");
+    await userEvent.click(screen.getByRole("button", { name: /Organization administration/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Sample company/ }));
+    expect(await screen.findByRole("link", { name: "Sample company panel" })).toBeInTheDocument();
   });
 
   it("keeps the full menu for a person with no persona", async () => {

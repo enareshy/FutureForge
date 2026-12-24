@@ -3,7 +3,9 @@
 import { readFileSync } from "node:fs";
 import { queryOneAsync } from "../../db-async.js";
 import { resolveConfigAsync } from "../config.js";
-import { CARDS, mayRead, type CardContext } from "./cards.ts";
+import { CARDS, alertCounts, mayRead, type CardContext } from "./cards.ts";
+import { getMyWork } from "../mywork.js";
+import { testEventsAllowed } from "../advanced-planning/alerts.ts";
 import { homeOf } from "./index.ts";
 
 type Db = any;
@@ -47,16 +49,19 @@ export async function shellOf(db: Db, tenantId: number, actor: { id: number; [k:
       })
     )
   ).filter(Boolean);
-  const missions = await CARDS.find((c) => c.key === "tasks_waiting")!.value(ctx).catch(() => ({ value: 0 }));
-  const alerts = await CARDS.find((c) => c.key === "alerts_unread")!.value(ctx).catch(() => ({ value: 0 }));
+  // My missions: everything open for the person on My work (the same counts that page shows); Alerts: the one number the alert screen lists.
+  const missions = await getMyWork(db, { tenantId, actor }).then((w: any) => Number(w?.counts?.open ?? 0)).catch(() => 0);
+  const alerts = await alertCounts(ctx).catch(() => ({ plan: 0, unread: 0, total: 0, plan_allowed: false }));
   return {
     persona: home.persona ? { code: home.persona.code, name: home.persona.name } : null,
     home_key: home.home_key,
     home_path: home.home_path,
     menu: profile.menu.slice(0, SHELL.limits.menu),
     cards,
-    missions: { count: Number(missions.value) || 0, to: "/workflows" },
-    alerts: { count: Number(alerts.value) || 0, to: "/notifications" },
+    missions: { count: missions, to: "/my-work" },
+    alerts: { count: alerts.total, plan: alerts.plan, unread: alerts.unread, to: "/planning/alerts" },
+    // the sample company (the customers the platform administrator named for test events): only there the sample panel is offered
+    sample: await testEventsAllowed(db, Number(tenantId)).catch(() => false),
     brand: await brandOf(db, tenantId),
   };
 }

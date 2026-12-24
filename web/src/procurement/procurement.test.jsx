@@ -2,10 +2,11 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../api.js", () => ({
   getToken: () => "token",
-  procurement: { planRequisitions: vi.fn(), approveSupplier: vi.fn(), dock: vi.fn(), dockOrder: vi.fn(), receiveLine: vi.fn(), decideLot: vi.fn() },
+  procurement: { planRequisitions: vi.fn(), approveSupplier: vi.fn(), dock: vi.fn(), dockOrder: vi.fn(), receiveLine: vi.fn(), decideLot: vi.fn(), inspections: vi.fn() },
 }));
 vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn() }));
 import { procurement } from "../api.js";
@@ -63,7 +64,7 @@ describe("the dock", () => {
   });
 
   it("lists what is expected, then shows ordered, delivered, on the way and invoiced side by side with the check that failed", async () => {
-    render(<Dock />);
+    render(<MemoryRouter><Dock /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: /PO-000003/ }));
     expect(await screen.findByText("Tube, mild steel")).toBeInTheDocument();
     for (const [k, v] of [["ordered", "120"], ["delivered", "60"], ["on-the-way", "60"], ["invoiced", "60"]]) expect(document.querySelector(`[data-figure="${k}"]`)).toHaveTextContent(v);
@@ -73,7 +74,7 @@ describe("the dock", () => {
 
   it("receives a quantity against the line", async () => {
     procurement.receiveLine.mockResolvedValue({ receipt_warnings: [], inspection_id: null });
-    render(<Dock />);
+    render(<MemoryRouter><Dock /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: /PO-000003/ }));
     await userEvent.type(await screen.findByLabelText(/Quantity received/), "30");
     await userEvent.click(screen.getByRole("button", { name: "Receive" }));
@@ -82,7 +83,7 @@ describe("the dock", () => {
 
   it("accepts a lot at once, and rejects only with a reason", async () => {
     procurement.decideLot.mockResolvedValue({ return: "RTV-000001" });
-    render(<Dock />);
+    render(<MemoryRouter><Dock /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: /PO-000003/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
     const confirm = screen.getByRole("button", { name: "Reject this lot" });
@@ -93,5 +94,22 @@ describe("the dock", () => {
     expect(await screen.findByText(/Return RTV-000001 made/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(procurement.decideLot).toHaveBeenCalledWith(9, { decision: "ACCEPT" }));
+  });
+
+  it("is the one receiving screen: due this week, lots to inspect and the details of the full receiving page (D14)", async () => {
+    const soon = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    procurement.dock.mockResolvedValue({ items: [
+      { order: "PO-000003", vendor: "STEELCO", vendor_name: "Steelco", next_date: soon, in_transit: true, lines: 1 },
+      { order: "PO-000009", vendor: "BOLTS", vendor_name: "Bolts Ltd", next_date: "2099-01-01", in_transit: false, lines: 2 },
+    ] });
+    procurement.inspections.mockResolvedValue({ items: [{ id: 9, order: "PO-000003", item: "TUBE-1", lot_number: "TB-1", quantity: 30 }] });
+    render(<MemoryRouter initialEntries={["/procurement/dock?due=week&show=inspect"]}><Dock /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Due this week (1)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /PO-000009/ })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Waiting for inspection (1)" })).toBeInTheDocument();
+    expect(procurement.inspections).toHaveBeenCalledWith("?status=PENDING");
+    await userEvent.click(screen.getByRole("button", { name: "Show everything expected" }));
+    expect(await screen.findByRole("button", { name: /PO-000009/ })).toBeInTheDocument();
+    for (const tab of ["returns", "review", "inspect", "setup"]) expect(document.querySelector(`[data-detail="${tab}"]`)).toHaveAttribute("href", `/procurement/receiving?tab=${tab}`);
   });
 });

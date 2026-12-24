@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { procurement } from "../api.js";
 
 // Purchase requisitions: raise one, send it for approval, decide the stage that is waiting for you, copy or keep it as a template,
@@ -7,7 +8,9 @@ import { formatMoney, toMajor } from "../procurement/currency.js";
 
 const money = formatMoney;
 const EMPTY_LINE = { kind: "ITEM", item: "", description: "", quantity: "1", uom: "EA", price: "", currency: "", vendor: "" };
-const TABS = [["mine", "My requisitions"], ["all", "All"], ["waiting", "Waiting for me"], ["templates", "Templates"]];
+const TABS = [["mine", "My requisitions"], ["all", "All"], ["open", "Open"], ["waiting", "Waiting for me"], ["templates", "Templates"]];
+// The "Open" list: the same statuses the home card "Purchase requests open" counts (server/services/personas/cards.ts OPEN_REQUISITIONS).
+const OPEN_STATUSES = "SUBMITTED,APPROVED,IN_REVIEW,PENDING";
 const DECISION_VERBS = ["approve", "reject", "return"];
 
 const toPayload = (form) => ({
@@ -39,7 +42,9 @@ const fromView = (view) => ({
 });
 
 export default function ProcurementRequisitionsPage() {
-  const [tab, setTab] = useState("mine");
+  // ?filter= opens one list directly (the home card links to ?filter=open)
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => (TABS.some(([k]) => k === params.get("filter")) ? params.get("filter") : "mine"));
   const [items, setItems] = useState([]);
   const [centres, setCentres] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -57,7 +62,7 @@ export default function ProcurementRequisitionsPage() {
   const loadList = useCallback(async () => {
     try {
       if (tab === "waiting") setItems((await procurement.requisitionApprovals()).items || []);
-      else setItems((await procurement.requisitions(tab === "mine" ? "?mine=1" : tab === "templates" ? "?templates=1" : "")).items || []);
+      else setItems((await procurement.requisitions(tab === "mine" ? "?mine=1" : tab === "templates" ? "?templates=1" : tab === "open" ? `?status=${OPEN_STATUSES}` : "")).items || []);
     } catch (err) {
       setError(err.message);
     }

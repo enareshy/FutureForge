@@ -69,7 +69,8 @@ describe("the simple shell", () => {
   test("every menu path and card action opens a real page", () => {
     const app = readFileSync(new URL("../../web/src/App.jsx", import.meta.url), "utf8");
     const routes = new Set([...app.matchAll(/path="([^"]+)"/g)].map((m) => m[1]));
-    const real = (to) => to === "/" || routes.has(to);
+    // a link may carry a list filter (?filter=late, ?due=week): the page is the path before it
+    const real = (to) => to === "/" || routes.has(to.split("?")[0]);
     for (const [key, p] of Object.entries(shell.shellProfiles())) for (const m of p.menu) assert.ok(real(m.to), `${key}: ${m.to}`);
     for (const c of CARDS) assert.ok(real(c.action.to), `card ${c.key}: ${c.action.to}`);
   });

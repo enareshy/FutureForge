@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
@@ -30,7 +31,7 @@ beforeEach(() => {
 
 describe("ProcurementRequisitionsPage", () => {
   it("lists my requisitions and opens one with its warnings, lines, stages and history", async () => {
-    render(<ProcurementRequisitionsPage />);
+    render(<MemoryRouter><ProcurementRequisitionsPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "REQ-000001" }));
     expect(procurement.requisitions).toHaveBeenCalledWith("?mine=1");
     expect(await screen.findByLabelText("Warnings")).toHaveTextContent("over its budget");
@@ -42,7 +43,7 @@ describe("ProcurementRequisitionsPage", () => {
 
   it("creates a requisition with prices turned into minor units", async () => {
     procurement.createRequisition.mockResolvedValue(view({ number: "REQ-000002" }));
-    render(<ProcurementRequisitionsPage />);
+    render(<MemoryRouter><ProcurementRequisitionsPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "New requisition" }));
     await userEvent.type(screen.getByLabelText("Title"), "Fasteners");
     await userEvent.type(screen.getByLabelText("Line 1 item"), "FST-1");
@@ -59,7 +60,7 @@ describe("ProcurementRequisitionsPage", () => {
   it("shows the decision controls only when it is my stage, and sends the reason with a return", async () => {
     procurement.requisition.mockResolvedValue(view({ status_kind: "decision", editable: false, steps: [], my_stage: { label: "Buyer lead", role: "buyer-lead", can_decide: true } }));
     procurement.decideRequisition.mockResolvedValue(view({ status_kind: "working", status_label: "Returned", editable: true, my_stage: null }));
-    render(<ProcurementRequisitionsPage />);
+    render(<MemoryRouter><ProcurementRequisitionsPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "REQ-000001" }));
     await userEvent.type(await screen.findByLabelText("Reason (needed to reject or return)"), "Add drawings");
     await userEvent.click(screen.getByRole("button", { name: "Return for changes" }));
@@ -69,7 +70,7 @@ describe("ProcurementRequisitionsPage", () => {
   it("consolidates ticked approved requisitions into a sourcing event", async () => {
     procurement.requisitions.mockResolvedValue({ items: [row({ number: "REQ-000007", status_kind: "approved", status_label: "Approved" })] });
     procurement.consolidateRequisitions.mockResolvedValue({ event: { number: "SRC-000001" }, requisitions: ["REQ-000007"] });
-    render(<ProcurementRequisitionsPage />);
+    render(<MemoryRouter><ProcurementRequisitionsPage /></MemoryRouter>);
     await userEvent.click(await screen.findByLabelText("Select REQ-000007"));
     await userEvent.click(screen.getByRole("button", { name: /Consolidate 1 into a sourcing event/ }));
     await waitFor(() => expect(procurement.consolidateRequisitions).toHaveBeenCalledWith({ requisitions: ["REQ-000007"] }));
@@ -78,7 +79,7 @@ describe("ProcurementRequisitionsPage", () => {
 
   it("shows the requisitions waiting for me on their own tab", async () => {
     procurement.requisitionApprovals.mockResolvedValue({ items: [row({ number: "REQ-000009", stage: { label: "Finance" } })] });
-    render(<ProcurementRequisitionsPage />);
+    render(<MemoryRouter><ProcurementRequisitionsPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("tab", { name: "Waiting for me" }));
     expect(await screen.findByText("REQ-000009")).toBeInTheDocument();
     expect(screen.getByText("Finance")).toBeInTheDocument();

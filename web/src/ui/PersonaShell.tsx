@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { Button } from "./button.tsx";
 import { Sheet, SheetContent, SheetTrigger } from "./sheet.tsx";
 import { cn } from "./cn.ts";
-import { iconFor, MoreIcon, SunIcon, MoonIcon, GridIcon } from "./icons.ts";
+import { iconFor, MoreIcon, SunIcon, MoonIcon, GridIcon, BellIcon } from "./icons.ts";
 import { useLayout, type Layout } from "./layout.ts";
 import { brandStyle, useTheme } from "./theme.ts";
 import { WORDS } from "./words.ts";
@@ -28,6 +28,8 @@ interface Props {
   legacy?: boolean;
   /** The layout can be forced (tests, previews); otherwise it follows the window. */
   layout?: Layout;
+  /** The person's alert number (open plan alerts plus unread notifications). On the phone it is a badge on the bottom bar's Alerts entry. */
+  alertCount?: number | null;
   children: React.ReactNode;
 }
 
@@ -38,13 +40,18 @@ const PHONE_TABS = 4;
  * The simple shell: a short menu chosen for the persona (7 entries at most), laid out for the device. Laptop: a sidebar. Tablet: a
  * rail of large touch targets. Phone: a bottom tab bar, with the rest under More.
  */
-export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, children }: Props) {
+export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, alertCount, children }: Props) {
   const detected = useLayout();
   const layout = forced ?? detected;
   const { theme, toggle } = useTheme();
   const items = shell.menu.filter((m) => !isHidden?.(m.to));
   const brand = shell.brand;
   const touch = layout !== "laptop";
+  // The phone bar: the first entries as tabs, the Alerts entry (when there is a count) and More with the rest. The alert screen is not repeated as a tab.
+  const phoneItems = alertCount != null ? items.filter((m) => m.to !== "/planning/alerts") : items;
+  const tabRoom = alertCount != null ? PHONE_TABS - 1 : PHONE_TABS;
+  const phoneTabs = phoneItems.slice(0, phoneItems.length > tabRoom + 1 ? tabRoom : phoneItems.length);
+  const phoneMore = phoneItems.slice(phoneTabs.length);
 
   const brandBlock = (
     <div className="flex items-center gap-3 px-1" data-testid="brand">
@@ -121,8 +128,20 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
       {content}
       {layout === "phone" ? (
         <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-border bg-surface p-2" aria-label={WORDS.menu}>
-          {items.slice(0, items.length > PHONE_TABS + 1 ? PHONE_TABS : items.length).map((m) => link(m, true))}
-          {items.length > PHONE_TABS + 1 || canOpenAllApps ? (
+          {phoneTabs.map((m) => link(m, true))}
+          {alertCount != null ? (
+            <NavLink
+              to="/planning/alerts"
+              aria-label={`${WORDS.alerts}, ${alertCount} open`}
+              className={({ isActive }) => cn("relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-ui px-1 text-xs font-semibold no-underline", isActive ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-surface-2")}
+              data-phone-alerts
+            >
+              <BellIcon aria-hidden className="h-6 w-6" />
+              <span>{WORDS.alerts}</span>
+              {alertCount > 0 ? <span className="absolute right-2 top-1 rounded-full bg-danger px-1.5 text-xs font-bold text-white" data-open-alerts>{alertCount}</span> : null}
+            </NavLink>
+          ) : null}
+          {phoneMore.length || canOpenAllApps ? (
             <Sheet>
               <SheetTrigger asChild>
                 <button className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-ui px-1 text-xs font-semibold text-foreground hover:bg-surface-2">
@@ -132,7 +151,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
               </SheetTrigger>
               <SheetContent title={WORDS.more}>
                 <div className="flex flex-col gap-2">
-                  {items.slice(PHONE_TABS).map((m) => link(m, false))}
+                  {phoneMore.map((m) => link(m, false))}
                   {allApps}
                   {signOut}
                 </div>

@@ -69,6 +69,8 @@ const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPa
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
 import { LiveAlerts } from "./live/LiveAlerts.tsx";
+import { useAlertCount } from "./live/useAlertCount.ts";
+import { useLayout } from "./ui/layout.ts";
 const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
 const BuyingList = React.lazy(() => import("./procurement/BuyingList.tsx").then((m) => ({ default: m.BuyingList })));
 const Dock = React.lazy(() => import("./procurement/Dock.tsx").then((m) => ({ default: m.Dock })));
@@ -272,7 +274,6 @@ const NAV_SECTIONS = [
       { to: "/factory?mode=simulate", label: "Factory simulation", feature: "advanced_planning" },
       { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
       { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
-      { to: "/sample-panel", label: "Sample company panel", feature: "advanced_planning" },
       { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
       { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
@@ -344,6 +345,12 @@ const NAV_SECTIONS = [
     label: "Organization administration",
     scope: "The current tenant only",
     groups: [
+      {
+        // Offered only in the sample company (the server says which customer that is); the page itself also refuses anywhere else.
+        key: "admin-sample",
+        label: "Sample company",
+        items: [{ to: "/sample-panel", label: "Sample company panel", platformOrAdmin: true, sampleOnly: true }],
+      },
       {
         key: "admin-identity",
         label: "Identity",
@@ -443,7 +450,7 @@ function EntitlementGate({ deployment, children }) {
   return children;
 }
 
-function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, onSimple, children }) {
+function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitch, onLogout, onSimple, children }) {
   const location = useLocation();
   const roles = access?.roles || [];
   const canPlatform = roles.some((r) => r.code === "platform.admin");
@@ -464,6 +471,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
     if (item.capabilities && caps && !item.capabilities.some((c) => caps[c])) return false;
     if (item.platform && !canPlatform) return false;
     if (item.platformOrAdmin && !canMetadata) return false;
+    if (item.sampleOnly && !sample) return false;
     if (item.feature && features && features[item.feature] === false) return false;
     if (item.anyFeature && features && item.anyFeature.every((f) => features[f] === false)) return false;
     return true;
@@ -513,7 +521,10 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
   return (
     <div className="shell">
       <aside className="nav">
-        <div className="brand">Helix IAM</div>
+        <div className="brand" data-testid="brand">
+          {brand?.logo_url ? <img src={brand.logo_url} alt="" style={{ height: 28, width: 28, objectFit: "contain", marginRight: 8, verticalAlign: "middle" }} /> : null}
+          {brand?.name || "FutureForge"}
+        </div>
         {tenants?.length ? (
           <label className="field">
             <span>Tenant context</span>
@@ -590,6 +601,22 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
   );
 }
 
+/**
+ * The persona shell with the live alerts. On the phone the alert count is a badge on the bottom bar's Alerts entry and the floating button is not shown
+ * (it would cover the bar); on a laptop and a tablet the floating button stays.
+ */
+function PersonaFrame({ children, ...props }) {
+  const layout = useLayout();
+  const alerts = useAlertCount();
+  const phone = layout === "phone";
+  return (
+    <PersonaShell {...props} layout={layout} alertCount={phone ? alerts.total : null}>
+      {children}
+      <LiveAlerts badge={!phone} />
+    </PersonaShell>
+  );
+}
+
 export default function App() {
   const [me, setMe] = useState(null);
   const [access, setAccess] = useState(null);
@@ -600,6 +627,8 @@ export default function App() {
   const navigate = useNavigate();
   // The simple shell (D2): a person with a persona gets the short menu and a front page of cards; "All apps" opens the full menu.
   const [shell, setShell] = useState(null);
+  // What the server says about the person's shell even without a persona: the customer's brand and whether this is the sample company.
+  const [shellInfo, setShellInfo] = useState(null);
   const [fullMenu, setFullMenu] = useState(() => {
     try { return window.localStorage.getItem("ff.fullMenu") === "1"; } catch { return false; }
   });
@@ -652,13 +681,14 @@ export default function App() {
   useEffect(() => {
     if (!me || !tenant) {
       setShell(null);
+      setShellInfo(null);
       return undefined;
     }
     let live = true;
     try {
       Promise.resolve(personasApi.shell())
-        .then((s) => live && setShell(s?.persona ? s : null))
-        .catch(() => live && setShell(null));
+        .then((s) => { if (!live) return; setShell(s?.persona ? s : null); setShellInfo(s || null); })
+        .catch(() => { if (live) { setShell(null); setShellInfo(null); } });
     } catch {
       setShell(null); // no personas interface (an older server): the full menu, as before
     }
@@ -666,6 +696,16 @@ export default function App() {
       live = false;
     };
   }, [me?.id, tenant?.id]);
+
+  // A persona whose home is not the workspace lands on its own home (homes.json home_path) after sign-in, once, and only from the front page.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!me) { landed.current = false; return; }
+    if (!shell || landed.current || fullMenu) return;
+    landed.current = true;
+    if (location.pathname === "/" && shell.home_key && shell.home_key !== "home" && shell.home_path && shell.home_path !== "/") navigate(shell.home_path, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, shell]);
 
   async function switchTenant(id) {
     if (!id || id === tenant?.id) return;
@@ -710,12 +750,11 @@ export default function App() {
   };
   const frame = (children) =>
     simple ? (
-      <PersonaShell shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
+      <PersonaFrame shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
         {children}
-        <LiveAlerts />
-      </PersonaShell>
+      </PersonaFrame>
     ) : (
-      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
+      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
         {children}
       </Shell>
     );

@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
@@ -28,7 +29,7 @@ beforeEach(() => {
 describe("ProcurementReceivingPage", () => {
   it("lists what waits for inspection, with its warnings and characteristics, and sends the decision with the results", async () => {
     procurement.decideInspection.mockResolvedValue({ id: 7, status: "REJECTED", quality_issue_ref: "QI-1", decision_warnings: [], suggest_return: true });
-    render(<ProcurementReceivingPage />);
+    render(<MemoryRouter><ProcurementReceivingPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("button", { name: "Inspect E-1" }));
     expect(screen.getByText(/needs a certificate of conformance/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Result for Diameter"), "20.06");
@@ -41,7 +42,7 @@ describe("ProcurementReceivingPage", () => {
   });
 
   it("shows receipts outside the limit and orders closed short, and marks a receipt reviewed with a note", async () => {
-    render(<ProcurementReceivingPage />);
+    render(<MemoryRouter><ProcurementReceivingPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("tab", { name: "Needs review" }));
     expect(await screen.findByText(/30% over, the limit is 10%/)).toBeInTheDocument();
     expect(screen.getByLabelText("Closed short")).toHaveTextContent("20% (limit 5%)");
@@ -52,7 +53,7 @@ describe("ProcurementReceivingPage", () => {
 
   it("drafts a return and ships it, and closes a shipped one with its outcome", async () => {
     procurement.createReturn.mockResolvedValue({ warnings: [] });
-    render(<ProcurementReceivingPage />);
+    render(<MemoryRouter><ProcurementReceivingPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("tab", { name: "Returns" }));
     await userEvent.type(await screen.findByLabelText("Order"), "PO-000001");
     await userEvent.type(screen.getByLabelText("Lot"), "E-2");
@@ -74,7 +75,7 @@ describe("ProcurementReceivingPage", () => {
   });
 
   it("adds an inspection plan and a limit, and saves the customer-wide limits", async () => {
-    render(<ProcurementReceivingPage />);
+    render(<MemoryRouter><ProcurementReceivingPage /></MemoryRouter>);
     await userEvent.click(await screen.findByRole("tab", { name: "Plans and limits" }));
     expect(await screen.findByLabelText("Inspection plans")).toHaveTextContent("SHAFT-1");
     await userEvent.type(screen.getByLabelText("Item to inspect"), "GEAR-9");
