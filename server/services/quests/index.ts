@@ -26,6 +26,7 @@ import { listInboxAsync } from "../notifications/inbox.js";
 import { placeOfAlert, placeOfHome, placeOfSource } from "../game/places.ts";
 import { publishGameEvent } from "../game/events.ts";
 import { gameSettings } from "../missions/rewards.ts";
+import { helperSuggestions } from "../helpers/index.ts";
 
 type Db = any;
 const MISSIONS = JSON.parse(readFileSync(new URL("../missions/missions.json", import.meta.url), "utf8"));
@@ -60,6 +61,7 @@ const SOURCE_LABELS: Record<string, string> = {
   order_approval: "Purchase orders to approve",
   mission: "Today's missions",
   notification: "Unread notifications",
+  helper: "Helpers' suggestions",
 };
 
 // a person may hold a right in one part of the organization only (a role given at a department): any part counts, as for the control tower; each source
@@ -259,6 +261,8 @@ export async function questsFor(db: Db, tenantId: number, actor: { id: number; [
     async () => run("order_approval", await may(db, tenant, actor, "iam.procurement.order-approval", "execute"), () => fromOrderApprovals(db, tenant, actor)),
     async () => run("mission", true, () => fromMissions(db, tenant, actor)),
     async () => run("notification", true, () => fromNotifications(db, tenant, actor, home)),
+    // D23: the helpers' suggestions (each helper reads only what the person may read)
+    async () => run("helper", true, () => helperSuggestions(db, tenant, actor) as Promise<Quest[]>),
   ];
   for (const step of steps) await step();
   const hidden = await snoozed(db, tenant, Number(actor.id), day);

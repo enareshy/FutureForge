@@ -80,8 +80,10 @@ function Detail({ q, busy, message, onAction, onNotNow, onDetails, me, onDone }:
       </div>
     );
   }
+  const fromHelper = q.source.module === "helpers";
   return (
     <div className="flex flex-col gap-4" data-quest-detail={q.key}>
+      {fromHelper ? <p className="rounded-ui border border-border bg-surface-2 p-3 text-sm" data-helper-suggestion><b>{(q as any).helper_name ?? "Your helper"} suggests.</b> Nothing changes until you say yes: the button opens the screen, and the decision stays yours.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={q.kind === "event" ? "alert" : sev.tone}>{KIND_WORD[q.kind]}</Badge>
         <Badge tone={sev.tone}>{sev.word}</Badge>

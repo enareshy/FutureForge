@@ -94,4 +94,14 @@ describe("the quest log", () => {
     const suggestion = await screen.findByRole("button", { name: /split_order/ });
     expect(suggestion).toHaveAttribute("data-kind", "suggestion");
   });
+
+  it("a helper's suggestion (D23) is said by the helper, and its Yes only opens the screen", async () => {
+    const helper = { key: "helper:supply:7:PO-000001", kind: "suggestion", place: "buying", helper_name: "Nova", title: "2 lines from Castwell run out before they arrive; 2 customer orders are hit.", impact: "PO-000001 · DM-1, DM-2", due_at: null, severity: "look", reward: 1, progress: null, actions: [{ id: "yes", label: "Open the event", method: "GET", path: "/events/7" }], source: { module: "helpers", type: "supply_triage", id: "7:PO-000001", link: "/events/7" }, thread_ref: { type: "plan_alert", id: 7, orders: ["DM-1", "DM-2"] } };
+    quests.list.mockResolvedValue(feed([helper]));
+    renderLog();
+    await userEvent.click(await screen.findByRole("button", { name: /2 lines from Castwell/ }));
+    expect(document.querySelector("[data-helper-suggestion]")).toHaveTextContent("Nova suggests.");
+    await userEvent.click(screen.getByRole("button", { name: "Open the event" }));
+    expect(myWork.perform).not.toHaveBeenCalled();
+  });
 });

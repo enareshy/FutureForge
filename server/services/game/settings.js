@@ -19,6 +19,11 @@ export const GAME_DEFINITIONS = [
   tenant("game.levels", "boolean", "1", "Game: each person's private level in their own role (only shown to that person)"),
   tenant("game.level_curve", "json", "", "Game: the points each level needs, growing, e.g. [100, 250, 500, 1000] (empty: the built-in curve)"),
   tenant("game.rewards", "json", "", "Game: the reward table for work that is not a daily mission (empty: the built-in table in missions.json)"),
+  // D23: the helpers' first five suggestions (recommend only)
+  tenant("helpers.every_minutes", "number", "15", "Helpers: how often each helper looks for something to suggest (minutes)", { min_value: "1", max_value: "1440" }),
+  tenant("helpers.oee_target", "number", "0.65", "Helpers: the machine effectiveness below which the shop floor's helper points at today's biggest loss (0 to 1)", { min_value: "0", max_value: "1" }),
+  tenant("helpers.policy.resequence_work_orders", "boolean", "0", "Helpers: let a helper re-sequence work orders within a policy without a person (off; not active: needs its own policy step)", { system_only: 0 }),
+  tenant("helpers.policy.hold_maintenance_until_part", "boolean", "0", "Helpers: let a helper hold a maintenance work order until its spare part is reserved (off; not active: needs its own policy step)", { system_only: 0 }),
   // D17: helpers
   tenant("helpers.enabled", "boolean", "1", "Helpers: AI suggestions are said by the department's helper (off: they show as plain suggestions)"),
   tenant("helpers.style", "string", "characters", "Helpers: characters (a helper character per department) or plain (the department's name and a neutral icon)"),

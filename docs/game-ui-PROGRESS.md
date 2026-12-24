@@ -49,6 +49,8 @@ If the session restarts: read this file, then carry on from the first step not m
 | D22 | Every route has one owner: a place, the Control room, or the top bar (Home, Quests, Orders, Me, the team board, events, My work, tasks, inbox, search, the AI chat, All apps, Edition). Set-up and settings pages belong to the Control room. | web/src/navigation/places.ts |
 | D22 | A person without a persona gets the persona shell with Home, Quests and the places their permissions let them read (each place's read resource in places.json). The full menu is kept only for a server without the personas interface. | places.json `resource` |
 | D22 | The tenant switch of platform administrators moved from the old menu into the Control room. | none |
+| D23 | AI acting without a person: none. All five helpers only recommend; Yes opens the screen where a person acts. The two policy actions the use cases name (re-sequencing work orders; holding a maintenance work order until its spare part is reserved) exist only as settings, switched off and not active: the step says their policy screen is a separate step. | `helpers.policy.resequence_work_orders`, `helpers.policy.hold_maintenance_until_part` (off) |
+| D23 | Each helper looks at most every 15 minutes per customer; the shop floor's helper speaks when today's machine effectiveness is below 65%. | `helpers.every_minutes`, `helpers.oee_target` |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -64,7 +66,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D20 Dock challenge, job missions, quick decisions | done with problems |
 | D21 Levels, rewards, team scores | done with problems |
 | D22 Control room, one menu, older screens | done with problems |
-| D23 First five AI helper suggestions | not started |
+| D23 First five AI helper suggestions | done with problems |
 
 ## D14 Fix links, names and the receiving route: done
 
@@ -319,6 +321,36 @@ Open problems:
   list, ConfirmDialog in place of window.confirm, one Tabs component, "Show the details" opening the restyled page in a side panel, and the lint check
   that no page uses styles.css classes followed by deleting the unused CSS. These should be done after #192 is merged, on top of it.
 - `featureRoutes` and EntitlementGate still read the old menu's entries rather than places.ts (their result is the same).
+
+## D23 The first AI operations use cases as helper suggestions: done with problems
+
+What changed:
+- Server: `server/services/helpers` computes the five suggestions from the modules' own data and adds them to the quest feed (source "helper",
+  kind "suggestion"), each with its numbers as evidence:
+  1. Supply disruption triage (Nova, Buying gate): an open plan alert's late purchase order: "<n> lines from <supplier> run out before they arrive;
+     <k> customer orders are hit", the lines ranked by stock-out date. Yes opens the event.
+  2. On-time odds (Atlas, Planning tower): a waiting preview, with its simulated runs when the event was played forward, and its most loaded work
+     centre: "Plan B is on time in 93 of 100 runs if CNC-2 keeps up (96% loaded)". Yes opens the comparison.
+  3. Machine effectiveness loss (Bolt, Shop floor): from the production analytics of today (availability, performance, quality): "Most of today's loss is
+     short stops at SAW (46 of 66 minutes)". Yes opens the analytics for the station.
+  4. Line-side run-out (Sage, Stores): a material request still not issued for a work order already running. Yes opens the request for the storekeeper.
+  5. Quote total cost (Nova, Buying gate): a sourcing event with two or more bids: the cheapest in total (the bid's total with its fixed costs) and the
+     quantity where the two cheapest change places. Yes opens the bids.
+- A suggestion is derived from the state it is about, so the same state never gives a second one while it is open; each helper runs at most every
+  15 minutes per customer and only for people who may read its data. Nothing is changed by a helper.
+- Web: the quest log shows a helper's suggestion with "<helper> suggests. Nothing changes until you say yes".
+
+Tests: server `game-d23-helpers.test.js` 6 passed (each of the five with its stated numbers; the same state gives the same suggestions and no
+duplicates; no record changes; each is a quest in its place). Web: the quest log's helper suggestion test passed.
+
+Open problems:
+- The suggestions are not written as AI actions in the agent platform's own log (the AI service), because the main server has no service credential
+  for the AI service and the step says not to add a new store; they are quests computed from the state instead, with their evidence in the quest.
+  Writing them to the AI action log needs a service-to-service credential between the two services.
+- Line-side run-out does not compute when the station runs empty against the next milk run (there is no replenishment schedule to read), and its Yes
+  opens the waiting request rather than drafting a new priority transfer.
+- The quote total cost uses the bid's total and unit prices; freight, tooling and currency are only as far as they are in the bid's total.
+- Helpers 3, 4 and 5 were tested through their calculations with given numbers; the database path was tested for 1 and 2.
 
 ## Open problems
 
