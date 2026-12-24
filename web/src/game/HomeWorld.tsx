@@ -119,6 +119,7 @@ export function HomeWorld({ me, persona, brand, isAdmin = false, cards, forceVie
       {goal && goal.value != null ? (
         <span className="text-sm" data-team-goal>Team goal: <b>{goal.value}%</b> on time{goal.target != null ? <span className="text-muted"> (target {goal.target}%)</span> : null}</span>
       ) : null}
+      {isAdmin ? <Button asChild variant="ghost" data-control-room-link><Link to="/control-room">Control room</Link></Button> : null}
       <Button variant="secondary" onClick={() => setAsk(true)} data-ask-helper>Ask a helper</Button>
     </header>
   );

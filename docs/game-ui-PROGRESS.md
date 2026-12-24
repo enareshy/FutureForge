@@ -45,6 +45,10 @@ If the session restarts: read this file, then carry on from the first step not m
 | D21 | The reward table and level curve are in missions.json and can be replaced per customer (validated: a curve must grow). | `game.rewards`, `game.level_curve` |
 | D21 | Rewards: a decision made (requisition or order decided, plan committed) 1 to the person; an event cleared (plan alert cleared by the plan) 10 critical, 5 warning, 2 info to each department of its personas; a delivery received 1 to Receiving; a job ended 1 to the person; an order shipped on time 10 to each department on its road (planning, production, dispatch, and buying and receiving when it waited for purchased parts). | missions.json `rewards` |
 | D21 | "Game features" on the Me page hides points and levels on that browser for that person. | the browser's own storage |
+| D22 | The restyle of the older screens onto the ui kit is not repeated on this branch: open pull request #192 (branch feat/ui-restyle) restyles every screen onto the same ui kit (page header, tabs, side panels, DataTable, Badge words) and is not on main yet; doing it twice would make the two branches collide. Once both are merged the game theme reaches those pages through the kit's variables. | none |
+| D22 | Every route has one owner: a place, the Control room, or the top bar (Home, Quests, Orders, Me, the team board, events, My work, tasks, inbox, search, the AI chat, All apps, Edition). Set-up and settings pages belong to the Control room. | web/src/navigation/places.ts |
+| D22 | A person without a persona gets the persona shell with Home, Quests and the places their permissions let them read (each place's read resource in places.json). The full menu is kept only for a server without the personas interface. | places.json `resource` |
+| D22 | The tenant switch of platform administrators moved from the old menu into the Control room. | none |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -59,7 +63,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D19 The order road | done with problems |
 | D20 Dock challenge, job missions, quick decisions | done with problems |
 | D21 Levels, rewards, team scores | done with problems |
-| D22 Control room, one menu, older screens | not started |
+| D22 Control room, one menu, older screens | done with problems |
 | D23 First five AI helper suggestions | not started |
 
 ## D14 Fix links, names and the receiving route: done
@@ -290,6 +294,31 @@ Open problems:
 - The admin screen for the level curve and reward table (with a preview) is not built; both are JSON settings, validated when read.
 - missions.individual_board still governs the people list on the team board; levels are only ever shown to their owner (there is no screen of other
   people's levels at all).
+
+## D22 The Control room, one menu definition, and older screens: done with problems
+
+What changed:
+- One menu definition: `web/src/navigation/places.ts` holds the ten places, the Control room and the top bar, each with its main route and the routes it
+  owns (artboard 6's table), with `ownerOf` and `ownersOf`.
+- The Control room (`/control-room`): every administration and set-up page, grouped as before, for platform and customer administrators only (a plain
+  user is told it is for the administrators), with the tenant switch; reached from the factory's top bar. The digital thread engine views and the
+  traceability engine are there; the order road is the everyday view.
+- All apps (`/apps`): every page the person may open (the old menu's own checks: role, module, sample company), grouped by place and searchable.
+- The old full menu is retired for everyone with the personas interface: every user gets the persona shell, and a person without a persona gets
+  Home, Quests and the places their permissions allow.
+- Entitlements work as before (FEATURE_ROUTES still comes from the menu entries' modules).
+
+Tests: web `navigation/places.test.jsx` 5 passed (every App.jsx route has exactly one owner; set-up pages in the Control room; a plain user sees no
+Control room entry; All apps finds a page by name, by place). App shell tests 14 passed. Server: `personas-shell`, `game-d14-links`, `game-d16-places`
+20 passed.
+Changed tests: the App shell tests now expect All apps for everyone (the searchable list, not the old menu), the sample company panel in the Control
+room, and the persona shell for a person without a persona.
+
+Open problems:
+- Not done here (covered by pull request #192, see the default decisions): restyling each older page on the ui kit, one StatusWord with one status
+  list, ConfirmDialog in place of window.confirm, one Tabs component, "Show the details" opening the restyled page in a side panel, and the lint check
+  that no page uses styles.css classes followed by deleting the unused CSS. These should be done after #192 is merged, on top of it.
+- `featureRoutes` and EntitlementGate still read the old menu's entries rather than places.ts (their result is the same).
 
 ## Open problems
 

@@ -74,7 +74,8 @@ describe("the simple shell in the app", () => {
     expect(screen.getByRole("link", { name: /My missions/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Buying" })).toBeInTheDocument();
     expect(screen.queryByText("Platform administration")).toBeNull(); // the full menu is not there
-    expect(screen.queryByRole("button", { name: "All apps" })).toBeNull(); // and a buyer is not offered it
+    // D22: All apps is for everyone now: the searchable list of the pages the person may open, never the old full menu
+    expect(screen.getByRole("button", { name: "All apps" })).toBeInTheDocument();
   });
 
   it("lands a persona whose home is not the workspace on its own home after sign-in (D14)", async () => {
@@ -92,50 +93,52 @@ describe("the simple shell in the app", () => {
     expect(screen.queryByRole("heading", { name: "Product data page" })).toBeNull();
   });
 
-  it("shows the customer's brand in the full menu, never the old product name (D14)", async () => {
+  it("shows the customer's brand, never the old product name (D14)", async () => {
     iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
     personas.shell.mockResolvedValue({ ...shell, persona: null, brand: { name: "Acme Works", logo_url: "", accent_color: "" } });
     renderAt("/");
-    expect(await screen.findByText("Acme Works")).toBeInTheDocument();
+    expect((await screen.findAllByText("Acme Works")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Helix IAM")).toBeNull();
   });
 
-  it("offers the sample company panel only in the sample company (D14)", async () => {
+  it("offers the sample company panel, in the Control room, only in the sample company (D14, D22)", async () => {
     iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
     personas.shell.mockResolvedValue({ ...shell, persona: null, sample: false });
-    const { unmount } = renderAt("/");
-    await screen.findByText("Organization administration");
-    await userEvent.click(screen.getByRole("button", { name: /Organization administration/ }));
+    const { unmount } = renderAt("/control-room");
+    expect(await screen.findByRole("heading", { name: "Control room" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Users" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sample company panel" })).toBeNull();
     unmount();
     personas.shell.mockResolvedValue({ ...shell, persona: null, sample: true });
-    renderAt("/");
-    await screen.findByText("Organization administration");
-    await userEvent.click(screen.getByRole("button", { name: /Organization administration/ }));
-    await userEvent.click(await screen.findByRole("button", { name: /Sample company/ }));
+    renderAt("/control-room");
     expect(await screen.findByRole("link", { name: "Sample company panel" })).toBeInTheDocument();
   });
 
-  it("keeps the full menu for a person with no persona", async () => {
+  it("gives a person with no persona the same simple shell, with the places their permissions allow (D22)", async () => {
     iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
-    personas.shell.mockResolvedValue({ ...shell, persona: null });
+    personas.shell.mockResolvedValue({ ...shell, persona: null, menu: [{ to: "/", label: "Home" }, { to: "/quests", label: "Quests" }, { to: "/pdm", label: "Engineering lab" }] });
     renderAt("/");
-    expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Open purchase orders")).toBeNull();
+    expect(await screen.findByRole("link", { name: "Engineering lab" })).toBeInTheDocument();
+    expect(screen.queryByText("Platform administration")).toBeNull();
   });
 
-  it("opens the old pages from All apps, and comes back to the simple menu", async () => {
+  it("All apps lists every page the person may open by place, and opens one (D22)", async () => {
     iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
     personas.shell.mockResolvedValue(shell);
     renderAt("/");
     await userEvent.click(await screen.findByRole("button", { name: "All apps" }));
-    // the old full menu, with its sections and pages
-    expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "Product data (PDM)" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All apps" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Find a page by its name"), "Product data");
     await userEvent.click(screen.getByRole("link", { name: "Product data (PDM)" }));
     expect(await screen.findByText("Product data page")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Simple menu" }));
-    expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument(); // the factory home loads lazily
+  });
+
+  it("a plain user is not let into the Control room (D22)", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue(shell);
+    renderAt("/control-room");
+    expect(await screen.findByText("The Control room is for your administrators.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
   });
 
   it("still opens an old page inside the simple shell when it is reached by its address", async () => {

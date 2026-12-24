@@ -46,7 +46,13 @@ export async function brandOf(db: Db, tenantId: number) {
 /** Everything the front page and the menu of this person need, in one call. */
 export async function shellOf(db: Db, tenantId: number, actor: { id: number; [k: string]: any }) {
   const home = await homeOf(db, tenantId, Number(actor.id));
-  const profile = SHELL.profiles[home.home_key] ?? SHELL.profiles.home;
+  let profile = SHELL.profiles[home.home_key] ?? SHELL.profiles.home;
+  // D22: a person without a persona gets the places their permissions let them read (in the places' order), so everyone has the same kind of menu
+  if (!home.persona) {
+    const readable: string[] = [];
+    for (const p of PLACES) if (p.resource && (await mayRead(db, actor as any, p.resource))) readable.push(p.key);
+    if (readable.length) profile = { ...profile, places: readable.slice(0, SHELL.limits.menu - 2) };
+  }
   const ctx: CardContext = { db, tenantId, actor, today: new Date().toISOString().slice(0, 10) };
   const defs = profile.cards.slice(0, SHELL.limits.cards).map((k: string) => CARDS.find((c) => c.key === k)).filter(Boolean);
   const cards = (

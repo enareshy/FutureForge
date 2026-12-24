@@ -49,6 +49,8 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
 const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
 const HomeWorld = React.lazy(() => import("./game/HomeWorld.tsx").then((m) => ({ default: m.HomeWorld })));
+const ControlRoom = React.lazy(() => import("./navigation/ControlRoom.tsx").then((m) => ({ default: m.ControlRoom })));
+const AllApps = React.lazy(() => import("./navigation/ControlRoom.tsx").then((m) => ({ default: m.AllApps })));
 const MePage = React.lazy(() => import("./game/MePage.tsx").then((m) => ({ default: m.MePage })));
 const TeamPage = React.lazy(() => import("./game/MePage.tsx").then((m) => ({ default: m.TeamPage })));
 const OrderRoadPage = React.lazy(() => import("./game/OrderRoad.tsx").then((m) => ({ default: m.OrderRoadPage })));
@@ -630,6 +632,23 @@ function PersonaFrame({ children, ...props }) {
   );
 }
 
+/**
+ * The menu entries this person may open (D22): the full menu's entries with the same checks the full menu made (platform and customer administrators,
+ * the modules the customer uses, the sample company). The Control room and All apps list them by the one menu definition (navigation/places.ts).
+ */
+function menuEntries({ roles, features, sample }) {
+  const canPlatform = roles.some((r) => r.code === "platform.admin");
+  const canMetadata = canPlatform || roles.some((r) => r.code === "iam.admin");
+  const ok = (item) => !(item.platform && !canPlatform) && !(item.platformOrAdmin && !canMetadata) && !(item.sampleOnly && !sample)
+    && !(item.feature && features && features[item.feature] === false) && !(item.anyFeature && features && item.anyFeature.every((f) => features[f] === false));
+  const out = [];
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items || []) if (ok(item)) out.push({ to: item.to, label: item.label, section: section.label });
+    for (const group of section.groups || []) for (const item of group.items || []) if (ok(item)) out.push({ to: item.to, label: item.label, section: group.label ? `${section.label}: ${group.label}` : section.label });
+  }
+  return out;
+}
+
 export default function App() {
   const [me, setMe] = useState(null);
   const [access, setAccess] = useState(null);
@@ -756,15 +775,19 @@ export default function App() {
     );
   }
 
-  const simple = Boolean(shell) && !fullMenu;
+  // D22: everyone gets the persona shell (a person without a persona gets the default places their permissions allow); the full menu stays only for a
+  // server that has no personas interface. All apps is the searchable list of every page the person may open.
+  const frameShell = shell || shellInfo;
+  const simple = Boolean(frameShell);
   const isAdmin = (access?.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
+  const entries = menuEntries({ roles: access?.roles || [], features: deployment?.features || null, sample: Boolean(frameShell?.sample) });
   const modulesOff = (path) => {
     const feature = featureForPath(path, FEATURE_ROUTES);
     return Boolean(feature) && deployment?.features?.[feature] === false;
   };
   const frame = (children) =>
     simple ? (
-      <PersonaFrame shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
+      <PersonaFrame shell={frameShell} userName={me.display_name || ""} canOpenAllApps onAllApps={() => navigate("/apps")} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
         {children}
       </PersonaFrame>
     ) : (
@@ -781,14 +804,16 @@ export default function App() {
       <Routes>
         <Route path="/" element={simple ? (
           // D16: a persona user's home is their factory, with the places, the quest log beside it, and their cards and missions under it
-          <HomeWorld me={me} persona={shell.persona} brand={shell.brand} isAdmin={isAdmin}
-            cards={<PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
+          <HomeWorld me={me} persona={frameShell.persona} brand={frameShell.brand} isAdmin={isAdmin}
+            cards={<PersonaHome home={frameShell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
         ) : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/quests" element={<QuestsPage me={me} />} />
         <Route path="/events/:alertId" element={<EventPage />} />
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/me" element={<MePage />} />
+        <Route path="/control-room" element={<ControlRoom entries={entries} allowed={isAdmin} tenants={tenants} tenant={tenant} onSwitch={switchTenant} />} />
+        <Route path="/apps" element={<AllApps entries={entries} />} />
         <Route path="/team" element={<TeamPage />} />
         <Route path="/orders/:ref" element={<OrderRoadPage />} />
         <Route path="/edition" element={<EditionPage access={access} />} />

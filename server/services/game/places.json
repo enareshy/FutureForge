@@ -7,7 +7,8 @@
       "helper_name": "Echo",
       "helper_color": "#F472B6",
       "route": "/quotes",
-      "tower": "sales"
+      "tower": "sales",
+      "resource": "iam.sales.quotes"
     },
     {
       "key": "engineering",
@@ -24,7 +25,8 @@
       "helper_name": "Atlas",
       "helper_color": "#4F8CFF",
       "route": "/planning/workbench",
-      "tower": "planning"
+      "tower": "planning",
+      "resource": "iam.advanced-planning.runs"
     },
     {
       "key": "buying",
@@ -32,7 +34,8 @@
       "helper_name": "Nova",
       "helper_color": "#22D3EE",
       "route": "/procurement/orders",
-      "tower": "buying"
+      "tower": "buying",
+      "resource": "iam.procurement.orders"
     },
     {
       "key": "receiving",
@@ -40,7 +43,8 @@
       "helper_name": "Dex",
       "helper_color": "#FB923C",
       "route": "/procurement/dock",
-      "tower": "receiving"
+      "tower": "receiving",
+      "resource": "iam.procurement.receipts"
     },
     {
       "key": "stores",
@@ -57,7 +61,8 @@
       "helper_name": "Bolt",
       "helper_color": "#FACC15",
       "route": "/production",
-      "tower": "shop_floor"
+      "tower": "shop_floor",
+      "resource": "iam.mes-core.work-orders"
     },
     {
       "key": "quality",
@@ -65,7 +70,8 @@
       "helper_name": "Iris",
       "helper_color": "#2DD4BF",
       "route": "/manufacturing-quality",
-      "tower": "quality"
+      "tower": "quality",
+      "resource": "iam.manufacturing-quality.issues"
     },
     {
       "key": "maintenance",
@@ -82,7 +88,8 @@
       "helper_name": "Vela",
       "helper_color": "#E879F9",
       "route": "/dispatch",
-      "tower": "dispatch"
+      "tower": "dispatch",
+      "resource": "iam.mes-core.dispatch"
     }
   ],
   "control_room": {
