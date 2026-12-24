@@ -31,6 +31,11 @@ If the session restarts: read this file, then carry on from the first step not m
 | D17 | One helper per department; renaming is off by default and allowed only when the customer switches it on. | `helpers.renaming` (default off), `helpers.enabled` (on), `helpers.style` (characters or plain) |
 | D17 | Which helper says a suggestion: by the AI action's type or the agent's tool prefix (web/src/game/agentPlaces.json: change.* Engineering lab, order decisions Planning tower, quality.* Quality lab, procurement.* Buying gate, maintenance.* Maintenance bay, ...); anything else is the neutral "FutureForge helper". | agentPlaces.json |
 | D17 | Helper colours may be picked from the game palette and the ten default helper colours only. | none |
+| D18 | The server address is `/api/game/events/:id` (`/api/events` is the platform's domain event registry); the page is `/events/:alertId` as specified. | none |
+| D18 | Event names come from the alert's cause (server/services/gameevents/names.json): Supplier storm, Machine breakdown, Bad batch, Rush order, else Plan disruption. | names.json |
+| D18 | The moves are the alert's ready fix plus every preview made since the alert was raised. Before playing forward, a move's chance is its preview's share of orders on time. | none |
+| D18 | Play 30 days forward: each move's plan (its preview's run) is simulated with seeds seed..seed+runs-1 for 30 days; a run counts as on time when none of the event's work orders finishes after its due date. | `planning.event_runs` (100), `planning.event_seed` (1), `planning.event_days` (30) |
+| D18 | Event reward: the mission bonus, doubled for a critical alert (D21 makes rewards a table). | missions.json |
 | D15 | Reward: 1 point (missions.json per_item) for a single quest, the mission bonus (5) for a critical event, and a mission's remaining items plus the bonus for a mission. | missions.json |
 
 ## Steps
@@ -41,7 +46,7 @@ If the session restarts: read this file, then carry on from the first step not m
 | D15 The quest log | done |
 | D16 The factory as home, with ten places | done |
 | D17 Helpers | done with problems |
-| D18 Event quests | not started |
+| D18 Event quests | done with problems |
 | D19 The order road | not started |
 | D20 Dock challenge, job missions, quick decisions | not started |
 | D21 Levels, rewards, team scores | not started |
@@ -161,6 +166,42 @@ Open problems:
   (they live in the AI service the browser reads).
 - The approving person is recorded by the AI service (approved_by_name); the helper's place is not written into the AI audit, but it is the fixed
   mapping of the action type (agentPlaces.json), so the order road (D19) can say "Nova suggested" from the type.
+
+## D18 Event quests: done with problems
+
+What changed:
+- Server: new module `server/services/gameevents` (`GET /api/game/events/:id`, `POST .../play`, `POST .../go`). The event: plain name and goal
+  ("Keep 3 customer orders on time"), reward, the helper of its place, the story (the alert's cause and fact tiles: what is late and by how much, the
+  supplier's on-time record from procurement analytics, an approved alternate from the purchase agreements), what it hits (each customer order with
+  customer, quantity, due date and days late, each late work order), and the moves (one per preview: chance, orders still late, extra cost against the
+  committed plan, who must agree, tags Suggested, Free, Cheaper). The helper's pick is one server rule: highest chance, then lower cost, then the
+  watcher's own fix.
+- Play 30 days forward simulates every move with the same seeds through the existing simulator (`simulateNow`, the simulator's POST /simulate; the
+  snapshot can now plan from a given preview's run), once per (alert, moves, seed, runs); the result is kept in `event_runs` (migration 0035, with the
+  outbox event `GameEventRunSaved`) and a repeat press reuses it.
+- Go: a planning head commits the chosen preview through the plan previews (the same commit and checks) and, if ticked, Sales hears through the
+  notification service; anyone else sends the move to the planning head (a direct notification with a link to the event), never a commit.
+- Web: `web/src/game/EventPage.tsx` at `/events/:alertId`: header, a four-step stepper (The story, What it hits, Pick your move, Cleared) with Back
+  and Next and the main button worded per step, move cards with a chance ring, Play 30 days forward with progress, Show the numbers (a comparison
+  table and a link to Plan previews), and Go or "Send to <planning head>". A slightly warmer ground for events. The phone shows one card with the
+  suggested move, Yes and Other moves. The quest log, the place card and the alert pop-up open the event.
+
+Checked with the sample company through the API: after "Supplier confirms late" the event is "Event: Supplier storm", goal "Keep 3 customer orders on
+time", fact "CAST-IMP: 21 days late (PO-000001)", the supplier's record, three hit customer orders, and the ready fix picked (97% of orders on time,
+no extra cost). The browser stopped answering during this step, so there is no screenshot of the event page.
+
+Tests: server `game-d18-events.test.js` 5 passed (the four steps' data; the pick rule; simulated once per key and kept, chances from the runs; Go by a
+planner sends the move to the planning head and commits nothing; the event only for the alert's people). Web `EventPage.test.jsx` 6 passed. Web
+build passed. Changed tests: the alert pop-up's button is now "Play this event" and opens `/events/<id>`; the place card's event button opens the
+event.
+
+Open problems:
+- The simulator is not running on this laptop (SIMULATOR_URL is unset), so Play 30 days forward was tested with a stand-in simulator; against the real
+  one it makes runs x moves synchronous runs (100 x 2 by default), which may be slow. Without the simulator the page says so and keeps the previews'
+  own chances.
+- "Make another move" and "Compare them in Plan previews" open Plan previews with `?alert=` and `?compare=`; Plan previews does not read those yet.
+- The 3D world beside the event on a laptop (highlighting the places and machines involved) is not built.
+- The end-to-end run on the sample company (pick, Go, preview committed, purchase order drafted, alert cleared) was not run as an automated test.
 
 ## Open problems
 

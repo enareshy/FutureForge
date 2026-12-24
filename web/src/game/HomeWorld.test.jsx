@@ -55,13 +55,13 @@ describe("the factory home", () => {
     expect(document.querySelector("[data-points-today]")).toHaveTextContent("+12");
   });
 
-  it("selecting a place opens its card with the helper's sentence and the event's fix as the main action", async () => {
+  it("selecting a place opens its card with the helper's sentence and the event as the main action", async () => {
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: /Buying gate: Needs action, 2 quests/ }));
     const card = document.querySelector('[data-place-card="buying"]');
     expect(card).toHaveTextContent("Nova says");
     expect(card).toHaveTextContent("“Work order WO-1 will finish 2 days late. Customer order SO-9.”");
-    expect(within(card).getByRole("link", { name: "See the fix" })).toHaveAttribute("href", "/planning/previews?focus=31");
+    expect(within(card).getByRole("link", { name: "Play this event" })).toHaveAttribute("href", "/events/7");
     expect(within(card).getByRole("link", { name: "Show the details" })).toHaveAttribute("href", "/procurement/orders");
     expect(card).toHaveTextContent("Helpers suggest; nothing changes until you say yes. Every move is saved in the digital thread.");
   });

@@ -271,6 +271,13 @@ export const places = {
   saveHelpers: (helpers) => api("/api/places/helpers", { method: "PUT", body: { helpers } }),
 };
 
+// Event quests (D18): an open plan alert played as a guided event.
+export const gameEvents = {
+  get: (id) => api(`/api/game/events/${encodeURIComponent(id)}`),
+  play: (id) => api(`/api/game/events/${encodeURIComponent(id)}/play`, { method: "POST", body: {} }),
+  go: (id, body) => api(`/api/game/events/${encodeURIComponent(id)}/go`, { method: "POST", body }),
+};
+
 // The quest log (D15): everything waiting for the signed-in person, and "Not now".
 export const quests = {
   list: (place) => api(`/api/quests${place ? `?place=${encodeURIComponent(place)}` : ""}`),

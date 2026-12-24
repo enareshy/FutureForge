@@ -89,6 +89,8 @@ async function fromPlanAlerts(db: Db, tenant: number, actor: any): Promise<Quest
     const workOrders = (a.impacted?.work_orders ?? []).map((w: any) => w.number).filter(Boolean);
     const impact = orders.length ? `Customer order${orders.length > 1 ? "s" : ""} ${orders.slice(0, 3).join(", ")}${orders.length > 3 ? ", …" : ""}` : workOrders.length ? `Work order${workOrders.length > 1 ? "s" : ""} ${workOrders.slice(0, 3).join(", ")}` : a.cause || "";
     const actions: QuestAction[] = [];
+    // D18: an event is played as a guided event quest; its ready fix stays one tap away
+    if (critical || orders.length) actions.push({ id: "play", label: "Play this event", method: "GET", path: `/events/${a.id}` });
     if (a.fix_preview_id) actions.push({ id: "see_fix", label: "See the fix", method: "GET", path: `/planning/previews?focus=${a.fix_preview_id}` });
     actions.push({ id: "dismiss", label: "Dismiss", method: "POST", path: `${PLANNING}/alerts/${a.id}/dismiss`, body: {}, confirm: true });
     // an event: a critical alert, or one that will make customer orders late (the game's reading; the alert's own severity is not changed)

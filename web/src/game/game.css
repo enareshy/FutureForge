@@ -15,3 +15,5 @@
 @media (prefers-reduced-motion: reduce) { .game-quest-mark, .game-moving { animation: none !important; } }
 .game-world .f3-stage { height: min(70vh, 760px); min-height: 460px; }
 @media (max-width: 1023px) { .game-world .f3-stage { height: 56vh; min-height: 360px; } }
+.game-ring { transition: stroke-dasharray 0.8s ease-out; }
+@media (prefers-reduced-motion: reduce) { .game-ring { transition: none !important; } }

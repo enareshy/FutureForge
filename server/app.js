@@ -106,6 +106,7 @@ import { createRegistryLimitsRouter } from "./services/registry/router-registry-
 import { createPersonasRouter } from "./services/personas/router-personas.js";
 import { createQuestsRouter } from "./services/quests/router-quests.js";
 import { createPlacesRouter } from "./services/places/router-places.js";
+import { createGameEventsRouter } from "./services/gameevents/router-gameevents.js";
 import * as personas from "./services/personas/index.ts";
 import { createRecordsRouter } from "./services/records/router-records.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
@@ -10929,6 +10930,10 @@ export function createApp(db) {
   const placesRouter = createPlacesRouter({ express, db, authAsync, canAsync, wrap, clientIp });
   app.use("/api/places", placesRouter);
   app.use("/api/v1/places", placesRouter);
+  // Event quests (D18): an open plan alert played as a guided event (the domain event registry keeps /api/events)
+  const gameEventsRouter = createGameEventsRouter({ express, db, authAsync, canAsync, wrap, clientIp });
+  app.use("/api/game/events", gameEventsRouter);
+  app.use("/api/v1/game/events", gameEventsRouter);
 
   // Size classes and per-customer index limits: platform administrators only
   const registryLimitsRouter = createRegistryLimitsRouter({ express, db, authAsync, canAsync, wrap });

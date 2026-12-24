@@ -46,7 +46,8 @@ function windowsOf(cal: Any, start: Date, end: Date, shifts = cal.shifts) {
   return { windows, breaks };
 }
 
-export async function buildScenario(db: Db, tenantId: number, input: { days: number; seed: number; name?: string; changes?: Change[]; start?: Date; layout?: "published" | "draft" }) {
+/** `runId` (D18): plan with this planning run's orders instead of the committed plan's (a plan preview's run, to play a move forward). */
+export async function buildScenario(db: Db, tenantId: number, input: { days: number; seed: number; name?: string; changes?: Change[]; start?: Date; layout?: "published" | "draft"; runId?: number | null }) {
   const tenant = Number(tenantId);
   const maxDays = await setting(db, tenant, "simulation.max_days", 60);
   const days = Math.round(Number(input.days));
@@ -177,7 +178,7 @@ export async function buildScenario(db: Db, tenantId: number, input: { days: num
   }
   // planned orders: what the committed plan (D4) means to make and the floor has not got yet: orders still planned, and orders the commit turned into
   // work orders that are still drafts. Each starts on its planned start date and is routed by the released revision of its process plan.
-  const committed = await queryOneAsync(db, "SELECT run_id FROM plan_previews WHERE tenant_id = ? AND status = 'Committed' AND run_id IS NOT NULL ORDER BY id DESC LIMIT 1", [tenant]);
+  const committed = input.runId ? { run_id: Number(input.runId) } : await queryOneAsync(db, "SELECT run_id FROM plan_previews WHERE tenant_id = ? AND status = 'Committed' AND run_id IS NOT NULL ORDER BY id DESC LIMIT 1", [tenant]);
   if (committed) {
     const planned = await queryAllAsync(db, `SELECT COALESCE(w.number, p.number) AS number, p.quantity, p.start_date, COALESCE(w.due_date, p.due_date) AS due_date, p.priority, p.plan_code FROM ap_planned_orders p
       LEFT JOIN mes_work_orders w ON w.tenant_id = p.tenant_id AND w.number = p.released_ref

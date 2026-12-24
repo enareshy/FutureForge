@@ -25,7 +25,8 @@ export function LiveAlerts({ badge = true }: { badge?: boolean } = {}) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.key !== toast.key)), SHOWN_FOR_MS);
   });
 
-  const go = (t: Toast) => { setToasts((x) => x.filter((y) => y.key !== t.key)); navigate(t.fix ? `/planning/previews?focus=${t.fix}` : "/planning/alerts"); };
+  // D18: the alert opens as an event quest (the story, what it hits, the moves); its ready fix is one of the moves
+  const go = (t: Toast) => { setToasts((x) => x.filter((y) => y.key !== t.key)); navigate(`/events/${t.alertId}`); };
   return (
     <>
       {badge && (alerts.planAllowed || alerts.unreadAllowed) ? (
@@ -42,7 +43,7 @@ export function LiveAlerts({ badge = true }: { badge?: boolean } = {}) {
             {t.cause ? <div className="text-sm text-muted">{t.cause}</div> : null}
             <div className="mt-3 flex justify-end gap-2">
               <Button variant="ghost" size="large" onClick={() => setToasts((x) => x.filter((y) => y.key !== t.key))}>Later</Button>
-              <Button size="large" onClick={() => go(t)}>See the fix</Button>
+              <Button size="large" onClick={() => go(t)}>Play this event</Button>
             </div>
           </div>
         ))}

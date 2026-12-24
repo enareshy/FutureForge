@@ -10,12 +10,11 @@ import type { PlaceView } from "./placesModel.ts";
 const TONE: Record<string, "good" | "attention" | "alert"> = { ok: "good", attention: "attention", alert: "alert" };
 export const HELPER_LINE = "Helpers suggest; nothing changes until you say yes. Every move is saved in the digital thread.";
 
-/** Where the main button goes: an event's ready fix, a quest's own screen, or the place's screen. */
+/** Where the main button goes: an event's quest, a quest's own screen, or the place's screen. */
 export function mainTarget(p: PlaceView): { label: string; to: string } {
   const q = p.top_quest;
-  // an event opens its ready fix (D18 turns it into the event quest)
-  const fix = q?.kind === "event" ? (q.actions ?? []).find((a: any) => a.id === "see_fix") : null;
-  if (fix) return { label: "See the fix", to: fix.path };
+  // D18: an event is played as the event quest
+  if (q?.kind === "event" && q.source?.type === "plan_alert") return { label: "Play this event", to: `/events/${q.source.id}` };
   const screen = (q?.actions ?? []).find((a: any) => (a.method ?? "POST") === "GET" && String(a.path ?? "").startsWith("/") && !String(a.path).startsWith("/api/"));
   if (q && screen) return { label: screen.label, to: screen.path };
   if (q) return { label: "Open the quest", to: `/quests?open=${encodeURIComponent(q.key)}` };

@@ -31,6 +31,17 @@ async function remote(path: string, init: { method?: string; body?: unknown } = 
   return { status: res.status, body };
 }
 
+/**
+ * One run to the end, answered at once (the simulator's POST /simulate), for a snapshot already built. Nothing is stored here: the caller keeps what it
+ * needs (D18 keeps the share of runs that kept the impacted orders on time). The simulator is the only place the model runs.
+ */
+export async function simulateNow(snapshot: unknown): Promise<{ meta: Any; kpis: Any }> {
+  const r = await remote("/simulate", { method: "POST", body: snapshot });
+  if (r.status !== 200 || !r.body) throw new HttpError(503, `The simulator answered ${r.status}${r.body?.error ? `: ${r.body.error}` : ""}`);
+  const result = r.body.result ?? r.body;
+  return { meta: result.meta ?? {}, kpis: result.kpis ?? {} };
+}
+
 /** Is the simulator there? Used by the screen to say so before anyone presses Run. */
 export async function simulatorStatus() {
   if (!simulatorConfigured()) return { configured: false, ready: false, message: "The simulator is not switched on for this installation." };

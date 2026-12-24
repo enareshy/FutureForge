@@ -10,6 +10,10 @@ export const GAME_DEFINITIONS = [
   tenant("home.factory", "boolean", "1", "Home: every persona opens into the factory with its places (off: each persona lands on its own home page instead)"),
   tenant("home.site", "string", "", "Home: the site the factory home shows (its id or code); empty means the first site with a published layout"),
   tenant("home.view", "string", "auto", "Home: how the factory is drawn: auto (3D where the device has WebGL2 and passes a quick speed check, else flat), flat or 3d"),
+  // D18: event quests
+  tenant("planning.event_runs", "number", "100", "Events: how many simulated runs \"Play 30 days forward\" makes for each move (the same seeds for every move)", { min_value: "1", max_value: "1000", feature: "advanced_planning" }),
+  tenant("planning.event_seed", "number", "1", "Events: the first seed of the simulated runs (run n uses seed + n), so every move is played against the same days", { min_value: "1", max_value: "1000000", feature: "advanced_planning" }),
+  tenant("planning.event_days", "number", "30", "Events: how many days forward the moves are played", { min_value: "1", max_value: "60", feature: "advanced_planning" }),
   // D17: helpers
   tenant("helpers.enabled", "boolean", "1", "Helpers: AI suggestions are said by the department's helper (off: they show as plain suggestions)"),
   tenant("helpers.style", "string", "characters", "Helpers: characters (a helper character per department) or plain (the department's name and a neutral icon)"),
