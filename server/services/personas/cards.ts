@@ -26,7 +26,7 @@ export interface CardDef {
   value: (c: CardContext) => Promise<CardValue>;
 }
 
-/** The requisition statuses the "Open" list of the requisitions page shows (?filter=open); the card counts the same. */
+/** The requisition statuses the "Open" list of the requisitions page shows (?view=open); the card counts the same. */
 export const OPEN_REQUISITIONS = "SUBMITTED,APPROVED,IN_REVIEW,PENDING";
 
 const count = async (c: CardContext, sql: string, params: unknown[] = []): Promise<CardValue> => ({ value: Number((await queryOneAsync(c.db, sql, [c.tenantId, ...params]))?.n ?? 0) });
@@ -46,15 +46,15 @@ export const CARDS: CardDef[] = [
     value: (c) => count(c, "SELECT count(*) AS n FROM plan_previews WHERE tenant_id = ? AND status = 'Preview'") },
   { key: "planned_orders_proposed", title: "Planned orders to review", feature: "advanced_planning", resource: "iam.advanced-planning.runs", unit: "orders", action: { label: "Review the plan", to: "/planning/workbench" },
     value: (c) => count(c, "SELECT count(*) AS n FROM ap_planned_orders WHERE tenant_id = ? AND status IN ('PROPOSED','FIRM')") },
-  { key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "Open buying", to: "/procurement/orders?filter=open" },
+  { key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "Open buying", to: "/procurement/orders?view=open" },
     value: async (c) => ({ value: Number((await listOrders(c.db, c.tenantId, { view: "open", pageSize: 1 }, c.actor))?.total ?? 0) }) },
-  { key: "late_deliveries", title: "Late deliveries", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "See what is late", to: "/procurement/orders?filter=late" },
-    // the same list the page shows under ?filter=late: sent, not closed orders with a delivery past its date (the person's own read access applies)
+  { key: "late_deliveries", title: "Late deliveries", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "See what is late", to: "/procurement/orders?view=late" },
+    // the same list the page shows under ?view=late: sent, not closed orders with a delivery past its date (the person's own read access applies)
     value: async (c) => ({ value: Number((await listOrders(c.db, c.tenantId, { view: "late", pageSize: 1 }, c.actor))?.total ?? 0) }) },
   { key: "deliveries_expected", title: "Deliveries due this week", feature: "procurement", resource: "iam.procurement.receipts", unit: "orders", action: { label: "Receive goods", to: "/procurement/dock?due=week" },
     // the dock's own list of orders still to receive, those whose next delivery is due within seven days (or already overdue)
     value: async (c) => ({ value: dueThisWeek((await dockList(c.db, c.tenantId)).items, c.today).length }) },
-  { key: "requisitions_open", title: "Purchase requests open", feature: "procurement", resource: "iam.procurement.requisitions", unit: "requests", action: { label: "See requests", to: "/procurement/requisitions?filter=open" },
+  { key: "requisitions_open", title: "Purchase requests open", feature: "procurement", resource: "iam.procurement.requisitions", unit: "requests", action: { label: "See requests", to: "/procurement/requisitions?view=open" },
     value: async (c) => ({ value: Number((await listRequisitions(c.db, c.tenantId, { status: OPEN_REQUISITIONS, pageSize: 1 }, c.actor))?.total ?? 0) }) },
   { key: "inspections_waiting", title: "Parts waiting for inspection", feature: "procurement", resource: "iam.procurement.inspection", unit: "lots", action: { label: "Inspect parts", to: "/procurement/dock?show=inspect" },
     value: async (c) => ({ value: (await listInspections(c.db, c.tenantId, { status: "PENDING" })).items.length }) },

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { standardsExchange } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -264,13 +266,7 @@ export default function StandardsExchangePage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -288,7 +284,7 @@ export default function StandardsExchangePage() {
           <div className="panel">
             <div className="stack-row" style={{ justifyContent: "space-between" }}>
               <h3>Adapters</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed demonstration</button>
+              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Add example data</button>
             </div>
             <table className="table">
               <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Status</th><th>Capabilities</th></tr></thead>
@@ -344,8 +340,7 @@ export default function StandardsExchangePage() {
 
       {tab === "definitions" ? (
         <>
-          <div className="panel">
-            <h3>Create a definition</h3>
+          <CreatePanel title="New definition">
             <div className="grid">
               <label className="field"><span>Code</span><input value={definitionForm.code} onChange={(e) => setDefinitionForm({ ...definitionForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={definitionForm.name} onChange={(e) => setDefinitionForm({ ...definitionForm, name: e.target.value })} /></label>
@@ -363,7 +358,7 @@ export default function StandardsExchangePage() {
               <label className="field"><span>Description</span><input value={definitionForm.description} onChange={(e) => setDefinitionForm({ ...definitionForm, description: e.target.value })} /></label>
             </div>
             <button className="btn" disabled={busy || !definitionForm.code || !definitionForm.name} onClick={createDefinition}>Create definition</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Definitions ({definitions.length})</h3>
             <table className="table">
@@ -436,8 +431,7 @@ export default function StandardsExchangePage() {
 
       {tab === "mappings" ? (
         <>
-          <div className="panel">
-            <h3>Create a mapping</h3>
+          <CreatePanel title="New mapping">
             <div className="grid">
               <label className="field"><span>Code</span><input value={mappingForm.code} onChange={(e) => setMappingForm({ ...mappingForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={mappingForm.name} onChange={(e) => setMappingForm({ ...mappingForm, name: e.target.value })} /></label>
@@ -450,7 +444,7 @@ export default function StandardsExchangePage() {
             </div>
             <label className="field"><span>Rules (JSON)</span><textarea rows={6} value={mappingForm.rules} onChange={(e) => setMappingForm({ ...mappingForm, rules: e.target.value })} /></label>
             <button className="btn" disabled={busy || !mappingForm.code} onClick={createMapping}>Create mapping</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Mappings ({mappings.length})</h3>
             <table className="table">
@@ -474,8 +468,7 @@ export default function StandardsExchangePage() {
 
       {tab === "transformations" ? (
         <>
-          <div className="panel">
-            <h3>Create a transformation</h3>
+          <CreatePanel title="New transformation">
             <div className="grid">
               <label className="field"><span>Code</span><input value={transformationForm.code} onChange={(e) => setTransformationForm({ ...transformationForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={transformationForm.name} onChange={(e) => setTransformationForm({ ...transformationForm, name: e.target.value })} /></label>
@@ -487,7 +480,7 @@ export default function StandardsExchangePage() {
             </div>
             <label className="field"><span>Steps (JSON)</span><textarea rows={6} value={transformationForm.steps} onChange={(e) => setTransformationForm({ ...transformationForm, steps: e.target.value })} /></label>
             <button className="btn" disabled={busy || !transformationForm.code} onClick={createTransformation}>Create transformation</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Transformations ({transformations.length})</h3>
             <table className="table">
@@ -511,8 +504,7 @@ export default function StandardsExchangePage() {
 
       {tab === "validation" ? (
         <>
-          <div className="panel">
-            <h3>Create a validation profile</h3>
+          <CreatePanel title="New validation profile">
             <div className="grid">
               <label className="field"><span>Code</span><input value={profileForm.code} onChange={(e) => setProfileForm({ ...profileForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} /></label>
@@ -521,7 +513,7 @@ export default function StandardsExchangePage() {
             </div>
             <label className="field"><span>Rules (JSON)</span><textarea rows={6} value={profileForm.rules} onChange={(e) => setProfileForm({ ...profileForm, rules: e.target.value })} /></label>
             <button className="btn" disabled={busy || !profileForm.code} onClick={createProfile}>Create profile</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Validation profiles ({profiles.length})</h3>
             <table className="table">

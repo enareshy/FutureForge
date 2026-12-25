@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { versioning } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -263,13 +265,7 @@ export default function VersioningPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="badge active" style={{ marginBottom: 12 }}>{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button key={item.key} type="button" className={`tab ${tab === item.key ? "active" : ""}`} onClick={() => setTab(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -325,7 +321,19 @@ export default function VersioningPage() {
       ) : null}
 
       {tab === "revisions" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New revision">
+            <form onSubmit={createRevision} className="stack">
+              <label className="field"><span>Object type</span><input value={revisionForm.objectType} onChange={(e) => setRevisionForm({ ...revisionForm, objectType: e.target.value })} required /></label>
+              <label className="field"><span>Object id</span><input value={revisionForm.objectId} onChange={(e) => setRevisionForm({ ...revisionForm, objectId: e.target.value })} required /></label>
+              <label className="field"><span>Revision code</span><input value={revisionForm.revisionCode} onChange={(e) => setRevisionForm({ ...revisionForm, revisionCode: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={revisionForm.name} onChange={(e) => setRevisionForm({ ...revisionForm, name: e.target.value })} /></label>
+              <label className="field"><span>Effective from</span><input type="date" value={revisionForm.effectiveFrom} onChange={(e) => setRevisionForm({ ...revisionForm, effectiveFrom: e.target.value })} /></label>
+              <label className="field"><span>Effective to</span><input type="date" value={revisionForm.effectiveTo} onChange={(e) => setRevisionForm({ ...revisionForm, effectiveTo: e.target.value })} /></label>
+              <label className="inline"><input type="checkbox" checked={revisionForm.isDefault} onChange={(e) => setRevisionForm({ ...revisionForm, isDefault: e.target.checked })} /> <span>Default revision</span></label>
+              <button className="btn" type="submit">Create revision</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Revisions</h3></div>
             <table className="table">
@@ -351,46 +359,12 @@ export default function VersioningPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create revision</h3></div>
-            <form onSubmit={createRevision} className="stack">
-              <label className="field"><span>Object type</span><input value={revisionForm.objectType} onChange={(e) => setRevisionForm({ ...revisionForm, objectType: e.target.value })} required /></label>
-              <label className="field"><span>Object id</span><input value={revisionForm.objectId} onChange={(e) => setRevisionForm({ ...revisionForm, objectId: e.target.value })} required /></label>
-              <label className="field"><span>Revision code</span><input value={revisionForm.revisionCode} onChange={(e) => setRevisionForm({ ...revisionForm, revisionCode: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={revisionForm.name} onChange={(e) => setRevisionForm({ ...revisionForm, name: e.target.value })} /></label>
-              <label className="field"><span>Effective from</span><input type="date" value={revisionForm.effectiveFrom} onChange={(e) => setRevisionForm({ ...revisionForm, effectiveFrom: e.target.value })} /></label>
-              <label className="field"><span>Effective to</span><input type="date" value={revisionForm.effectiveTo} onChange={(e) => setRevisionForm({ ...revisionForm, effectiveTo: e.target.value })} /></label>
-              <label className="inline"><input type="checkbox" checked={revisionForm.isDefault} onChange={(e) => setRevisionForm({ ...revisionForm, isDefault: e.target.checked })} /> <span>Default revision</span></label>
-              <button className="btn" type="submit">Create revision</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "effectivities" ? (
-        <div className="type-manager">
-          <div className="panel">
-            <div className="panel-head"><h3>Effectivity definitions</h3></div>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Dimension</th><th>Range</th><th>Overlap</th><th>Status</th></tr></thead>
-              <tbody>
-                {effectivities.map((row) => (
-                  <tr key={row.id}>
-                    <td className="mono">{row.code}</td>
-                    <td className="mono">{row.dimension}</td>
-                    <td className="mono">
-                      {row.dimension === "serial" ? `${fmt(row.serial_from)} -> ${fmt(row.serial_to)}` : `${fmt(row.effective_from)} -> ${fmt(row.effective_to)}`}
-                    </td>
-                    <td className="mono">{row.overlap_allowed ? "allowed" : "prohibited"}</td>
-                    <td><Badge status={row.status} /></td>
-                  </tr>
-                ))}
-                {!effectivities.length ? <tr><td colSpan="5" className="sub">No effectivity definitions.</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create effectivity</h3></div>
+        <div className="flex flex-col">
+          <CreatePanel title="New effectivity">
             <form onSubmit={createEffectivity} className="stack">
               <label className="field"><span>Code</span><input value={effectivityForm.code} onChange={(e) => setEffectivityForm({ ...effectivityForm, code: e.target.value })} required /></label>
               <label className="field"><span>Name</span><input value={effectivityForm.name} onChange={(e) => setEffectivityForm({ ...effectivityForm, name: e.target.value })} /></label>
@@ -425,6 +399,26 @@ export default function VersioningPage() {
               <label className="field"><span>Revision id (optional)</span><input value={assignForm.revisionId} onChange={(e) => setAssignForm({ ...assignForm, revisionId: e.target.value })} /></label>
               <button className="btn" type="submit">Assign</button>
             </form>
+          </CreatePanel>
+          <div className="panel">
+            <div className="panel-head"><h3>Effectivity definitions</h3></div>
+            <table className="table">
+              <thead><tr><th>Code</th><th>Dimension</th><th>Range</th><th>Overlap</th><th>Status</th></tr></thead>
+              <tbody>
+                {effectivities.map((row) => (
+                  <tr key={row.id}>
+                    <td className="mono">{row.code}</td>
+                    <td className="mono">{row.dimension}</td>
+                    <td className="mono">
+                      {row.dimension === "serial" ? `${fmt(row.serial_from)} -> ${fmt(row.serial_to)}` : `${fmt(row.effective_from)} -> ${fmt(row.effective_to)}`}
+                    </td>
+                    <td className="mono">{row.overlap_allowed ? "allowed" : "prohibited"}</td>
+                    <td><Badge status={row.status} /></td>
+                  </tr>
+                ))}
+                {!effectivities.length ? <tr><td colSpan="5" className="sub">No effectivity definitions.</td></tr> : null}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : null}
@@ -464,7 +458,22 @@ export default function VersioningPage() {
       ) : null}
 
       {tab === "policies" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New policy">
+            <form onSubmit={createPolicy} className="stack">
+              <label className="field"><span>Code</span><input value={policyForm.code} onChange={(e) => setPolicyForm({ ...policyForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} /></label>
+              <label className="field"><span>Precedence (comma separated)</span><input value={policyForm.precedence} onChange={(e) => setPolicyForm({ ...policyForm, precedence: e.target.value })} required /></label>
+              <label className="field">
+                <span>Ambiguity strategy</span>
+                <select value={policyForm.ambiguityStrategy} onChange={(e) => setPolicyForm({ ...policyForm, ambiguityStrategy: e.target.value })}>
+                  {(meta?.ambiguity_strategies || ["error", "priority", "latest_revision"]).map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+              <label className="inline"><input type="checkbox" checked={policyForm.isDefault} onChange={(e) => setPolicyForm({ ...policyForm, isDefault: e.target.checked })} /> <span>Make default</span></label>
+              <button className="btn" type="submit">Create policy</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Resolution policies</h3></div>
             <table className="table">
@@ -483,27 +492,21 @@ export default function VersioningPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create policy</h3></div>
-            <form onSubmit={createPolicy} className="stack">
-              <label className="field"><span>Code</span><input value={policyForm.code} onChange={(e) => setPolicyForm({ ...policyForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} /></label>
-              <label className="field"><span>Precedence (comma separated)</span><input value={policyForm.precedence} onChange={(e) => setPolicyForm({ ...policyForm, precedence: e.target.value })} required /></label>
-              <label className="field">
-                <span>Ambiguity strategy</span>
-                <select value={policyForm.ambiguityStrategy} onChange={(e) => setPolicyForm({ ...policyForm, ambiguityStrategy: e.target.value })}>
-                  {(meta?.ambiguity_strategies || ["error", "priority", "latest_revision"]).map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </label>
-              <label className="inline"><input type="checkbox" checked={policyForm.isDefault} onChange={(e) => setPolicyForm({ ...policyForm, isDefault: e.target.checked })} /> <span>Make default</span></label>
-              <button className="btn" type="submit">Create policy</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "baselines" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New baseline">
+            <form onSubmit={createBaseline} className="stack">
+              <label className="field"><span>Code</span><input value={baselineForm.code} onChange={(e) => setBaselineForm({ ...baselineForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={baselineForm.name} onChange={(e) => setBaselineForm({ ...baselineForm, name: e.target.value })} /></label>
+              <label className="field"><span>As-of date</span><input type="date" value={baselineForm.asOfDate} onChange={(e) => setBaselineForm({ ...baselineForm, asOfDate: e.target.value })} /></label>
+              <label className="field"><span>Object type</span><input value={baselineForm.objectType} onChange={(e) => setBaselineForm({ ...baselineForm, objectType: e.target.value })} required /></label>
+              <label className="field"><span>Object id</span><input value={baselineForm.objectId} onChange={(e) => setBaselineForm({ ...baselineForm, objectId: e.target.value })} required /></label>
+              <button className="btn" type="submit">Create baseline</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Baselines</h3></div>
             <table className="table">
@@ -525,22 +528,21 @@ export default function VersioningPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create baseline</h3></div>
-            <form onSubmit={createBaseline} className="stack">
-              <label className="field"><span>Code</span><input value={baselineForm.code} onChange={(e) => setBaselineForm({ ...baselineForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={baselineForm.name} onChange={(e) => setBaselineForm({ ...baselineForm, name: e.target.value })} /></label>
-              <label className="field"><span>As-of date</span><input type="date" value={baselineForm.asOfDate} onChange={(e) => setBaselineForm({ ...baselineForm, asOfDate: e.target.value })} /></label>
-              <label className="field"><span>Object type</span><input value={baselineForm.objectType} onChange={(e) => setBaselineForm({ ...baselineForm, objectType: e.target.value })} required /></label>
-              <label className="field"><span>Object id</span><input value={baselineForm.objectId} onChange={(e) => setBaselineForm({ ...baselineForm, objectId: e.target.value })} required /></label>
-              <button className="btn" type="submit">Create baseline</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "snapshots" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New snapshot">
+            <form onSubmit={createSnapshot} className="stack">
+              <label className="field"><span>Code</span><input value={snapshotForm.code} onChange={(e) => setSnapshotForm({ ...snapshotForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={snapshotForm.name} onChange={(e) => setSnapshotForm({ ...snapshotForm, name: e.target.value })} /></label>
+              <label className="field"><span>As-of date</span><input type="date" value={snapshotForm.asOfDate} onChange={(e) => setSnapshotForm({ ...snapshotForm, asOfDate: e.target.value })} /></label>
+              <label className="field"><span>Object type</span><input value={snapshotForm.objectType} onChange={(e) => setSnapshotForm({ ...snapshotForm, objectType: e.target.value })} required /></label>
+              <label className="field"><span>Object id</span><input value={snapshotForm.objectId} onChange={(e) => setSnapshotForm({ ...snapshotForm, objectId: e.target.value })} required /></label>
+              <button className="btn" type="submit">Create snapshot</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Snapshots</h3></div>
             <table className="table">
@@ -562,39 +564,12 @@ export default function VersioningPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create snapshot</h3></div>
-            <form onSubmit={createSnapshot} className="stack">
-              <label className="field"><span>Code</span><input value={snapshotForm.code} onChange={(e) => setSnapshotForm({ ...snapshotForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={snapshotForm.name} onChange={(e) => setSnapshotForm({ ...snapshotForm, name: e.target.value })} /></label>
-              <label className="field"><span>As-of date</span><input type="date" value={snapshotForm.asOfDate} onChange={(e) => setSnapshotForm({ ...snapshotForm, asOfDate: e.target.value })} /></label>
-              <label className="field"><span>Object type</span><input value={snapshotForm.objectType} onChange={(e) => setSnapshotForm({ ...snapshotForm, objectType: e.target.value })} required /></label>
-              <label className="field"><span>Object id</span><input value={snapshotForm.objectId} onChange={(e) => setSnapshotForm({ ...snapshotForm, objectId: e.target.value })} required /></label>
-              <button className="btn" type="submit">Create snapshot</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "variants" ? (
-        <div className="type-manager">
-          <div className="panel">
-            <div className="panel-head"><h3>Variants</h3></div>
-            <div className="stack">
-              {variants.map((row) => (
-                <div className="stack-row" key={row.id}>
-                  <div>
-                    <div className="type-name">{row.name} <span className="mono">{row.code}</span></div>
-                    <div className="mono">{(row.options || []).map((o) => o.code).join(", ")} · {(row.rules || []).length} rules</div>
-                  </div>
-                  <Badge status={row.status} />
-                </div>
-              ))}
-              {!variants.length ? <p className="sub">No variants.</p> : null}
-            </div>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create / evaluate variant</h3></div>
+        <div className="flex flex-col">
+          <CreatePanel title="Create or evaluate a variant">
             <form onSubmit={createVariant} className="stack">
               <label className="field"><span>Code</span><input value={variantForm.code} onChange={(e) => setVariantForm({ ...variantForm, code: e.target.value })} required /></label>
               <label className="field"><span>Name</span><input value={variantForm.name} onChange={(e) => setVariantForm({ ...variantForm, name: e.target.value })} /></label>
@@ -610,12 +585,37 @@ export default function VersioningPage() {
               <button className="btn ghost" type="submit">Evaluate</button>
             </form>
             {variantEval ? <p className="sub">Applicable: <span className="mono">{String(variantEval.applicable)}</span></p> : null}
+          </CreatePanel>
+          <div className="panel">
+            <div className="panel-head"><h3>Variants</h3></div>
+            <div className="stack">
+              {variants.map((row) => (
+                <div className="stack-row" key={row.id}>
+                  <div>
+                    <div className="type-name">{row.name} <span className="mono">{row.code}</span></div>
+                    <div className="mono">{(row.options || []).map((o) => o.code).join(", ")} · {(row.rules || []).length} rules</div>
+                  </div>
+                  <Badge status={row.status} />
+                </div>
+              ))}
+              {!variants.length ? <p className="sub">No variants.</p> : null}
+            </div>
           </div>
         </div>
       ) : null}
 
       {tab === "contexts" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New context">
+            <form onSubmit={createContext} className="stack">
+              <label className="field"><span>Code</span><input value={contextForm.code} onChange={(e) => setContextForm({ ...contextForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={contextForm.name} onChange={(e) => setContextForm({ ...contextForm, name: e.target.value })} /></label>
+              <label className="field"><span>As-of date</span><input type="date" value={contextForm.asOfDate} onChange={(e) => setContextForm({ ...contextForm, asOfDate: e.target.value })} /></label>
+              <label className="field"><span>Model</span><input value={contextForm.modelId} onChange={(e) => setContextForm({ ...contextForm, modelId: e.target.value })} /></label>
+              <label className="field"><span>Plant</span><input value={contextForm.plantId} onChange={(e) => setContextForm({ ...contextForm, plantId: e.target.value })} /></label>
+              <button className="btn" type="submit">Create context</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Configuration contexts</h3></div>
             <table className="table">
@@ -633,17 +633,6 @@ export default function VersioningPage() {
                 {!contexts.length ? <tr><td colSpan="5" className="sub">No configuration contexts.</td></tr> : null}
               </tbody>
             </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create context</h3></div>
-            <form onSubmit={createContext} className="stack">
-              <label className="field"><span>Code</span><input value={contextForm.code} onChange={(e) => setContextForm({ ...contextForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={contextForm.name} onChange={(e) => setContextForm({ ...contextForm, name: e.target.value })} /></label>
-              <label className="field"><span>As-of date</span><input type="date" value={contextForm.asOfDate} onChange={(e) => setContextForm({ ...contextForm, asOfDate: e.target.value })} /></label>
-              <label className="field"><span>Model</span><input value={contextForm.modelId} onChange={(e) => setContextForm({ ...contextForm, modelId: e.target.value })} /></label>
-              <label className="field"><span>Plant</span><input value={contextForm.plantId} onChange={(e) => setContextForm({ ...contextForm, plantId: e.target.value })} /></label>
-              <button className="btn" type="submit">Create context</button>
-            </form>
           </div>
         </div>
       ) : null}

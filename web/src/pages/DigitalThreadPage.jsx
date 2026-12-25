@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { digitalThread } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -309,11 +311,7 @@ export default function DigitalThreadPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>{entry.label}</button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -332,7 +330,7 @@ export default function DigitalThreadPage() {
           <div className="panel">
             <div className="stack-row" style={{ justifyContent: "space-between" }}>
               <h3>Providers</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed demonstration</button>
+              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Add example data</button>
             </div>
             <div className="chips">
               {(meta?.capabilities?.providers || []).map((provider) => (
@@ -600,8 +598,7 @@ export default function DigitalThreadPage() {
 
       {tab === "baselines" ? (
         <>
-          <div className="panel">
-            <h3>Create a baseline</h3>
+          <CreatePanel title="New baseline">
             <div className="grid">
               <label className="field"><span>Name</span><input value={baselineForm.name} onChange={(e) => setBaselineForm({ ...baselineForm, name: e.target.value })} /></label>
               <label className="field"><span>Snapshot</span>
@@ -613,7 +610,7 @@ export default function DigitalThreadPage() {
               <label className="field"><span>Description</span><input value={baselineForm.description} onChange={(e) => setBaselineForm({ ...baselineForm, description: e.target.value })} /></label>
             </div>
             <button className="btn" disabled={busy || !baselineForm.name} onClick={createBaseline}>Create baseline</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Baselines ({baselines.length})</h3>
             <table className="table">
@@ -676,8 +673,7 @@ export default function DigitalThreadPage() {
 
       {tab === "definitions" ? (
         <>
-          <div className="panel">
-            <h3>Create a definition</h3>
+          <CreatePanel title="New definition">
             <div className="grid">
               <label className="field"><span>Code</span><input value={definitionForm.code} onChange={(e) => setDefinitionForm({ ...definitionForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={definitionForm.name} onChange={(e) => setDefinitionForm({ ...definitionForm, name: e.target.value })} /></label>
@@ -690,7 +686,7 @@ export default function DigitalThreadPage() {
               <label className="field"><span>Max depth</span><input type="number" min="1" value={definitionForm.max_depth} onChange={(e) => setDefinitionForm({ ...definitionForm, max_depth: Number(e.target.value) })} /></label>
             </div>
             <button className="btn" disabled={busy || !definitionForm.code || !definitionForm.name} onClick={createDefinition}>Create definition</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Definitions ({definitions.length})</h3>
             <table className="table">
@@ -714,8 +710,7 @@ export default function DigitalThreadPage() {
 
       {tab === "rules" ? (
         <>
-          <div className="panel">
-            <h3>Create a traceability rule</h3>
+          <CreatePanel title="New traceability rule">
             <div className="grid">
               <label className="field"><span>Code</span><input value={ruleForm.code} onChange={(e) => setRuleForm({ ...ruleForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={ruleForm.name} onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })} /></label>
@@ -729,7 +724,7 @@ export default function DigitalThreadPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !ruleForm.code || !ruleForm.name} onClick={createRule}>Create rule</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Rules ({rules.length})</h3>
             <table className="table">

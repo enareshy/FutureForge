@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { procurement } from "../api.js";
+import { SavedViews } from "../ui/index.ts";
 
 // Receiving and inspection: lots held in quarantine until someone decides them, receipts kept outside the customer's tolerance, returns to the
 // vendor, and the inspection plans and limits. Limits only warn: a delivery at the door is always taken in and recorded.
@@ -71,10 +72,13 @@ export default function ProcurementReceivingPage() {
 
   return (
     <section>
-      <h2>Receiving and inspection</h2>
+      <div className="mb-4">
+        <h1 className="m-0 text-2xl font-semibold">Receiving and inspection</h1>
+        <p className="m-0 mt-1 text-sm text-muted">Check what arrived against the order, inspect samples, and send back what fails.</p>
+      </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="notice">{message}</p> : null}
-      <div className="tabs" role="tablist">{TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "btn" : "btn ghost"} onClick={() => { setTab(key); setSelected(null); }}>{label}</button>)}</div>
+      <div className="mb-4"><SavedViews label="Receiving views" views={TABS.map(([key, label]) => ({ key, label }))} value={tab} onChange={(key) => { setTab(key); setSelected(null); }} /></div>
 
       {tab === "inspect" ? (
         <div className="panel">

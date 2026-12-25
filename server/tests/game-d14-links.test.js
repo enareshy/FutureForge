@@ -43,9 +43,9 @@ describe("D14: links, names and the receiving route", () => {
   });
 
   test("the cards open the screen they name, not a neighbour", () => {
-    assert.equal(card("late_deliveries").action.to, "/procurement/orders?filter=late");
-    assert.equal(card("purchase_orders_open").action.to, "/procurement/orders?filter=open");
-    assert.equal(card("requisitions_open").action.to, "/procurement/requisitions?filter=open");
+    assert.equal(card("late_deliveries").action.to, "/procurement/orders?view=late");
+    assert.equal(card("purchase_orders_open").action.to, "/procurement/orders?view=open");
+    assert.equal(card("requisitions_open").action.to, "/procurement/requisitions?view=open");
     assert.equal(pathOf(card("deliveries_expected").action.to), "/procurement/dock");
     assert.equal(pathOf(card("inspections_waiting").action.to), "/procurement/dock");
     assert.equal(card("alerts_unread").action.to, "/planning/alerts");

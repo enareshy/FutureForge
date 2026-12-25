@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { sales as salesApi } from "../api.js";
-import { Badge, Button, Card, Input, Page, Select, WORDS, cn, count, useLayout } from "../ui/index.ts";
+import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayout } from "../ui/index.ts";
 
 const tone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
 const STATUSES = ["Draft", "Sent", "Approved", "Rejected", "Won", "Lost"];
@@ -29,14 +29,9 @@ export function QuoteList() {
   }, [status, q]);
 
   return (
-    <Page title={WORDS.quotes} actions={<Button asChild size={touch ? "large" : "default"}><Link to="/quotes/new">{WORDS.newQuote}</Link></Button>}>
-      <div className={cn("grid gap-3", layout === "phone" ? "grid-cols-1" : "grid-cols-[1fr_14rem]")}>
-        <Input aria-label="Search quotes" placeholder="Search by number or customer" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All quotes</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-        </Select>
-      </div>
+    <Page title={WORDS.quotes} subtitle="Price a configured product for a customer, send it, and record whether it was won." actions={<Button asChild size={touch ? "large" : "default"}><Link to="/quotes/new">{WORDS.newQuote}</Link></Button>}>
+      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
+      <Input type="search" aria-label="Search quotes" placeholder="Search by number or customer" value={q} onChange={(e) => setQ(e.target.value)} className={layout === "phone" ? "" : "max-w-md"} />
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
       {rows && rows.length === 0 ? <p className="text-muted">No quotes yet. Start one with “{WORDS.newQuote}”.</p> : null}

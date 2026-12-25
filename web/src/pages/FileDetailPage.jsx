@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiDownload, files } from "../api.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = ["overview", "versions", "access", "associations", "processing"];
 
@@ -164,13 +165,7 @@ export default function FileDetailPage() {
 
       {error ? <div className="error">{error}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((value) => (
-          <button key={value} className={`tab ${tab === value ? "active" : ""}`} type="button" onClick={() => setTab(value)}>
-            {value}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <div className="split">

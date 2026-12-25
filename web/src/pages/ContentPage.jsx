@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { content } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "library", label: "Content library" },
@@ -252,22 +254,36 @@ export default function ContentPage() {
         <button className="btn ghost" type="button" onClick={refresh} disabled={busy}>Refresh</button>
       </div>
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button key={item.key} type="button" className={`tab ${tab === item.key ? "active" : ""}`} onClick={() => setTab(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="alert error">{error}</div> : null}
       {notice ? <div className="alert">{notice}</div> : null}
 
       {tab === "library" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="Upload content">
+            <form onSubmit={submitUpload} className="stack">
+              <label className="field"><span>File</span><input type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+              <label className="field"><span>Object type (optional)</span>
+                <input value={uploadForm.objectType} onChange={(e) => setUploadForm({ ...uploadForm, objectType: e.target.value })} placeholder="Part" />
+              </label>
+              <label className="field"><span>Object id (optional)</span>
+                <input value={uploadForm.objectId} onChange={(e) => setUploadForm({ ...uploadForm, objectId: e.target.value })} placeholder="P-1001" />
+              </label>
+              <label className="field"><span>Content role</span>
+                <select value={uploadForm.contentRole} onChange={(e) => setUploadForm({ ...uploadForm, contentRole: e.target.value })}>
+                  {(meta?.content_roles || ["NATIVE"]).map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>Description</span>
+                <input value={uploadForm.description} onChange={(e) => setUploadForm({ ...uploadForm, description: e.target.value })} />
+              </label>
+              <button className="btn" type="submit" disabled={busy || !file}>Upload</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Content</h3><span className="sub">{total} item(s)</span></div>
-            <div className="inline" style={{ marginBottom: 12 }}>
+            <div className="mb-3 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
               <label className="field"><span>Search</span>
                 <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="name, key, checksum" />
               </label>
@@ -312,27 +328,6 @@ export default function ContentPage() {
             </table>
           </div>
 
-          <div className="panel">
-            <div className="panel-head"><h3>Upload content</h3></div>
-            <form onSubmit={submitUpload} className="stack">
-              <label className="field"><span>File</span><input type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
-              <label className="field"><span>Object type (optional)</span>
-                <input value={uploadForm.objectType} onChange={(e) => setUploadForm({ ...uploadForm, objectType: e.target.value })} placeholder="Part" />
-              </label>
-              <label className="field"><span>Object id (optional)</span>
-                <input value={uploadForm.objectId} onChange={(e) => setUploadForm({ ...uploadForm, objectId: e.target.value })} placeholder="P-1001" />
-              </label>
-              <label className="field"><span>Content role</span>
-                <select value={uploadForm.contentRole} onChange={(e) => setUploadForm({ ...uploadForm, contentRole: e.target.value })}>
-                  {(meta?.content_roles || ["NATIVE"]).map((value) => <option key={value} value={value}>{value}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Description</span>
-                <input value={uploadForm.description} onChange={(e) => setUploadForm({ ...uploadForm, description: e.target.value })} />
-              </label>
-              <button className="btn" type="submit" disabled={busy || !file}>Upload</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
@@ -522,7 +517,26 @@ export default function ContentPage() {
       ) : null}
 
       {tab === "associations" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New association">
+            <form onSubmit={submitAssociation} className="stack">
+              <label className="field"><span>Content id</span>
+                <input value={associationForm.contentId} onChange={(e) => setAssociationForm({ ...associationForm, contentId: e.target.value })} required />
+              </label>
+              <label className="field"><span>Object type</span>
+                <input value={associationForm.objectType} onChange={(e) => setAssociationForm({ ...associationForm, objectType: e.target.value })} required />
+              </label>
+              <label className="field"><span>Object id</span>
+                <input value={associationForm.objectId} onChange={(e) => setAssociationForm({ ...associationForm, objectId: e.target.value })} required />
+              </label>
+              <label className="field"><span>Role</span>
+                <select value={associationForm.contentRole} onChange={(e) => setAssociationForm({ ...associationForm, contentRole: e.target.value })}>
+                  {(meta?.content_roles || ["ATTACHMENT"]).map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <button className="btn" type="submit" disabled={busy}>Create</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Associations</h3></div>
             <table className="table">
@@ -544,31 +558,28 @@ export default function ContentPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create association</h3></div>
-            <form onSubmit={submitAssociation} className="stack">
-              <label className="field"><span>Content id</span>
-                <input value={associationForm.contentId} onChange={(e) => setAssociationForm({ ...associationForm, contentId: e.target.value })} required />
-              </label>
-              <label className="field"><span>Object type</span>
-                <input value={associationForm.objectType} onChange={(e) => setAssociationForm({ ...associationForm, objectType: e.target.value })} required />
-              </label>
-              <label className="field"><span>Object id</span>
-                <input value={associationForm.objectId} onChange={(e) => setAssociationForm({ ...associationForm, objectId: e.target.value })} required />
-              </label>
-              <label className="field"><span>Role</span>
-                <select value={associationForm.contentRole} onChange={(e) => setAssociationForm({ ...associationForm, contentRole: e.target.value })}>
-                  {(meta?.content_roles || ["ATTACHMENT"]).map((value) => <option key={value} value={value}>{value}</option>)}
-                </select>
-              </label>
-              <button className="btn" type="submit" disabled={busy}>Create</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "retention" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New retention policy">
+            <form onSubmit={submitPolicy} className="stack">
+              <label className="field"><span>Policy code</span>
+                <input value={policyForm.policy_code} onChange={(e) => setPolicyForm({ ...policyForm, policy_code: e.target.value })} required />
+              </label>
+              <label className="field"><span>Name</span>
+                <input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} required />
+              </label>
+              <label className="field"><span>Retention days</span>
+                <input type="number" min="0" value={policyForm.retention_days} onChange={(e) => setPolicyForm({ ...policyForm, retention_days: Number(e.target.value) })} />
+              </label>
+              <label className="field"><span>Description</span>
+                <input value={policyForm.description} onChange={(e) => setPolicyForm({ ...policyForm, description: e.target.value })} />
+              </label>
+              <button className="btn" type="submit" disabled={busy}>Create policy</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Retention policies</h3></div>
             <table className="table">
@@ -586,24 +597,6 @@ export default function ContentPage() {
                 {!policies.length ? <tr><td colSpan="5" className="sub">No retention policies.</td></tr> : null}
               </tbody>
             </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create retention policy</h3></div>
-            <form onSubmit={submitPolicy} className="stack">
-              <label className="field"><span>Policy code</span>
-                <input value={policyForm.policy_code} onChange={(e) => setPolicyForm({ ...policyForm, policy_code: e.target.value })} required />
-              </label>
-              <label className="field"><span>Name</span>
-                <input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} required />
-              </label>
-              <label className="field"><span>Retention days</span>
-                <input type="number" min="0" value={policyForm.retention_days} onChange={(e) => setPolicyForm({ ...policyForm, retention_days: Number(e.target.value) })} />
-              </label>
-              <label className="field"><span>Description</span>
-                <input value={policyForm.description} onChange={(e) => setPolicyForm({ ...policyForm, description: e.target.value })} />
-              </label>
-              <button className="btn" type="submit" disabled={busy}>Create policy</button>
-            </form>
           </div>
         </div>
       ) : null}

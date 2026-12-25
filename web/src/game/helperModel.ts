@@ -48,8 +48,8 @@ export function touches(a: any): Array<{ label: string; to: string | null }> {
   return out;
 }
 const LINKS: Record<string, (id: string) => string> = {
-  change_order: () => "/change", change_request: () => "/change", quality_issue: () => "/manufacturing-quality", purchase_order: (id) => `/procurement/orders?open=${encodeURIComponent(id)}`,
-  proc_order: (id) => `/procurement/orders?open=${encodeURIComponent(id)}`, work_order: () => "/production", plan_preview: (id) => `/planning/previews?focus=${encodeURIComponent(id)}`,
+  change_order: () => "/change", change_request: () => "/change", quality_issue: () => "/manufacturing-quality", purchase_order: (id) => `/procurement/orders?order=${encodeURIComponent(id)}`,
+  proc_order: (id) => `/procurement/orders?order=${encodeURIComponent(id)}`, work_order: () => "/production", plan_preview: (id) => `/planning/previews?focus=${encodeURIComponent(id)}`,
   customer_order: (id) => `/orders/${encodeURIComponent(id)}`, plan_alert: (id) => `/events/${encodeURIComponent(id)}`,
 };
 function linkOf(type: string, id: string): string | null { return LINKS[type]?.(id) ?? null; }

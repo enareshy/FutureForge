@@ -61,7 +61,7 @@ export default function AdvancedPlanningWorkbenchPage() {
 
   return (
     <section>
-      <h2>Planning workbench</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Planning workbench</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {planned != null && <p className="notice" role="status"><span>{`Planned: ${planned} orders.`}</span> <Link to="/planning/orders">Review the planned orders</Link></p>}

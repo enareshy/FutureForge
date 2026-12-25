@@ -21,7 +21,7 @@ const decision = {
   key: "requisition_approval:PR-000004", kind: "decision", place: "buying", title: "Approve purchase request PR-000004: Bolts", impact: "Stage: Buyer lead",
   due_at: "2026-12-30", severity: "look", reward: 1, progress: null,
   actions: [{ id: "approve", label: "Approve", method: "POST", path: "/api/v1/procurement/requisitions/PR-000004/decide", body: { decision: "approve" }, comment: "optional", comment_field: "reason", confirm: true }],
-  source: { module: "procurement", type: "requisition", id: "PR-000004", link: "/procurement/requisitions?filter=waiting" }, thread_ref: null,
+  source: { module: "procurement", type: "requisition", id: "PR-000004", link: "/procurement/requisitions?view=waiting" }, thread_ref: null,
 };
 const event = {
   key: "plan_alert:7", kind: "event", place: "buying", title: "Work order WO-1 will finish 2 days late — customer order SO-9", impact: "Customer order SO-9",

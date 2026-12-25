@@ -29,6 +29,7 @@ describe("AdvancedPlanningForecastPage", () => {
   it("saves a line, and shows the server's message when it is refused", async () => {
     advancedPlanning.saveForecast.mockRejectedValueOnce(new Error("item NOPE is not one of the customer's items"));
     render(<AdvancedPlanningForecastPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a line" }));
     await userEvent.type(await screen.findByLabelText("Item"), "NOPE");
     await userEvent.type(screen.getByLabelText("Period"), "2027-03-15");
     await userEvent.type(screen.getByLabelText("Quantity"), "25");
@@ -57,6 +58,7 @@ describe("AdvancedPlanningForecastPage", () => {
     const result = (dry) => ({ dry_run: dry, total: 2, created: 1, updated: 0, unchanged: 0, failed: 1, rows: [{ row: 2, status: "created" }, { row: 3, status: "failed", message: "item NOPE is not one of the customer's items" }] });
     advancedPlanning.importForecast.mockImplementation(async (body) => result(body.dry_run));
     render(<AdvancedPlanningForecastPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Import from a file" }));
     await userEvent.upload(await screen.findByLabelText("Forecast file"), new File(["item,period,qty\nFC-A,2027-03-01,5"], "fc.csv", { type: "text/csv" }));
     await userEvent.click(screen.getByRole("button", { name: "Dry run" }));
     await waitFor(() => expect(advancedPlanning.importForecast).toHaveBeenCalledWith({ format: "csv", text: "item,period,qty\nFC-A,2027-03-01,5", version: "V1", dry_run: true }));
@@ -70,6 +72,7 @@ describe("AdvancedPlanningForecastPage", () => {
 
   it("asks for a file before importing", async () => {
     render(<AdvancedPlanningForecastPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Import from a file" }));
     await userEvent.click(await screen.findByRole("button", { name: "Dry run" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose a file first");
     expect(advancedPlanning.importForecast).not.toHaveBeenCalled();
@@ -83,6 +86,7 @@ describe("AdvancedPlanningForecastPage", () => {
 
   it("takes a variant with a forecast line", async () => {
     render(<AdvancedPlanningForecastPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a line" }));
     await userEvent.type(await screen.findByLabelText("Item"), "FC-A");
     await userEvent.type(screen.getByLabelText("Period"), "2027-03-15");
     await userEvent.type(screen.getByLabelText("Quantity"), "25");

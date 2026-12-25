@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Badge, Breadcrumbs, Button, Drawer, Page, RecordHeader, SavedViews } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -72,10 +74,9 @@ function NewRequest({ onCreated }) {
   const w = useWrite(onCreated);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   return (
-    <section className="sk-form" aria-label="New service request">
-      <h4>Log a service request</h4>
+    <section className="flex flex-col gap-1" aria-label="New service request">
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-      <div className="row">
+      <div className="flex flex-col">
         <Field label="Item">
           <input value={form.item} onChange={(e) => set({ item: e.target.value })} />
         </Field>
@@ -98,14 +99,14 @@ function NewRequest({ onCreated }) {
           </select>
         </Field>
       </div>
-      <div className="row">
-        <label className="field grow">
+      <div className="flex flex-col">
+        <label className="field">
           <span>What is wrong</span>
-          <input value={form.description} onChange={(e) => set({ description: e.target.value })} />
+          <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} />
         </label>
         <button
           type="button"
-          className="btn secondary"
+          className="btn self-start"
           disabled={w.busy}
           onClick={async () => {
             const built = buildRequestBody(form);
@@ -215,20 +216,21 @@ function Detail({ number, onChanged }) {
   const can = allowed(r.status);
   const step = (name, body, message) => w.run(() => mes.serviceStep(r.number, name, body), message);
   return (
-    <section className="sv-detail" aria-label={`Request ${r.number}`}>
-      <h3>
-        {r.number} <span className={`pill ${STATUS_TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
-      </h3>
-      <p>
-        <strong>{r.title}</strong> · {r.serial.item_number} serial {r.serial.serial_number}
-        {r.customer_ref ? ` · ${r.customer_ref}` : ""}
-      </p>
-      {r.description ? <p className="muted">{r.description}</p> : null}
-      <p className="muted">
-        Priority {r.priority}
-        {r.planned_start ? ` · planned ${new Date(r.planned_start).toLocaleString()}` : ""}
-        {r.assigned_to ? ` · ${r.assigned_to.name}` : ""}
-      </p>
+    <section className="flex flex-col gap-4" aria-label={`Request ${r.number}`}>
+      <RecordHeader
+        title={r.title || r.number}
+        status={<Badge tone={{ ok: "good", warn: "attention", info: "info" }[STATUS_TONE[r.status]] || "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
+        meta={
+          <span>
+            {r.number} · {r.serial.item_number} serial {r.serial.serial_number}
+            {r.customer_ref ? ` · ${r.customer_ref}` : ""} · Priority {r.priority}
+            {r.planned_start ? ` · planned ${new Date(r.planned_start).toLocaleString()}` : ""}
+            {r.assigned_to ? ` · ${r.assigned_to.name}` : ""}
+          </span>
+        }
+      >
+        {r.description ? <p className="m-0 text-sm text-muted">{r.description}</p> : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
       <Errors list={problems} />
       {can.plan ? (
@@ -396,31 +398,45 @@ function Report() {
   );
 }
 
+const VIEWS = [
+  { key: "requests", label: "Requests" },
+  { key: "unit", label: "A unit's record" },
+  { key: "report", label: "Report" },
+];
+
 export default function ServicePage() {
-  const [tab, setTab] = useState("requests");
+  const [params, setParams] = useSearchParams();
+  const tab = VIEWS.some((v) => v.key === params.get("view")) ? params.get("view") : "requests";
+  const open = params.get("request");
+  const setTab = (key) => setParams(key === "requests" ? {} : { view: key });
+  const setOpen = (number) => setParams(number ? { request: number } : {});
   const [filters, setFilters] = useState({ status: "", q: "", mine: false });
-  const [open, setOpen] = useState(null);
+  const [creating, setCreating] = useState(false);
   const query = listQuery(filters);
   const list = useAsync(() => mes.serviceRequests(query), query);
   const items = list.data?.items || [];
+  if (open) {
+    return (
+      <Page>
+        <Breadcrumbs items={[{ label: "Service", onClick: () => setOpen(null) }, { label: open }]} />
+        <Detail key={open} number={open} onChanged={list.reload} />
+      </Page>
+    );
+  }
   return (
-    <div className="sv-page">
-      <div className="page-head">
-        <div>
-          <h2>Service</h2>
-          <p className="muted">Work on units already in the field, and what is in each unit now.</p>
-        </div>
-      </div>
-      <div className="pb-tabs" role="tablist" aria-label="Views">
-        {[["requests", "Requests"], ["unit", "A unit's record"], ["report", "Report"]].map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`btn ${tab === key ? "" : "ghost"}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+    <Page title="Service" subtitle="Work on units already in the field, and what is in each unit now." actions={<Button onClick={() => setCreating(true)}>Log a request</Button>}>
+      <SavedViews label="Views" views={VIEWS} value={tab} onChange={setTab} />
+      <Drawer open={creating} onClose={() => setCreating(false)} title="Log a service request" className="legacy-surface">
+        <NewRequest
+          onCreated={(created) => {
+            list.reload();
+            setCreating(false);
+            if (created?.number) setOpen(created.number);
+          }}
+        />
+      </Drawer>
       {tab === "requests" ? (
         <>
-          <NewRequest onCreated={(created) => (list.reload(), created?.number && setOpen(created.number))} />
           <div className="row">
             <Field label="Status">
               <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
@@ -434,14 +450,14 @@ export default function ServicePage() {
               </select>
             </Field>
             <Field label="Search">
-              <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+              <input type="search" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
             </Field>
-            <label className="field">
-              <span>Assigned to me</span>
+            <label className="flex h-10 items-center gap-2 text-sm">
               <input type="checkbox" checked={filters.mine} onChange={(e) => setFilters({ ...filters, mine: e.target.checked })} />
+              Assigned to me
             </label>
           </div>
-          <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="service requests" emptyTitle="No service requests" emptyMessage="Log one above when a unit in the field needs work.">
+          <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="service requests" emptyTitle="No service requests" emptyMessage="Use Log a request when a unit in the field needs work.">
             <table aria-label="Service requests">
               <thead>
                 <tr><th>Request</th><th>Unit</th><th>Title</th><th>Priority</th><th>Status</th><th>Planned</th></tr>
@@ -466,11 +482,10 @@ export default function ServicePage() {
               </tbody>
             </table>
           </DataState>
-          {open ? <Detail key={open} number={open} onChanged={list.reload} /> : null}
         </>
       ) : null}
       {tab === "unit" ? <AsMaintained /> : null}
       {tab === "report" ? <Report /> : null}
-    </div>
+    </Page>
   );
 }

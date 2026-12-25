@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Badge, Breadcrumbs, Button, Drawer, Page, RecordHeader } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -233,48 +235,54 @@ function PlanDetail({ id, onChanged, onOpen }) {
   const operations = ops.data?.items || [];
   const unassigned = coverage.data?.unassigned || [];
   return (
-    <section className="sv-detail" aria-label={`Plan ${p.code}`}>
-      <h3>
-        {p.code} rev {p.revision} <span className="pill info">{STATUS_LABEL[p.status]}</span>
-      </h3>
-      <p>
-        <strong>{p.name}</strong>
-        {p.totals ? <span className="muted"> · {p.totals.operations ?? operations.length} operations</span> : null}
-      </p>
-      {p.description ? <p className="muted">{p.description}</p> : null}
-      {p.revisions?.length > 1 ? (
-        <p className="muted">
-          Revisions:{" "}
-          {p.revisions.map((r) => (
-            <button key={r.id} type="button" className="link" onClick={() => onOpen(r.id)}>
-              {r.revision} ({STATUS_LABEL[r.status].toLowerCase()})
-            </button>
-          ))}
-        </p>
-      ) : null}
+    <section className="flex flex-col gap-5" aria-label={`Plan ${p.code}`}>
+      <RecordHeader
+        title={`${p.code} rev ${p.revision}`}
+        status={<Badge tone={p.status === "RELEASED" ? "good" : p.status === "OBSOLETE" ? "neutral" : "info"}>{STATUS_LABEL[p.status]}</Badge>}
+        meta={
+          <span>
+            {p.name}
+            {p.totals ? ` · ${p.totals.operations ?? operations.length} operations` : ""}
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Plan actions">
+            {can.release ? (
+              <button type="button" className="btn" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "release"), "Plan released.")}>
+                Release
+              </button>
+            ) : null}
+            {can.revise ? (
+              <button type="button" className="btn secondary" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "revise"), "A new draft revision was made.").then((r) => r?.id && onOpen(r.id))}>
+                Revise
+              </button>
+            ) : null}
+            {can.obsolete ? (
+              <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "obsolete"), "Marked obsolete.")}>
+                Mark obsolete
+              </button>
+            ) : null}
+            {can.delete ? (
+              <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.deletePlan(p.id), "Draft deleted.").then((r) => r && onOpen(null))}>
+                Delete draft
+              </button>
+            ) : null}
+          </div>
+        }
+      >
+        {p.description ? <p className="m-0 text-sm text-muted">{p.description}</p> : null}
+        {p.revisions?.length > 1 ? (
+          <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-muted">
+            Revisions:
+            {p.revisions.map((r) => (
+              <button key={r.id} type="button" className="link" onClick={() => onOpen(r.id)}>
+                {r.revision} ({STATUS_LABEL[r.status].toLowerCase()})
+              </button>
+            ))}
+          </p>
+        ) : null}
+      </RecordHeader>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-      <div className="row" role="group" aria-label="Plan actions">
-        {can.release ? (
-          <button type="button" className="btn" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "release"), "Plan released.")}>
-            Release
-          </button>
-        ) : null}
-        {can.revise ? (
-          <button type="button" className="btn secondary" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "revise"), "A new draft revision was made.").then((r) => r?.id && onOpen(r.id))}>
-            Revise
-          </button>
-        ) : null}
-        {can.obsolete ? (
-          <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.planStep(p.id, "obsolete"), "Marked obsolete.")}>
-            Mark obsolete
-          </button>
-        ) : null}
-        {can.delete ? (
-          <button type="button" className="btn ghost" disabled={w.busy} onClick={() => w.run(() => mes.deletePlan(p.id), "Draft deleted.").then((r) => r && onOpen(null))}>
-            Delete draft
-          </button>
-        ) : null}
-      </div>
       {!can.edit ? <p className="muted">A {STATUS_LABEL[p.status].toLowerCase()} revision is frozen. Revise it to change it.</p> : null}
 
       {coverage.data && coverage.data.total > 0 ? (
@@ -383,26 +391,35 @@ export default function PlansPage() {
   const [filters, setFilters] = useState({ status: "", q: "", latest: true });
   const query = listQuery(filters);
   const list = useAsync(() => mes.plans(query), query);
-  const [open, setOpen] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const open = params.get("plan") ? Number(params.get("plan")) : null;
+  const setOpen = (id) => setParams(id ? { plan: String(id) } : {});
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ code: "", name: "", item: "", mbom_revision_id: "", description: "" });
   const [problems, setProblems] = useState([]);
   const w = useWrite((created) => {
     list.reload();
-    if (created?.id) setOpen(created.id);
+    if (created?.id) {
+      setCreating(false);
+      setOpen(created.id);
+    }
   });
   const items = list.data?.items || [];
+  if (open) {
+    const code = items.find((p) => p.id === open)?.code;
+    return (
+      <Page>
+        <Breadcrumbs items={[{ label: "Plans", onClick: () => setOpen(null) }, { label: code || "Plan" }]} />
+        <PlanDetail key={open} id={open} onChanged={list.reload} onOpen={setOpen} />
+      </Page>
+    );
+  }
   return (
-    <div className="pl-page">
-      <div className="page-head">
-        <div>
-          <h2>Plans</h2>
-          <p className="muted">How each product is made: operations, what they need, what to measure and the steps for the operator.</p>
-        </div>
-      </div>
-      <section className="sk-form" aria-label="New plan">
-        <h4>Start a process plan</h4>
+    <Page title="Plans" subtitle="How each product is made: operations, what they need, what to measure and the steps for the operator." actions={<Button onClick={() => setCreating(true)}>New plan</Button>}>
+      <Drawer open={creating} onClose={() => setCreating(false)} title="Start a process plan" className="legacy-surface">
+      <section className="flex flex-col gap-1" aria-label="New plan">
         <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-        <div className="row">
+        <div className="flex flex-col">
           <Field label="Code">
             <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
           </Field>
@@ -417,7 +434,7 @@ export default function PlansPage() {
           </Field>
           <button
             type="button"
-            className="btn secondary"
+            className="btn self-start"
             disabled={w.busy}
             onClick={async () => {
               const built = buildPlanBody(form);
@@ -431,6 +448,7 @@ export default function PlansPage() {
         </div>
         <Errors list={problems} />
       </section>
+      </Drawer>
       <div className="row">
         <Field label="Status">
           <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
@@ -443,14 +461,14 @@ export default function PlansPage() {
           </select>
         </Field>
         <Field label="Search plans">
-          <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+          <input type="search" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
         </Field>
-        <label className="field">
-          <span>Latest revision only</span>
+        <label className="flex h-10 items-center gap-2 text-sm">
           <input type="checkbox" checked={filters.latest} onChange={(e) => setFilters({ ...filters, latest: e.target.checked })} />
+          Latest revision only
         </label>
       </div>
-      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(filters.status || filters.q.trim())} noun="plans" emptyTitle="No process plans" emptyMessage="Start one above.">
+      <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(filters.status || filters.q.trim())} noun="plans" emptyTitle="No process plans" emptyMessage="Use New plan to start one.">
         <table aria-label="Process plans">
           <thead>
             <tr><th>Plan</th><th>Revision</th><th>Name</th><th>Status</th></tr>
@@ -471,7 +489,6 @@ export default function PlansPage() {
           </tbody>
         </table>
       </DataState>
-      {open ? <PlanDetail key={open} id={open} onChanged={list.reload} onOpen={setOpen} /> : null}
-    </div>
+    </Page>
   );
 }

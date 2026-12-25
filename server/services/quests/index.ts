@@ -158,7 +158,7 @@ async function fromRequisitionApprovals(db: Db, tenant: number, actor: any): Pro
     reward: PER_ITEM,
     progress: null,
     actions: decisionActions(`${PROC}/requisitions/${encodeURIComponent(r.number)}`),
-    source: { module: "procurement", type: "requisition", id: r.number, link: `/procurement/requisitions?filter=waiting` },
+    source: { module: "procurement", type: "requisition", id: r.number, link: `/procurement/requisitions?view=waiting` },
     thread_ref: { type: "proc_requisition", id: r.number },
   }));
 }
@@ -176,7 +176,7 @@ async function fromOrderApprovals(db: Db, tenant: number, actor: any): Promise<Q
     reward: PER_ITEM,
     progress: null,
     actions: decisionActions(`${PROC}/orders/${encodeURIComponent(o.number)}`),
-    source: { module: "procurement", type: "order", id: o.number, link: `/procurement/orders?filter=waiting` },
+    source: { module: "procurement", type: "order", id: o.number, link: `/procurement/orders?view=waiting` },
     thread_ref: { type: "proc_order", id: o.number },
   }));
 }

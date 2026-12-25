@@ -72,7 +72,7 @@ async function story(db: Db, tenant: number, alert: any) {
     const when = /arrives (\d{4}-\d{2}-\d{2})/.exec(String(first.note ?? ""))?.[1];
     const due = /due date (\d{4}-\d{2}-\d{2})/.exec(String(first.note ?? ""))?.[1];
     const days = when && due ? Math.round((Date.parse(when) - Date.parse(due)) / 86400000) : null;
-    facts.push({ key: "late", label: "What is late", value: `${first.item}${days != null && days > 0 ? `: ${plural(days, "day")} late` : ""}${po ? ` (${po})` : ""}`, link: po ? `/procurement/orders?open=${encodeURIComponent(po)}` : null });
+    facts.push({ key: "late", label: "What is late", value: `${first.item}${days != null && days > 0 ? `: ${plural(days, "day")} late` : ""}${po ? ` (${po})` : ""}`, link: po ? `/procurement/orders?order=${encodeURIComponent(po)}` : null });
   } else if (late.length) {
     facts.push({ key: "late", label: "What is late", value: `${late[0].number}${late[0].days_late ? `: ${plural(num(late[0].days_late), "day")} late` : ""}`, link: "/production" });
   }

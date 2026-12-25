@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Button, Drawer, Page, SavedViews } from "../ui/index.ts";
 import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
@@ -67,10 +69,10 @@ function StockForm({ title, signed, locations, onDone, label }) {
   const listId = `sk-locations-${signed ? "correct" : "receive"}`; // one list per form: ids must be unique on the page
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   return (
-    <section className="sk-form" aria-label={title}>
-      <h4>{title}</h4>
+    <section className="flex flex-col gap-3" aria-label={title}>
+      <p className="m-0 text-sm text-muted">{signed ? "Set what is really there after a count. A positive quantity adds, a negative one removes; say why." : "Book material into a location, with its lot or serial number when it has one."}</p>
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-      <div className="row">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="field">
           <span>Item</span>
           <input value={form.item} onChange={(e) => set({ item: e.target.value })} />
@@ -96,9 +98,11 @@ function StockForm({ title, signed, locations, onDone, label }) {
           <span>{signed ? "Why (required)" : "Note"}</span>
           <input value={form.reason} onChange={(e) => set({ reason: e.target.value })} />
         </label>
+      </div>
+      <div className="flex gap-2">
         <button
           type="button"
-          className="btn secondary"
+          className="btn"
           disabled={w.busy}
           onClick={async () => {
             const built = buildStockBody(form, { signed });
@@ -121,17 +125,22 @@ function OnHand({ locations }) {
   const query = stockQuery(filters);
   const { status, data, error, reload } = useAsync(() => mes.stock(query), query);
   const items = data?.items || [];
+  const [panel, setPanel] = useState(null); // "receive" | "correct"
   return (
     <>
-      <div className="row">
+      <div className="flex flex-wrap items-end gap-3">
         <label className="field">
           <span>Item</span>
-          <input value={filters.item} onChange={(e) => setFilters({ ...filters, item: e.target.value })} />
+          <input type="search" value={filters.item} onChange={(e) => setFilters({ ...filters, item: e.target.value })} />
         </label>
         <label className="field">
           <span>Location</span>
-          <input value={filters.location} onChange={(e) => setFilters({ ...filters, location: e.target.value })} />
+          <input type="search" value={filters.location} onChange={(e) => setFilters({ ...filters, location: e.target.value })} />
         </label>
+        <span className="ml-auto flex gap-2">
+          <Button variant="secondary" onClick={() => setPanel("correct")}>Correct stock</Button>
+          <Button onClick={() => setPanel("receive")}>Receive stock</Button>
+        </span>
       </div>
       <DataState loading={status === "loading"} error={error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="stock" emptyTitle="No stock recorded" emptyMessage="Receive material into a location to see it here." onClearFilters={() => setFilters({ item: "", location: "" })} onRetry={reload}>
         <table aria-label="On hand">
@@ -150,7 +159,7 @@ function OnHand({ locations }) {
                 <td>{r.item_number}</td>
                 <td>{r.lot_number || r.serial_number || ""}</td>
                 <td>{r.location}</td>
-                <td>
+                <td className="tabular-nums">
                   {r.quantity} {r.uom}
                 </td>
                 <td className={r.expired ? "pb-out" : ""}>
@@ -162,10 +171,12 @@ function OnHand({ locations }) {
           </tbody>
         </table>
       </DataState>
-      <div className="sk-forms">
+      <Drawer open={panel === "receive"} onClose={() => setPanel(null)} title="Receive stock" className="legacy-surface">
         <StockForm title="Receive stock" signed={false} locations={locations} onDone={reload} label="Stock received." />
+      </Drawer>
+      <Drawer open={panel === "correct"} onClose={() => setPanel(null)} title="Correct stock" className="legacy-surface">
         <StockForm title="Correct stock" signed locations={locations} onDone={reload} label="Stock corrected." />
-      </div>
+      </Drawer>
     </>
   );
 }
@@ -340,7 +351,7 @@ function Requests() {
   const items = list.data?.items || [];
   return (
     <>
-      <div className="row">
+      <div className="row items-end">
         <label className="field">
           <span>Status</span>
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -352,42 +363,40 @@ function Requests() {
             ))}
           </select>
         </label>
-        <button type="button" className="btn secondary" onClick={() => setCreating((c) => !c)}>
-          {creating ? "Hide" : "New request"}
-        </button>
+        <span className="ml-auto">
+          <Button onClick={() => setCreating(true)}>New request</Button>
+        </span>
       </div>
-      {creating ? (
-        <section className="sk-form" aria-label="New request">
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New material request" className="legacy-surface">
+        <section className="flex flex-col gap-3" aria-label="New request">
           <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
-          <div className="row">
-            <label className="field">
-              <span>Work order</span>
-              <input value={form.work_order} onChange={(e) => setForm({ ...form, work_order: e.target.value })} />
-            </label>
-            <label className="field grow">
-              <span>Purpose</span>
-              <input value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} />
-            </label>
-          </div>
+          <label className="field">
+            <span>Work order</span>
+            <input value={form.work_order} onChange={(e) => setForm({ ...form, work_order: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Purpose</span>
+            <input value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} />
+          </label>
           <label className="field">
             <span>What you need (one item per line, like NUT-M8=12)</span>
-            <textarea rows={3} value={form.lines} onChange={(e) => setForm({ ...form, lines: e.target.value })} />
+            <textarea rows={4} value={form.lines} onChange={(e) => setForm({ ...form, lines: e.target.value })} />
           </label>
           <Errors list={problems} />
-          <button
-            type="button"
-            className="btn"
-            disabled={w.busy}
-            onClick={() => {
-              const built = buildRequestBody(form);
-              setProblems(built.errors || []);
-              if (!built.errors) w.run(() => mes.createRequest(built.body), "Request submitted.");
-            }}
-          >
-            Submit request
-          </button>
+          <div>
+            <Button
+              disabled={w.busy}
+              onClick={() => {
+                const built = buildRequestBody(form);
+                setProblems(built.errors || []);
+                if (!built.errors) w.run(() => mes.createRequest(built.body), "Request submitted.");
+              }}
+            >
+              Submit request
+            </Button>
+          </div>
         </section>
-      ) : null}
+      </Drawer>
       <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="material requests" emptyTitle="No material requests" onClearFilters={() => setStatus("")} onRetry={list.reload}>
         <ul className="sk-requests" aria-label="Material requests">
           {items.map((r) => (
@@ -449,28 +458,25 @@ function Inventory() {
   );
 }
 
+const VIEWS = [
+  { key: "hand", label: "On hand" },
+  { key: "moves", label: "Movements" },
+  { key: "requests", label: "Requests" },
+  { key: "inventory", label: "Against the MBOM" },
+];
+
 export default function StockPage() {
-  const [tab, setTab] = useState("hand");
+  const [params, setParams] = useSearchParams();
+  const tab = VIEWS.some((v) => v.key === params.get("view")) ? params.get("view") : "hand";
+  const setTab = (key) => setParams(key === "hand" ? {} : { view: key }, { replace: true });
   const locations = useAsync(() => mes.locations().catch(() => ({ items: [] })), 0);
   return (
-    <div className="sk-page">
-      <div className="page-head">
-        <div>
-          <h2>Stock</h2>
-          <p className="muted">Where material is, every movement, requests for material, and what a work order needs.</p>
-        </div>
-      </div>
-      <div className="pb-tabs" role="tablist" aria-label="Views">
-        {[["hand", "On hand"], ["moves", "Movements"], ["requests", "Requests"], ["inventory", "Against the MBOM"]].map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`btn ${tab === key ? "" : "ghost"}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+    <Page title="Stock" subtitle="Where material is, every movement, requests for material, and what a work order needs.">
+      <SavedViews label="Views" views={VIEWS} value={tab} onChange={setTab} />
       {tab === "hand" ? <OnHand locations={locations.data?.items} /> : null}
       {tab === "moves" ? <Movements /> : null}
       {tab === "requests" ? <Requests /> : null}
       {tab === "inventory" ? <Inventory /> : null}
-    </div>
+    </Page>
   );
 }

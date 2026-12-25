@@ -64,7 +64,7 @@ describe("RolesPage on DataTable", () => {
     iam.roles.mockResolvedValueOnce({ items }).mockResolvedValueOnce({ items: [] });
     renderPage(<RolesPage />);
     await screen.findByRole("link", { name: "Admin" });
-    await userEvent.type(screen.getAllByLabelText("Search")[0], "zz y");
+    await userEvent.type(screen.getByLabelText("Search roles"), "zz y");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(iam.roles).toHaveBeenLastCalledWith("?q=zz%20y&pageSize=100"));
     expect(await screen.findByText("No roles match the current filters.")).toBeInTheDocument();
@@ -91,14 +91,14 @@ describe("UsersPage on DataTable", () => {
     iam.orgs.mockResolvedValue({ items: [] });
     iam.users.mockImplementation((qs) => Promise.resolve(page(Number(new URLSearchParams(qs.slice(1)).get("page")))));
     renderPage(<UsersPage />);
-    expect(await screen.findByRole("link", { name: "user1" })).toHaveAttribute("href", "/users/1");
+    expect(await screen.findByRole("link", { name: "User 1" })).toHaveAttribute("href", "/users/1");
     expect(lastQuery(iam.users).get("page")).toBe("1");
     expect(lastQuery(iam.users).get("pageSize")).toBe("20");
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("link", { name: "user2" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "User 2" })).toBeInTheDocument();
     expect(lastQuery(iam.users).get("page")).toBe("2");
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "locked");
+    await userEvent.click(screen.getByRole("tab", { name: "Locked" }));
     await waitFor(() => expect(lastQuery(iam.users).get("status")).toBe("locked"));
     expect(lastQuery(iam.users).get("page")).toBe("1");
   });
@@ -107,8 +107,8 @@ describe("UsersPage on DataTable", () => {
     iam.orgs.mockResolvedValue({ items: [] });
     iam.users.mockResolvedValueOnce(page(1)).mockResolvedValue({ total: 0, page: 1, pageSize: 20, items: [] });
     renderPage(<UsersPage />);
-    await screen.findByRole("link", { name: "user1" });
-    await userEvent.type(screen.getByPlaceholderText(/username, email/), "nobody");
+    await screen.findByRole("link", { name: "User 1" });
+    await userEvent.type(screen.getByLabelText("Search users"), "nobody");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(lastQuery(iam.users).get("q")).toBe("nobody"));
     expect(await screen.findByText("No users match the current filters.")).toBeInTheDocument();

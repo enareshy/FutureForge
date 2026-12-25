@@ -66,7 +66,7 @@ export default function ProcurementApprovalSetupPage() {
 
   return (
     <section>
-      <h2>Approval setup</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Approval setup</h1>
       {error ? <p className="error" role="alert">{error}</p> : null}
 
       <div className="panel">

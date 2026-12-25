@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { procurement } from "../api.js";
+import { SavedViews } from "../ui/index.ts";
 
 // The two ways a requisition can start without anyone asking for it. Reorder points: each item has a point and an "order up to" quantity, and the items at or below
 // their point are offered as one requisition. Released changes: the parts a released change order makes new revisions of that nothing covers, offered with the change
@@ -46,12 +47,13 @@ export default function ProcurementSourcesPage() {
 
   return (
     <section>
-      <h2>Reorders and changes</h2>
+      <div className="mb-4">
+        <h1 className="m-0 text-2xl font-semibold">Reorders and changes</h1>
+        <p className="m-0 mt-1 text-sm text-muted">Purchases proposed by reorder points and by released engineering changes, for a buyer to confirm.</p>
+      </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="notice">{message}</p> : null}
-      <div className="tabs" role="tablist">
-        {TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "btn" : "btn ghost"} onClick={() => { setTab(key); setMessage(""); }}>{label}</button>)}
-      </div>
+      <div className="mb-4"><SavedViews label="Views" views={TABS.map(([key, label]) => ({ key, label }))} value={tab} onChange={(key) => { setTab(key); setMessage(""); }} /></div>
 
       {tab === "reorder" && proposals ? (
         <div className="panel">

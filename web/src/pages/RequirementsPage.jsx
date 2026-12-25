@@ -1,52 +1,37 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { requirements } from "../api.js";
-import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
+import DataTable from "../components/DataTable.jsx";
+import RequirementRecord from "../requirements/RequirementRecord.jsx";
+import { CLOSED, EMPTY_REQUIREMENT, EMPTY_RULE, VIEWS, listOf, toPayload, toneOf, words } from "../requirements/reqModel.js";
+import { Badge, Banner, Button, Drawer, Page, SavedViews, Section } from "../ui/index.ts";
 
-const TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "requirements", label: "Requirements" },
-  { key: "traceability", label: "Traceability" },
-  { key: "baselines", label: "Baselines" },
-  { key: "reviews", label: "Reviews & rules" },
-  { key: "configuration", label: "Configuration" },
-];
+// Requirements manager: the list of requirements first; each requirement on its own page with its life cycle, trace links,
+// rule checks and history. Baselines, rules and settings are views of their own. The server holds every rule.
 
-const emptyRequirement = {
-  title: "",
-  description: "",
-  requirement_type: "functional_requirement",
-  category: "",
-  priority: "NORMAL",
-  criticality: "MEDIUM",
-  domain: "",
-  discipline: "",
-  source: "",
-  classification: "",
-  owner_user_id: "",
-};
-
-function Badge({ children, tone }) {
-  return <span className={`badge${tone ? ` ${tone}` : ""}`}>{children}</span>;
-}
-
-function toneFor(status) {
-  if (["RELEASED", "IMPLEMENTED", "VERIFIED", "VALIDATED", "APPROVED"].includes(status)) return "ok";
-  if (["DRAFT", "IN_REVIEW", "APPROVED", "WORKING"].includes(status)) return "warn";
-  if (["REJECTED", "OBSOLETE", "WITHDRAWN", "FAILED"].includes(status)) return "danger";
-  return undefined;
-}
-
-function listOf(meta, key, fallback) {
-  return meta?.vocabulary?.[key] || fallback;
+function Choice({ label, name, value, onChange, options, blank }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select name={name} value={value} onChange={onChange}>
+        {blank ? <option value="">{blank}</option> : null}
+        {options.map((o) => (typeof o === "string" ? <option key={o} value={o}>{words(o)}</option> : <option key={o.value} value={o.value}>{o.label}</option>))}
+      </select>
+    </label>
+  );
 }
 
 export default function RequirementsPage() {
-  const [tab, setTab] = useState("overview");
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.some((v) => v.key === params.get("view")) ? params.get("view") : "requirements";
+  const openRef = params.get("req");
+  const creating = params.get("new");
+  const go = (next) => setParams(Object.fromEntries(Object.entries(next).filter(([, v]) => v)));
+
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-
+  const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState(null);
   const [health, setHealth] = useState(null);
   const [configuration, setConfiguration] = useState({});
@@ -54,22 +39,13 @@ export default function RequirementsPage() {
   const [items, setItems] = useState([]);
   const [baselines, setBaselines] = useState([]);
   const [rules, setRules] = useState([]);
-
-  const [requirementForm, setRequirementForm] = useState(emptyRequirement);
-  const [selectedRef, setSelectedRef] = useState("");
-  const [detail, setDetail] = useState(null);
-  const [revisions, setRevisions] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [validation, setValidation] = useState(null);
-
-  const [relationshipForm, setRelationshipForm] = useState({ relationship_type: "RELATED_TO", target_id: "" });
-  const [hierarchy, setHierarchy] = useState(null);
-
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState("open");
+  const [form, setForm] = useState(EMPTY_REQUIREMENT);
   const [baselineForm, setBaselineForm] = useState({ name: "", description: "" });
-  const [baselineDiffs, setBaselineDiffs] = useState(null);
-
-  const [ruleForm, setRuleForm] = useState({ code: "", name: "", rule_type: "REQUIRED", target_attribute: "title", severity: "ERROR", message: "" });
-  const [validationRun, setValidationRun] = useState(null);
+  const [ruleForm, setRuleForm] = useState(EMPTY_RULE);
+  const [compare, setCompare] = useState(null);
+  const [sweep, setSweep] = useState(null);
 
   async function refresh() {
     setError("");
@@ -92,17 +68,13 @@ export default function RequirementsPage() {
       setRules(rl.items || []);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoading(false);
     }
   }
-
   useEffect(() => {
     refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  function bind(setter, form) {
-    return (event) => setter({ ...form, [event.target.name]: event.target.value });
-  }
 
   async function run(action, message) {
     setBusy(true);
@@ -111,7 +83,7 @@ export default function RequirementsPage() {
     try {
       const result = await action();
       if (message) setNotice(message);
-      return result;
+      return result ?? true;
     } catch (err) {
       setError(err.message);
       return null;
@@ -120,542 +92,290 @@ export default function RequirementsPage() {
     }
   }
 
-  const selected = items.find((entry) => entry.requirement_ref === selectedRef) || null;
+  const bind = (setter, current) => (e) => setter({ ...current, [e.target.name]: e.target.value });
+  const close = () => go({ view: view === "requirements" ? "" : view });
 
-  async function openDetail(entry) {
-    setSelectedRef(entry.requirement_ref);
-    await run(async () => {
-      const [revs, hist, val] = await Promise.all([
-        requirements.revisions(entry.requirement_ref),
-        requirements.history(entry.requirement_ref),
-        requirements.validateRequirement(entry.requirement_ref),
-      ]);
-      setRevisions(revs.items || []);
-      setHistory(hist.items || []);
-      setValidation(val);
-    });
-  }
+  const shown = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return items.filter((r) => (show === "all" || !CLOSED.includes(r.status)) && (!term || `${r.requirement_number} ${r.title} ${r.requirement_type}`.toLowerCase().includes(term)));
+  }, [items, q, show]);
 
-  async function seedDemo() {
-    await run(() => requirements.seed(), "Demonstration requirement chain seeded.");
-    await refresh();
-  }
+  const messages = (
+    <>
+      {error ? <Banner tone="alert">{error}</Banner> : null}
+      {notice ? <p role="status" className="m-0 text-sm font-semibold text-ok">{notice}</p> : null}
+    </>
+  );
 
-  function toPayload(form) {
-    const payload = { ...form };
-    if (!payload.owner_user_id) delete payload.owner_user_id;
-    else payload.owner_user_id = Number(payload.owner_user_id);
-    return payload;
-  }
-
-  async function createRequirement() {
-    const result = await run(() => requirements.create(toPayload(requirementForm)), "Requirement created.");
-    if (result) {
-      setRequirementForm(emptyRequirement);
-      await refresh();
-    }
-  }
-
-  async function transition(entry, status) {
-    await run(() => requirements.transition(entry.requirement_ref, status), `${entry.requirement_number} → ${status}.`);
-    await refresh();
-    if (selectedRef === entry.requirement_ref) await openDetail(entry);
-  }
-
-  async function revise() {
-    if (!selected) return;
-    const result = await run(() => requirements.revise(selected.requirement_ref, { change_reason: "Revision from UI" }), "New revision created.");
-    if (result) {
-      await refresh();
-      await openDetail(selected);
-    }
-  }
-
-  async function setVerification(status) {
-    if (!selected) return;
-    await run(() => requirements.setVerification(selected.requirement_ref, status), `Verification set to ${status}.`);
-    await openDetail(selected);
-  }
-
-  async function createRelationship() {
-    if (!selected || !relationshipForm.target_id) return;
-    await run(
-      () =>
-        requirements.createRelationship({
-          relationship_type: relationshipForm.relationship_type,
-          source_type: "requirement",
-          source_id: selected.id,
-          target_type: "requirement",
-          target_id: relationshipForm.target_id,
-          status: "ACTIVE",
-        }),
-      "Relationship created."
+  const open = items.find((r) => r.requirement_ref === openRef);
+  if (openRef) {
+    return (
+      <Page>
+        {messages}
+        {open ? (
+          <RequirementRecord entry={open} items={items} meta={meta} busy={busy} run={run} onBack={() => go({})} onChanged={refresh} onOpen={(r) => go({ req: r.requirement_ref })} />
+        ) : loading ? <p role="status" className="text-sm text-muted">Loading requirement…</p> : <Banner tone="alert">This requirement was not found. It may have been removed.</Banner>}
+      </Page>
     );
-    setRelationshipForm({ relationship_type: "RELATED_TO", target_id: "" });
-    await openDetail(selected);
   }
 
-  async function traverse() {
-    if (!selected) return;
-    const result = await run(() => requirements.hierarchy(selected.requirement_ref, 5));
-    setHierarchy(result);
-  }
+  const columns = [
+    {
+      key: "title",
+      header: "Requirement",
+      sortable: true,
+      render: (r) => (
+        <button type="button" aria-label={`Open ${r.requirement_number}`} onClick={() => go({ req: r.requirement_ref })} className="flex cursor-pointer flex-col items-start border-0 bg-transparent p-0 text-left">
+          <span className="font-semibold text-accent hover:underline">{r.title}</span>
+          <span className="text-xs text-muted">{r.requirement_number}</span>
+        </button>
+      ),
+    },
+    { key: "requirement_type", header: "Type", sortable: true, render: (r) => words(r.requirement_type) },
+    { key: "priority", header: "Priority", sortable: true, render: (r) => words(r.priority) },
+    { key: "revision", header: "Revision", align: "right" },
+    { key: "status", header: "Status", sortable: true, render: (r) => <Badge size="small" tone={toneOf(r.status)}>{words(r.status)}</Badge> },
+  ];
 
-  async function createBaseline() {
-    const result = await run(
-      () =>
-        requirements.createBaseline({
-          name: baselineForm.name,
-          description: baselineForm.description,
-          include_all_released: true,
-        }),
-      "Baseline created."
-    );
-    if (result) {
-      setBaselineForm({ name: "", description: "" });
-      await refresh();
-    }
-  }
-
-  async function releaseBaseline(entry) {
-    await run(() => requirements.releaseBaseline(entry.baseline_ref), `${entry.baseline_number} released.`);
-    await refresh();
-  }
-
-  async function compareBaseline(entry) {
-    const result = await run(() => requirements.compareBaseline(entry.baseline_ref));
-    setBaselineDiffs(result);
-  }
-
-  async function createRule() {
-    const result = await run(
-      () => requirements.createValidationRule({ ...ruleForm, target_attribute: ruleForm.target_attribute || null }),
-      "Validation rule created."
-    );
-    if (result) {
-      setRuleForm({ code: "", name: "", rule_type: "REQUIRED", target_attribute: "title", severity: "ERROR", message: "" });
-      await refresh();
-    }
-  }
-
-  async function deleteRule(entry) {
-    await run(() => requirements.deleteValidationRule(entry.code), `${entry.code} deleted.`);
-    await refresh();
-  }
-
-  async function runValidation() {
-    const result = await run(() => requirements.runValidation({ limit: 500 }));
-    setValidationRun(result);
-  }
-
-  async function saveConfig(key, value) {
-    let parsed = value;
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      parsed = value;
-    }
-    await run(() => requirements.setConfiguration(key, parsed), `Configuration ${key} updated.`);
-    await refresh();
-  }
+  const headerAction = {
+    requirements: <Button onClick={() => go({ new: "requirement" })}>New requirement</Button>,
+    baselines: <Button onClick={() => go({ view: "baselines", new: "baseline" })}>New baseline</Button>,
+    rules: <Button onClick={() => go({ view: "rules", new: "rule" })}>New rule</Button>,
+  }[view];
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <h1>Requirements manager</h1>
-          <p className="subtle">
-            The foundation of the digital thread: revision-controlled, hierarchical requirements with traceability,
-            baselines and configurable validation. Numbering, workflow, search, audit and security are reused from the
-            platform.
-          </p>
-        </div>
-      </div>
+    <Page title="Requirements" subtitle="What the product must do, with revisions, trace links, baselines and rule checks." actions={headerAction}>
+      <SavedViews label="Views" views={VIEWS} value={view} onChange={(v) => go({ view: v === "requirements" ? "" : v })} />
+      {messages}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
-
-      {error ? <div className="error">{error}</div> : null}
-      {notice ? <div className="notice">{notice}</div> : null}
-
-      {tab === "overview" ? (
+      {view === "requirements" ? (
         <>
-          <div className="stack-row" style={{ flexWrap: "wrap" }}>
-            <div className="panel grow"><h3>Requirements</h3><div className="mono">{health?.counts?.requirements ?? "-"}</div></div>
-            <div className="panel grow"><h3>Revisions</h3><div className="mono">{health?.counts?.revisions ?? "-"}</div></div>
-            <div className="panel grow"><h3>Baselines</h3><div className="mono">{health?.counts?.baselines ?? "-"}</div></div>
-            <div className="panel grow"><h3>Relationships</h3><div className="mono">{health?.counts?.relationships ?? "-"}</div></div>
-            <div className="panel grow"><h3>Validation rules</h3><div className="mono">{health?.counts?.validation_rules ?? "-"}</div></div>
-          </div>
-
-          <div className="panel">
-            <div className="stack-row" style={{ justifyContent: "space-between" }}>
-              <h3>Demonstration data</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed requirement chain</button>
-            </div>
-            <p className="subtle">
-              Installs a business → system requirement hierarchy with traceability relationships, a controlled revision
-              and a released baseline.
-            </p>
-          </div>
-
-          <div className="panel">
-            <h3>Recent requirements</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Rev</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {items.slice(0, 8).map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.requirement_number}</td>
-                    <td>{entry.title}</td>
-                    <td className="mono">{entry.requirement_type}</td>
-                    <td className="mono">{entry.revision}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td><button className="btn ghost" onClick={() => { setTab("requirements"); openDetail(entry); }}>Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : null}
-
-      {tab === "requirements" ? (
-        <>
-          <div className="panel">
-            <h3>Create a requirement</h3>
-            <div className="grid">
-              <label className="field grow"><span>Title</span><input name="title" value={requirementForm.title} onChange={bind(setRequirementForm, requirementForm)} /></label>
-              <label className="field"><span>Type</span>
-                <select name="requirement_type" value={requirementForm.requirement_type} onChange={bind(setRequirementForm, requirementForm)}>
-                  {types.length === 0 ? <option value={requirementForm.requirement_type}>{requirementForm.requirement_type}</option> : null}
-                  {types.map((entry) => <option key={entry.code} value={entry.code}>{entry.name}</option>)}
+          <ul aria-label="Totals" className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4">
+            {[
+              ["Requirements", health?.counts?.requirements],
+              ["Baselines", health?.counts?.baselines],
+              ["Trace links", health?.counts?.relationships],
+              ["Rules", health?.counts?.validation_rules],
+            ].map(([label, n]) => (
+              <li key={label} className="rounded-ui border border-border bg-surface p-4">
+                <div className="text-xs font-semibold text-muted">{label}</div>
+                <div className="text-2xl font-semibold tabular-nums">{n ?? "–"}</div>
+              </li>
+            ))}
+          </ul>
+          <DataTable
+            label="Requirements"
+            noun="requirements"
+            columns={columns}
+            rows={shown}
+            rowKey={(r) => r.id}
+            loading={loading}
+            isFiltered={Boolean(q.trim()) || show !== "all"}
+            emptyMessage="No requirements yet. Use New requirement to write the first one, or add example data under Settings."
+            emptyFilteredMessage="No requirements match. Clear the search or show closed ones too."
+            toolbar={
+              <div className="flex flex-wrap items-center gap-2">
+                <input type="search" aria-label="Search requirements" placeholder="Number, title or type" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-[240px]" />
+                <select aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}>
+                  <option value="open">Open</option>
+                  <option value="all">All</option>
                 </select>
-              </label>
-              <label className="field"><span>Priority</span>
-                <select name="priority" value={requirementForm.priority} onChange={bind(setRequirementForm, requirementForm)}>
-                  {listOf(meta, "requirement_priorities", ["LOW", "NORMAL", "HIGH", "URGENT"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Criticality</span>
-                <select name="criticality" value={requirementForm.criticality} onChange={bind(setRequirementForm, requirementForm)}>
-                  {listOf(meta, "requirement_criticalities", ["LOW", "MEDIUM", "HIGH", "CRITICAL"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Source</span>
-                <select name="source" value={requirementForm.source} onChange={bind(setRequirementForm, requirementForm)}>
-                  <option value="">-</option>
-                  {listOf(meta, "requirement_sources", []).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Domain</span>
-                <select name="domain" value={requirementForm.domain} onChange={bind(setRequirementForm, requirementForm)}>
-                  <option value="">-</option>
-                  {listOf(meta, "requirement_domains", []).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Discipline</span>
-                <select name="discipline" value={requirementForm.discipline} onChange={bind(setRequirementForm, requirementForm)}>
-                  <option value="">-</option>
-                  {listOf(meta, "requirement_disciplines", []).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Classification</span>
-                <select name="classification" value={requirementForm.classification} onChange={bind(setRequirementForm, requirementForm)}>
-                  <option value="">-</option>
-                  {listOf(meta, "requirement_classifications", []).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Description</span><input name="description" value={requirementForm.description} onChange={bind(setRequirementForm, requirementForm)} /></label>
-            </div>
-            <button className="btn" disabled={busy || !requirementForm.title} onClick={createRequirement}>Create</button>
-          </div>
-
-          <div className="panel">
-            <h3>Requirements ({items.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Priority</th><th>Rev</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {items.map((entry) => (
-                  <tr key={entry.id} className={entry.requirement_ref === selectedRef ? "selected" : ""}>
-                    <td className="mono">{entry.requirement_number}</td>
-                    <td>{entry.title}</td>
-                    <td className="mono">{entry.requirement_type}</td>
-                    <td className="mono">{entry.priority}</td>
-                    <td className="mono">{entry.revision}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td className="stack-row">
-                      <button className="btn ghost" onClick={() => openDetail(entry)}>Open</button>
-                      {(listOf(meta, "status_transitions", {})?.[entry.status] || []).map((next) => (
-                        <button key={next} className="btn ghost" disabled={busy} onClick={() => transition(entry, next)}>{next}</button>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {selected ? <RecordSharingPanel objectType="requirement" objectId={selected.id} label={`requirement ${selected.requirement_number || selected.requirement_ref}`} /> : null}
-
-          {selected ? (
-            <div className="panel">
-              <div className="stack-row" style={{ justifyContent: "space-between" }}>
-                <h3>{selected.requirement_number} — {selected.title}</h3>
-                <div className="stack-row">
-                  <Badge tone={toneFor(selected.status)}>{selected.status}</Badge>
-                  <Badge>{`rev ${selected.revision}`}</Badge>
-                  <Link className="btn secondary" to={`/verification-validation?requirement=${encodeURIComponent(selected.requirement_ref)}`}>V&amp;V coverage</Link>
-                  <button className="btn secondary" disabled={busy} onClick={revise}>New revision</button>
-                </div>
               </div>
-              <p className="subtle">{selected.description}</p>
-              <div className="stack-row">
-                {listOf(meta, "verification_statuses", ["NOT_VERIFIED", "IN_PROGRESS", "VERIFIED", "FAILED", "WAIVED"]).map((v) => (
-                  <button key={v} className="btn ghost" disabled={busy} onClick={() => setVerification(v)}>Verify: {v}</button>
-                ))}
-              </div>
-
-              {validation ? (
-                <>
-                  <h4>Validation {validation.valid ? <Badge tone="ok">valid</Badge> : <Badge tone="danger">{validation.error_count} errors</Badge>}</h4>
-                  {validation.violations?.length ? (
-                    <ul>
-                      {validation.violations.map((v, idx) => (
-                        <li key={idx} className="mono">{v.severity}: {v.message} ({v.rule_code})</li>
-                      ))}
-                    </ul>
-                  ) : <p className="subtle">No rule violations.</p>}
-                </>
-              ) : null}
-
-              <h4>Revisions ({revisions.length})</h4>
-              <table className="table">
-                <thead><tr><th>Revision</th><th>Status</th><th>Change reason</th><th>When</th></tr></thead>
-                <tbody>
-                  {revisions.map((rev) => (
-                    <tr key={rev.id}>
-                      <td className="mono">{rev.revision}</td>
-                      <td className="mono">{rev.revision_status}</td>
-                      <td>{rev.change_reason}</td>
-                      <td className="subtle">{rev.created_at}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <h4>History ({history.length})</h4>
-              <table className="table">
-                <thead><tr><th>Action</th><th>Status</th><th>Version</th><th>When</th></tr></thead>
-                <tbody>
-                  {history.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="mono">{entry.action}</td>
-                      <td className="mono">{entry.status}</td>
-                      <td className="mono">{entry.version}</td>
-                      <td className="subtle">{entry.created_at}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+            }
+          />
         </>
       ) : null}
 
-      {tab === "traceability" ? (
+      {view === "baselines" ? (
         <>
-          <div className="panel">
-            <h3>Add a relationship</h3>
-            {!selected ? <p className="subtle">Open a requirement from the Requirements tab to add relationships.</p> : null}
-            <div className="grid">
-              <label className="field"><span>Source</span><input value={selected ? `${selected.requirement_number} — ${selected.title}` : ""} readOnly /></label>
-              <label className="field"><span>Type</span>
-                <select name="relationship_type" value={relationshipForm.relationship_type} onChange={bind(setRelationshipForm, relationshipForm)}>
-                  {listOf(meta, "relationship_types", ["RELATED_TO"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Target</span>
-                <select name="target_id" value={relationshipForm.target_id} onChange={bind(setRelationshipForm, relationshipForm)}>
-                  <option value="">Select a requirement…</option>
-                  {items.filter((entry) => !selected || entry.id !== selected.id).map((entry) => (
-                    <option key={entry.id} value={entry.id}>{entry.requirement_number} — {entry.title}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="stack-row">
-              <button className="btn" disabled={busy || !selected || !relationshipForm.target_id} onClick={createRelationship}>Add relationship</button>
-              <button className="btn secondary" disabled={busy || !selected} onClick={traverse}>Traverse hierarchy</button>
-            </div>
-          </div>
-
-          {hierarchy ? (
-            <div className="panel">
-              <h3>Traversal from {selected?.requirement_number}</h3>
-              <p className="subtle">Nodes: {hierarchy.nodes?.join(", ")}</p>
-              <table className="table">
-                <thead><tr><th>Depth</th><th>Type</th><th>From</th><th>To</th></tr></thead>
-                <tbody>
-                  {(hierarchy.edges || []).map((edge, idx) => (
-                    <tr key={idx}>
-                      <td className="mono">{edge.depth}</td>
-                      <td className="mono">{edge.relationship_type}</td>
-                      <td className="mono">{edge.source_id}</td>
-                      <td className="mono">{edge.target_id}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {tab === "baselines" ? (
-        <>
-          <div className="panel">
-            <h3>Create a baseline</h3>
-            <p className="subtle">Baselines snapshot all currently released requirements at their exact revisions.</p>
-            <div className="grid">
-              <label className="field grow"><span>Name</span><input name="name" value={baselineForm.name} onChange={bind(setBaselineForm, baselineForm)} /></label>
-              <label className="field grow"><span>Description</span><input name="description" value={baselineForm.description} onChange={bind(setBaselineForm, baselineForm)} /></label>
-            </div>
-            <button className="btn" disabled={busy || !baselineForm.name} onClick={createBaseline}>Create from released</button>
-          </div>
-
-          <div className="panel">
-            <h3>Baselines ({baselines.length})</h3>
-            <table className="table">
-              <thead><tr><th>Number</th><th>Name</th><th>Status</th><th>Members</th><th></th></tr></thead>
-              <tbody>
-                {baselines.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.baseline_number}</td>
-                    <td>{entry.name}</td>
-                    <td><Badge tone={toneFor(entry.status)}>{entry.status}</Badge></td>
-                    <td className="mono">{entry.member_count ?? "-"}</td>
-                    <td className="stack-row">
-                      {entry.status === "DRAFT" ? <button className="btn ghost" disabled={busy} onClick={() => releaseBaseline(entry)}>Release</button> : null}
-                      <button className="btn ghost" disabled={busy} onClick={() => compareBaseline(entry)}>Compare</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {baselineDiffs ? (
-            <div className="panel">
-              <h3>{baselineDiffs.baseline?.baseline_number} — drift {baselineDiffs.in_sync ? <Badge tone="ok">in sync</Badge> : <Badge tone="warn">{baselineDiffs.differences.length} changes</Badge>}</h3>
-              {baselineDiffs.differences?.length ? (
-                <table className="table">
-                  <thead><tr><th>Requirement</th><th>Change</th><th>Baseline rev</th><th>Current rev</th></tr></thead>
+          <DataTable
+            label="Baselines"
+            noun="baselines"
+            columns={[
+              { key: "name", header: "Baseline", render: (b) => <div className="flex flex-col"><span className="font-semibold">{b.name}</span><span className="text-xs text-muted">{b.baseline_number}</span></div> },
+              { key: "status", header: "Status", render: (b) => <Badge size="small" tone={toneOf(b.status)}>{words(b.status)}</Badge> },
+              { key: "member_count", header: "Requirements", align: "right", render: (b) => b.member_count ?? "–" },
+            ]}
+            rows={baselines}
+            rowKey={(b) => b.id}
+            loading={loading}
+            emptyMessage="No baselines yet. A baseline records every released requirement at its revision."
+            rowActions={(b) => [
+              { id: "compare", label: "Compare with now", onSelect: async () => setCompare(await run(() => requirements.compareBaseline(b.baseline_ref))) },
+              { id: "release", label: "Release", hidden: b.status !== "DRAFT", onSelect: async () => { await run(() => requirements.releaseBaseline(b.baseline_ref), `${b.baseline_number} released.`); await refresh(); } },
+            ]}
+            rowLabel={(b) => b.baseline_number}
+          />
+          {compare && compare !== true ? (
+            <Section title={`${compare.baseline?.baseline_number || "Baseline"} compared with now`} actions={compare.in_sync ? <Badge tone="good">No changes</Badge> : <Badge tone="attention">{compare.differences.length} changes</Badge>}>
+              {compare.differences?.length ? (
+                <table aria-label="Changes since the baseline">
+                  <thead><tr><th>Requirement</th><th>Change</th><th>In the baseline</th><th>Now</th></tr></thead>
                   <tbody>
-                    {baselineDiffs.differences.map((diff, idx) => (
-                      <tr key={idx}>
-                        <td className="mono">{diff.requirement_ref}</td>
-                        <td className="mono">{diff.change}</td>
-                        <td className="mono">{diff.baseline_revision}</td>
-                        <td className="mono">{diff.current_revision ?? "-"}</td>
+                    {compare.differences.map((d, i) => (
+                      <tr key={i}>
+                        <td>{items.find((r) => r.requirement_ref === d.requirement_ref)?.requirement_number || d.requirement_ref}</td>
+                        <td>{words(d.change)}</td>
+                        <td>{d.baseline_revision}</td>
+                        <td>{d.current_revision ?? "–"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              ) : <p className="subtle">The baseline matches current requirement revisions.</p>}
-            </div>
+              ) : <p className="m-0 text-sm text-muted">Every requirement is still at the revision the baseline recorded.</p>}
+            </Section>
           ) : null}
         </>
       ) : null}
 
-      {tab === "reviews" ? (
+      {view === "rules" ? (
         <>
-          <div className="panel">
-            <div className="stack-row" style={{ justifyContent: "space-between" }}>
-              <h3>Validation rules ({rules.length})</h3>
-              <button className="btn secondary" disabled={busy} onClick={runValidation}>Run validation sweep</button>
-            </div>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Target</th><th>Severity</th><th>Status</th><th></th></tr></thead>
+          <DataTable
+            label="Rules"
+            noun="rules"
+            columns={[
+              { key: "name", header: "Rule", render: (r) => <div className="flex flex-col"><span className="font-semibold">{r.name}</span><span className="text-xs text-muted">{r.code}</span></div> },
+              { key: "rule_type", header: "Checks", render: (r) => `${words(r.rule_type)}${r.target_attribute ? `: ${words(r.target_attribute)}` : ""}` },
+              { key: "severity", header: "Severity", render: (r) => <Badge size="small" tone={toneOf(r.severity)}>{words(r.severity)}</Badge> },
+              { key: "status", header: "Status", render: (r) => words(r.status) },
+            ]}
+            rows={rules}
+            rowKey={(r) => r.id}
+            loading={loading}
+            emptyMessage="No rules yet. A rule checks every requirement, for example that each one has a title."
+            toolbar={<Button variant="secondary" disabled={busy || !rules.length} onClick={async () => setSweep(await run(() => requirements.runValidation({ limit: 500 })))}>Check all requirements</Button>}
+            rowActions={(r) => [{ id: "delete", label: "Delete", danger: true, onSelect: async () => { await run(() => requirements.deleteValidationRule(r.code), `${r.code} deleted.`); await refresh(); } }]}
+            rowLabel={(r) => r.code}
+          />
+          {sweep && sweep !== true ? (
+            <Section title="Check results" aria-label="Check results">
+              <p className="m-0 text-sm text-muted">Checked {sweep.evaluated} requirements against {sweep.rule_count} rules: {sweep.total_violations ? `${sweep.total_violations} problems.` : "no problems."}</p>
+              {sweep.results?.length ? (
+                <table aria-label="Requirements with problems">
+                  <thead><tr><th>Requirement</th><th>Rules not met</th></tr></thead>
+                  <tbody>
+                    {sweep.results.map((row) => (
+                      <tr key={row.requirement_id}>
+                        <td>{row.requirement_number}</td>
+                        <td>{row.violations.map((v) => v.rule_code).join(", ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+            </Section>
+          ) : null}
+        </>
+      ) : null}
+
+      {view === "settings" ? (
+        <>
+          <Section title="Settings">
+            <p className="m-0 text-sm text-muted">Change a value and leave the box to save it.</p>
+            <table aria-label="Requirement settings">
+              <thead><tr><th>Setting</th><th>Value</th></tr></thead>
               <tbody>
-                {rules.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="mono">{entry.code}</td>
-                    <td>{entry.name}</td>
-                    <td className="mono">{entry.rule_type}</td>
-                    <td className="mono">{entry.target_attribute || "-"}</td>
-                    <td className="mono">{entry.severity}</td>
-                    <td className="mono">{entry.status}</td>
-                    <td><button className="btn ghost" disabled={busy} onClick={() => deleteRule(entry)}>Delete</button></td>
+                {Object.entries(configuration).map(([key, value]) => (
+                  <tr key={key}>
+                    <td>{words(key)}</td>
+                    <td>
+                      <input
+                        aria-label={words(key)}
+                        defaultValue={typeof value === "object" ? JSON.stringify(value) : String(value)}
+                        onBlur={async (e) => {
+                          let parsed = e.target.value;
+                          try { parsed = JSON.parse(e.target.value); } catch { /* keep the text */ }
+                          await run(() => requirements.setConfiguration(key, parsed), `${words(key)} saved.`);
+                        }}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-
-          <div className="panel">
-            <h3>Create a rule</h3>
-            <div className="grid">
-              <label className="field"><span>Code</span><input name="code" value={ruleForm.code} onChange={bind(setRuleForm, ruleForm)} /></label>
-              <label className="field"><span>Name</span><input name="name" value={ruleForm.name} onChange={bind(setRuleForm, ruleForm)} /></label>
-              <label className="field"><span>Type</span>
-                <select name="rule_type" value={ruleForm.rule_type} onChange={bind(setRuleForm, ruleForm)}>
-                  {listOf(meta, "validation_rule_types", ["REQUIRED"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Target attribute</span><input name="target_attribute" value={ruleForm.target_attribute} onChange={bind(setRuleForm, ruleForm)} placeholder="title" /></label>
-              <label className="field"><span>Severity</span>
-                <select name="severity" value={ruleForm.severity} onChange={bind(setRuleForm, ruleForm)}>
-                  {listOf(meta, "validation_severities", ["ERROR", "WARNING", "INFO"]).map((v) => <option key={v}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Message</span><input name="message" value={ruleForm.message} onChange={bind(setRuleForm, ruleForm)} /></label>
-            </div>
-            <button className="btn" disabled={busy || !ruleForm.code || !ruleForm.name} onClick={createRule}>Create rule</button>
-          </div>
-
-          {validationRun ? (
-            <div className="panel">
-              <h3>Validation sweep</h3>
-              <p className="subtle">Evaluated {validationRun.evaluated} requirements against {validationRun.rule_count} rules — {validationRun.total_violations} violations.</p>
-              <table className="table">
-                <thead><tr><th>Requirement</th><th>Violations</th></tr></thead>
-                <tbody>
-                  {(validationRun.results || []).map((row) => (
-                    <tr key={row.requirement_id}>
-                      <td className="mono">{row.requirement_number}</td>
-                      <td className="mono">{row.violations.map((v) => v.rule_code).join(", ")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+          </Section>
+          <Section title="Example data" actions={<Button variant="secondary" disabled={busy} onClick={async () => { await run(() => requirements.seed(), "Example requirements added."); await refresh(); }}>Add example requirements</Button>}>
+            <p className="m-0 text-sm text-muted">Adds a business requirement with system requirements under it, trace links between them, a second revision and a released baseline.</p>
+          </Section>
         </>
       ) : null}
 
-      {tab === "configuration" ? (
-        <div className="panel">
-          <h3>Domain configuration</h3>
-          <table className="table">
-            <thead><tr><th>Key</th><th>Value</th><th></th></tr></thead>
-            <tbody>
-              {Object.entries(configuration).map(([key, value]) => (
-                <tr key={key}>
-                  <td className="mono">{key}</td>
-                  <td><input defaultValue={typeof value === "object" ? JSON.stringify(value) : String(value)} onBlur={(event) => saveConfig(key, event.target.value)} /></td>
-                  <td className="subtle">edit to update</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-    </div>
+      <Drawer open={creating === "requirement"} onClose={close} title="New requirement" className="legacy-surface">
+        <section aria-label="New requirement" className="flex flex-col">
+          <label className="field"><span>Title</span><input name="title" value={form.title} onChange={bind(setForm, form)} /></label>
+          <label className="field"><span>Description</span><textarea name="description" rows={3} value={form.description} onChange={bind(setForm, form)} /></label>
+          <Choice label="Type" name="requirement_type" value={form.requirement_type} onChange={bind(setForm, form)} options={types.length ? types.map((t) => ({ value: t.code, label: t.name })) : [form.requirement_type]} />
+          <div className="grid grid-cols-2 gap-x-3">
+            <Choice label="Priority" name="priority" value={form.priority} onChange={bind(setForm, form)} options={listOf(meta, "requirement_priorities", ["LOW", "NORMAL", "HIGH", "URGENT"])} />
+            <Choice label="Criticality" name="criticality" value={form.criticality} onChange={bind(setForm, form)} options={listOf(meta, "requirement_criticalities", ["LOW", "MEDIUM", "HIGH", "CRITICAL"])} />
+            <Choice label="Source" name="source" value={form.source} onChange={bind(setForm, form)} blank="None" options={listOf(meta, "requirement_sources", [])} />
+            <Choice label="Domain" name="domain" value={form.domain} onChange={bind(setForm, form)} blank="None" options={listOf(meta, "requirement_domains", [])} />
+            <Choice label="Discipline" name="discipline" value={form.discipline} onChange={bind(setForm, form)} blank="None" options={listOf(meta, "requirement_disciplines", [])} />
+            <Choice label="Classification" name="classification" value={form.classification} onChange={bind(setForm, form)} blank="None" options={listOf(meta, "requirement_classifications", [])} />
+          </div>
+          <div>
+            <Button
+              disabled={busy || !form.title.trim()}
+              onClick={async () => {
+                const made = await run(() => requirements.create(toPayload(form)), "Requirement created.");
+                if (!made) return;
+                setForm(EMPTY_REQUIREMENT);
+                await refresh();
+                go(made.requirement_ref ? { req: made.requirement_ref } : {});
+              }}
+            >
+              Create requirement
+            </Button>
+          </div>
+        </section>
+      </Drawer>
+
+      <Drawer open={creating === "baseline"} onClose={close} title="New baseline" className="legacy-surface">
+        <section aria-label="New baseline" className="flex flex-col">
+          <p className="m-0 mb-3 text-sm text-muted">Records every released requirement at its current revision.</p>
+          <label className="field"><span>Name</span><input name="name" value={baselineForm.name} onChange={bind(setBaselineForm, baselineForm)} /></label>
+          <label className="field"><span>Description</span><textarea name="description" rows={3} value={baselineForm.description} onChange={bind(setBaselineForm, baselineForm)} /></label>
+          <div>
+            <Button
+              disabled={busy || !baselineForm.name.trim()}
+              onClick={async () => {
+                if (!(await run(() => requirements.createBaseline({ name: baselineForm.name, description: baselineForm.description, include_all_released: true }), "Baseline created."))) return;
+                setBaselineForm({ name: "", description: "" });
+                await refresh();
+                close();
+              }}
+            >
+              Create baseline
+            </Button>
+          </div>
+        </section>
+      </Drawer>
+
+      <Drawer open={creating === "rule"} onClose={close} title="New rule" className="legacy-surface">
+        <section aria-label="New rule" className="flex flex-col">
+          <div className="grid grid-cols-2 gap-x-3">
+            <label className="field"><span>Code</span><input name="code" value={ruleForm.code} onChange={bind(setRuleForm, ruleForm)} /></label>
+            <label className="field"><span>Name</span><input name="name" value={ruleForm.name} onChange={bind(setRuleForm, ruleForm)} /></label>
+            <Choice label="Kind of check" name="rule_type" value={ruleForm.rule_type} onChange={bind(setRuleForm, ruleForm)} options={listOf(meta, "validation_rule_types", ["REQUIRED"])} />
+            <label className="field"><span>Field it checks</span><input name="target_attribute" value={ruleForm.target_attribute} onChange={bind(setRuleForm, ruleForm)} placeholder="title" /></label>
+            <Choice label="Severity" name="severity" value={ruleForm.severity} onChange={bind(setRuleForm, ruleForm)} options={listOf(meta, "validation_severities", ["ERROR", "WARNING", "INFO"])} />
+          </div>
+          <label className="field"><span>Message when it fails</span><input name="message" value={ruleForm.message} onChange={bind(setRuleForm, ruleForm)} /></label>
+          <div>
+            <Button
+              disabled={busy || !ruleForm.code.trim() || !ruleForm.name.trim()}
+              onClick={async () => {
+                if (!(await run(() => requirements.createValidationRule({ ...ruleForm, target_attribute: ruleForm.target_attribute || null }), "Rule created."))) return;
+                setRuleForm(EMPTY_RULE);
+                await refresh();
+                close();
+              }}
+            >
+              Create rule
+            </Button>
+          </div>
+        </section>
+      </Drawer>
+    </Page>
   );
 }

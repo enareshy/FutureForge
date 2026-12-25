@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { iam, security } from "../api.js";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -250,18 +251,7 @@ export default function SecurityModelPage() {
 
       {error ? <div className="error">{error}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            className={`tab ${tab === entry.key ? "active" : ""}`}
-            onClick={() => setTab(entry.key)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>

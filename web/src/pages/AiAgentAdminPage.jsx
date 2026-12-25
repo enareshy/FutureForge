@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AiApiError, ai } from "../aiApi.js";
 import { formatError } from "../errors.js";
 import { ApprovalStatus, ExecutionTransparency } from "../ai-trust/AiTrust.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 function describe(err) {
   return formatError(err);
@@ -530,6 +531,35 @@ export default function AiAgentAdminPage() {
         <div className="split">
           <div className="panel">
             <div className="panel-head"><h3>Catalog</h3></div>
+            <CreatePanel title="New draft agent">
+              <form onSubmit={createAgent}>
+                <label className="field">
+                  <span>Code</span>
+                  <input
+                    value={agentForm.code}
+                    onChange={(e) => setAgentForm({ ...agentForm, code: e.target.value })}
+                    placeholder="knowledge-reporter"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    value={agentForm.name}
+                    onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Category</span>
+                  <input
+                    value={agentForm.category}
+                    onChange={(e) => setAgentForm({ ...agentForm, category: e.target.value })}
+                  />
+                </label>
+                <button className="btn">Create draft</button>
+              </form>
+            </CreatePanel>
             <table>
               <thead>
                 <tr><th>Code</th><th>Lifecycle</th><th>Version</th><th>Owner</th></tr>
@@ -552,34 +582,6 @@ export default function AiAgentAdminPage() {
                 ) : null}
               </tbody>
             </table>
-            <div className="panel-head"><h3>Create draft</h3></div>
-            <form onSubmit={createAgent}>
-              <label className="field">
-                <span>Code</span>
-                <input
-                  value={agentForm.code}
-                  onChange={(e) => setAgentForm({ ...agentForm, code: e.target.value })}
-                  placeholder="knowledge-reporter"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  value={agentForm.name}
-                  onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Category</span>
-                <input
-                  value={agentForm.category}
-                  onChange={(e) => setAgentForm({ ...agentForm, category: e.target.value })}
-                />
-              </label>
-              <button className="btn">Create draft</button>
-            </form>
           </div>
 
           <div className="panel">
@@ -724,6 +726,28 @@ export default function AiAgentAdminPage() {
         <div className="split">
           <div className="panel">
             <div className="panel-head"><h3>Tool registry</h3></div>
+            <CreatePanel title="New tool">
+              <form onSubmit={createTool}>
+                <label className="field">
+                  <span>Code</span>
+                  <input
+                    value={toolForm.code}
+                    onChange={(e) => setToolForm({ ...toolForm, code: e.target.value })}
+                    placeholder="record.create"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    value={toolForm.name}
+                    onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })}
+                    required
+                  />
+                </label>
+                <button className="btn">Register tool</button>
+              </form>
+            </CreatePanel>
             <table>
               <thead>
                 <tr><th>Code</th><th>Lifecycle</th><th>Version</th><th>Enabled</th></tr>
@@ -746,27 +770,6 @@ export default function AiAgentAdminPage() {
                 ) : null}
               </tbody>
             </table>
-            <div className="panel-head"><h3>Register tool</h3></div>
-            <form onSubmit={createTool}>
-              <label className="field">
-                <span>Code</span>
-                <input
-                  value={toolForm.code}
-                  onChange={(e) => setToolForm({ ...toolForm, code: e.target.value })}
-                  placeholder="record.create"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  value={toolForm.name}
-                  onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })}
-                  required
-                />
-              </label>
-              <button className="btn">Register tool</button>
-            </form>
           </div>
           <div className="panel">
             <div className="panel-head">
@@ -897,48 +900,8 @@ export default function AiAgentAdminPage() {
       ) : null}
 
       {tab === "Schedules" ? (
-        <div className="split">
-          <div className="panel">
-            <div className="panel-head">
-              <h3>Schedules</h3>
-              <button className="btn ghost" onClick={loadSchedules}>Refresh</button>
-            </div>
-            <table>
-              <thead>
-                <tr><th>Name</th><th>Agent</th><th>Kind</th><th>Next run</th><th>Enabled</th><th></th></tr>
-              </thead>
-              <tbody>
-                {schedules.map((schedule) => (
-                  <tr key={schedule.id}>
-                    <td>{schedule.name}</td>
-                    <td>{schedule.agent_id}</td>
-                    <td>
-                      <span className="badge">
-                        {schedule.schedule_kind === "recurring" ? schedule.cron : "once"}
-                      </span>
-                    </td>
-                    <td className="muted">{formatTime(schedule.next_run_at) || "-"}</td>
-                    <td>{schedule.enabled ? "yes" : "no"}</td>
-                    <td>
-                      <div className="row" style={{ gap: 6 }}>
-                        <button className="link-btn" onClick={() => toggleSchedule(schedule)}>
-                          {schedule.enabled ? "disable" : "enable"}
-                        </button>
-                        <button className="link-btn" onClick={() => removeSchedule(schedule)}>
-                          delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {schedules.length === 0 ? (
-                  <tr><td colSpan={6} className="muted">No schedules yet.</td></tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>New schedule</h3></div>
+        <div className="flex flex-col">
+          <CreatePanel title="New schedule">
             {!selected ? (
               <p className="muted">Select an active agent first.</p>
             ) : (
@@ -997,6 +960,45 @@ export default function AiAgentAdminPage() {
                 <button className="btn">Create schedule</button>
               </form>
             )}
+          </CreatePanel>
+          <div className="panel">
+            <div className="panel-head">
+              <h3>Schedules</h3>
+              <button className="btn ghost" onClick={loadSchedules}>Refresh</button>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Agent</th><th>Kind</th><th>Next run</th><th>Enabled</th><th></th></tr>
+              </thead>
+              <tbody>
+                {schedules.map((schedule) => (
+                  <tr key={schedule.id}>
+                    <td>{schedule.name}</td>
+                    <td>{schedule.agent_id}</td>
+                    <td>
+                      <span className="badge">
+                        {schedule.schedule_kind === "recurring" ? schedule.cron : "once"}
+                      </span>
+                    </td>
+                    <td className="muted">{formatTime(schedule.next_run_at) || "-"}</td>
+                    <td>{schedule.enabled ? "yes" : "no"}</td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        <button className="link-btn" onClick={() => toggleSchedule(schedule)}>
+                          {schedule.enabled ? "disable" : "enable"}
+                        </button>
+                        <button className="link-btn" onClick={() => removeSchedule(schedule)}>
+                          delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {schedules.length === 0 ? (
+                  <tr><td colSpan={6} className="muted">No schedules yet.</td></tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : null}

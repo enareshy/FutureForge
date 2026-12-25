@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { iam } from "../api.js";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
+import { Badge, Breadcrumbs, Button, Page, RecordHeader, Section } from "../ui/index.ts";
 
 export default function UserDetailPage() {
   const { id } = useParams();
@@ -46,18 +47,25 @@ export default function UserDetailPage() {
   }
 
   if (!user) return error ? <div className="error">{error}</div> : null;
+  const TONE = { active: "good", inactive: "neutral", locked: "alert" };
 
   return (
-    <>
-      <div className="topbar">
-        <div>
-          <Link to="/users">Users</Link>
-          <h1>{user.display_name}</h1>
-          <div className="mono">{user.username} · {user.employee_id}</div>
-        </div>
-        <span className={`badge ${user.status}`}>{user.status}</span>
-      </div>
-      {error ? <div className="error">{error}</div> : null}
+    <Page>
+      <nav aria-label="Breadcrumb" className="text-sm text-muted"><Link to="/users" className="font-semibold">Users</Link> / <span className="font-semibold text-foreground">{user.display_name}</span></nav>
+      <RecordHeader
+        title={user.display_name}
+        status={<Badge tone={TONE[user.status] || "neutral"}>{user.status}</Badge>}
+        meta={<span>{user.username}{user.employee_id ? ` · ${user.employee_id}` : ""}{user.email ? ` · ${user.email}` : ""}</span>}
+        actions={
+          <>
+            {user.status !== "active" ? <Button variant="secondary" onClick={() => act(() => iam.activate(id))}>Activate</Button> : null}
+            {user.status === "locked" ? <Button variant="secondary" onClick={() => act(() => iam.unlock(id))}>Unlock</Button> : null}
+            {user.status === "active" ? <Button variant="secondary" onClick={() => setPendingStatus("deactivate")}>Deactivate…</Button> : null}
+            {user.status !== "locked" ? <Button variant="danger" onClick={() => setPendingStatus("lock")}>Lock…</Button> : null}
+          </>
+        }
+      />
+      {error ? <div className="error" role="alert">{error}</div> : null}
       {pendingStatus ? (
         <ConfirmDialog
           title={pendingStatus === "lock" ? "Lock this account?" : "Deactivate this account?"}
@@ -83,13 +91,7 @@ export default function UserDetailPage() {
           onCancel={() => setPendingStatus(null)}
         />
       ) : null}
-      <div className="row" style={{ marginBottom: 16 }}>
-        <button className="btn secondary" onClick={() => act(() => iam.activate(id))}>Activate</button>
-        <button className="btn secondary" onClick={() => setPendingStatus("deactivate")}>Deactivate…</button>
-        <button className="btn danger" onClick={() => setPendingStatus("lock")}>Lock…</button>
-        <button className="btn secondary" onClick={() => act(() => iam.unlock(id))}>Unlock</button>
-      </div>
-      <div className="split">
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_1fr]">
         <form className="panel" onSubmit={save}>
           <h3>Profile</h3>
           <label className="field"><span>Email</span><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
@@ -103,10 +105,12 @@ export default function UserDetailPage() {
             </select>
           </label>
           <button className="btn">Save profile</button>
-          <h3>Reset password</h3>
+          <h3 className="mt-6">Sign-in</h3>
           <label className="field"><span>New password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          <button type="button" className="btn secondary" onClick={() => act(async () => { await iam.resetPassword(id, password); setPassword(""); })}>Reset</button>
-          <button type="button" className="btn ghost" style={{ marginTop: 8 }} onClick={() => act(() => iam.adminResetMfa(id))}>Reset MFA</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn secondary" onClick={() => act(async () => { await iam.resetPassword(id, password); setPassword(""); })}>Reset</button>
+            <button type="button" className="btn ghost" onClick={() => act(() => iam.adminResetMfa(id))}>Reset MFA</button>
+          </div>
         </form>
         <div>
           <div className="panel">
@@ -173,6 +177,6 @@ export default function UserDetailPage() {
           </div>
         </div>
       </div>
-    </>
+    </Page>
   );
 }

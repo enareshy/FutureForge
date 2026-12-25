@@ -14,7 +14,7 @@ import { OrderRoadPage, OrdersPage } from "./OrderRoad.tsx";
 const stop = (key, name, state, extra = {}) => ({ key, name, place: { quote: "sales", plan: "planning", buy: "buying", receive: "receiving", make: "shop_floor", test: "quality", ship: "shipping" }[key], state, state_word: { done: "Done", stuck: "Stuck", waiting: "Waiting", coming_up: "Coming up" }[state], helper: { name: "Nova", color: "#22D3EE" }, says: `${name} says something`, date: null, date_kind: null, action: null, records: [], restricted: false, ...extra });
 const road = {
   order: { number: "DM-000001", external_ref: "Q-1", customer: "Acme Pumps", item: "PX-300", item_name: "Pump PX-300", quantity: 6, promised: "2026-12-31", state: "at_risk", state_word: "At risk", days_late: 21 },
-  stops: [stop("quote", "Quote", "done"), stop("plan", "Plan", "done"), stop("buy", "Buy", "stuck", { says: "CAST-IMP is delivered by Castwell on order PO-000001, now due 2027-01-21.", records: [{ type: "purchase_order", ref: "PO-000001", status: "SENT", link: "/procurement/orders?open=PO-000001" }] }), stop("receive", "Receive", "coming_up"), stop("make", "Make", "waiting"), stop("test", "Test", "coming_up"), stop("ship", "Ship", "coming_up")],
+  stops: [stop("quote", "Quote", "done"), stop("plan", "Plan", "done"), stop("buy", "Buy", "stuck", { says: "CAST-IMP is delivered by Castwell on order PO-000001, now due 2027-01-21.", records: [{ type: "purchase_order", ref: "PO-000001", status: "SENT", link: "/procurement/orders?order=PO-000001" }] }), stop("receive", "Receive", "coming_up"), stop("make", "Make", "waiting"), stop("test", "Test", "coming_up"), stop("ship", "Ship", "coming_up")],
   here: "buy",
   parts: [{ part: "CAST-IMP", needed: 6, covered_by: "a purchase order", ref: "PO-000001", ready_by: "2027-01-21", share: 0, status: "late" }],
   story: [{ at: "2026-12-24T08:00:00.000Z", text: "Supplier storm: CAST-IMP will arrive too late", tone: "alert", link: "/events/1" }, { at: "2026-12-24T07:00:00.000Z", text: "The plan was committed (Demo plan).", tone: "ok", link: "/planning/previews" }],
@@ -49,7 +49,7 @@ describe("the order road", () => {
     renderRoad();
     await userEvent.click(await screen.findByText("Show the details"));
     const table = document.querySelector("[data-road-details]");
-    expect(within(table).getAllByRole("link", { name: "PO-000001" })[0]).toHaveAttribute("href", "/procurement/orders?open=PO-000001");
+    expect(within(table).getAllByRole("link", { name: "PO-000001" })[0]).toHaveAttribute("href", "/procurement/orders?order=PO-000001");
     expect(screen.getByRole("link", { name: "The full digital thread of DM-000001" })).toBeInTheDocument();
   });
 

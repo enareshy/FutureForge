@@ -3,6 +3,8 @@ import { referenceData } from "../api.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { useDebouncedValue } from "../hooks.js";
 import { Form, FormField, FormActions, useFormSubmit, requiredErrors, dateOrderError } from "../components/forms/index.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -239,13 +241,7 @@ export default function ReferenceDataPage() {
         <button className="btn ghost" type="button" onClick={refresh}>Refresh</button>
       </div>
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button key={item.key} type="button" className={`tab ${tab === item.key ? "active" : ""}`} onClick={() => setTab(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="alert error">{error}</div> : null}
       {notice ? <div className="alert">{notice}</div> : null}
@@ -310,7 +306,21 @@ export default function ReferenceDataPage() {
       ) : null}
 
       {tab === "domains" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New domain">
+            <form onSubmit={submitDomain} className="stack">
+              <label className="field"><span>Code</span><input value={domainForm.code} onChange={(e) => setDomainForm({ ...domainForm, code: e.target.value })} required /></label>
+              <label className="field"><span>Name</span><input value={domainForm.name} onChange={(e) => setDomainForm({ ...domainForm, name: e.target.value })} /></label>
+              <label className="field">
+                <span>Category</span>
+                <select value={domainForm.category} onChange={(e) => setDomainForm({ ...domainForm, category: e.target.value })}>
+                  {(meta?.categories || ["general"]).map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>Description</span><input value={domainForm.description} onChange={(e) => setDomainForm({ ...domainForm, description: e.target.value })} /></label>
+              <button className="btn" type="submit">Create domain</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Domains</h3></div>
             <table className="table">
@@ -337,63 +347,12 @@ export default function ReferenceDataPage() {
               </tbody>
             </table>
           </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create domain</h3></div>
-            <form onSubmit={submitDomain} className="stack">
-              <label className="field"><span>Code</span><input value={domainForm.code} onChange={(e) => setDomainForm({ ...domainForm, code: e.target.value })} required /></label>
-              <label className="field"><span>Name</span><input value={domainForm.name} onChange={(e) => setDomainForm({ ...domainForm, name: e.target.value })} /></label>
-              <label className="field">
-                <span>Category</span>
-                <select value={domainForm.category} onChange={(e) => setDomainForm({ ...domainForm, category: e.target.value })}>
-                  {(meta?.categories || ["general"]).map((cat) => <option key={cat} value={cat}>{cat}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Description</span><input value={domainForm.description} onChange={(e) => setDomainForm({ ...domainForm, description: e.target.value })} /></label>
-              <button className="btn" type="submit">Create domain</button>
-            </form>
-          </div>
         </div>
       ) : null}
 
       {tab === "values" ? (
-        <div className="type-manager">
-          <div className="panel">
-            <div className="panel-head"><h3>Governed values</h3></div>
-            <div className="inline" style={{ marginBottom: 12 }}>
-              <label className="field"><span>Domain</span>
-                <select value={valuesDomain} onChange={(e) => setValuesDomain(e.target.value)}>
-                  <option value="">Select a domain...</option>
-                  {domains.map((row) => <option key={row.id} value={row.code}>{row.code}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Search</span><input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="code, name, alias" /></label>
-            </div>
-            <table className="table">
-              <thead><tr><th>Code</th><th>Name</th><th>Scope</th><th>Version</th><th>Aliases</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {items.map((row) => (
-                  <tr key={row.item_ref}>
-                    <td className="mono">{row.code}</td>
-                    <td>{row.name}</td>
-                    <td className="mono">{row.scope_key}</td>
-                    <td className="mono">{row.version}</td>
-                    <td className="mono">{(row.aliases || []).join(", ") || "-"}</td>
-                    <td><Badge status={row.status} /></td>
-                    <td className="inline">
-                      {row.status !== "active" ? (
-                        <button className="btn ghost" type="button" onClick={() => run(() => referenceData.activateItem(row.item_ref), `${row.code} activated.`).then(() => loadValues(valuesDomain, searchText))}>Activate</button>
-                      ) : (
-                        <button className="btn ghost" type="button" onClick={() => run(() => referenceData.retireItem(row.item_ref), `${row.code} retired.`).then(() => loadValues(valuesDomain, searchText))}>Retire</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!items.length ? <tr><td colSpan="7" className="sub">No values loaded. Choose a domain above.</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create value</h3></div>
+        <div className="flex flex-col">
+          <CreatePanel title="New value">
             <Form
               className="stack"
               onSubmit={itemSubmit.handleSubmit}
@@ -431,6 +390,41 @@ export default function ReferenceDataPage() {
               </FormField>
               <FormActions submitLabel="Create value" busyLabel="Creating…" submitting={itemSubmit.submitting} />
             </Form>
+          </CreatePanel>
+          <div className="panel">
+            <div className="panel-head"><h3>Governed values</h3></div>
+            <div className="mb-3 grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
+              <label className="field"><span>Domain</span>
+                <select value={valuesDomain} onChange={(e) => setValuesDomain(e.target.value)}>
+                  <option value="">Select a domain...</option>
+                  {domains.map((row) => <option key={row.id} value={row.code}>{row.code}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>Search</span><input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="code, name, alias" /></label>
+            </div>
+            <table className="table">
+              <thead><tr><th>Code</th><th>Name</th><th>Scope</th><th>Version</th><th>Aliases</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {items.map((row) => (
+                  <tr key={row.item_ref}>
+                    <td className="mono">{row.code}</td>
+                    <td>{row.name}</td>
+                    <td className="mono">{row.scope_key}</td>
+                    <td className="mono">{row.version}</td>
+                    <td className="mono">{(row.aliases || []).join(", ") || "-"}</td>
+                    <td><Badge status={row.status} /></td>
+                    <td className="inline">
+                      {row.status !== "active" ? (
+                        <button className="btn ghost" type="button" onClick={() => run(() => referenceData.activateItem(row.item_ref), `${row.code} activated.`).then(() => loadValues(valuesDomain, searchText))}>Activate</button>
+                      ) : (
+                        <button className="btn ghost" type="button" onClick={() => run(() => referenceData.retireItem(row.item_ref), `${row.code} retired.`).then(() => loadValues(valuesDomain, searchText))}>Retire</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!items.length ? <tr><td colSpan="7" className="sub">No values loaded. Choose a domain above.</td></tr> : null}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : null}

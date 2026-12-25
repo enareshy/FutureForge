@@ -17,7 +17,7 @@ const move = (id, name, chance, extra = {}) => ({ preview_id: id, name, line: na
 const event = (over = {}) => ({
   id: 7, status: "open", name: "Supplier storm", title: "Event: Supplier storm", goal: "Keep 2 customer orders on time", due_at: null, reward: 5, place: "buying",
   helper: { name: "Nova", color: "#22D3EE", place_name: "Buying gate" },
-  story: { says: "A supplier changed a delivery date.", title: "CAST-IMP will arrive too late", facts: [{ key: "late", label: "What is late", value: "CAST-IMP: 21 days late (PO-000001)", link: "/procurement/orders?open=PO-000001" }] },
+  story: { says: "A supplier changed a delivery date.", title: "CAST-IMP will arrive too late", facts: [{ key: "late", label: "What is late", value: "CAST-IMP: 21 days late (PO-000001)", link: "/procurement/orders?order=PO-000001" }] },
   hits: [{ kind: "customer_order", ref: "DM-1", customer: "Acme", quantity: 6, due: "2026-12-31", days_late: 21, link: "/orders/DM-1" }],
   moves: [move(31, "The ready fix", 0.9, { tags: ["Suggested"] }), move(32, "Overtime", 0.8)],
   pick: { preview_id: 31, reason: "The ready fix keeps 90% of the orders on time." },
@@ -34,7 +34,7 @@ describe("the event page", () => {
     renderEvent();
     expect(await screen.findByRole("heading", { name: "Event: Supplier storm" })).toBeInTheDocument();
     expect(screen.getByText("“A supplier changed a delivery date.”")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "CAST-IMP: 21 days late (PO-000001)" })).toHaveAttribute("href", "/procurement/orders?open=PO-000001");
+    expect(screen.getByRole("link", { name: "CAST-IMP: 21 days late (PO-000001)" })).toHaveAttribute("href", "/procurement/orders?order=PO-000001");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("link", { name: "DM-1" })).toHaveAttribute("href", "/orders/DM-1");
     expect(screen.getByText("21 days late without a fix")).toBeInTheDocument();

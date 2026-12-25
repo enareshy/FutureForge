@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { content } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -96,13 +98,7 @@ export default function ContentAdminPage() {
         <button className="btn ghost" type="button" onClick={refresh}>Refresh</button>
       </div>
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button key={item.key} type="button" className={`tab ${tab === item.key ? "active" : ""}`} onClick={() => setTab(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="alert error">{error}</div> : null}
       {notice ? <div className="alert">{notice}</div> : null}
@@ -164,7 +160,26 @@ export default function ContentAdminPage() {
       ) : null}
 
       {tab === "policies" ? (
-        <div className="type-manager">
+        <div className="flex flex-col">
+          <CreatePanel title="New policy">
+            <form onSubmit={submitPolicy} className="stack">
+              <label className="field"><span>Policy code</span>
+                <input value={policyForm.policy_code} onChange={(e) => setPolicyForm({ ...policyForm, policy_code: e.target.value })} required />
+              </label>
+              <label className="field"><span>Name</span>
+                <input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} />
+              </label>
+              <label className="field"><span>Retention days</span>
+                <input type="number" min="0" value={policyForm.retention_days} onChange={(e) => setPolicyForm({ ...policyForm, retention_days: Number(e.target.value) })} />
+              </label>
+              <label className="field"><span>Disposition</span>
+                <select value={policyForm.disposition} onChange={(e) => setPolicyForm({ ...policyForm, disposition: e.target.value })}>
+                  {(snapshot?.dispositions || ["review", "delete", "archive", "retain"]).map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <button className="btn" type="submit">Create policy</button>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <div className="panel-head"><h3>Retention policies</h3></div>
             <table className="table">
@@ -188,26 +203,6 @@ export default function ContentAdminPage() {
                 {!policies.length ? <tr><td colSpan="7" className="sub">No retention policies.</td></tr> : null}
               </tbody>
             </table>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Create policy</h3></div>
-            <form onSubmit={submitPolicy} className="stack">
-              <label className="field"><span>Policy code</span>
-                <input value={policyForm.policy_code} onChange={(e) => setPolicyForm({ ...policyForm, policy_code: e.target.value })} required />
-              </label>
-              <label className="field"><span>Name</span>
-                <input value={policyForm.name} onChange={(e) => setPolicyForm({ ...policyForm, name: e.target.value })} />
-              </label>
-              <label className="field"><span>Retention days</span>
-                <input type="number" min="0" value={policyForm.retention_days} onChange={(e) => setPolicyForm({ ...policyForm, retention_days: Number(e.target.value) })} />
-              </label>
-              <label className="field"><span>Disposition</span>
-                <select value={policyForm.disposition} onChange={(e) => setPolicyForm({ ...policyForm, disposition: e.target.value })}>
-                  {(snapshot?.dispositions || ["review", "delete", "archive", "retain"]).map((value) => <option key={value} value={value}>{value}</option>)}
-                </select>
-              </label>
-              <button className="btn" type="submit">Create policy</button>
-            </form>
           </div>
         </div>
       ) : null}

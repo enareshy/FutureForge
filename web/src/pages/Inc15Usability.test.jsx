@@ -213,7 +213,7 @@ const APPROVALS = [
 async function openApprovals() {
   const user = userEvent.setup();
   wrap(<WorkflowPage mode="user" />);
-  await user.click(screen.getByRole("button", { name: "Approvals" }));
+  await user.click(screen.getByRole("tab", { name: "Approvals" }));
   return user;
 }
 
@@ -326,7 +326,7 @@ describe("Workflow tasks and instances", () => {
     const d = deferred();
     workflow.startInstance.mockReturnValue(d.promise);
     wrap(<WorkflowPage mode="user" />);
-    await user.click(screen.getByRole("button", { name: "Instances" }));
+    await user.click(screen.getByRole("tab", { name: "Instances" }));
     expect(await screen.findByText("In progress")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Published workflow"), "7");
     await user.type(screen.getByLabelText("Title"), "New flow");
@@ -365,7 +365,7 @@ function reportingBase(reports) {
 async function openReports() {
   const user = userEvent.setup();
   wrap(<ReportingAnalyticsPage />);
-  await user.click(await screen.findByRole("button", { name: "Saved reports" }));
+  await user.click(await screen.findByRole("tab", { name: "Saved reports" }));
   return user;
 }
 
@@ -377,7 +377,7 @@ describe("ReportingAnalyticsPage", () => {
     reportingBase(() => d.promise);
     const { unmount } = wrap(<ReportingAnalyticsPage />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Saved reports" }));
+    await user.click(await screen.findByRole("tab", { name: "Saved reports" }));
     expect(await screen.findByText("Loading reports…")).toBeInTheDocument();
     expect(screen.queryByText("No saved reports yet")).toBeNull();
     d.resolve({ items: [] });

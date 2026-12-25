@@ -190,7 +190,7 @@ describe("SchedulePage: the queue", () => {
   it("says so when everything is scheduled", async () => {
     mes.scheduleQueue.mockResolvedValue({ items: [], total: 0 });
     render(<SchedulePage />);
-    expect(await screen.findByText("Everything is scheduled")).toBeInTheDocument();
+    expect(await screen.findByText(/Everything is scheduled/)).toBeInTheDocument();
   });
 
 describe("SchedulePage: automatic scheduling", () => {
@@ -201,6 +201,7 @@ describe("SchedulePage: automatic scheduling", () => {
     mes.planningApply.mockResolvedValue({ status: "APPLIED", applied: ["WO-000005"], skipped: [] });
     render(<SchedulePage />);
     const gantt = await chart();
+    await user.click(screen.getByRole("button", { name: "Auto schedule" }));
     await user.click(await screen.findByRole("button", { name: "Run" }));
     const lane = within(gantt).getByRole("group", { name: "Lane CNC-2" });
     const proposed = await within(lane).findByRole("button", { name: "WO-000005 OP10" });

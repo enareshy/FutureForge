@@ -182,7 +182,7 @@ export default function PersonasPage() {
   if (!items) return error ? <p className="error" role="alert">{error}</p> : <p className="sub">Loading personas…</p>;
   return (
     <div className="page">
-      <h2>People and their roles</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">People and their roles</h1>
       <p className="sub">A persona is a kind of person in your company. Put someone in one and they get that job's access and start on its screen.</p>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {notice ? <p className="sub" role="status">{notice}</p> : null}

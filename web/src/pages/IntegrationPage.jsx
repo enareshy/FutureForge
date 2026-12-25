@@ -7,6 +7,7 @@ import IntegrationWebhooksPanel from "../components/integration/IntegrationWebho
 import IntegrationMessagesPanel from "../components/integration/IntegrationMessagesPanel.jsx";
 import IntegrationDataPanel from "../components/integration/IntegrationDataPanel.jsx";
 import IntegrationApiPanel from "../components/integration/IntegrationApiPanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["overview", "Overview"],
@@ -34,11 +35,7 @@ export default function IntegrationPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>{label}</button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? <IntegrationOverviewPanel /> : null}
       {tab === "integrations" ? <IntegrationDefinitionsPanel /> : null}

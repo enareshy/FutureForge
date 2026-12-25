@@ -62,7 +62,7 @@ export default function AdvancedPlanningOrdersPage() {
 
   return (
     <section>
-      <h2>Planned orders</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Planned orders</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
 

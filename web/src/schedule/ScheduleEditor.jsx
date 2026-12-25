@@ -14,7 +14,7 @@ const nextHour = () => {
   return d.toISOString();
 };
 
-export default function ScheduleEditor({ target, resources, onDone, onClose }) {
+export default function ScheduleEditor({ target, resources, onDone, onClose, embedded = false }) {
   const feedback = useFeedback();
   const item = target.item;
   const scheduled = target.kind === "scheduled";
@@ -63,15 +63,19 @@ export default function ScheduleEditor({ target, resources, onDone, onClose }) {
   }, {});
 
   return (
-    <section className="panel gt-editor" aria-label={`Schedule ${item.work_order} ${item.operation}`}>
-      <div className="panel-head">
-        <h3>
-          {item.work_order} · {item.operation} {item.operation_name}
-        </h3>
-        <button type="button" className="btn ghost" onClick={onClose}>
-          Close
-        </button>
-      </div>
+    <section className={embedded ? "gt-editor flex flex-col gap-3" : "panel gt-editor"} aria-label={`Schedule ${item.work_order} ${item.operation}`}>
+      {embedded ? (
+        <p className="m-0 text-base font-semibold">{item.operation_name}</p>
+      ) : (
+        <div className="panel-head">
+          <h3>
+            {item.work_order} · {item.operation} {item.operation_name}
+          </h3>
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      )}
       <p className="muted">
         {item.quantity} {item.uom} · {Math.round(item.planned_minutes)} minutes planned{item.work_centre ? ` · ${item.work_centre}` : ""}
         {item.due_date ? ` · order due ${item.due_date}` : ""}

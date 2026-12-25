@@ -254,7 +254,7 @@ export default function NotificationMonitorPanel({ meta }) {
 
       {tab === "events" ? (
         <>
-          <div className="panel" style={{ background: "#10192f" }}>
+          <div className="panel" style={{ background: "var(--field)" }}>
             <h3>Publish event</h3>
             <div className="row">
               <label className="field grow"><span>Event type</span>

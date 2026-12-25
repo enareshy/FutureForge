@@ -57,6 +57,8 @@ export default function usePropertyColumns(kind, rows) {
     reload: () => setTick((t) => t + 1),
     headers: columns.map((d) => <th key={d.code}>{d.label}</th>),
     cells: (row) => columns.map((d) => <td key={d.code}>{show(result.values[row.id]?.[d.code])}</td>),
+    // The same columns for the shared DataTable.
+    columns: columns.map((d) => ({ key: `prop_${d.code}`, header: d.label, render: (row) => show(result.values[row.id]?.[d.code]) })),
     chooser: result.definitions.length ? (
       <span className="column-chooser">
         <button className="btn ghost" onClick={() => setOpen((o) => !o)}>Columns</button>

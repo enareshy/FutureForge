@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { files } from "../api.js";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = ["metrics", "locks", "uploads", "permissions", "events"];
 
@@ -80,13 +81,7 @@ export default function FileAdminPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="valid">{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((value) => (
-          <button key={value} className={`tab ${tab === value ? "active" : ""}`} type="button" onClick={() => setTab(value)}>
-            {value}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "metrics" && metrics ? (
         <>

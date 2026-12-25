@@ -4,6 +4,8 @@ import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState, LoadingState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { definitionFilters, resultColumns, resultNotes } from "../reporting/model.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -356,13 +358,7 @@ export default function ReportingAnalyticsPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {loadError ? <ErrorNotice error={loadError} ctx={{ method: "GET" }} onRetry={refresh} /> : null}
       {error ? <div className="error">{error}</div> : null}
@@ -381,7 +377,7 @@ export default function ReportingAnalyticsPage() {
           <div className="panel">
             <div className="panel-head">
               <h3>Semantic entities</h3>
-              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Seed demonstration</button>
+              <button className="btn secondary" disabled={busy} onClick={seedDemo}>Add example data</button>
             </div>
             <table className="table">
               <thead><tr><th>Code</th><th>Name</th><th>Data source</th><th>Attributes</th></tr></thead>
@@ -402,8 +398,7 @@ export default function ReportingAnalyticsPage() {
 
       {tab === "reports" ? (
         <>
-          <div className="panel">
-            <h3>Create report</h3>
+          <CreatePanel title="New report">
             <div className="grid">
               <label className="field"><span>Code</span><input value={reportForm.code} onChange={(e) => setReportForm({ ...reportForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={reportForm.name} onChange={(e) => setReportForm({ ...reportForm, name: e.target.value })} /></label>
@@ -430,7 +425,7 @@ export default function ReportingAnalyticsPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !reportForm.code} onClick={createReport}>Create report</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Reports</h3>
             <DataState loading={loading} error={loadError} suppressError hasData={reports.length > 0} noun="reports" emptyTitle="No saved reports yet" emptyMessage="Create a report with the form above, publish it, and run it. Saved reports will be listed here.">
@@ -497,8 +492,7 @@ export default function ReportingAnalyticsPage() {
 
       {tab === "dashboards" ? (
         <>
-          <div className="panel">
-            <h3>Create dashboard</h3>
+          <CreatePanel title="New dashboard">
             <div className="grid">
               <label className="field"><span>Code</span><input value={dashboardForm.code} onChange={(e) => setDashboardForm({ ...dashboardForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={dashboardForm.name} onChange={(e) => setDashboardForm({ ...dashboardForm, name: e.target.value })} /></label>
@@ -509,7 +503,7 @@ export default function ReportingAnalyticsPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !dashboardForm.code} onClick={createDashboard}>Create dashboard</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Dashboards</h3>
             <table className="table">
@@ -554,8 +548,7 @@ export default function ReportingAnalyticsPage() {
 
       {tab === "kpis" ? (
         <>
-          <div className="panel">
-            <h3>Create KPI</h3>
+          <CreatePanel title="New KPI">
             <div className="grid">
               <label className="field"><span>Code</span><input value={kpiForm.code} onChange={(e) => setKpiForm({ ...kpiForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={kpiForm.name} onChange={(e) => setKpiForm({ ...kpiForm, name: e.target.value })} /></label>
@@ -567,7 +560,7 @@ export default function ReportingAnalyticsPage() {
               <label className="field"><span>Target</span><input type="number" value={kpiForm.target} onChange={(e) => setKpiForm({ ...kpiForm, target: Number(e.target.value) })} /></label>
             </div>
             <button className="btn" disabled={busy || !kpiForm.code} onClick={createKpi}>Create KPI</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>KPIs</h3>
             <table className="table">
@@ -592,8 +585,7 @@ export default function ReportingAnalyticsPage() {
 
       {tab === "metrics" ? (
         <>
-          <div className="panel">
-            <h3>Create metric</h3>
+          <CreatePanel title="New metric">
             <div className="grid">
               <label className="field"><span>Code</span><input value={metricForm.code} onChange={(e) => setMetricForm({ ...metricForm, code: e.target.value })} /></label>
               <label className="field"><span>Name</span><input value={metricForm.name} onChange={(e) => setMetricForm({ ...metricForm, name: e.target.value })} /></label>
@@ -604,7 +596,7 @@ export default function ReportingAnalyticsPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !metricForm.code} onClick={createMetric}>Create metric</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Metrics</h3>
             <table className="table">
@@ -647,8 +639,7 @@ export default function ReportingAnalyticsPage() {
 
       {tab === "schedules" ? (
         <>
-          <div className="panel">
-            <h3>Create schedule</h3>
+          <CreatePanel title="New schedule">
             <div className="grid">
               <label className="field"><span>Name</span><input value={scheduleForm.name} onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })} /></label>
               <label className="field"><span>Report</span>
@@ -668,7 +659,7 @@ export default function ReportingAnalyticsPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !scheduleForm.name} onClick={createSchedule}>Create schedule</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Schedules</h3>
             <table className="table">
@@ -720,8 +711,7 @@ export default function ReportingAnalyticsPage() {
               Push: {(meta?.capabilities?.bi?.push_supported || []).join(", ") || "none"} · Planned: {(meta?.capabilities?.bi?.planned || []).join(", ") || "none"}
             </p>
           </div>
-          <div className="panel">
-            <h3>Create connection &amp; dataset</h3>
+          <CreatePanel title="New connection & dataset">
             <div className="grid">
               <label className="field"><span>Provider</span>
                 <select value={connectionForm.provider} onChange={(e) => setConnectionForm({ ...connectionForm, provider: e.target.value })}>
@@ -748,7 +738,7 @@ export default function ReportingAnalyticsPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !datasetForm.connection_id || !datasetForm.name} onClick={createDataset}>Create dataset</button>
-          </div>
+          </CreatePanel>
           <div className="panel">
             <h3>Datasets</h3>
             <table className="table">

@@ -11,7 +11,7 @@ export default function ProcurementSetupPage() {
   const groups = [...new Set(data.items.map((i) => i.group))];
   return (
     <section>
-      <h2>Setup guide</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Setup guide</h1>
       <p className={data.ready ? "notice" : "muted"}>
         {data.ready ? "Everything required is set up." : `${data.required_done} of ${data.required_total} required items are set up.`} Procurement starts from a generic process; each item below is yours to adapt to your company.
       </p>

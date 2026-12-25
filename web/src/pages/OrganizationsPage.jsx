@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { iam } from "../api.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { Form, FormField, FormActions, useFormSubmit, requiredErrors } from "../components/forms/index.js";
+import { Badge, Button, Drawer, Page } from "../ui/index.ts";
 
 const empty = { name: "", code: "", kind: "company", parent_id: "", description: "" };
 
@@ -26,6 +27,7 @@ export default function OrganizationsPage() {
   const [levels, setLevels] = useState([]);
   const [path, setPath] = useState("Tenant → Enterprise → Company → Business unit → Plant → Site → Department");
   const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
 
   function load() {
     const qs = new URLSearchParams();
@@ -69,6 +71,7 @@ export default function OrganizationsPage() {
       });
       feedback.success(`${form.name.trim()} created.`, { title: "Created" });
       setForm(empty);
+      setCreating(false);
       load();
     },
   });
@@ -78,16 +81,9 @@ export default function OrganizationsPage() {
   };
 
   return (
-    <>
-      <div className="topbar">
-        <div>
-          <div className="brand">Directory</div>
-          <h1>Organization &amp; site structure</h1>
-          <p className="sub">{path}. Super Admin can change this under Platform properties. Grants on an ancestor apply to descendants.</p>
-        </div>
-      </div>
-      <div className="panel row">
-        <label className="field grow"><span>Search</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="name, code, description" /></label>
+    <Page title="Organization & site structure" subtitle={`${path}. Access given on a level also applies to everything under it.`} actions={<Button onClick={() => setCreating(true)}>New node</Button>}>
+      <form className="flex flex-wrap items-end gap-3" role="search" onSubmit={(e) => { e.preventDefault(); load(); }}>
+        <label className="field grow"><span>Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, code or description" /></label>
         <label className="field">
           <span>Level</span>
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
@@ -102,30 +98,29 @@ export default function OrganizationsPage() {
             <option value="inactive">Inactive</option>
           </select>
         </label>
-        <button className="btn secondary" onClick={load}>Search</button>
-      </div>
+        <Button variant="secondary" type="submit" className="mb-[14px]">Search</Button>
+      </form>
       {error ? <div className="error">{error}</div> : null}
-      <div className="split">
-        <div className="panel">
-          <table>
-            <thead><tr><th>Name</th><th>Code</th><th>Level</th><th>Status</th><th>Children</th></tr></thead>
-            <tbody>
-              {rows.map((o) => (
-                <tr key={o.id}>
-                  <td style={{ paddingLeft: 8 + o.depth * 18 }}><Link to={`/organizations/${o.id}`}>{o.name}</Link></td>
-                  <td className="mono">{o.code}</td>
-                  <td><span className="badge">{o.kind}</span></td>
-                  <td><span className={`badge ${o.status}`}>{o.status}</span></td>
-                  <td className="mono">{o.child_count ?? (o.children || []).length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {loading ? <p className="mono">Loading organizations…</p> : null}
-          {!loading && !rows.length ? <p className="mono">{error || "No organizations"}</p> : null}
-        </div>
+      <div className="panel">
+        <table aria-label="Organizations">
+          <thead><tr><th>Name</th><th>Code</th><th>Level</th><th>Status</th><th className="text-right">Children</th></tr></thead>
+          <tbody>
+            {rows.map((o) => (
+              <tr key={o.id}>
+                <td style={{ paddingLeft: 8 + o.depth * 20 }}><Link to={`/organizations/${o.id}`} className="font-semibold">{o.name}</Link></td>
+                <td className="mono">{o.code}</td>
+                <td><Badge size="small">{o.kind}</Badge></td>
+                <td><Badge size="small" tone={o.status === "active" ? "good" : "neutral"}>{o.status}</Badge></td>
+                <td className="text-right tabular-nums">{o.child_count ?? (o.children || []).length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {loading ? <p className="text-sm text-muted" role="status">Loading organizations…</p> : null}
+        {!loading && !rows.length ? <p className="text-sm text-muted">{error || "No organizations yet. Use New node to add the first one."}</p> : null}
+      </div>
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New node" className="legacy-surface">
         <Form
-          className="panel"
           onSubmit={f.handleSubmit}
           submitting={f.submitting}
           fieldErrors={f.fieldErrors}
@@ -133,7 +128,6 @@ export default function OrganizationsPage() {
           focusSignal={f.focusSignal}
           labels={{ name: "Name", code: "Code", kind: "Level", parent_id: "Parent", description: "Description" }}
         >
-          <h3>Create node</h3>
           <FormField name="name" label="Name" required error={f.fieldErrors.name}>
             <input value={form.name} onChange={set("name")} />
           </FormField>
@@ -158,7 +152,7 @@ export default function OrganizationsPage() {
           </FormField>
           <FormActions submitLabel="Create" busyLabel="Creating…" submitting={f.submitting} />
         </Form>
-      </div>
-    </>
+      </Drawer>
+    </Page>
   );
 }

@@ -49,6 +49,7 @@ describe("GroupsPage create form", () => {
     const user = userEvent.setup();
     render(<MemoryRouter><GroupsPage /></MemoryRouter>);
     await screen.findByRole("link", { name: "Ops" });
+    await user.click(screen.getAllByRole("button", { name: "New group" })[0]);
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(iam.createGroup).not.toHaveBeenCalled();
     expect(screen.getByText("Name is required.")).toBeInTheDocument();
@@ -60,6 +61,7 @@ describe("GroupsPage create form", () => {
     iam.createGroup.mockResolvedValue({});
     render(<MemoryRouter><GroupsPage /></MemoryRouter>);
     await screen.findByRole("link", { name: "Ops" });
+    await user.click(screen.getAllByRole("button", { name: "New group" })[0]);
     await user.type(screen.getByLabelText(/^Name/), "Quality");
     await user.type(screen.getByLabelText(/^Code/), "qa");
     await user.selectOptions(screen.getByLabelText(/^Parent group/), "7");
@@ -73,7 +75,9 @@ describe("GroupsPage create form", () => {
       parent_id: 7,
       organization_id: 3,
     });
-    await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue(""));
+    await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    await user.click(screen.getAllByRole("button", { name: "New group" })[0]);
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("");
   });
 
   it("shows server validation against the field", async () => {
@@ -81,6 +85,7 @@ describe("GroupsPage create form", () => {
     iam.createGroup.mockRejectedValue(validation("code", "Value error, Code already in use"));
     render(<MemoryRouter><GroupsPage /></MemoryRouter>);
     await screen.findByRole("link", { name: "Ops" });
+    await user.click(screen.getAllByRole("button", { name: "New group" })[0]);
     await user.type(screen.getByLabelText(/^Name/), "Dup");
     await user.type(screen.getByLabelText(/^Code/), "ops");
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -101,6 +106,7 @@ describe("OrganizationsPage create form", () => {
     const user = userEvent.setup();
     iam.createOrganization.mockResolvedValue({});
     render(<MemoryRouter><OrganizationsPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New node" }));
     await waitFor(() => expect(screen.getByLabelText(/^Level/, { selector: "select[name=kind]" })).toHaveValue("company"));
     await user.type(screen.getByLabelText(/^Name/, { selector: "input" }), "Plant 1");
     await user.type(screen.getByLabelText(/^Code/, { selector: "input" }), "p1");
@@ -121,6 +127,7 @@ describe("OrganizationsPage create form", () => {
     const user = userEvent.setup();
     iam.createOrganization.mockRejectedValue(validation("code", "Value error, Code already in use"));
     render(<MemoryRouter><OrganizationsPage /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New node" }));
     await waitFor(() => expect(screen.getByLabelText(/^Level/, { selector: "select[name=kind]" })).toHaveValue("company"));
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(iam.createOrganization).not.toHaveBeenCalled();
@@ -147,8 +154,9 @@ describe("ReferenceDataPage create value form", () => {
 
   async function openForm(user) {
     render(<FeedbackProvider><ReferenceDataPage /></FeedbackProvider>);
-    await user.click(await screen.findByRole("button", { name: "Values" }));
-    await screen.findByRole("heading", { name: "Create value" });
+    await user.click(await screen.findByRole("tab", { name: "Values" }));
+    await user.click(await screen.findByRole("button", { name: "New value" }));
+    await screen.findByRole("heading", { name: "New value" });
     await waitFor(() => expect(field("domainCode").querySelectorAll("option").length).toBe(2));
   }
   const field = (name) => document.querySelector(`form [name="${name}"]`);
