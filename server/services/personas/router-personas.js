@@ -5,6 +5,7 @@ import * as personas from "./index.ts";
 import * as shell from "./shell.ts";
 import * as missions from "../missions/index.ts";
 import { myGame } from "../missions/rewards.ts";
+import { chooseViewMode, viewModeOf, DEFAULT_VIEW_MODE } from "./viewMode.ts";
 import { HttpError } from "../../validation.js";
 
 const RESOURCE = "iam.personas";
@@ -31,9 +32,15 @@ export function createPersonasRouter({ express, db, authAsync, canAsync, wrap })
 
   // The front page and menu of the signed-in person (D2): at most 5 cards and 7 menu entries, their customer's look.
   router.get("/shell", authAsync, wrap(async (req, res) => {
-    if (!req.tenantId) return res.json({ persona: null, home_key: "home", home_path: "/", menu: [], cards: [], missions: { count: 0, to: "/workflows" }, alerts: { count: 0, to: "/notifications" }, brand: { name: "", logo_url: "", accent_color: "" } });
+    if (!req.tenantId) return res.json({ persona: null, home_key: "home", home_path: "/", menu: [], cards: [], missions: { count: 0, to: "/workflows" }, alerts: { count: 0, to: "/notifications" }, brand: { name: "", logo_url: "", accent_color: "" }, view_mode: DEFAULT_VIEW_MODE });
     await personas.ensureStandardPersonas(db, Number(req.tenantId), req.actor);
-    res.json(await shell.shellOf(db, Number(req.tenantId), req.actor));
+    res.json({ ...(await shell.shellOf(db, Number(req.tenantId), req.actor)), view_mode: await viewModeOf(db, Number(req.tenantId), Number(req.actor.id)) });
+  }));
+
+  // The view the signed-in person chose: factory or classic. Only their own; any signed-in person. (Before /:id, which it would otherwise match.)
+  router.put("/view-mode", authAsync, wrap(async (req, res) => {
+    if (!req.tenantId) throw new HttpError(409, "Select a customer first");
+    res.json(await chooseViewMode(db, Number(req.tenantId), req.actor, req.body?.mode));
   }));
 
   // Today's three missions of the signed-in person and the team board (D12). Any signed-in person; the board lists departments, not people, unless the customer chose otherwise.

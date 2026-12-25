@@ -299,6 +299,8 @@ export const personas = {
   list: () => api("/api/personas"),
   me: () => api("/api/personas/me"),
   shell: () => api("/api/personas/shell"),
+  // the view the person chose: "factory" or "classic" (also in the shell response as view_mode)
+  setViewMode: (mode) => api("/api/personas/view-mode", { method: "PUT", body: { mode } }),
   missions: () => api("/api/personas/missions"),
   // D21: the person's own level, points this week and last rewards
   game: () => api("/api/personas/game"),

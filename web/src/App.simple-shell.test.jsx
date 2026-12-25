@@ -16,7 +16,7 @@ vi.mock("./api.js", () => {
       logout: vi.fn(() => Promise.resolve({})),
       onboarding: vi.fn(() => Promise.resolve({ completed: true, state: {} })),
     },
-    personas: { shell: vi.fn(), missions: vi.fn().mockResolvedValue({ enabled: false, items: [] }) },
+    personas: { shell: vi.fn(), setViewMode: vi.fn().mockResolvedValue({ view_mode: "factory" }), missions: vi.fn().mockResolvedValue({ enabled: false, items: [] }) },
     notifications: { unreadCount: () => Promise.resolve({ unread: 0 }), inbox: empty, markRead: vi.fn() },
     deployment: { capabilities: vi.fn(), meta: vi.fn(), features: vi.fn() },
     bom: { metrics: vi.fn() },
@@ -170,5 +170,15 @@ describe("the simple shell in the app", () => {
     expect(await screen.findByRole("button", { name: "Classic view" })).toBeInTheDocument();
     expect(screen.queryByText("My workspace")).toBeNull();
     expect(window.localStorage.getItem("ff.viewMode.1")).toBe("factory");
+    // the choice is saved on the server too, so it follows the person to another device
+    expect(personas.setViewMode.mock.calls.map(([m]) => m)).toEqual(["classic", "factory"]);
+  });
+
+  it("opens in the view the server says the person chose, on a device that has never seen them", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue({ ...shell, view_mode: "classic" });
+    renderAt("/");
+    expect(await screen.findByRole("button", { name: "Factory view" })).toBeInTheDocument();
+    expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
   });
 });

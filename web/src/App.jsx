@@ -694,8 +694,9 @@ export default function App() {
   const [shell, setShell] = useState(null);
   // What the server says about the person's shell even without a persona: the customer's brand and whether this is the sample company.
   const [shellInfo, setShellInfo] = useState(null);
+  const saveViewMode = useCallback((mode) => personasApi.setViewMode?.(mode), []);
   // Each person chooses the factory view (the default) or the classic view, from a button in either shell (ui/viewMode.ts).
-  const { mode: viewMode, setMode: setViewMode } = useViewMode(me?.id);
+  const { mode: viewMode, setMode: setViewMode } = useViewMode(me?.id, { server: shellInfo?.view_mode, save: saveViewMode });
   const chooseView = (mode) => {
     setViewMode(mode);
     navigate("/");

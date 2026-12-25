@@ -57,16 +57,18 @@ If the session restarts: read this file, then carry on from the first step not m
 - PR #192 (the restyle of every screen) is merged into main, and main is merged into this branch. #192's rewritten purchase order and
   requisition pages are kept; the home cards and quests link to their `?view=` lists (an Open view is added to both) and one order opens at
   `?order=`.
-- Each person chooses between two views, from a button in either shell, and the choice is remembered per person in that browser
-  (`web/src/ui/viewMode.ts`):
+- Each person chooses between two views, from a button in either shell. The choice is kept on the server per person (migration 0037,
+  `user_view_modes`; `PUT /api/personas/view-mode`, and `view_mode` in the shell response, factory until the person chooses), so it follows
+  them to any device; each choice writes an outbox event (GameViewModeChosen). The browser keeps a copy only to open in the right view
+  before the server answers (`web/src/ui/viewMode.ts`).
   - Factory view (the default): the game-first UI of D14 to D23: the 3D factory as home, quests, the persona's short menu, the game look.
     Its menu has a "Classic view" button.
   - Classic view: #192's full sidebar menu with every section, the persona's home cards and missions, and light or dark (remembered
     separately, so it never takes the game look). Its sidebar has a "Factory view" button.
-- Not done: the choice is per browser, not stored on the server, so a person who changes device starts in the Factory view again. The
-  server has no per-person setting yet; adding one is a migration.
-- Tested: the web tests of the merged areas (34 files, 253 tests) plus the new view test, the production build, and the server tests of the
-  home card links and the persona shell (13 tests). The browser check of the two views could not be made: the test browser hung on loading
+- Fixed on the way: `advanced-planning-merge-split.test.js` failed on main every Friday. Its two demands were 30 and 31 days ahead, which
+  fall in two planning weeks whenever the second is a Monday. They are now on a Wednesday and the Thursday after; the checks are unchanged.
+- Tested: the web tests of the merged areas (34 files, 253 tests) plus the view tests, the production build, the server tests of the home card
+  links and the persona shell (13 tests), the view-mode and migration schema tests (8) and the planning merge and split tests (7). The browser check of the two views could not be made: the test browser hung on loading
   the page while the servers answered.
 
 ## How the work is tested

@@ -10,6 +10,7 @@ export const GAME_EVENT_TYPES = [
   { code: "GameEventRunSaved", description: "The simulation of an event's moves was saved for the event" },
   { code: "GameRewardEarned", description: "Points were earned for work a person or a department cleared" },
   { code: "GameLevelChanged", description: "A person reached a new level in their role" },
+  { code: "GameViewModeChosen", description: "A person chose the factory view or the classic view" },
 ];
 
 export function ensureGameEventTypes(db: Db): number {
