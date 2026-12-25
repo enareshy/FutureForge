@@ -12,6 +12,13 @@ import { startAccessHarness } from "./access-harness.js";
 const ALL = ["read", "create", "update", "delete"];
 const GRANTS = { "iam.advanced-planning.overview": ["read"], "iam.advanced-planning.demand": ALL, "iam.advanced-planning.parameters": ALL, "iam.advanced-planning.runs": ALL, "iam.mes-core.overview": ["read"], "iam.mes-core.factory": ALL, "iam.mes-core.resources": ALL, "iam.pdm.items": ["read"] };
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+// A Wednesday at least n days ahead, plus `extra` days: two demands on midweek(30) and midweek(30, 1) are always in the same planning week (weeks start on
+// Monday), whatever day the test runs. day(30) and day(31) fall in two weeks whenever day(31) is a Monday, which happens every Friday.
+const midweek = (n, extra = 0) => {
+  let t = Date.now() + n * 86400000;
+  while (new Date(t).getUTCDay() !== 3) t += 86400000;
+  return new Date(t + extra * 86400000).toISOString().slice(0, 10);
+};
 
 describe("Advanced Planning: merge, split and capacity warnings", () => {
   let h;
@@ -85,8 +92,8 @@ describe("Advanced Planning: merge, split and capacity warnings", () => {
   });
 
   test("splitting divides the quantity and the pegging in proportion and keeps the totals", async () => {
-    const d1 = await demand("MS-A", 60, day(30));
-    const d2 = await demand("MS-A", 40, day(31));
+    const d1 = await demand("MS-A", 60, midweek(30));
+    const d2 = await demand("MS-A", 40, midweek(30, 1));
     const order = (await plan())[0];
     assert.equal(order.quantity, 100);
     const { original, created } = await splitPlannedOrder(h.db, h.tenant, order.number, { quantity: 30 }, actor(), null);
