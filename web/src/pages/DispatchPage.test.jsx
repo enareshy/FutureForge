@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
@@ -9,6 +10,8 @@ vi.mock("../api.js", () => ({
 
 import { mes } from "../api.js";
 import DispatchPage from "./DispatchPage.jsx";
+
+const show = (url = "/dispatch") => render(<MemoryRouter initialEntries={[url]}><DispatchPage /></MemoryRouter>);
 
 const list = (over = {}) => ({
   id: 1, number: "DSP-000001", customer: "Acme Rail", customer_ref: "PO-1", ship_to: "Pune", carrier: null, tracking_ref: null, planned_date: null, status: "DRAFT", cancel_reason: null,
@@ -38,17 +41,22 @@ beforeEach(() => {
 describe("DispatchPage", () => {
   it("lists dispatch lists and filters through the server", async () => {
     const user = userEvent.setup();
-    render(<DispatchPage />);
+    show();
     const table = await screen.findByRole("table", { name: "Dispatch lists" });
     expect(within(table).getByText("Acme Rail")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Status"), "DELIVERED");
+    expect(mes.dispatchLists).toHaveBeenCalledWith("?status=DRAFT%2CREADY"); // "To send" first
+    await user.click(screen.getByRole("tab", { name: "Delivered" }));
     await waitFor(() => expect(mes.dispatchLists).toHaveBeenLastCalledWith("?status=DELIVERED"));
+    await user.click(screen.getByRole("tab", { name: "All" }));
+    await user.type(screen.getByLabelText("Search dispatch lists"), "Acme");
+    await waitFor(() => expect(mes.dispatchLists).toHaveBeenLastCalledWith("?q=Acme"));
   });
 
   it("shows an order's finished goods, lets only free units be picked, and creates a list from the picks", async () => {
     mes.createDispatchList.mockResolvedValue(list({ number: "DSP-000002" }));
     const user = userEvent.setup();
-    render(<DispatchPage />);
+    show();
+    await user.click(await screen.findByRole("button", { name: "New dispatch list" }));
     const form = await screen.findByRole("region", { name: "New dispatch list" });
     await user.type(within(form).getByLabelText("Work order"), "WO-000001");
     await user.click(within(form).getByRole("button", { name: "Show finished goods" }));
@@ -71,21 +79,26 @@ describe("DispatchPage", () => {
 
   it("marks a draft ready, then dispatches it with a carrier", async () => {
     const user = userEvent.setup();
-    render(<DispatchPage />);
+    show();
     await user.click(await screen.findByRole("button", { name: "DSP-000001" }));
     const detail = await screen.findByRole("region", { name: "Dispatch list DSP-000001" });
+    expect(within(detail).getByRole("list", { name: "Progress" })).toBeInTheDocument();
     mes.dispatchList.mockResolvedValue(list({ status: "READY" })); // what the server answers after the step
     await user.click(within(detail).getByRole("button", { name: "Mark ready" }));
     await waitFor(() => expect(mes.dispatchStep).toHaveBeenCalledWith("DSP-000001", "release", {}));
-    await user.click(await within(await screen.findByRole("region", { name: "Dispatch list DSP-000001" })).findByRole("button", { name: "Dispatch" }));
-    expect(mes.dispatchStep).toHaveBeenLastCalledWith("DSP-000001", "dispatch", {});
+    await user.click(await within(await screen.findByRole("group", { name: "Steps" })).findByRole("button", { name: "Dispatch" }));
+    const box = await screen.findByRole("group", { name: "Dispatch" });
+    await user.type(within(box).getByLabelText("Carrier"), "BlueDart");
+    await user.click(within(box).getByRole("button", { name: "Dispatch now" }));
+    await waitFor(() => expect(mes.dispatchStep).toHaveBeenLastCalledWith("DSP-000001", "dispatch", { carrier: "BlueDart" }));
   });
 
   it("asks why before cancelling", async () => {
     const user = userEvent.setup();
-    render(<DispatchPage />);
-    await user.click(await screen.findByRole("button", { name: "DSP-000001" }));
+    show("/dispatch?list=DSP-000001");
     const detail = await screen.findByRole("region", { name: "Dispatch list DSP-000001" });
+    await user.click(within(detail).getByRole("button", { name: /More/ }));
+    await user.click(await screen.findByRole("button", { name: /Cancel list/ }));
     await user.click(within(detail).getByRole("button", { name: "Cancel list" }));
     expect(await within(detail).findByText("Say why it is cancelled.")).toBeInTheDocument();
     expect(mes.dispatchStep).not.toHaveBeenCalled();

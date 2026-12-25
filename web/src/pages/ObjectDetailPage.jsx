@@ -4,6 +4,7 @@ import { objects } from "../api.js";
 import FormRenderer from "../components/FormRenderer.jsx";
 import ObjectGraphView from "../components/ObjectGraphView.jsx";
 import ObjectHistoryPanel from "../components/ObjectHistoryPanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const OBJECT_STATUSES = ["draft", "active", "released", "obsolete", "archived"];
 const TABS = [
@@ -303,13 +304,7 @@ export default function ObjectDetailPage() {
         </p>
       ) : null}
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => switchTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => switchTab(next)} />
 
       {tab === "overview" ? (
         <div className="panel">

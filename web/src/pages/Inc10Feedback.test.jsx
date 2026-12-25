@@ -126,7 +126,7 @@ describe("NotificationsPage", () => {
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
 
     notifications.inbox.mockRejectedValueOnce(fail(503, { method: "GET" }));
-    await user.click(screen.getByRole("button", { name: "Unread" }));
+    await user.click(screen.getByRole("tab", { name: "Unread" }));
     const notice = (await screen.findByText("Temporarily unavailable")).closest(".error-notice");
     expect(notice).toHaveTextContent("Reference: req-7");
     expect(screen.queryByText("No notifications yet")).toBeNull();
@@ -182,6 +182,7 @@ describe("GroupsPage create feedback", () => {
     const user = userEvent.setup();
     iam.createGroup.mockRejectedValueOnce(fail(500, { method: "POST" })).mockResolvedValueOnce({});
     wrap(<GroupsPage />);
+    await user.click((await screen.findAllByRole("button", { name: "New group" }))[0]);
     await user.type(await screen.findByLabelText(/^Name/), "QA");
     await user.type(screen.getByLabelText(/^Code/), "qa");
     await user.click(screen.getByRole("button", { name: "Create" }));

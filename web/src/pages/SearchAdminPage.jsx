@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { search } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -125,18 +127,7 @@ export default function SearchAdminPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="badge active" style={{ marginBottom: 12 }}>{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={`tab ${tab === item.key ? "active" : ""}`}
-            onClick={() => setTab(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -180,30 +171,8 @@ export default function SearchAdminPage() {
       ) : null}
 
       {tab === "types" ? (
-        <div className="type-manager">
-          <div className="panel">
-            <div className="panel-head"><h3>Registered types</h3></div>
-            <div className="stack">
-              {types.map((type) => (
-                <div className="stack-row" key={type.code}>
-                  <div>
-                    <div className="type-name">{type.name || type.code} <span className="mono">{type.code}</span></div>
-                    <div className="mono">{type.source_module || "module"} · {type.permission_resource || "unscoped"}</div>
-                  </div>
-                  <div className="inline">
-                    <StatusBadge status={type.status} />
-                    <button className="btn ghost" type="button" onClick={() => toggleType(type)}>
-                      {type.status === "active" ? "Disable" : "Enable"}
-                    </button>
-                    <button className="btn ghost" type="button" onClick={() => removeType(type)}>Delete</button>
-                  </div>
-                </div>
-              ))}
-              {!types.length ? <p className="sub">No object types registered.</p> : null}
-            </div>
-          </div>
-          <div className="panel">
-            <div className="panel-head"><h3>Register object type</h3></div>
+        <div className="flex flex-col">
+          <CreatePanel title="Register object type">
             <form onSubmit={createType}>
               <label className="field">
                 <span>Code</span>
@@ -234,6 +203,27 @@ export default function SearchAdminPage() {
               </label>
               <button className="btn" type="submit">Register</button>
             </form>
+          </CreatePanel>
+          <div className="panel">
+            <div className="panel-head"><h3>Registered types</h3></div>
+            <div className="stack">
+              {types.map((type) => (
+                <div className="stack-row" key={type.code}>
+                  <div>
+                    <div className="type-name">{type.name || type.code} <span className="mono">{type.code}</span></div>
+                    <div className="mono">{type.source_module || "module"} · {type.permission_resource || "unscoped"}</div>
+                  </div>
+                  <div className="inline">
+                    <StatusBadge status={type.status} />
+                    <button className="btn ghost" type="button" onClick={() => toggleType(type)}>
+                      {type.status === "active" ? "Disable" : "Enable"}
+                    </button>
+                    <button className="btn ghost" type="button" onClick={() => removeType(type)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+              {!types.length ? <p className="sub">No object types registered.</p> : null}
+            </div>
           </div>
         </div>
       ) : null}

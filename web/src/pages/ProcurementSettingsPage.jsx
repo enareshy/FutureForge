@@ -50,7 +50,7 @@ export default function ProcurementSettingsPage() {
 
   return (
     <section>
-      <h2>Procurement settings</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Procurement settings</h1>
       {error ? <p className="error" role="alert">{error}</p> : null}
 
       <div className="panel">

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
+import { Badge, Button, Page, RecordHeader } from "../ui/index.ts";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { iam } from "../api.js";
 import DeleteConfirm from "../components/DeleteConfirm.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 export default function OrganizationDetailPage() {
   const { id } = useParams();
@@ -49,23 +51,20 @@ export default function OrganizationDetailPage() {
   const crumbs = (Array.isArray(org.path) ? org.path : [org]).slice(0, -1);
 
   return (
-    <>
-      <div className="topbar">
-        <div>
-          <Link to="/organizations">Organizations</Link>
-          <div className="crumbs">
-            {crumbs.map((c, i) => (
-              <span key={c.id}>
-                {i > 0 ? " / " : null}
-                <Link to={`/organizations/${c.id}`}>{c.name}</Link>
-              </span>
-            ))}
-          </div>
-          <h1>{org.name}</h1>
-          <div className="mono">{org.code} · {org.kind}</div>
-        </div>
-        <span className={`badge ${org.status}`}>{org.status}</span>
-      </div>
+    <Page>
+      <nav aria-label="Breadcrumb" className="text-sm text-muted">
+        <Link to="/organizations" className="font-semibold">Organizations</Link>
+        {crumbs.filter((c) => c.id !== org.id).map((c) => (
+          <span key={c.id}> / <Link to={`/organizations/${c.id}`} className="font-semibold">{c.name}</Link></span>
+        ))}
+        {" / "}<span className="font-semibold text-foreground">{org.name}</span>
+      </nav>
+      <RecordHeader title={org.name} status={<Badge tone={org.status === "active" ? "good" : "neutral"}>{org.status}</Badge>} meta={<span>{org.code} · {org.kind}</span>} actions={
+        <>
+          {org.status === "active" ? <Button variant="secondary" onClick={() => setConfirmingDeactivate(true)}>Deactivate</Button> : <Button variant="secondary" onClick={() => act(() => iam.activateOrganization(id))}>Activate</Button>}
+          <Button variant="danger" onClick={() => setConfirmingDelete(true)}>Delete…</Button>
+        </>
+      } />
       {error ? <div className="error">{error}</div> : null}
       {confirmingDeactivate ? (
         <ConfirmDialog
@@ -96,14 +95,9 @@ export default function OrganizationDetailPage() {
           onCancel={() => setConfirmingDelete(false)}
         />
       ) : null}
-      <div className="row" style={{ marginBottom: 16 }}>
-        <button className="btn secondary" onClick={() => act(() => iam.activateOrganization(id))}>Activate</button>
-        <button className="btn secondary" onClick={() => setConfirmingDeactivate(true)}>Deactivate</button>
-        <button className="btn danger" onClick={() => setConfirmingDelete(true)}>Delete…</button>
-      </div>
       <div className="split">
         <form className="panel" onSubmit={(e) => { e.preventDefault(); act(() => iam.updateOrganization(id, { ...form, parent_id: form.parent_id || null })); }}>
-          <h3>Edit / move</h3>
+          <h3>Details and position</h3>
           <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label className="field"><span>Code</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
           <label className="field">
@@ -134,8 +128,8 @@ export default function OrganizationDetailPage() {
             ))}
             {(org.children || []).length === 0 ? <p className="mono">None</p> : null}
           </div>
-          <form className="panel" onSubmit={(e) => { e.preventDefault(); act(async () => { await iam.createOrganization({ ...child, parent_id: Number(id) }); setChild({ code: "", name: "", kind: child.kind }); }); }}>
-            <h3>Add child</h3>
+          <CreatePanel title="Add child">
+            <form className="flex flex-col" onSubmit={(e) => { e.preventDefault(); act(async () => { await iam.createOrganization({ ...child, parent_id: Number(id) }); setChild({ code: "", name: "", kind: child.kind }); }); }}>
             <label className="field"><span>Name</span><input value={child.name} onChange={(e) => setChild({ ...child, name: e.target.value })} required /></label>
             <label className="field"><span>Code</span><input value={child.code} onChange={(e) => setChild({ ...child, code: e.target.value })} required /></label>
             <label className="field">
@@ -147,7 +141,8 @@ export default function OrganizationDetailPage() {
               </select>
             </label>
             <button className="btn secondary">Create child</button>
-          </form>
+            </form>
+          </CreatePanel>
           <div className="panel">
             <h3>Assigned people</h3>
             <div className="row">
@@ -168,6 +163,6 @@ export default function OrganizationDetailPage() {
           </div>
         </div>
       </div>
-    </>
+    </Page>
   );
 }

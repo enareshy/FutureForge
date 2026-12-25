@@ -4,6 +4,7 @@ import NotificationTemplatePanel from "../components/NotificationTemplatePanel.j
 import NotificationRulePanel from "../components/NotificationRulePanel.jsx";
 import NotificationProviderPanel from "../components/NotificationProviderPanel.jsx";
 import NotificationMonitorPanel from "../components/NotificationMonitorPanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   ["templates", "Templates"],
@@ -31,13 +32,7 @@ export default function NotificationAdminPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
 

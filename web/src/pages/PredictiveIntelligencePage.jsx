@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { predictiveIntelligence as pi, objects, change } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -264,13 +266,7 @@ export default function PredictiveIntelligencePage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -328,7 +324,7 @@ export default function PredictiveIntelligencePage() {
         <>
           <div className="panel">
             <h3>Registered use cases ({useCases.length})</h3>
-            <button className="btn" disabled={busy} onClick={seedUseCases}>Seed built-in use cases</button>
+            <button className="btn" disabled={busy} onClick={seedUseCases}>Add the built-in use cases</button>
             <table className="table">
               <thead><tr><th>Code</th><th>Name</th><th>Method</th><th>Status</th><th>Ruleset</th></tr></thead>
               <tbody>
@@ -464,8 +460,7 @@ export default function PredictiveIntelligencePage() {
                 ) : null}
               </div>
 
-              <div className="panel">
-                <h3>Record observed outcome</h3>
+              <CreatePanel title="Record observed outcome">
                 <div className="grid">
                   <label className="field"><span>Outcome</span>
                     <select name="outcome" value={feedbackForm.outcome} onChange={set(setFeedbackForm, feedbackForm)}>
@@ -486,7 +481,7 @@ export default function PredictiveIntelligencePage() {
                   </label>
                 </div>
                 <button className="btn" disabled={busy} onClick={sendFeedback}>Record feedback</button>
-              </div>
+              </CreatePanel>
 
               {generated ? (
                 <div className="panel">

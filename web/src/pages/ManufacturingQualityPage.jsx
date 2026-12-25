@@ -5,6 +5,9 @@ import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import { DataState } from "../components/states/States.jsx";
 import QualityTransitionDialog from "../components/QualityTransitionDialog.jsx";
 import InspectionsPanel from "./InspectionsPanel.jsx";
+import DataTable from "../components/DataTable.jsx";
+import { Badge as UiBadge, Banner, Breadcrumbs, Button, Drawer, Field, Input, RecordHeader, SavedViews, Section, Select } from "../ui/index.ts";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -59,6 +62,51 @@ function fmt(value) {
   return value === null || value === undefined || value === "" ? "–" : value;
 }
 
+// Shared-kit tones and words for statuses, severities and results.
+const KIT_TONE = {
+  OPEN: "attention", INVESTIGATING: "info", CONTAINED: "info", RESOLVED: "good", CLOSED: "neutral", CANCELLED: "neutral",
+  IN_PROGRESS: "info", IMPLEMENTED: "info", VERIFIED: "good", EFFECTIVE: "good", NOT_EFFECTIVE: "alert",
+  LOW: "neutral", MEDIUM: "attention", HIGH: "alert", CRITICAL: "alert",
+};
+const kitTone = (s) => KIT_TONE[s] || "neutral";
+const words = (s) => (s ? String(s).charAt(0) + String(s).slice(1).toLowerCase().replace(/_/g, " ") : "");
+
+function ListHead({ title, sub, action, onAction }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 className="m-0 text-xl font-semibold">{title}</h2>
+        <p className="m-0 mt-1 text-sm text-muted">{sub}</p>
+      </div>
+      <Button onClick={onAction}>{action}</Button>
+    </div>
+  );
+}
+
+function OpenLink({ code, title, onOpen }) {
+  return (
+    <button type="button" aria-label={`Open ${code}`} onClick={onOpen} className="flex cursor-pointer flex-col items-start border-0 bg-transparent p-0 text-left">
+      <span className="font-semibold text-accent hover:underline">{title}</span>
+      <span className="text-xs text-muted">{code}</span>
+    </button>
+  );
+}
+
+// The status changes the server offers for this record and this user. Governed ones (needing a reason) are shown as danger buttons.
+function TransitionButtons({ record, kind, busy, onPick, noun }) {
+  const list = record.allowed_transitions || [];
+  return (
+    <div role="group" aria-label="Status actions" className="flex flex-wrap items-center gap-2">
+      {list.map((t, i) => (
+        <Button key={t.action} size="small" variant={t.permission === "execute" ? "danger" : i === 0 ? "primary" : "secondary"} disabled={busy || Boolean(t.blocked_reason)} title={t.blocked_reason || ""} onClick={() => onPick({ kind, transition: t })}>
+          {TRANSITION_LABEL[t.action] || t.action}
+        </Button>
+      ))}
+      {list.length === 0 ? <span className="text-sm text-muted">No status changes are available to you for this {noun}.</span> : null}
+    </div>
+  );
+}
+
 export default function ManufacturingQualityPage() {
   // ?tab=issues (etc.) opens that tab, so workspaces can deep-link; anything unknown falls back to the overview.
   const [searchParams] = useSearchParams();
@@ -87,6 +135,7 @@ export default function ManufacturingQualityPage() {
   const [actionUpdate, setActionUpdate] = useState({});
   const [selectedAction, setSelectedAction] = useState(null);
   const [pendingTransition, setPendingTransition] = useState(null);
+  const [creating, setCreating] = useState(null); // "issue" | "action" while its side panel is open
 
   const [readinessList, setReadinessList] = useState([]);
   const [readinessForm, setReadinessForm] = useState({ subject_type: "PRODUCT_REVISION", subject_ref: "" });
@@ -175,7 +224,7 @@ export default function ManufacturingQualityPage() {
 
   useEffect(() => {
     if (tab === "issues") track("issues", loadIssues);
-    if (tab === "actions") track("actions", loadActions);
+    if (tab === "actions") { track("actions", loadActions); if (!issues.length) loadIssues().catch(() => {}); }
     if (tab === "readiness") track("readiness", loadReadiness);
     if (tab === "summaries") loadSummaries().catch((err) => setError(err.message));
   }, [tab]);
@@ -193,6 +242,7 @@ export default function ManufacturingQualityPage() {
       setIssueForm({ code: "", title: "", severity: "HIGH", product_object_id: "", operation_object_id: "" });
       await Promise.all([loadIssues(), loadBase()]);
     }
+    return Boolean(created);
   }
 
   function openIssue(entry) {
@@ -224,6 +274,7 @@ export default function ManufacturingQualityPage() {
       setActionForm({ code: "", title: "", quality_issue_id: "", action_type: "CORRECTIVE" });
       await Promise.all([loadActions(), loadBase()]);
     }
+    return Boolean(created);
   }
 
   // Sends a governed status change. A refusal or a version conflict is shown in the dialog, which stays open.
@@ -267,6 +318,7 @@ export default function ManufacturingQualityPage() {
       setReadinessResult(result);
       await loadReadiness();
     }
+    return Boolean(result);
   }
 
   async function refreshReadiness(ref) {
@@ -291,22 +343,12 @@ export default function ManufacturingQualityPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1>Manufacturing &amp; Quality Intelligence</h1>
-          <p className="subtle">
-            Record non-conformances, inspections and corrective actions, then evaluate deterministic release readiness
-            against the authoritative BOM, Object, Content and Approval records. Every evaluation is a projection and
-            never mutates the product it assesses.
-          </p>
+          <h1>Manufacturing &amp; quality</h1>
+          <p className="subtle">Issues, inspections and corrective actions, and whether a product is ready to release.</p>
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -353,249 +395,225 @@ export default function ManufacturingQualityPage() {
       ) : null}
 
       {tab === "issues" ? (
-        <>
-          <div className="panel">
-            <h3>Create a quality issue</h3>
-            <div className="grid">
-              <label className="field"><span>Code</span>
-                <input name="code" value={issueForm.code} onChange={set(setIssueForm, issueForm)} placeholder="QI-0001" />
-              </label>
-              <label className="field"><span>Severity</span>
-                <select name="severity" value={issueForm.severity} onChange={set(setIssueForm, issueForm)}>
-                  {(meta?.issue_severities || ISSUE_SEVERITIES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Title</span>
-                <input name="title" value={issueForm.title} onChange={set(setIssueForm, issueForm)} placeholder="Porosity on housing" />
-              </label>
-              <label className="field grow"><span>Product</span>
-                <select name="product_object_id" value={issueForm.product_object_id} onChange={set(setIssueForm, issueForm)}>
-                  <option value="">Select a product…</option>
-                  {productOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Operation</span>
-                <select name="operation_object_id" value={issueForm.operation_object_id} onChange={set(setIssueForm, issueForm)}>
-                  <option value="">None</option>
-                  {operationOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                </select>
-              </label>
-            </div>
-            <button className="btn" disabled={busy || !issueForm.code || !issueForm.title} onClick={createIssue}>Create issue</button>
-          </div>
-
-          <div className="panel">
-            <h3>Issues ({issues.length})</h3>
-            <div className="stack-row">
-              <label className="field"><span>Status</span>
-                <select value={issueFilter.status} onChange={(event) => setIssueFilter({ ...issueFilter, status: event.target.value })}>
-                  <option value="">All</option>
-                  {(meta?.issue_statuses || ISSUE_STATUSES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <label className="field"><span>Severity</span>
-                <select value={issueFilter.severity} onChange={(event) => setIssueFilter({ ...issueFilter, severity: event.target.value })}>
-                  <option value="">All</option>
-                  {(meta?.issue_severities || ISSUE_SEVERITIES).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <button className="btn ghost" disabled={busy} onClick={() => track("issues", () => loadIssues())}>Apply</button>
-            </div>
-            <DataState loading={stateOf("issues").loading} error={stateOf("issues").error} onRetry={() => track("issues", () => loadIssues())} hasData={issues.length > 0} isFiltered={Boolean(issueFilter.status || issueFilter.severity)} onClearFilters={() => { const cleared = { status: "", severity: "" }; setIssueFilter(cleared); track("issues", () => loadIssues(cleared)); }} noun="quality issues" emptyTitle="No quality issues recorded" emptyMessage="Issues you create with the form above will be listed here.">
-              <table className="table">
-                <thead><tr><th>Code</th><th>Title</th><th>Severity</th><th>Status</th><th>Disposition</th><th></th></tr></thead>
-                <tbody>
-                  {issues.map((entry) => (
-                    <tr key={entry.issue_ref} className={selectedIssue?.issue_ref === entry.issue_ref ? "selected" : ""}>
-                      <td className="mono">{entry.code}</td>
-                      <td>{entry.title}</td>
-                      <td><Badge tone={statusTone(entry.severity)}>{entry.severity}</Badge></td>
-                      <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
-                      <td className="mono">{fmt(entry.disposition)}</td>
-                      <td><button className="btn ghost" onClick={() => openIssue(entry)}>Edit</button></td>
-                    </tr>
-                  ))}
-                  </tbody>
-              </table>
-            </DataState>
-          </div>
-
-          {selectedIssue ? (
-            <div className="panel">
-              <h3>Update — {selectedIssue.code}</h3>
-              <RecordSharingPanel objectType="quality_issue" objectId={selectedIssue.id} label={`issue ${selectedIssue.code}`} />
-              <p>Status: <Badge tone={statusTone(selectedIssue.status)}>{selectedIssue.status}</Badge></p>
-              <div className="inline" role="group" aria-label="Status actions">
-                {(selectedIssue.allowed_transitions || []).map((t) => (
-                  <button key={t.action} className={`btn ${t.permission === "execute" ? "danger" : "ghost"}`} disabled={busy || Boolean(t.blocked_reason)} title={t.blocked_reason || ""} onClick={() => setPendingTransition({ kind: "issue", transition: t })}>
-                    {TRANSITION_LABEL[t.action] || t.action}
-                  </button>
-                ))}
-                {(selectedIssue.allowed_transitions || []).length === 0 ? <span className="subtle">No status changes are available to you for this issue.</span> : null}
+        selectedIssue ? (
+          <section aria-label={`Quality issue ${selectedIssue.code}`} className="flex flex-col gap-4">
+            <Breadcrumbs items={[{ label: "Quality" }, { label: "Quality issues", onClick: () => setSelectedIssue(null) }, { label: selectedIssue.code }]} />
+            <RecordHeader
+              title={selectedIssue.title}
+              status={<span className="flex gap-2"><UiBadge tone={kitTone(selectedIssue.status)}>{words(selectedIssue.status)}</UiBadge><UiBadge tone={kitTone(selectedIssue.severity)}>{words(selectedIssue.severity)}</UiBadge></span>}
+              meta={<>{selectedIssue.code}{selectedIssue.disposition ? ` · disposition ${words(selectedIssue.disposition)}` : ""}</>}
+              actions={<TransitionButtons record={selectedIssue} kind="issue" busy={busy} onPick={setPendingTransition} noun="issue" />}
+            />
+            <div className="flex flex-wrap items-start gap-4">
+              <Section title="Disposition" className="min-w-0 flex-[999_1_480px]">
+                <p className="m-0 text-sm text-muted">What happens to the affected parts. A disposition is needed before the issue can be resolved.</p>
+                <div className="max-w-sm">
+                  <Field label="Disposition">
+                    <Select value={issueUpdate.disposition} onChange={(event) => setIssueUpdate({ ...issueUpdate, disposition: event.target.value })}>
+                      <option value="">None</option>
+                      {(meta?.issue_dispositions || ISSUE_DISPOSITIONS).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+                <Button className="self-start" size="small" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedIssue.status)} onClick={saveIssue}>Save disposition</Button>
+              </Section>
+              <div className="min-w-0 flex-[1_1_300px] xl:max-w-sm">
+                <RecordSharingPanel objectType="quality_issue" objectId={selectedIssue.id} label={`issue ${selectedIssue.code}`} />
               </div>
-              <div className="grid">
-                <label className="field"><span>Disposition</span>
-                  <select value={issueUpdate.disposition} onChange={(event) => setIssueUpdate({ ...issueUpdate, disposition: event.target.value })}>
-                    <option value="">None</option>
-                    {(meta?.issue_dispositions || ISSUE_DISPOSITIONS).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                  </select>
-                </label>
-              </div>
-              <p className="subtle">A disposition is required to resolve an issue. Status changes are made with the buttons above and are recorded in the history.</p>
-              <button className="btn" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedIssue.status)} onClick={saveIssue}>Save disposition</button>
             </div>
-          ) : null}
-        </>
+          </section>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <ListHead title="Quality issues" sub="Non-conformances found on parts or in operations, from report to close." action="New quality issue" onAction={() => setCreating("issue")} />
+            <SavedViews label="Issue views" views={[{ key: "all", label: "All" }, ...(meta?.issue_statuses || ISSUE_STATUSES).map((s) => ({ key: s, label: words(s) }))]} value={issueFilter.status || "all"}
+              onChange={(v) => { const next = { ...issueFilter, status: v === "all" ? "" : v }; setIssueFilter(next); track("issues", () => loadIssues(next)); }} />
+            <DataTable
+              label="Quality issues" noun="quality issues" rows={issues} rowKey={(r) => r.issue_ref}
+              loading={stateOf("issues").loading && !issues.length} error={stateOf("issues").error} onRetry={() => track("issues", () => loadIssues())}
+              isFiltered={Boolean(issueFilter.status || issueFilter.severity)}
+              emptyMessage="No quality issues recorded." emptyFilteredMessage="No issues match these filters."
+              emptyAction={issueFilter.status || issueFilter.severity
+                ? <Button size="small" variant="secondary" onClick={() => { const cleared = { status: "", severity: "" }; setIssueFilter(cleared); track("issues", () => loadIssues(cleared)); }}>Show all issues</Button>
+                : <Button size="small" onClick={() => setCreating("issue")}>New quality issue</Button>}
+              toolbar={
+                <div className="flex w-full flex-wrap items-center gap-2 pb-3">
+                  <Select aria-label="Severity" value={issueFilter.severity} className="h-10 max-w-56 text-sm" onChange={(event) => { const next = { ...issueFilter, severity: event.target.value }; setIssueFilter(next); track("issues", () => loadIssues(next)); }}>
+                    <option value="">Every severity</option>
+                    {(meta?.issue_severities || ISSUE_SEVERITIES).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+                  </Select>
+                </div>
+              }
+              columns={[
+                { key: "title", header: "Issue", render: (r) => <OpenLink code={r.code} title={r.title} onOpen={() => openIssue(r)} /> },
+                { key: "severity", header: "Severity", render: (r) => <UiBadge size="small" tone={kitTone(r.severity)}>{words(r.severity)}</UiBadge> },
+                { key: "status", header: "Status", render: (r) => <UiBadge size="small" tone={kitTone(r.status)}>{words(r.status)}</UiBadge> },
+                { key: "disposition", header: "Disposition", render: (r) => (r.disposition ? words(r.disposition) : <span className="text-muted">Not decided</span>) },
+              ]}
+            />
+          </div>
+        )
       ) : null}
 
       {tab === "inspections" ? <InspectionsPanel meta={meta} productOptions={productOptions} onChanged={loadBase} /> : null}
 
       {tab === "actions" ? (
-        <>
-          <div className="panel">
-            <h3>Create a corrective action</h3>
-            <div className="grid">
-              <label className="field"><span>Code</span>
-                <input name="code" value={actionForm.code} onChange={set(setActionForm, actionForm)} placeholder="CA-0001" />
-              </label>
-              <label className="field"><span>Type</span>
-                <select name="action_type" value={actionForm.action_type} onChange={set(setActionForm, actionForm)}>
-                  {(meta?.action_types || ["CORRECTIVE", "PREVENTIVE", "CONTAINMENT"]).map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Issue</span>
-                <select name="quality_issue_id" value={actionForm.quality_issue_id} onChange={set(setActionForm, actionForm)}>
-                  <option value="">Select an issue…</option>
-                  {issues.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.title}</option>)}
-                </select>
-              </label>
-              <label className="field grow"><span>Title</span>
-                <input name="title" value={actionForm.title} onChange={set(setActionForm, actionForm)} placeholder="Adjust mould temperature" />
-              </label>
-            </div>
-            {!issues.length ? <p className="subtle">Load the Issues tab first so an issue can be selected.</p> : null}
-            <button className="btn" disabled={busy || !actionForm.code || !actionForm.title || !actionForm.quality_issue_id} onClick={createAction}>Create action</button>
-          </div>
-
-          <div className="panel">
-            <h3>Corrective actions ({actions.length})</h3>
-            <DataState loading={stateOf("actions").loading} error={stateOf("actions").error} onRetry={() => track("actions", loadActions)} hasData={actions.length > 0} noun="corrective actions" emptyTitle="No corrective actions recorded" emptyMessage="Corrective actions you create with the form above will be listed here.">
-              <table className="table">
-                <thead><tr><th>Code</th><th>Title</th><th>Type</th><th>Status</th><th>Effectiveness</th><th></th></tr></thead>
-                <tbody>
-                  {actions.map((entry) => (
-                    <tr key={entry.action_ref} className={selectedAction?.action_ref === entry.action_ref ? "selected" : ""}>
-                      <td className="mono">{entry.code}</td>
-                      <td>{entry.title}</td>
-                      <td className="mono">{entry.action_type}</td>
-                      <td><Badge tone={statusTone(entry.status)}>{entry.status}</Badge></td>
-                      <td className="mono">{fmt(entry.effectiveness)}</td>
-                      <td><button className="btn ghost" onClick={() => { setSelectedAction(entry); setActionUpdate({}); }}>Edit</button></td>
-                    </tr>
-                  ))}
-                  </tbody>
-              </table>
-            </DataState>
-          </div>
-
-          {selectedAction ? (
-            <div className="panel">
-              <h3>Update — {selectedAction.code}</h3>
-              <p>Status: <Badge tone={statusTone(selectedAction.status)}>{selectedAction.status}</Badge> · Effectiveness: <span className="mono">{fmt(selectedAction.effectiveness)}</span></p>
-              <div className="inline" role="group" aria-label="Status actions">
-                {(selectedAction.allowed_transitions || []).map((t) => (
-                  <button key={t.action} className={`btn ${t.permission === "execute" ? "danger" : "ghost"}`} disabled={busy || Boolean(t.blocked_reason)} title={t.blocked_reason || ""} onClick={() => setPendingTransition({ kind: "action", transition: t })}>
-                    {TRANSITION_LABEL[t.action] || t.action}
-                  </button>
-                ))}
-                {(selectedAction.allowed_transitions || []).length === 0 ? <span className="subtle">No status changes are available to you for this action.</span> : null}
+        selectedAction ? (
+          <section aria-label={`Corrective action ${selectedAction.code}`} className="flex flex-col gap-4">
+            <Breadcrumbs items={[{ label: "Quality" }, { label: "Corrective actions", onClick: () => setSelectedAction(null) }, { label: selectedAction.code }]} />
+            <RecordHeader
+              title={selectedAction.title}
+              status={<UiBadge tone={kitTone(selectedAction.status)}>{words(selectedAction.status)}</UiBadge>}
+              meta={<>{selectedAction.code} · {words(selectedAction.action_type)}{selectedAction.effectiveness ? ` · ${words(selectedAction.effectiveness)}` : ""}</>}
+              actions={<TransitionButtons record={selectedAction} kind="action" busy={busy} onPick={setPendingTransition} noun="action" />}
+            />
+            <Section title="Owner">
+              <p className="m-0 text-sm text-muted">The person who does the work. An owner is needed before it can start.</p>
+              <div className="max-w-xs">
+                <Field label="Owner (user id)">
+                  <Input type="number" min="1" value={actionUpdate.owner_user_id ?? selectedAction.owner_user_id ?? ""} onChange={(event) => setActionUpdate({ ...actionUpdate, owner_user_id: event.target.value })} />
+                </Field>
               </div>
-              <div className="grid">
-                <label className="field"><span>Owner (user id)</span>
-                  <input type="number" min="1" value={actionUpdate.owner_user_id ?? selectedAction.owner_user_id ?? ""} onChange={(event) => setActionUpdate({ ...actionUpdate, owner_user_id: event.target.value })} />
-                </label>
-              </div>
-              <p className="subtle">An owner is needed before the work can start. Status changes are made with the buttons above and are recorded in the history.</p>
-              <button className="btn" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedAction.status) || actionUpdate.owner_user_id === undefined} onClick={saveAction}>Save owner</button>
-            </div>
-          ) : null}
-        </>
+              <Button className="self-start" size="small" disabled={busy || ["CLOSED", "CANCELLED"].includes(selectedAction.status) || actionUpdate.owner_user_id === undefined} onClick={saveAction}>Save owner</Button>
+            </Section>
+          </section>
+        ) : (
+          <section className="flex flex-col gap-4">
+            <ListHead title="Corrective actions" sub="What is done about an issue, who does it, and whether it worked." action="New corrective action" onAction={() => setCreating("action")} />
+            <DataTable
+              label="Corrective actions" noun="corrective actions" rows={actions} rowKey={(r) => r.action_ref || r.code}
+              loading={stateOf("actions").loading && !actions.length} error={stateOf("actions").error} onRetry={() => track("actions", loadActions)}
+              emptyMessage="No corrective actions recorded." emptyAction={<Button size="small" onClick={() => setCreating("action")}>New corrective action</Button>}
+              columns={[
+                { key: "title", header: "Action", render: (r) => <OpenLink code={r.code} title={r.title} onOpen={() => { setSelectedAction(r); setActionUpdate({}); }} /> },
+                { key: "action_type", header: "Type", render: (r) => words(r.action_type) },
+                { key: "status", header: "Status", render: (r) => <UiBadge size="small" tone={kitTone(r.status)}>{words(r.status)}</UiBadge> },
+                { key: "effectiveness", header: "Effectiveness", render: (r) => (r.effectiveness ? <UiBadge size="small" tone={kitTone(r.effectiveness)}>{words(r.effectiveness)}</UiBadge> : <span className="text-muted">Not checked</span>) },
+              ]}
+            />
+          </section>
+        )
       ) : null}
 
+      <Drawer open={creating === "issue"} onClose={() => setCreating(null)} title="New quality issue">
+        <form className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (await createIssue()) setCreating(null); }}>
+          <Field label="Title"><Input name="title" value={issueForm.title} onChange={set(setIssueForm, issueForm)} placeholder="Porosity on housing" autoFocus /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Code"><Input name="code" value={issueForm.code} onChange={set(setIssueForm, issueForm)} placeholder="QI-0001" /></Field>
+            <Field label="Severity">
+              <Select name="severity" value={issueForm.severity} onChange={set(setIssueForm, issueForm)}>
+                {(meta?.issue_severities || ISSUE_SEVERITIES).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+              </Select>
+            </Field>
+          </div>
+          <Field label="Product">
+            <Select name="product_object_id" value={issueForm.product_object_id} onChange={set(setIssueForm, issueForm)}>
+              <option value="">Select a product…</option>
+              {productOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Operation">
+            <Select name="operation_object_id" value={issueForm.operation_object_id} onChange={set(setIssueForm, issueForm)}>
+              <option value="">None</option>
+              {operationOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
+            </Select>
+          </Field>
+          {error ? <Banner tone="alert">{error}</Banner> : null}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy || !issueForm.code || !issueForm.title}>Create issue</Button>
+            <Button type="button" variant="secondary" onClick={() => setCreating(null)}>Cancel</Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <Drawer open={creating === "action"} onClose={() => setCreating(null)} title="New corrective action">
+        <form className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (await createAction()) setCreating(null); }}>
+          <Field label="Issue">
+            <Select name="quality_issue_id" value={actionForm.quality_issue_id} onChange={set(setActionForm, actionForm)}>
+              <option value="">Select an issue…</option>
+              {issues.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.title}</option>)}
+            </Select>
+          </Field>
+          <Field label="Title"><Input name="title" value={actionForm.title} onChange={set(setActionForm, actionForm)} placeholder="Adjust mould temperature" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Code"><Input name="code" value={actionForm.code} onChange={set(setActionForm, actionForm)} placeholder="CA-0001" /></Field>
+            <Field label="Type">
+              <Select name="action_type" value={actionForm.action_type} onChange={set(setActionForm, actionForm)}>
+                {(meta?.action_types || ["CORRECTIVE", "PREVENTIVE", "CONTAINMENT"]).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+              </Select>
+            </Field>
+          </div>
+          {error ? <Banner tone="alert">{error}</Banner> : null}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy || !actionForm.code || !actionForm.title || !actionForm.quality_issue_id}>Create action</Button>
+            <Button type="button" variant="secondary" onClick={() => setCreating(null)}>Cancel</Button>
+          </div>
+        </form>
+      </Drawer>
+
       {tab === "readiness" ? (
-        <>
-          <div className="panel">
-            <h3>Evaluate release readiness</h3>
-            <div className="grid">
-              <label className="field"><span>Subject type</span>
-                <select name="subject_type" value={readinessForm.subject_type} onChange={set(setReadinessForm, readinessForm)}>
-                  {Object.keys(meta?.subject_types || { PRODUCT_REVISION: 1, OPERATION: 1 }).map((entry) => (
-                    <option key={entry} value={entry}>{entry}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="field grow"><span>Subject</span>
-                {readinessForm.subject_type === "OPERATION" ? (
-                  <select name="subject_ref" value={readinessForm.subject_ref} onChange={set(setReadinessForm, readinessForm)}>
-                    <option value="">Select an operation…</option>
-                    {operationOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                  </select>
-                ) : (
-                  <select name="subject_ref" value={readinessForm.subject_ref} onChange={set(setReadinessForm, readinessForm)}>
-                    <option value="">Select a product…</option>
-                    {productOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.code} — {entry.name}</option>)}
-                  </select>
-                )}
-              </label>
-            </div>
-            <button className="btn" disabled={busy || !readinessForm.subject_ref} onClick={evaluateReadiness}>Evaluate</button>
-          </div>
-
+        <div className="flex flex-col gap-4">
+          <ListHead title="Release readiness" sub="Whether a product or an operation is ready to release: open issues, inspections and actions, scored against the threshold." action="Evaluate" onAction={() => setCreating("readiness")} />
           {readinessResult?.evaluation ? (
-            <div className="panel">
-              <h3>Evaluation — {readinessResult.evaluation.evaluation_ref}</h3>
-              <div className="stack-row" style={{ flexWrap: "wrap" }}>
-                <Badge tone={resultTone(readinessResult.evaluation.overall_result)}>{readinessResult.evaluation.overall_result}</Badge>
-                <span className="mono">score {fmt(readinessResult.evaluation.score)} / threshold {fmt(readinessResult.evaluation.threshold)}</span>
-                {readinessResult.evaluation.stale ? <Badge tone="warn">STALE</Badge> : null}
-              </div>
-              <table className="table">
-                <thead><tr><th>Check</th><th>Severity</th><th>Result</th><th>Message</th></tr></thead>
-                <tbody>
-                  {(readinessResult.evaluation.checks || []).map((check) => (
-                    <tr key={check.code}>
-                      <td className="mono">{check.code}</td>
-                      <td><Badge tone={statusTone(check.severity)}>{check.severity}</Badge></td>
-                      <td><Badge tone={resultTone(check.result)}>{check.result}</Badge></td>
-                      <td className="subtle">{check.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          <div className="panel">
-            <h3>Recent evaluations ({readinessList.length})</h3>
-            <DataState loading={stateOf("readiness").loading} error={stateOf("readiness").error} onRetry={() => track("readiness", loadReadiness)} hasData={readinessList.length > 0} noun="readiness evaluations" emptyTitle="No evaluations yet" emptyMessage="Run an evaluation above. Results will be listed here.">
-              <table className="table">
-                <thead><tr><th>Ref</th><th>Subject</th><th>Result</th><th>Score</th><th>Stale</th><th></th></tr></thead>
-                <tbody>
-                  {readinessList.map((entry) => (
-                    <tr key={entry.evaluation_ref}>
-                      <td className="mono">{entry.evaluation_ref}</td>
-                      <td className="mono">{entry.subject_type}:{entry.subject_ref}</td>
-                      <td><Badge tone={resultTone(entry.overall_result)}>{entry.overall_result}</Badge></td>
-                      <td className="mono">{fmt(entry.score)}</td>
-                      <td className="mono">{entry.stale ? "yes" : "no"}</td>
-                      <td><button className="btn ghost" onClick={() => refreshReadiness(entry.evaluation_ref)}>View</button></td>
-                    </tr>
-                  ))}
+            <Section
+              aria-label="Evaluation result"
+              title={<span className="flex flex-wrap items-center gap-2">{readinessResult.evaluation.evaluation_ref} <UiBadge tone={kitTone(readinessResult.evaluation.overall_result === "PASS" ? "VERIFIED" : readinessResult.evaluation.overall_result === "FAIL" ? "CRITICAL" : "OPEN")}>{words(readinessResult.evaluation.overall_result)}</UiBadge>{readinessResult.evaluation.stale ? <UiBadge tone="attention">Out of date</UiBadge> : null}</span>}
+              actions={<Button size="small" variant="secondary" onClick={() => setReadinessResult(null)}>Close</Button>}
+            >
+              <p className="m-0 text-sm text-muted">Score {fmt(readinessResult.evaluation.score)}, threshold {fmt(readinessResult.evaluation.threshold)}.</p>
+              <div className="overflow-x-auto">
+                <table aria-label="Readiness checks">
+                  <thead><tr><th>Check</th><th>Severity</th><th>Result</th><th>What it found</th></tr></thead>
+                  <tbody>
+                    {(readinessResult.evaluation.checks || []).map((check) => (
+                      <tr key={check.code}>
+                        <td className="font-semibold">{words(check.code)}</td>
+                        <td><UiBadge tone={kitTone(check.severity)} size="small">{words(check.severity)}</UiBadge></td>
+                        <td><UiBadge tone={check.result === "PASS" ? "good" : check.result === "FAIL" ? "alert" : "attention"} size="small">{words(check.result)}</UiBadge></td>
+                        <td className="text-muted">{check.message}</td>
+                      </tr>
+                    ))}
                   </tbody>
-              </table>
-            </DataState>
-          </div>
-        </>
+                </table>
+              </div>
+            </Section>
+          ) : null}
+          <DataTable
+            label="Readiness evaluations"
+            noun="readiness evaluations"
+            columns={[
+              { key: "evaluation_ref", header: "Evaluation", render: (e) => <button type="button" aria-label={`Open ${e.evaluation_ref}`} onClick={() => refreshReadiness(e.evaluation_ref)} className="cursor-pointer border-0 bg-transparent p-0 text-left font-semibold text-accent hover:underline">{e.evaluation_ref}</button> },
+              { key: "subject", header: "Subject", render: (e) => <span>{words(e.subject_type)} <span className="text-muted">{e.subject_ref}</span></span> },
+              { key: "overall_result", header: "Result", render: (e) => <UiBadge tone={e.overall_result === "PASS" ? "good" : e.overall_result === "FAIL" ? "alert" : "attention"} size="small">{words(e.overall_result)}</UiBadge> },
+              { key: "score", header: "Score", align: "right", render: (e) => <span className="tabular-nums">{fmt(e.score)}</span> },
+              { key: "stale", header: "Up to date", render: (e) => (e.stale ? <UiBadge tone="attention" size="small">Out of date</UiBadge> : "Yes") },
+            ]}
+            rows={readinessList}
+            rowKey={(e) => e.evaluation_ref}
+            loading={stateOf("readiness").loading}
+            error={stateOf("readiness").error}
+            onRetry={() => track("readiness", loadReadiness)}
+            emptyMessage="No evaluations yet. Choose “Evaluate” to check a product or an operation."
+          />
+          <Drawer open={creating === "readiness"} onClose={() => setCreating(null)} title="Evaluate release readiness">
+            <form aria-label="Evaluate release readiness" className="flex flex-col gap-4" onSubmit={async (e) => { e.preventDefault(); if (await evaluateReadiness()) setCreating(null); }}>
+              <Field label="What to check">
+                <Select value={readinessForm.subject_type} onChange={(e) => setReadinessForm({ subject_type: e.target.value, subject_ref: "" })}>
+                  {Object.keys(meta?.subject_types || { PRODUCT_REVISION: 1, OPERATION: 1 }).map((entry) => <option key={entry} value={entry}>{words(entry)}</option>)}
+                </Select>
+              </Field>
+              <Field label={readinessForm.subject_type === "OPERATION" ? "Operation" : "Product"}>
+                <Select value={readinessForm.subject_ref} onChange={(e) => setReadinessForm({ ...readinessForm, subject_ref: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {(readinessForm.subject_type === "OPERATION" ? operationOptions : productOptions).map((entry) => <option key={entry.id} value={entry.id}>{entry.code} {entry.name}</option>)}
+                </Select>
+              </Field>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={busy || !readinessForm.subject_ref}>Evaluate</Button>
+                <Button type="button" variant="secondary" onClick={() => setCreating(null)}>Cancel</Button>
+              </div>
+            </form>
+          </Drawer>
+        </div>
       ) : null}
 
       {tab === "summaries" ? (

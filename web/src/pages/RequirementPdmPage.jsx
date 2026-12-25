@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { requirementPdm, requirements, pdm, bom } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -332,13 +334,7 @@ export default function RequirementPdmPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -424,8 +420,7 @@ export default function RequirementPdmPage() {
 
       {tab === "allocations" ? (
         <>
-          <div className="panel">
-            <h3>Allocate a requirement</h3>
+          <CreatePanel title="Allocate a requirement">
             <div className="grid">
               <label className="field grow"><span>Requirement</span>
                 <select name="requirement_id" value={form.requirement_id} onChange={bind(setForm, form)}>
@@ -457,7 +452,7 @@ export default function RequirementPdmPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !form.requirement_id || !form.relationship_type || !form.target_id} onClick={createAllocation}>Allocate</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Allocations ({allocations.length})</h3>

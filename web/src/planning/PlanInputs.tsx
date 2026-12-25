@@ -121,8 +121,7 @@ export function PlanInputs() {
 
   const saved = (preview: any) => { setLatest(preview); setError(""); void load(); };
   return (
-    <Page title={WORDS.planInputs} actions={<Button asChild variant="secondary" size={layout === "laptop" ? "default" : "large"}><Link to="/planning/previews">{WORDS.planPreviews}</Link></Button>}>
-      <p className="text-muted">Change a number and save: the plan is worked out again in the background and a new preview appears. A suggested value is only a suggestion until you tap it.</p>
+    <Page title={WORDS.planInputs} actions={<Button asChild variant="secondary" size={layout === "laptop" ? "default" : "large"}><Link to="/planning/previews">{WORDS.planPreviews}</Link></Button>} subtitle="Change a number and save: the plan is worked out again in the background and a new preview appears. A suggested value is only a suggestion until you tap it.">
       {latest ? <Watching preview={latest} /> : null}
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {data === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}

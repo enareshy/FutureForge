@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { migration } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
+import HealthSummary from "../components/HealthSummary.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -170,13 +173,7 @@ export default function MigrationPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} type="button" className={`tab ${tab === entry.key ? "active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {tab === "overview" ? (
         <>
@@ -204,24 +201,15 @@ export default function MigrationPage() {
           </div>
 
           <div className="panel">
-            <h3>Health · {health?.status || "unknown"}</h3>
-            {health?.checks?.length ? (
-              <div className="chips">
-                {health.checks.map((check) => (
-                  <Badge key={check.name} tone={check.status === "ok" ? "ok" : "warn"}>{check.name}: {check.status}</Badge>
-                ))}
-              </div>
-            ) : (
-              <div className="mono">No health data.</div>
-            )}
+            <h3>Health</h3>
+            <HealthSummary checks={health?.checks} />
           </div>
         </>
       ) : null}
 
       {tab === "sources" ? (
         <>
-          <div className="panel">
-            <h3>Create a source configuration</h3>
+          <CreatePanel title="New source configuration">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={sourceForm.code} onChange={onChangeSource} /></label>
               <label className="field"><span>Name</span><input name="name" value={sourceForm.name} onChange={onChangeSource} /></label>
@@ -233,7 +221,7 @@ export default function MigrationPage() {
               <label className="field"><span>Description</span><input name="description" value={sourceForm.description} onChange={onChangeSource} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => migration.createSourceConfiguration(sourceForm), "Source configuration created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Source configurations ({sources.length})</h3>
@@ -265,8 +253,7 @@ export default function MigrationPage() {
 
       {tab === "projects" ? (
         <>
-          <div className="panel">
-            <h3>Create a migration project</h3>
+          <CreatePanel title="New migration project">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={projectForm.code} onChange={onChangeProject} /></label>
               <label className="field"><span>Name</span><input name="name" value={projectForm.name} onChange={onChangeProject} /></label>
@@ -274,7 +261,7 @@ export default function MigrationPage() {
               <label className="field"><span>Description</span><input name="description" value={projectForm.description} onChange={onChangeProject} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => migration.createProject(projectForm), "Project created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Projects ({projects.length})</h3>
@@ -319,8 +306,7 @@ export default function MigrationPage() {
 
       {tab === "packages" ? (
         <>
-          <div className="panel">
-            <h3>Create a migration package</h3>
+          <CreatePanel title="New migration package">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={packageForm.code} onChange={onChangePackage} /></label>
               <label className="field"><span>Name</span><input name="name" value={packageForm.name} onChange={onChangePackage} /></label>
@@ -335,7 +321,7 @@ export default function MigrationPage() {
               <label className="field"><span>Description</span><input name="description" value={packageForm.description} onChange={onChangePackage} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => migration.createPackage({ ...packageForm, project_id: Number(packageForm.project_id) }), "Package created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Preview, validate &amp; run ({packages.length})</h3>
@@ -398,8 +384,7 @@ export default function MigrationPage() {
 
       {tab === "definitions" ? (
         <>
-          <div className="panel">
-            <h3>Create a migration definition</h3>
+          <CreatePanel title="New migration definition">
             <div className="grid">
               <label className="field"><span>Code</span><input name="code" value={definitionForm.code} onChange={onChangeDefinition} /></label>
               <label className="field"><span>Name</span><input name="name" value={definitionForm.name} onChange={onChangeDefinition} /></label>
@@ -408,7 +393,7 @@ export default function MigrationPage() {
               <label className="field"><span>Description</span><input name="description" value={definitionForm.description} onChange={onChangeDefinition} /></label>
             </div>
             <button className="btn" disabled={busy} onClick={() => run(() => migration.createDefinition(definitionForm), "Definition created.")}>Create</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Definitions ({definitions.length})</h3>

@@ -139,7 +139,7 @@ export default function JobsPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="valid">{notice}</div> : null}
 
-      <div className="panel" style={{ background: "#10192f" }}>
+      <div className="panel" style={{ background: "var(--field)" }}>
         <h3>Submit a job</h3>
         <div className="row">
           <label className="field grow"><span>Job type</span>

@@ -108,7 +108,7 @@ export default function DeliveryRequestPanel({ meta, scope }) {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="valid">{notice}</div> : null}
 
-      <div className="panel" style={{ background: "#10192f" }}>
+      <div className="panel" style={{ background: "var(--field)" }}>
         <h3>Queue a request</h3>
         <div className="row">
           <label className="field"><span>Channel</span>
@@ -187,7 +187,7 @@ export default function DeliveryRequestPanel({ meta, scope }) {
       </table>
 
       {selected ? (
-        <div className="panel" style={{ marginTop: 14, background: "#10192f" }}>
+        <div className="panel" style={{ marginTop: 14, background: "var(--field)" }}>
           <div className="panel-head">
             <h3>Request #{selected.id} · {selected.subject || "(no subject)"}</h3>
             <button className="btn ghost" type="button" onClick={() => setSelected(null)}>Close</button>

@@ -112,7 +112,7 @@ export default function DeliverySchedulePanel({ meta, scope }) {
 
       {tab === "reminders" ? (
         <>
-          <div className="panel" style={{ background: "#10192f" }}>
+          <div className="panel" style={{ background: "var(--field)" }}>
             <h3>Schedule a reminder</h3>
             <div className="row">
               <label className="field"><span>Recipient id</span>
@@ -167,7 +167,7 @@ export default function DeliverySchedulePanel({ meta, scope }) {
 
       {tab === "escalations" ? (
         <>
-          <div className="panel" style={{ background: "#10192f" }}>
+          <div className="panel" style={{ background: "var(--field)" }}>
             <h3>Schedule an escalation</h3>
             <div className="row">
               <label className="field grow"><span>Object type</span>

@@ -20,7 +20,8 @@ export default function useWorkflowSteps(recordKind) {
   const workflowOf = (row) => state.workflows.find((w) => w.id === (row.workflow_id ?? state.published_id)) || state.workflows.find((w) => w.id === state.published_id) || null;
   const stepsFor = (row) => workflowOf(row)?.steps.filter((t) => t.from_status === row.status) || [];
   const kindOfStatus = (row, code) => workflowOf(row)?.statuses.find((s) => s.code === code)?.kind ?? null;
-  return { stepsFor, kindOfStatus, reload, ready: state.workflows.length > 0 };
+  const statusesFor = (row) => workflowOf(row)?.statuses || [];
+  return { stepsFor, kindOfStatus, statusesFor, reload, ready: state.workflows.length > 0 };
 }
 
 /** Colour for a status by its kind, so it does not depend on the names a customer chose. */

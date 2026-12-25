@@ -64,7 +64,7 @@ describe("Approvals inbox", () => {
   async function open() {
     const user = userEvent.setup();
     wrap(<WorkflowPage mode="user" />);
-    await user.click(screen.getByRole("button", { name: "Approvals" }));
+    await user.click(screen.getByRole("tab", { name: "Approvals" }));
     return user;
   }
 

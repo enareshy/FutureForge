@@ -127,13 +127,13 @@ describe("BOM headers list", () => {
     const { unmount } = wrap(<BomPage />);
     expect(await screen.findByText("Loading BOMs…")).toBeInTheDocument();
     d.resolve({ items: [] });
-    expect(await screen.findByText("No BOMs yet")).toBeInTheDocument();
+    expect(await screen.findByText("No bills of material yet.")).toBeInTheDocument();
     unmount();
 
     bomBase(() => Promise.reject(http(503, { requestId: "req-bom" })));
     wrap(<BomPage />);
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-bom/));
-    expect(screen.queryByText("No BOMs yet")).toBeNull();
+    expect(screen.queryByText("No bills of material yet.")).toBeNull();
   });
 });
 
@@ -153,11 +153,10 @@ describe("Change management lists", () => {
     const d = deferred();
     changeBase(() => d.promise, () => ok());
     wrap(<ChangeManagementPage />);
-    await user.click(screen.getByRole("button", { name: "Change requests (ECR)" }));
     expect(await screen.findByText("Loading change requests…")).toBeInTheDocument();
     d.resolve({ items: [] });
     expect(await screen.findByText("No change requests yet")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Change orders (ECO)" }));
+    await user.click(screen.getByRole("tab", { name: /Orders/ }));
     expect(await screen.findByText("No change orders yet")).toBeInTheDocument();
   });
 
@@ -167,7 +166,6 @@ describe("Change management lists", () => {
     wrap(<ChangeManagementPage />);
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-chg/));
     expect(screen.getAllByText(/Reference: req-chg/)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Change requests (ECR)" }));
     expect(screen.queryByText("No change requests yet")).toBeNull();
     change.requests.mockImplementation(() => ok([{ id: 1, request_number: "ECR-1", title: "Seal leak", category: "OTHER", priority: "NORMAL", status: "DRAFT" }]));
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -178,7 +176,7 @@ describe("Change management lists", () => {
     const user = userEvent.setup();
     changeBase(() => Promise.reject(http(403)), () => ok());
     wrap(<ChangeManagementPage />);
-    await user.click(await screen.findByRole("button", { name: "Change requests (ECR)" }));
+    expect((await screen.findAllByText(/Not allowed|permission/i)).length).toBeGreaterThan(0);
     expect(screen.queryByText("No change requests yet")).toBeNull();
   });
 });
@@ -201,26 +199,26 @@ describe("Manufacturing & Quality lists", () => {
     const d = deferred();
     mq.issues.mockReturnValueOnce(d.promise);
     wrap(<ManufacturingQualityPage />);
-    await user.click(await screen.findByRole("button", { name: "Quality issues" }));
+    await user.click(await screen.findByRole("tab", { name: "Quality issues" }));
     expect(await screen.findByText("Loading quality issues…")).toBeInTheDocument();
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
     d.resolve({ items: [] });
-    expect(await screen.findByText("No quality issues recorded")).toBeInTheDocument();
+    expect(await screen.findByText("No quality issues recorded.")).toBeInTheDocument();
 
     // Filtering to nothing is "no matches", not "none recorded".
     mq.issues.mockResolvedValue({ items: [] });
-    await user.selectOptions(screen.getAllByRole("combobox", { name: "Status" })[0], "OPEN");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    expect(await screen.findByText("No quality issues match the current filters.")).toBeInTheDocument();
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(await screen.findByText("No quality issues recorded")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Open" }));
+    expect(await screen.findByText("No issues match these filters.")).toBeInTheDocument();
+    expect(mq.issues.mock.calls.at(-1)[0]).toContain("status=OPEN");
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all issues" }));
+    expect(await screen.findByText("No quality issues recorded.")).toBeInTheDocument();
 
     // A failure is an error with a working retry.
     mq.issues.mockRejectedValueOnce(http(500, { requestId: "req-mq" }));
-    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Severity" }), "HIGH");
     await waitFor(() => expect(document.body.textContent).toMatch(/Reference: req-mq/));
-    expect(screen.queryByText("No quality issues recorded")).toBeNull();
+    expect(screen.queryByText("No quality issues recorded.")).toBeNull();
     mq.issues.mockResolvedValue({ items: [{ issue_ref: "I-1", code: "NC-1", title: "Crack", severity: "HIGH", status: "OPEN" }] });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("NC-1")).toBeInTheDocument();
@@ -231,11 +229,11 @@ describe("Manufacturing & Quality lists", () => {
     mqBase();
     mq.inspections.mockImplementation(() => Promise.reject(http(500)));
     wrap(<ManufacturingQualityPage />);
-    await user.click(await screen.findByRole("button", { name: "Inspections" }));
+    await user.click(await screen.findByRole("tab", { name: "Inspections" }));
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByText("No inspections recorded")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Corrective actions" }));
-    expect(await screen.findByText("No corrective actions recorded")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Corrective actions" }));
+    expect(await screen.findByText("No corrective actions recorded.")).toBeInTheDocument();
   });
 });
 

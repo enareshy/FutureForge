@@ -234,6 +234,7 @@ describe("user lock and deactivate (reversible)", () => {
 
   it("does not put a confirmation in front of the reversing actions", async () => {
     iam.activate.mockResolvedValue({});
+    iam.user.mockResolvedValue({ id: 9, username: "j.patel", display_name: "Jordan Patel", employee_id: "E9", email: "j@x", status: "inactive", groups: [], roles: [], organizations: [] });
     at("/users/9", "/users/:id", <UserDetailPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Activate" }));
     await waitFor(() => expect(iam.activate).toHaveBeenCalledWith("9"));

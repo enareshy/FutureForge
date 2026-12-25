@@ -105,13 +105,13 @@ describe("what the page shows", () => {
     const task = await screen.findByRole("listitem", { name: "Review drawing" });
     expect(within(task).getByText("Workflow tasks")).toBeInTheDocument();
     expect(within(task).getByText("assigned")).toBeInTheDocument();
-    expect(within(task).getByText("high")).toBeInTheDocument();
+    expect(within(task).getByText("High")).toBeInTheDocument();
     expect(within(task).getByText("Overdue")).toBeInTheDocument();
     expect(within(task).getByText(/Overdue by/)).toBeInTheDocument();
     const approval = item("Approve bracket change");
     expect(within(approval).getByText("Workflow approvals")).toBeInTheDocument();
     expect(within(approval).getByRole("link", { name: "PROD-1000 · Pump" })).toHaveAttribute("href", "/objects/4");
-    expect(within(approval).getByText("From: admin")).toBeInTheDocument();
+    expect(within(approval).getByText("From admin")).toBeInTheDocument();
     expect(within(approval).getByRole("link", { name: "Approve bracket change" })).toHaveAttribute("href", "/workflows");
   });
 
@@ -252,7 +252,7 @@ describe("views, filters and pagination", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Completed" }));
     const done = within(await screen.findByRole("list", { name: "Completed work" })).getByRole("listitem");
     expect(within(done).getByText("approved")).toBeInTheDocument();
-    expect(within(done).getByText(/Completed: 2026-03-04 10:00/)).toBeInTheDocument();
+    expect(within(done).getByText(/Completed 2026-03-04 10:00/)).toBeInTheDocument();
     expect(within(done).getByRole("link", { name: "PROD-1" })).toHaveAttribute("href", "/objects/1");
   });
 });
@@ -421,10 +421,10 @@ describe("AI agent approvals", () => {
     ai.agentApprovals.mockResolvedValue({ items: [agent()], meta: { total: 1 } });
     await openAgents();
     const row = await screen.findByRole("listitem", { name: /draft_document/ });
-    expect(within(row).getByText("medium risk")).toBeInTheDocument();
+    expect(within(row).getByText("Medium risk")).toBeInTheDocument();
     expect(within(row).getByText("Create a draft")).toBeInTheDocument();
-    expect(within(row).getByText("From: agent.runner")).toBeInTheDocument();
-    expect(within(row).getByText(/Expires:/)).toBeInTheDocument();
+    expect(within(row).getByText("From agent.runner")).toBeInTheDocument();
+    expect(within(row).getByText(/Expires /)).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "Execution #40" })).toHaveAttribute("href", "/ai/agents/admin");
     expect(screen.queryByText(/do not show/)).toBeNull();
     expect(ai.agentApprovals).toHaveBeenCalledWith({ status: "pending", limit: 100 });

@@ -292,7 +292,7 @@ describe("workbench deep links", () => {
     objects.list.mockResolvedValue({ items: [] });
     mq.inspections.mockResolvedValue({ items: [] });
     const { unmount } = wrap(<ManufacturingQualityPage />, "/manufacturing-quality?tab=inspections");
-    expect(await screen.findByRole("heading", { name: "Create an inspection" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Inspections" })).toBeInTheDocument();
     unmount();
     wrap(<ManufacturingQualityPage />, "/manufacturing-quality?tab=bogus");
     expect(await screen.findByRole("heading", { name: "Vocabulary" })).toBeInTheDocument();

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { verificationValidation as vv, requirements, content } from "../api.js";
+import CreatePanel from "../components/CreatePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -336,13 +338,7 @@ export default function VerificationValidationPage() {
         </div>
       </div>
 
-      <div className="tabs">
-        {TABS.map((entry) => (
-          <button key={entry.key} className={`tab${tab === entry.key ? " active" : ""}`} onClick={() => setTab(entry.key)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="notice">{notice}</div> : null}
@@ -393,8 +389,7 @@ export default function VerificationValidationPage() {
 
       {tab === "testCases" ? (
         <>
-          <div className="panel">
-            <h3>Create a test case</h3>
+          <CreatePanel title="New test case">
             <div className="grid">
               <label className="field"><span>Code</span>
                 <input name="code" value={tcForm.code} onChange={set(setTcForm, tcForm)} placeholder="TC-001" />
@@ -412,7 +407,7 @@ export default function VerificationValidationPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !tcForm.code || !tcForm.name} onClick={createTestCase}>Create test case</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Test cases ({testCases.length})</h3>
@@ -495,8 +490,7 @@ export default function VerificationValidationPage() {
 
           {selectedTc ? (
             <>
-              <div className="panel">
-                <h3>Create a procedure</h3>
+              <CreatePanel title="New procedure">
                 <div className="grid">
                   <label className="field"><span>Code</span>
                     <input name="code" value={procForm.code} onChange={set(setProcForm, procForm)} placeholder="TP-001" />
@@ -506,7 +500,7 @@ export default function VerificationValidationPage() {
                   </label>
                 </div>
                 <button className="btn" disabled={busy || !procForm.code || !procForm.name} onClick={createProcedure}>Create procedure</button>
-              </div>
+              </CreatePanel>
 
               <div className="panel">
                 <h3>Procedures ({procedures.length})</h3>
@@ -565,8 +559,7 @@ export default function VerificationValidationPage() {
 
       {tab === "executions" ? (
         <>
-          <div className="panel">
-            <h3>Plan an execution</h3>
+          <CreatePanel title="Plan an execution">
             <div className="grid">
               <label className="field grow"><span>Test case</span>
                 <select name="test_case_id" value={execForm.test_case_id} onChange={set(setExecForm, execForm)}>
@@ -582,7 +575,7 @@ export default function VerificationValidationPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !execForm.test_case_id} onClick={createExecution}>Plan execution</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Executions ({executions.length})</h3>
@@ -734,8 +727,7 @@ export default function VerificationValidationPage() {
 
       {tab === "waivers" ? (
         <>
-          <div className="panel">
-            <h3>Request a waiver / exception</h3>
+          <CreatePanel title="Request a waiver">
             <div className="grid">
               <label className="field grow"><span>Requirement</span>
                 <select name="requirement_id" value={waiverForm.requirement_id} onChange={set(setWaiverForm, waiverForm)}>
@@ -751,7 +743,7 @@ export default function VerificationValidationPage() {
               </label>
             </div>
             <button className="btn" disabled={busy || !waiverForm.justification} onClick={createWaiver}>Request waiver</button>
-          </div>
+          </CreatePanel>
 
           <div className="panel">
             <h3>Waivers ({waivers.length})</h3>

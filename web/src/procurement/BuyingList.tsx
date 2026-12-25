@@ -27,8 +27,7 @@ export function BuyingList() {
   };
 
   return (
-    <Page title="Buying list">
-      <p className="text-muted">What the plan needs bought, by supplier. Each line says which customer order needs it.</p>
+    <Page title="Buying list" subtitle="What the plan needs bought, by supplier. Each line says which customer order needs it.">
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {data && !data.suppliers.length ? <Card><p className="text-lg">Nothing is waiting to be bought. Commit a plan and its purchase needs appear here.</p></Card> : null}
       {(data?.suppliers ?? []).map((s: any) => {

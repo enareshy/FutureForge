@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { procurement } from "../api.js";
+import { SavedViews } from "../ui/index.ts";
 import { money } from "../procurement/orderModel.js";
 
 // Procurement analytics: spend by vendor, category, item, department or month; open commitments; savings; how long each step takes; vendor
@@ -110,12 +111,13 @@ export default function ProcurementAnalyticsPage() {
 
   return (
     <section>
-      <h2>Analytics and vendor scorecards</h2>
+      <div className="mb-4">
+        <h1 className="m-0 text-2xl font-semibold">Analytics and vendor scorecards</h1>
+        <p className="m-0 mt-1 text-sm text-muted">Where the money goes, what is still committed, and how each vendor performs.</p>
+      </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {message ? <p className="notice">{message}</p> : null}
-      <div className="tabs" role="tablist">
-        {TABS.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "btn" : "btn ghost"} onClick={() => { setTab(key); setData(null); setTrend(null); }}>{text}</button>)}
-      </div>
+      <div className="mb-4"><SavedViews label="Views" views={TABS.map(([key, label]) => ({ key, label }))} value={tab} onChange={(key) => { setTab(key); setData(null); setTrend(null); }} /></div>
       {["spend", "savings", "cycle", "vendors"].includes(tab) ? (
         <div className="row">
           <label><span>From</span><input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></label>

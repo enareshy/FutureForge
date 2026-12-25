@@ -62,7 +62,7 @@ export default function AdvancedPlanningSettingsPage() {
 
   return (
     <section>
-      <h2>Planning settings</h2>
+      <h1 className="m-0 mb-4 text-2xl font-semibold">Planning settings</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
 

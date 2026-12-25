@@ -8,6 +8,7 @@ vi.mock("../api.js", () => ({
 }));
 
 import { mes } from "../api.js";
+import { MemoryRouter } from "react-router-dom";
 import ServicePage from "./ServicePage.jsx";
 
 const request = (over = {}) => ({
@@ -26,7 +27,7 @@ beforeEach(() => {
 describe("ServicePage: requests", () => {
   it("lists requests and filters through the server", async () => {
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     const table = await screen.findByRole("table", { name: "Service requests" });
     expect(within(table).getByText("Leaking seal")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Status"), "COMPLETED");
@@ -36,7 +37,8 @@ describe("ServicePage: requests", () => {
   it("checks a new request, then logs it and opens it", async () => {
     mes.createServiceRequest.mockResolvedValue(request({ number: "SVC-000002" }));
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Log a request" }));
     const form = await screen.findByRole("region", { name: "New service request" });
     await user.click(within(form).getByRole("button", { name: "Log request" }));
     expect(await screen.findByText("Give the unit: its item and serial number.")).toBeInTheDocument();
@@ -51,7 +53,7 @@ describe("ServicePage: requests", () => {
 
   it("plans an open request, then starts it", async () => {
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "SVC-000001" }));
     const detail = await screen.findByRole("region", { name: "Request SVC-000001" });
     await user.click(within(detail).getByRole("button", { name: "Plan" }));
@@ -67,7 +69,7 @@ describe("ServicePage: requests", () => {
     const inService = request({ status: "IN_SERVICE", actions: [{ id: 1, kind: "INSPECT", removed: null, installed: null, quantity: 1, minutes: 10, note: "Pressure ok" }] });
     mes.serviceRequest.mockResolvedValue(inService);
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "SVC-000001" }));
     const detail = await screen.findByRole("region", { name: "Request SVC-000001" });
     expect(within(within(detail).getByRole("table", { name: "Work done" })).getByText("Pressure ok")).toBeInTheDocument();
@@ -87,7 +89,7 @@ describe("ServicePage: requests", () => {
 
   it("will not cancel without a reason, and cancels with one", async () => {
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "SVC-000001" }));
     const detail = await screen.findByRole("region", { name: "Request SVC-000001" });
     await user.click(within(detail).getByRole("button", { name: "Cancel request" }));
@@ -101,7 +103,7 @@ describe("ServicePage: requests", () => {
   it("a completed request offers no actions", async () => {
     mes.serviceRequest.mockResolvedValue(request({ status: "COMPLETED", summary: "All fixed" }));
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "SVC-000001" }));
     const detail = await screen.findByRole("region", { name: "Request SVC-000001" });
     expect(within(detail).queryByRole("button", { name: "Start service" })).toBeNull();
@@ -118,7 +120,7 @@ describe("ServicePage: a unit's record and the report", () => {
       removed: [{ item_number: "SEAL", lot_number: "S-1", quantity: 2, request: "SVC-000001" }],
     });
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(screen.getByRole("tab", { name: "A unit's record" }));
     await user.type(screen.getByLabelText("Item"), "PUMP");
     await user.type(screen.getByLabelText("Serial number"), "PUMP-001");
@@ -133,7 +135,7 @@ describe("ServicePage: a unit's record and the report", () => {
 
   it("shows the report in words", async () => {
     const user = userEvent.setup();
-    render(<ServicePage />);
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
     await user.click(screen.getByRole("tab", { name: "Report" }));
     const report = await screen.findByLabelText("Service report, last 90 days");
     expect(within(report).getByText("30 min")).toBeInTheDocument();

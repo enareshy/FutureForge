@@ -12,6 +12,7 @@ vi.mock("../api.js", () => ({
 }));
 
 import { mes } from "../api.js";
+import { MemoryRouter } from "react-router-dom";
 import PlansPage from "./PlansPage.jsx";
 
 const plan = (over = {}) => ({ id: 1, code: "PP-1", revision: 1, name: "Pump", description: "", status: "DRAFT", totals: { operations: 1 }, revisions: [{ id: 1, revision: 1, status: "DRAFT" }], ...over });
@@ -30,7 +31,7 @@ beforeEach(() => {
 });
 
 const openPlan = async (user) => {
-  render(<PlansPage />);
+  render(<MemoryRouter><PlansPage /></MemoryRouter>);
   await user.click(await screen.findByRole("button", { name: "PP-1" }));
   return screen.findByRole("region", { name: "Plan PP-1" });
 };
@@ -39,11 +40,12 @@ describe("PlansPage", () => {
   it("lists plans through the server and starts one after checking the form", async () => {
     mes.createPlan.mockResolvedValue({ id: 2 });
     const user = userEvent.setup();
-    render(<PlansPage />);
+    render(<MemoryRouter><PlansPage /></MemoryRouter>);
     const table = await screen.findByRole("table", { name: "Process plans" });
     expect(within(table).getByText("Pump")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Search plans"), "pump");
     await waitFor(() => expect(mes.plans).toHaveBeenLastCalledWith("?q=pump&latest_only=true"));
+    await user.click(screen.getByRole("button", { name: "New plan" }));
     const form = screen.getByRole("region", { name: "New plan" });
     await user.click(within(form).getByRole("button", { name: "Start plan" }));
     expect(await screen.findByText("Give the plan a code.")).toBeInTheDocument();

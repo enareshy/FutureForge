@@ -46,14 +46,14 @@ async function openIssue(issue) {
   mq.issues.mockResolvedValue({ items: [issue] });
   const user = userEvent.setup();
   render(<MemoryRouter initialEntries={["/manufacturing-quality?tab=issues"]}><ManufacturingQualityPage /></MemoryRouter>);
-  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: `Open ${issue.code}` }));
   return user;
 }
 async function openAction(action) {
   mq.correctiveActions.mockResolvedValue({ items: [action] });
   const user = userEvent.setup();
   render(<MemoryRouter initialEntries={["/manufacturing-quality?tab=actions"]}><ManufacturingQualityPage /></MemoryRouter>);
-  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: `Open ${action.code}` }));
   return user;
 }
 const statusGroup = () => screen.getByRole("group", { name: "Status actions" });
@@ -66,8 +66,8 @@ describe("issue status actions", () => {
     expect(within(group).getByRole("button", { name: "Resolve" })).toBeInTheDocument();
     expect(within(group).getByRole("button", { name: "Cancel this record" })).toBeInTheDocument();
     expect(within(group).queryByRole("button", { name: "Close" })).toBeNull();
-    const panel = screen.getByRole("heading", { name: /Update — NC-1/ }).closest(".panel");
-    expect(within(panel).queryByRole("combobox", { name: "Status" })).toBeNull();
+    const record = screen.getByRole("region", { name: "Quality issue NC-1" });
+    expect(within(record).queryByRole("combobox", { name: "Status" })).toBeNull();
   });
 
   it("shows no governed action to someone who has not been allowed it, and says so", async () => {

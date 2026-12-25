@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { jobs } from "../api.js";
 import { useDebouncedValue } from "../hooks.js";
+import CreatePanel from "../components/CreatePanel.jsx";
 
 const EMPTY = {
   code: "",
@@ -115,6 +116,45 @@ export default function JobTypesPage() {
       {error ? <div className="error">{error}</div> : null}
       {notice ? <div className="valid">{notice}</div> : null}
 
+      <CreatePanel title="New job type">
+          <div className="row">
+            <label className="field grow"><span>Code</span>
+              <input value={draft.code} placeholder="MY_JOB" onChange={(e) => patch("code", e.target.value)} />
+            </label>
+            <label className="field grow"><span>Name</span>
+              <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
+            </label>
+          </div>
+          <div className="row">
+            <label className="field grow"><span>Source module</span>
+              <input value={draft.source_module} onChange={(e) => patch("source_module", e.target.value)} />
+            </label>
+            <label className="field"><span>Default priority</span>
+              <select value={draft.default_priority} onChange={(e) => patch("default_priority", e.target.value)}>
+                {priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="field"><span>Handler</span>
+            <input value={draft.handler} placeholder="jobs.myJob" onChange={(e) => patch("handler", e.target.value)} />
+          </label>
+          <div className="row">
+            <label className="field grow"><span>Queues (comma separated)</span>
+              <input value={draft.queues} onChange={(e) => patch("queues", e.target.value)} />
+            </label>
+            <label className="field"><span>Max retries</span>
+              <input type="number" min="0" value={draft.max_retries} onChange={(e) => patch("max_retries", e.target.value)} />
+            </label>
+            <label className="field"><span>Timeout (s)</span>
+              <input type="number" min="0" value={draft.timeout_seconds} onChange={(e) => patch("timeout_seconds", e.target.value)} />
+            </label>
+          </div>
+          <label className="field"><span>Description</span>
+            <textarea rows={3} value={draft.description} onChange={(e) => patch("description", e.target.value)} />
+          </label>
+          <button className="btn" type="button" disabled={!draft.code.trim()} onClick={create}>Create job type</button>
+      </CreatePanel>
+
       <div className="split">
         <div className="panel">
           <div className="panel-head">
@@ -200,45 +240,7 @@ export default function JobTypesPage() {
               <div className="mono">queues: {(selected.queues || []).join(", ") || "—"}</div>
             </>
           ) : (
-            <>
-              <div className="panel-head"><h3>Register a job type</h3></div>
-              <div className="row">
-                <label className="field grow"><span>Code</span>
-                  <input value={draft.code} placeholder="MY_JOB" onChange={(e) => patch("code", e.target.value)} />
-                </label>
-                <label className="field grow"><span>Name</span>
-                  <input value={draft.name} onChange={(e) => patch("name", e.target.value)} />
-                </label>
-              </div>
-              <div className="row">
-                <label className="field grow"><span>Source module</span>
-                  <input value={draft.source_module} onChange={(e) => patch("source_module", e.target.value)} />
-                </label>
-                <label className="field"><span>Default priority</span>
-                  <select value={draft.default_priority} onChange={(e) => patch("default_priority", e.target.value)}>
-                    {priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-                  </select>
-                </label>
-              </div>
-              <label className="field"><span>Handler</span>
-                <input value={draft.handler} placeholder="jobs.myJob" onChange={(e) => patch("handler", e.target.value)} />
-              </label>
-              <div className="row">
-                <label className="field grow"><span>Queues (comma separated)</span>
-                  <input value={draft.queues} onChange={(e) => patch("queues", e.target.value)} />
-                </label>
-                <label className="field"><span>Max retries</span>
-                  <input type="number" min="0" value={draft.max_retries} onChange={(e) => patch("max_retries", e.target.value)} />
-                </label>
-                <label className="field"><span>Timeout (s)</span>
-                  <input type="number" min="0" value={draft.timeout_seconds} onChange={(e) => patch("timeout_seconds", e.target.value)} />
-                </label>
-              </div>
-              <label className="field"><span>Description</span>
-                <textarea rows={3} value={draft.description} onChange={(e) => patch("description", e.target.value)} />
-              </label>
-              <button className="btn" type="button" disabled={!draft.code.trim()} onClick={create}>Create job type</button>
-            </>
+            <p className="m-0 text-sm text-muted">Choose a job type to see its details, or use New job type to register one.</p>
           )}
         </div>
       </div>

@@ -90,6 +90,7 @@ describe("the simple shell in the app", () => {
     await userEvent.click(await screen.findByRole("button", { name: "All apps" }));
     // the old full menu, with its sections and pages
     expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
     expect(screen.getByRole("link", { name: "Product data (PDM)" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Product data (PDM)" }));
     expect(await screen.findByText("Product data page")).toBeInTheDocument();

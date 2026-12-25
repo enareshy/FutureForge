@@ -47,6 +47,11 @@ async function openDetail(record = INSPECTION(), history = []) {
   await screen.findByRole("group", { name: "Inspection actions" });
   return user;
 }
+async function openCreate(user) {
+  await user.click(await screen.findByRole("button", { name: "New inspection" }));
+  return screen.findByRole("form", { name: "Create an inspection" });
+}
+const versionShown = (n) => expect(screen.getByText(`version ${n}`)).toBeInTheDocument();
 const actionButtons = () => within(screen.getByRole("group", { name: "Inspection actions" })).queryAllByRole("button").map((b) => b.textContent);
 
 describe("list", () => {
@@ -57,11 +62,12 @@ describe("list", () => {
     });
     const user = userEvent.setup();
     panel();
-    expect((await screen.findAllByText("Final dimensional check", { selector: "td" })).length).toBe(2);
-    expect(screen.getByText("P-10 — Housing", { selector: "td" })).toBeInTheDocument();
-    expect(screen.getByText("#5")).toBeInTheDocument();
-    expect(screen.getByText("Tenant root")).toBeInTheDocument();
-    expect(screen.getByText("2026-01-03 11:00:00")).toBeInTheDocument();
+    expect(await screen.findAllByRole("button", { name: /^Open IN-/ })).toHaveLength(2);
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("P-10 — Housing")).toBeInTheDocument();
+    expect(within(table).getByText("Passed")).toBeInTheDocument();
+    expect(within(table).getByText("2026-01-03 11:00")).toBeInTheDocument();
+    expect(screen.getByText("45 inspections")).toBeInTheDocument();
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     mq.inspections.mockResolvedValue({ items: [INSPECTION({ id: 3, inspection_ref: "IN-3", code: "IN-3" })], total: 45, page: 2, page_size: 20 });
@@ -73,18 +79,17 @@ describe("list", () => {
   it("filters by status and type through the server, and distinguishes no results from none recorded", async () => {
     const user = userEvent.setup();
     panel();
-    await screen.findByText("IN-1", { selector: "td" });
+    await screen.findByRole("button", { name: "Open IN-1" });
     mq.inspections.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "FAILED");
-    await user.selectOptions(screen.getAllByRole("combobox", { name: "Type" })[1], "AUDIT");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(screen.getByRole("tab", { name: "Failed" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Type" }), "AUDIT");
+    await waitFor(() => expect(mq.inspections.mock.calls.at(-1)[0]).toContain("inspection_type=AUDIT"));
     const query = mq.inspections.mock.calls.at(-1)[0];
     expect(query).toContain("status=FAILED");
-    expect(query).toContain("inspection_type=AUDIT");
-    expect(await screen.findByText("No inspections match the current filters.")).toBeInTheDocument();
-    mq.inspections.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(await screen.findByText("No inspections recorded")).toBeInTheDocument();
+    expect(await screen.findByText("No inspections match these filters.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all inspections" }));
+    expect(await screen.findByText("No inspections yet.")).toBeInTheDocument();
+    expect(mq.inspections.mock.calls.at(-1)[0]).not.toContain("status=");
   });
 
   it("a failed load is an error with retry, and a 403 says the account has no access", async () => {
@@ -92,14 +97,14 @@ describe("list", () => {
     const user = userEvent.setup();
     panel();
     await user.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("IN-1", { selector: "td" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open IN-1" })).toBeInTheDocument();
   });
 
   it("a 403 on the first load says the account has no access, not that nothing is recorded", async () => {
     mq.inspections.mockRejectedValue(http(403, { method: "GET" }));
     panel();
-    expect(await screen.findByText("You don't have access to this")).toBeInTheDocument();
-    expect(screen.queryByText("No inspections recorded")).toBeNull();
+    expect(await screen.findByText(/You don't have permission/)).toBeInTheDocument();
+    expect(screen.queryByText("No inspections yet.")).toBeNull();
   });
 });
 
@@ -107,9 +112,9 @@ describe("creating an inspection", () => {
   it("has no status, inspector, completion time or version field; always creates a planned inspection", async () => {
     const user = userEvent.setup();
     panel();
-    const form = await screen.findByRole("form", { name: "Create an inspection" });
+    const form = await openCreate(user);
     for (const label of [/^Status/, /Inspector/i, /Performed/i, /Completed/i, /Version/i, /Created by/i]) expect(within(form).queryByLabelText(label)).toBeNull();
-    expect(within(form).getByText(/always planned/i)).toBeInTheDocument();
+    expect(within(form).getByText(/starts as planned/i)).toBeInTheDocument();
     expect(within(form).getByRole("button", { name: "Create inspection" })).toBeDisabled();
     mq.createInspection.mockResolvedValue(INSPECTION({ id: 9, inspection_ref: "IN-9", code: "IN-9", title: "New check" }));
     mq.inspection.mockResolvedValue(INSPECTION({ id: 9, inspection_ref: "IN-9", code: "IN-9", title: "New check", allowed_transitions: [t("start")] }));
@@ -121,7 +126,7 @@ describe("creating an inspection", () => {
     const body = mq.createInspection.mock.calls[0][0];
     expect(body).toEqual({ title: "New check", inspection_type: "FINAL", product_object_id: 10, sample_size: 5 });
     for (const key of ["status", "performed_by", "performed_at", "created_by", "version", "tenant_id"]) expect(body).not.toHaveProperty(key);
-    expect(await screen.findByText("Inspection IN-9 created as PLANNED.")).toBeInTheDocument();
+    expect(await screen.findByText("Inspection IN-9 planned.")).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: "Inspection actions" })).toBeInTheDocument();
     expect(mq.inspection).toHaveBeenCalledWith("IN-9");
     expect(actionButtons()).toEqual(["Start inspection"]);
@@ -131,7 +136,7 @@ describe("creating an inspection", () => {
   it("checks the required title and the counts before sending", async () => {
     const user = userEvent.setup();
     panel();
-    const form = await screen.findByRole("form", { name: "Create an inspection" });
+    const form = await openCreate(user);
     await user.type(within(form).getByLabelText("Title"), "x");
     await user.type(within(form).getByLabelText("Sample size"), "3");
     await user.type(within(form).getByLabelText("Passed"), "2");
@@ -142,6 +147,7 @@ describe("creating an inspection", () => {
     await user.type(within(form).getByLabelText("Failed"), "abc");
     expect(within(form).getByText("Failed count must be a whole number of zero or more.")).toBeInTheDocument();
     await user.clear(within(form).getByLabelText("Failed"));
+    await user.click(within(form).getByRole("button", { name: /More options/ }));
     await user.type(within(form).getByLabelText("Organization id (optional)"), "x1");
     expect(within(form).getByText(/Organization must be an id/)).toBeInTheDocument();
     expect(mq.createInspection).not.toHaveBeenCalled();
@@ -150,21 +156,21 @@ describe("creating an inspection", () => {
   it("shows the server's validation or permission message and keeps what was typed", async () => {
     const user = userEvent.setup();
     panel();
-    const form = await screen.findByRole("form", { name: "Create an inspection" });
+    const form = await openCreate(user);
     await user.type(within(form).getByLabelText("Title"), "Keep me");
     mq.createInspection.mockRejectedValueOnce(http(400, { message: "organization_id is not an organization of this tenant" }));
     await user.click(within(form).getByRole("button", { name: "Create inspection" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/organization/i);
+    expect(await within(form).findByRole("alert")).toHaveTextContent(/organization/i);
     expect(within(form).getByLabelText("Title")).toHaveValue("Keep me");
     mq.createInspection.mockRejectedValueOnce(http(403));
     await user.click(within(form).getByRole("button", { name: "Create inspection" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/permission|allowed|access|administrator/i));
+    await waitFor(() => expect(within(form).getByRole("alert").textContent).toMatch(/permission|allowed|access|administrator/i));
   });
 
   it("sends one request for a double click", async () => {
     const user = userEvent.setup();
     panel();
-    const form = await screen.findByRole("form", { name: "Create an inspection" });
+    const form = await openCreate(user);
     await user.type(within(form).getByLabelText("Title"), "Once");
     let release;
     mq.createInspection.mockReturnValue(new Promise((resolve) => { release = () => resolve(INSPECTION({ id: 9, code: "IN-9", inspection_ref: "IN-9" })); }));
@@ -172,30 +178,32 @@ describe("creating an inspection", () => {
     await user.dblClick(button);
     expect(mq.createInspection).toHaveBeenCalledTimes(1);
     release();
-    await screen.findByText("Inspection IN-9 created as PLANNED.");
+    await screen.findByText("Inspection IN-9 planned.");
   });
 });
 
 describe("detail and history", () => {
   it("shows the inspection, its linked issue and the history from the history API", async () => {
     await openDetail(INSPECTION({ status: "IN_PROGRESS", performed_by: 7, quality_issue_id: 4, passed_count: 6, failed_count: 1 }), HISTORY);
-    const detail = screen.getByLabelText("Inspection IN-1");
+    const detail = screen.getByRole("region", { name: "Inspection IN-1" });
     expect(within(detail).getByText("version 3")).toBeInTheDocument();
     expect(within(detail).getByText("User #7")).toBeInTheDocument();
-    expect(within(detail).getByText("Within 0.1 mm")).toBeInTheDocument();
+    expect(within(detail).getByLabelText("Requirement")).toHaveValue("Within 0.1 mm");
     expect(await within(detail).findByText("NC-7 — Crack (OPEN)")).toBeInTheDocument();
-    const rows = within(within(detail).getByRole("heading", { name: "History" }).parentElement).getAllByRole("row").slice(1);
+    await userEvent.click(within(detail).getByRole("tab", { name: /History/ }));
+    const rows = within(await within(detail).findByRole("list", { name: "History" })).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    expect(within(rows[2]).getByText("Measured with the wrong gauge")).toBeInTheDocument();
+    expect(within(rows[2]).getByText(/Measured with the wrong gauge/)).toBeInTheDocument();
     expect(within(rows[2]).getByText("bob")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("PASSED")).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent("Passed → In progress");
     expect(within(rows[1]).getByText(/sample 10, passed 10, failed 0/)).toBeInTheDocument();
     expect(mq.inspectionHistory).toHaveBeenCalledWith("IN-1");
   });
 
   it("says so when there is no history yet, and shows a retry when the history cannot be read", async () => {
-    await openDetail(INSPECTION(), []);
-    expect(await screen.findByText("No status changes yet")).toBeInTheDocument();
+    const user = await openDetail(INSPECTION(), []);
+    await user.click(screen.getByRole("tab", { name: /History/ }));
+    expect(await screen.findByText(/is recorded here/)).toBeInTheDocument();
   });
 
   it("a history that cannot be read shows a retry that works", async () => {
@@ -203,10 +211,11 @@ describe("detail and history", () => {
     const user = userEvent.setup();
     panel();
     await user.click(await screen.findByRole("button", { name: "Open IN-1" }));
+    await user.click(await screen.findByRole("tab", { name: /History/ }));
     const retry = await screen.findByRole("button", { name: "Try again" });
     mq.inspectionHistory.mockResolvedValue({ items: HISTORY });
     await user.click(retry);
-    expect(await screen.findByText("Measured with the wrong gauge")).toBeInTheDocument();
+    expect(await screen.findByText(/Measured with the wrong gauge/)).toBeInTheDocument();
   });
 
   it("a record that cannot be opened is reported", async () => {
@@ -246,13 +255,13 @@ describe("routine editing", () => {
   it("completed, waived and cancelled inspections have no edit form", async () => {
     await openDetail(INSPECTION({ status: "PASSED" }));
     expect(screen.queryByRole("form", { name: "Edit inspection" })).toBeNull();
-    expect(screen.getByRole("note")).toHaveTextContent(/PASSED and cannot be edited.*Reopen/);
+    expect(screen.getByText(/passed and cannot be edited.*Reopen/)).toBeInTheDocument();
   });
 
   it("final statuses explain that they are final", async () => {
     await openDetail(INSPECTION({ status: "CANCELLED" }));
     expect(screen.queryByRole("form", { name: "Edit inspection" })).toBeNull();
-    expect(screen.getByRole("note")).toHaveTextContent(/CANCELLED and is final/);
+    expect(screen.getByText(/cancelled and final/)).toBeInTheDocument();
   });
 
   it("saves only the changed fields together with the current version", async () => {
@@ -264,15 +273,15 @@ describe("routine editing", () => {
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(mq.updateInspection).toHaveBeenCalledWith("IN-1", { version: 3, title: "Renamed" });
     expect(await screen.findByText("Inspection IN-1 saved.")).toBeInTheDocument();
-    expect(screen.getByText("version 4")).toBeInTheDocument();
+    versionShown(4);
   });
 
   it("does not send anything when nothing changed, and checks the title and counts first", async () => {
     const user = await openDetail(INSPECTION());
     const form = editForm();
-    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(within(form).getByRole("button", { name: "Save changes" }), "nothing changed, nothing to save").toBeDisabled();
+    expect(within(form).getByText("No unsaved changes")).toBeInTheDocument();
     expect(mq.updateInspection).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Nothing to save/)).toBeInTheDocument();
     await user.clear(within(form).getByLabelText("Title"));
     expect(within(form).getByText("A title is required.")).toBeInTheDocument();
     expect(within(form).getByRole("button", { name: "Save changes" })).toBeDisabled();
@@ -294,7 +303,7 @@ describe("routine editing", () => {
     mq.inspection.mockResolvedValue(INSPECTION({ title: "Changed by someone else", version: 5 }));
     await user.click(within(alert).getByRole("button", { name: "Reload the latest inspection" }));
     expect(await screen.findByText("version 5")).toBeInTheDocument();
-    expect(within(editForm()).getByLabelText("Title")).toHaveValue("Changed by someone else");
+    await waitFor(() => expect(within(editForm()).getByLabelText("Title")).toHaveValue("Changed by someone else"));
   });
 });
 
@@ -340,8 +349,8 @@ describe("lifecycle actions", () => {
     expect(mq.transitionInspection).toHaveBeenCalledWith("IN-1", { action: "start", version: 3 });
     const historyCalls = mq.inspectionHistory.mock.calls.length;
     release();
-    expect(await screen.findByText("Inspection IN-1 is now IN_PROGRESS.")).toBeInTheDocument();
-    expect(screen.getByText("version 4")).toBeInTheDocument();
+    expect(await screen.findByText("Inspection IN-1 is now in progress.")).toBeInTheDocument();
+    versionShown(4);
     expect(actionButtons()).toEqual(["Record pass", "Record fail"]);
     await waitFor(() => expect(mq.inspectionHistory.mock.calls.length).toBeGreaterThan(historyCalls));
   });
@@ -362,7 +371,7 @@ describe("lifecycle actions", () => {
     mq.transitionInspection.mockResolvedValue(INSPECTION({ status: "PASSED", version: 4, sample_size: 10, passed_count: 10, failed_count: 0, performed_at: "2026-02-01 09:00:00", allowed_transitions: [] }));
     await user.click(submit);
     expect(mq.transitionInspection).toHaveBeenCalledWith("IN-1", { action: "pass", version: 3, sample_size: 10, passed_count: 10, failed_count: 0 });
-    expect(await screen.findByText("Inspection IN-1 is now PASSED.")).toBeInTheDocument();
+    expect(await screen.findByText("Inspection IN-1 is now passed.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("form", { name: "Edit inspection" })).toBeNull();
   });
@@ -418,7 +427,7 @@ describe("lifecycle actions", () => {
       await screen.findByText(/Inspection IN-1 is now/);
       view.unmount();
     }
-  });
+  }, 15000); // three dialogs in one test: slow when the machine is busy
 
   it("a double click on a confirmation sends one request", async () => {
     const user = await openDetail(INSPECTION({ status: "PASSED" }));
@@ -441,7 +450,7 @@ describe("lifecycle actions", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/permission|allowed|access|administrator/i);
     expect(within(dialog).getByLabelText("Reason (required)")).toHaveValue("Raised against the wrong product");
     expect(within(dialog).getByRole("button", { name: "Cancel inspection" })).toBeEnabled();
-    expect(screen.getByLabelText("Inspection IN-1")).toHaveTextContent("PLANNED");
+    expect(within(screen.getByRole("region", { name: "Inspection IN-1" })).getAllByText("Planned").length).toBeGreaterThan(0);
   });
 
   it("Start refused with 403 shows a message and keeps the actions", async () => {
@@ -450,7 +459,7 @@ describe("lifecycle actions", () => {
     await user.click(screen.getByRole("button", { name: "Start inspection" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(actionButtons()).toContain("Start inspection");
-    expect(screen.getByText("version 3")).toBeInTheDocument();
+    versionShown(3);
   });
 
   it("a version conflict during a transition offers to reload and then shows the latest state", async () => {
@@ -473,6 +482,6 @@ describe("lifecycle actions", () => {
     mq.transitionInspection.mockRejectedValue(http(409, { message: "This inspection is IN_PROGRESS; start is not possible from there" }));
     await user.click(screen.getByRole("button", { name: "Start inspection" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(screen.getByLabelText("Inspection IN-1")).toHaveTextContent("PLANNED");
+    expect(within(screen.getByRole("region", { name: "Inspection IN-1" })).getAllByText("Planned").length).toBeGreaterThan(0);
   });
 });

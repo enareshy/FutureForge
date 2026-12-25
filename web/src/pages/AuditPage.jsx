@@ -10,6 +10,7 @@ import AuditMetricsPanel from "../components/AuditMetricsPanel.jsx";
 import AuditHistoryPanel from "../components/AuditHistoryPanel.jsx";
 import AuditExportsPanel from "../components/AuditExportsPanel.jsx";
 import AuditActionTypePanel from "../components/AuditActionTypePanel.jsx";
+import ViewTabs from "../components/ViewTabs.jsx";
 
 const EMPTY_FILTERS = {
   q: "",
@@ -210,13 +211,7 @@ export default function AuditPage() {
         ) : null}
       </div>
 
-      <div className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <ViewTabs tabs={TABS} value={tab} onChange={(next) => setTab(next)} />
 
       {error ? <div className="error">{error}</div> : null}
 

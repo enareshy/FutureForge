@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
@@ -35,7 +36,7 @@ beforeEach(() => {
 describe("TracePage: finding", () => {
   it("traces a lot from its item and number, forward and backward", async () => {
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const find = screen.getByRole("region", { name: "Find" });
     await user.type(within(find).getByLabelText("Item"), "NUT-M8");
     await user.type(within(find).getByLabelText("Number"), "RCV-1");
@@ -53,16 +54,16 @@ describe("TracePage: finding", () => {
 
   it("asks for the item and number, and understands a scanned label", async () => {
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const find = screen.getByRole("region", { name: "Find" });
     await user.click(within(find).getByRole("button", { name: "Trace" }));
     expect(within(find).getByRole("alert")).toHaveTextContent("Enter the item and the number.");
-    await user.type(within(find).getByLabelText(/scan or paste/), "LOC:STORES");
+    await user.type(within(find).getByLabelText(/scan or paste/i), "LOC:STORES");
     await user.click(within(find).getByRole("button", { name: "Look up" }));
     expect(within(find).getByRole("alert")).toHaveTextContent(/not a lot or serial number label/);
     expect(mes.trace).not.toHaveBeenCalled();
-    await user.clear(within(find).getByLabelText(/scan or paste/));
-    await user.type(within(find).getByLabelText(/scan or paste/), "LOT:NUT-M8:RCV-1");
+    await user.clear(within(find).getByLabelText(/scan or paste/i));
+    await user.type(within(find).getByLabelText(/scan or paste/i), "LOT:NUT-M8:RCV-1");
     await user.click(within(find).getByRole("button", { name: "Look up" }));
     await waitFor(() => expect(mes.trace).toHaveBeenCalledWith("lot", "RCV-1", "NUT-M8"));
   });
@@ -70,7 +71,7 @@ describe("TracePage: finding", () => {
   it("shows a failure with the words the server gave", async () => {
     mes.trace.mockRejectedValue(Object.assign(new Error("Serial or lot not found"), { status: 404, method: "GET" }));
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const find = screen.getByRole("region", { name: "Find" });
     await user.type(within(find).getByLabelText("Item"), "X");
     await user.type(within(find).getByLabelText("Number"), "Y");
@@ -82,7 +83,7 @@ describe("TracePage: finding", () => {
 describe("TracePage: browsing", () => {
   it("lists lots with expiry, and opens one by its id", async () => {
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const browse = await screen.findByRole("region", { name: "Browse" });
     expect(await within(browse).findByText(/2020-01-01 \(expired\)/)).toBeInTheDocument();
     await user.click(within(browse).getByRole("button", { name: "RCV-1" }));
@@ -92,9 +93,9 @@ describe("TracePage: browsing", () => {
 
   it("switches to serial numbers and filters through the server", async () => {
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const browse = await screen.findByRole("region", { name: "Browse" });
-    await user.click(within(browse).getByRole("button", { name: "Serial numbers" }));
+    await user.click(within(browse).getByRole("tab", { name: "Serial numbers" }));
     expect(await within(browse).findByRole("button", { name: "SN-1" })).toBeInTheDocument();
     await user.selectOptions(within(browse).getByLabelText("Status"), "FINISHED");
     await waitFor(() => expect(mes.serials).toHaveBeenLastCalledWith("?status=FINISHED"));
@@ -106,12 +107,14 @@ describe("TracePage: corrections made at stock", () => {
     mes.trace.mockResolvedValue(serialTrace);
     mes.renumberSerial.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const browse = await screen.findByRole("region", { name: "Browse" });
-    await user.click(within(browse).getByRole("button", { name: "Serial numbers" }));
+    await user.click(within(browse).getByRole("tab", { name: "Serial numbers" }));
     await user.click(await within(browse).findByRole("button", { name: "SN-1" }));
     const result = await screen.findByRole("region", { name: "Trace result" });
     expect(within(result).getByText(/Earlier numbers: OLD-1/)).toBeInTheDocument();
+    await user.click(within(result).getByRole("button", { name: /Correct/ }));
+    await user.click(await screen.findByRole("button", { name: /^Renumber/ }));
     const form = within(result).getByRole("region", { name: "Renumber" });
     await user.click(within(form).getByRole("button", { name: "Renumber" }));
     expect(within(form).getByRole("alert")).toHaveTextContent(/new serial number/);
@@ -125,11 +128,13 @@ describe("TracePage: corrections made at stock", () => {
   it("splits a lot, checking the quantity first", async () => {
     mes.splitLot.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<TracePage />);
+    render(<MemoryRouter initialEntries={["/trace"]}><TracePage /></MemoryRouter>);
     const find = screen.getByRole("region", { name: "Find" });
     await user.type(within(find).getByLabelText("Item"), "NUT-M8");
     await user.type(within(find).getByLabelText("Number"), "RCV-1");
     await user.click(within(find).getByRole("button", { name: "Trace" }));
+    await user.click(await screen.findByRole("button", { name: /Correct/ }));
+    await user.click(await screen.findByRole("button", { name: /Split the lot/ }));
     const form = await screen.findByRole("region", { name: "Split" });
     await user.type(within(form).getByLabelText("New lot number"), "RCV-A");
     await user.click(within(form).getByRole("button", { name: "Split" }));

@@ -57,7 +57,7 @@ describe("My Work states", () => {
     myWork.get.mockImplementation((qs) => Promise.resolve(qs.includes("q=zzz") ? workBody() : workBody({ items: [item()], total: 1 })));
     wrap(<MyWorkPage me={{ display_name: "A" }} />);
     await screen.findByText("Review drawing");
-    await user.type(screen.getByRole("textbox", { name: /search/i }), "zzz");
+    await user.type(screen.getByLabelText("Search"), "zzz");
     const empty = await screen.findByText("No work items match the current filters.");
     expect(empty).toBeInTheDocument();
     expect(screen.queryByText("You're all caught up")).toBeNull();
@@ -118,7 +118,7 @@ describe("Notifications empty states", () => {
     notifications.inbox.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 25 });
     wrap(<NotificationsPage />);
     expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Unread" }));
+    await user.click(screen.getByRole("tab", { name: "Unread" }));
     expect(await screen.findByText("No unread notifications")).toBeInTheDocument();
   });
 

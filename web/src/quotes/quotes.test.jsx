@@ -114,7 +114,7 @@ describe("the quote list", () => {
     expect(within(card).getByText("Sent")).toBeInTheDocument();
     expect(within(card).getByText(WORDS.needsSalesHead)).toBeInTheDocument();
     expect(within(card).getByText(/2 lines/)).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "Approved");
+    await userEvent.click(screen.getByRole("tab", { name: "Approved" }));
     await waitFor(() => expect(sales.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "APPROVED" })));
     expect(screen.getByRole("link", { name: WORDS.newQuote })).toHaveAttribute("href", "/quotes/new");
   });

@@ -41,6 +41,7 @@ describe("ProcurementPage: sourcing", () => {
     mes.createSourcing.mockResolvedValue({ number: "SRC-000002" });
     const user = userEvent.setup();
     render(<ProcurementPage />);
+    await user.click(await screen.findByRole("button", { name: "New sourcing event" }));
     const form = await screen.findByRole("region", { name: "New sourcing event" });
     await user.click(within(form).getByRole("button", { name: "Start" }));
     expect(await screen.findByText("Give the sourcing event a title.")).toBeInTheDocument();
@@ -207,6 +208,7 @@ describe("ProcurementPage: shortages, comparison, extension and receipts", () =>
     mes.sourcingFromShortages.mockResolvedValue({ event: { number: "SRC-000009" }, skipped_already_sourced: [] });
     const user = userEvent.setup();
     render(<ProcurementPage />);
+    await user.click(await screen.findByRole("button", { name: "New sourcing event" }));
     const form = await screen.findByRole("region", { name: "New sourcing event" });
     await user.click(within(form).getByRole("button", { name: "Draft from the work order's shortages" }));
     expect(await screen.findByText("Give the work order to draft from.")).toBeInTheDocument();
