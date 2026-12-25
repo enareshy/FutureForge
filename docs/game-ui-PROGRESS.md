@@ -34,10 +34,12 @@ How to run and try it:
 
 Test results on the finished branch:
 - Full web suite: 145 files, 1390 tests, all passed.
-- Full server suite: started on this laptop at 15:50 one file at a time (380 files); at 17:20 it had passed 127 top-level suites with 0 failing and
-  was still in the files starting with "a". At that pace the whole run takes most of a day here, so it was left running in the background
-  (log: `C:/Users/NARESH/AppData/Local/Temp/claude/s/899375122964/scratchpad/server-full.log`). CI runs the same suite in 12 shards in about
-  40 minutes; it was not started because no pull request was to be opened.
+- Full server suite: passed in CI on pull request #193 (12 shards, all 28 checks green at commit 78fc274). The local run (one file at a
+  time) was stopped after the CI run started; before that it had found one failure, the D20 dock test, whose setup decided the bad pallet
+  as the quality inspector, a persona with no scope on the sample order. The setup now makes the lot decision as receiving, as the other
+  tests do; what the test checks (a decided lot is refused with 409) is unchanged.
+- CI also needed two dependency fixes already made on PR #192: pypdf 7.2.0 (CVE-2026-150312) in the AI API and `npm audit fix` for parse5
+  in the AI console.
 - Server tests run and passed for this branch: every game test (`game-d14` to `game-d23`, 46 tests; D22 has no server test of its own), and the existing files the changes touch:
   `personas-shell`, `missions`, `walkthrough`, `plan-alerts`, `procurement-path` and `migrations-schema` (the schema test now lists the three new
   migrations' tables).
