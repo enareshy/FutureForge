@@ -20,7 +20,15 @@ export type LayoutObject = {
   ports?: PortLink[]; props?: Record<string, unknown>;
 };
 export type Layout = { units: string; grid: number; floor: { w: number; d: number }; objects: LayoutObject[] };
-export type Issue = { kind: "overlap" | "blocks_aisle" | "outside" | "port" | "unlinked"; keys: string[]; message: string; blocking: boolean };
+export type Issue = { kind: "overlap" | "blocks_aisle" | "outside" | "port" | "unlinked" | "place"; keys: string[]; message: string; blocking: boolean };
+
+/**
+ * The ten places of the factory view (D16), one per department. A place is a painted "area" with props.place set to one of these keys; each key is used at
+ * most once per layout. The same list is server/services/game/places.json (a test keeps them equal).
+ */
+export const PLACE_KEYS = ["sales", "engineering", "planning", "buying", "receiving", "stores", "shop_floor", "quality", "maintenance", "shipping"] as const;
+export type PlaceKey = (typeof PLACE_KEYS)[number];
+export const placeOf = (o: { type: string; props?: Record<string, unknown> }): string | null => (o.type === "area" && typeof o.props?.place === "string" && o.props.place ? String(o.props.place) : null);
 
 export const OBJECT_TYPES = ["machine", "workstation", "conveyor", "storage", "area", "dock", "aisle", "wall", "door", "column"] as const;
 /** Types that stand on the floor and cannot share it. Areas, docks and aisles are paint on the floor. */
@@ -224,6 +232,15 @@ export function findIssues(layout: Layout, lib: (key: string) => LibraryItem | n
       }
     }
   }
+  // a department is one place: its key at most once per layout, and only one of the ten keys
+  const placed = new Map<string, LayoutObject[]>();
+  for (const o of objs) {
+    const key = placeOf(o);
+    if (!key) continue;
+    if (!(PLACE_KEYS as readonly string[]).includes(key)) { out.push({ kind: "place", keys: [o.key], message: `${label(o)} is marked as the place "${key}", which is not one of the ten departments.`, blocking: true }); continue; }
+    placed.set(key, [...(placed.get(key) ?? []), o]);
+  }
+  for (const [key, list] of placed) if (list.length > 1) out.push({ kind: "place", keys: list.map((o) => o.key), message: `${list.map(label).join(" and ")} are both marked as the same department (${key}). A department is one place: keep one.`, blocking: true });
   for (const o of objs) {
     if (LINKABLE.has(o.type) && !o.work_centre_id) out.push({ kind: "unlinked", keys: [o.key], message: `${label(o)} is not linked to a work centre yet, so no work reaches it in Live and Simulate.`, blocking: false });
   }
@@ -274,6 +291,39 @@ export function shapeErrors(layout: any, lib: (key: string) => LibraryItem | nul
     if (o.props != null && (typeof o.props !== "object" || Array.isArray(o.props))) errs.push(`${at}: props must be an object.`);
   });
   return errs;
+}
+
+// ── Places (D16) ─────────────────────────────────────────────────────────────
+
+export type Outline = { x0: number; y0: number; x1: number; y1: number };
+export type PlaceOutline = { key: string; outline: Outline | null; from: "area" | "derived" | null; area_key: string | null };
+
+/**
+ * Where each department is on the floor. A place drawn as an area is that area. A place not drawn is found from what is linked to the department: the
+ * bounding box (plus a metre around) of the machines, storage and docks whose work centre or stock location belongs to it (`departmentOf` answers that from
+ * the factory records). A place with nothing linked is off the map (outline null): the places menu still lists it.
+ */
+export function placeOutlines(layout: Layout, departmentOf: (o: LayoutObject) => string | null, margin = 1): PlaceOutline[] {
+  const fw = layout.floor.w, fd = layout.floor.d;
+  const clamp = (b: Outline): Outline => ({ x0: round(Math.max(0, b.x0)), y0: round(Math.max(0, b.y0)), x1: round(Math.min(fw, b.x1)), y1: round(Math.min(fd, b.y1)) });
+  const areas = new Map<string, LayoutObject>();
+  for (const o of layout.objects) { const k = placeOf(o); if (k && !areas.has(k)) areas.set(k, o); }
+  const linked = new Map<string, Outline>();
+  for (const o of layout.objects) {
+    if (!["machine", "workstation", "storage", "dock"].includes(o.type)) continue;
+    const k = departmentOf(o);
+    if (!k) continue;
+    const b = bounds(o);
+    const was = linked.get(k);
+    linked.set(k, was ? { x0: Math.min(was.x0, b.x0), y0: Math.min(was.y0, b.y0), x1: Math.max(was.x1, b.x1), y1: Math.max(was.y1, b.y1) } : { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 });
+  }
+  return PLACE_KEYS.map((key) => {
+    const area = areas.get(key);
+    if (area) { const b = bounds(area); return { key, outline: clamp({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }), from: "area" as const, area_key: area.key }; }
+    const box = linked.get(key);
+    if (box) return { key, outline: clamp({ x0: box.x0 - margin, y0: box.y0 - margin, x1: box.x1 + margin, y1: box.y1 + margin }), from: "derived" as const, area_key: null };
+    return { key, outline: null, from: null, area_key: null };
+  });
 }
 
 // ── JSON files ──────────────────────────────────────────────────────────────

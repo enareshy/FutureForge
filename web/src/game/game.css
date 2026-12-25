@@ -1,0 +1,21 @@
+/* The game layer's few hand-written rules (D16): the place labels and quest marks that float over the 3D factory. Everything else uses the ui kit. */
+.game-place-tag { display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translateY(-4px); }
+.game-place-label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1px solid #23365A;
+  background: rgba(15, 27, 51, 0.92); color: #F1F5F9; font: 600 14px/1.2 "Inter", "Segoe UI", system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+.game-place-label:hover, .game-place-label.is-selected { border-color: #4F8CFF; }
+.game-place-label:focus-visible { outline: 3px solid #4F8CFF; outline-offset: 2px; }
+.game-place-label[data-light="alert"] { border-color: #F87171; }
+.game-place-label[data-light="attention"] { border-color: #FBBF24; }
+.game-place-dot { width: 10px; height: 10px; border-radius: 50%; }
+.game-place-name { font-family: "Fredoka", "Inter", system-ui, sans-serif; font-weight: 600; }
+.game-place-word { color: #CBD5E1; font-weight: 400; font-size: 13px; }
+.game-quest-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px;
+  background: #F5B83D; color: #0B1426; font: 700 15px/1 "Inter", system-ui, sans-serif; box-shadow: 0 0 12px rgba(245, 184, 61, 0.55); animation: game-bob 2.4s ease-in-out infinite; }
+@keyframes game-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { .game-quest-mark, .game-moving { animation: none !important; } }
+.game-world .f3-stage { height: min(70vh, 760px); min-height: 460px; }
+@media (max-width: 1023px) { .game-world .f3-stage { height: 56vh; min-height: 360px; } }
+.game-ring { transition: stroke-dasharray 0.8s ease-out; }
+@media (prefers-reduced-motion: reduce) { .game-ring { transition: none !important; } }
+.game-stuck { box-shadow: 0 0 14px rgba(248, 113, 113, 0.6); }
+.game-moving { animation: game-bob 2.4s ease-in-out infinite; }

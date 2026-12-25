@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, quests as questsApi, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -20,6 +20,7 @@ import { BarChart3, Boxes, CalendarClock, ChevronRight, Cog, Factory, FileText, 
 // One picture per menu section, so the menu reads at a glance instead of as a list of words.
 const SECTION_ICONS = { "platform-admin": ShieldCheck, mydata: Home, engineering: Layers, production: Factory, procurement: ShoppingCart, advanced_planning: CalendarClock, sales: Handshake, analytics: BarChart3, ai: Sparkles, documents: FileText, jobs: Cog, admin: Users };
 import { useTheme } from "./ui/theme.ts";
+import { useViewMode } from "./ui/viewMode.ts";
 import { PersonaHome } from "./ui/PersonaHome.tsx";
 const GroupDetailPage = React.lazy(() => import("./pages/GroupDetailPage.jsx"));
 const RolesPage = React.lazy(() => import("./pages/RolesPage.jsx"));
@@ -54,6 +55,15 @@ const AnalyticsPage = React.lazy(() => import("./pages/AnalyticsPage.jsx"));
 // the factory in 3D (D8 edit, D9 live, D10 simulate): its own chunks, loaded only on /factory
 const FactoryPage = React.lazy(() => import("./factory3d/FactoryPage.jsx"));
 const FactoryStructurePage = React.lazy(() => import("./pages/FactoryStructurePage.jsx"));
+const HomeWorld = React.lazy(() => import("./game/HomeWorld.tsx").then((m) => ({ default: m.HomeWorld })));
+const ControlRoom = React.lazy(() => import("./navigation/ControlRoom.tsx").then((m) => ({ default: m.ControlRoom })));
+const AllApps = React.lazy(() => import("./navigation/ControlRoom.tsx").then((m) => ({ default: m.AllApps })));
+const MePage = React.lazy(() => import("./game/MePage.tsx").then((m) => ({ default: m.MePage })));
+const TeamPage = React.lazy(() => import("./game/MePage.tsx").then((m) => ({ default: m.TeamPage })));
+const OrderRoadPage = React.lazy(() => import("./game/OrderRoad.tsx").then((m) => ({ default: m.OrderRoadPage })));
+const OrdersPage = React.lazy(() => import("./game/OrderRoad.tsx").then((m) => ({ default: m.OrdersPage })));
+const EventPage = React.lazy(() => import("./game/EventPage.tsx").then((m) => ({ default: m.EventPage })));
+const QuestsPage = React.lazy(() => import("./quests/QuestsPage.tsx").then((m) => ({ default: m.QuestsPage })));
 const SamplePanel = React.lazy(() => import("./missions/SamplePanel.tsx").then((m) => ({ default: m.SamplePanel })));
 const DailyMissions = React.lazy(() => import("./missions/DailyMissions.tsx").then((m) => ({ default: m.DailyMissions })));
 const ControlTower = React.lazy(() => import("./controltower/ControlTower.tsx").then((m) => ({ default: m.ControlTower })));
@@ -75,6 +85,9 @@ const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPa
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
 import { LiveAlerts } from "./live/LiveAlerts.tsx";
+import { useAlertCount } from "./live/useAlertCount.ts";
+import { useLive } from "./live/useLive.ts";
+import { useLayout } from "./ui/layout.ts";
 const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
 const BuyingList = React.lazy(() => import("./procurement/BuyingList.tsx").then((m) => ({ default: m.BuyingList })));
 const Dock = React.lazy(() => import("./procurement/Dock.tsx").then((m) => ({ default: m.Dock })));
@@ -278,7 +291,6 @@ const NAV_SECTIONS = [
       { to: "/factory?mode=simulate", label: "Factory simulation", feature: "advanced_planning" },
       { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
       { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
-      { to: "/sample-panel", label: "Sample company panel", feature: "advanced_planning" },
       { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
       { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
       { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
@@ -350,6 +362,12 @@ const NAV_SECTIONS = [
     label: "Organization administration",
     scope: "The current tenant only",
     groups: [
+      {
+        // Offered only in the sample company (the server says which customer that is); the page itself also refuses anywhere else.
+        key: "admin-sample",
+        label: "Sample company",
+        items: [{ to: "/sample-panel", label: "Sample company panel", platformOrAdmin: true, sampleOnly: true }],
+      },
       {
         key: "admin-identity",
         label: "Identity",
@@ -449,7 +467,7 @@ function EntitlementGate({ deployment, children }) {
   return children;
 }
 
-function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, onSimple, children }) {
+function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitch, onLogout, onSimple, children }) {
   const location = useLocation();
   const roles = access?.roles || [];
   const canPlatform = roles.some((r) => r.code === "platform.admin");
@@ -470,6 +488,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
     if (item.capabilities && caps && !item.capabilities.some((c) => caps[c])) return false;
     if (item.platform && !canPlatform) return false;
     if (item.platformOrAdmin && !canMetadata) return false;
+    if (item.sampleOnly && !sample) return false;
     if (item.feature && features && features[item.feature] === false) return false;
     if (item.anyFeature && features && item.anyFeature.every((f) => features[f] === false)) return false;
     return true;
@@ -508,7 +527,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
     mainRef.current?.scrollTo({ top: 0 });
   }, [location.pathname]);
 
-  const { theme, toggle: toggleTheme } = useTheme();
+  const { theme, toggle: toggleTheme } = useTheme(undefined, "ff.theme.classic");
   // Every screen this user can open, for Ctrl+K, and the trail to the current one, shown above the page.
   const screens = NAV_SECTIONS.flatMap((section) => [
     ...(section.items || []).filter(visible).map((item) => ({ ...item, group: section.label, trail: [section.label] })),
@@ -527,7 +546,10 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
   return (
     <div className="shell">
       <aside className="nav">
-        <div className="brand">Helix IAM</div>
+        <div className="brand" data-testid="brand">
+          {brand?.logo_url ? <img src={brand.logo_url} alt="" style={{ height: 28, width: 28, objectFit: "contain", marginRight: 8, verticalAlign: "middle" }} /> : null}
+          {brand?.name || "FutureForge"}
+        </div>
         <CommandPalette items={screens} />
         {tenants?.length ? (
           <label className="field">
@@ -605,7 +627,7 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
             </button>
             <button className="nav-iconbtn" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut aria-hidden size={16} /></button>
           </div>
-          {onSimple ? <button className="btn ghost" onClick={onSimple}>Simple menu</button> : null}
+          {onSimple ? <button className="btn ghost" onClick={onSimple}>Factory view</button> : null}
         </div>
       </aside>
       <main className="main" ref={mainRef}>
@@ -622,6 +644,44 @@ function Shell({ me, access, tenant, tenants, deployment, onSwitch, onLogout, on
   );
 }
 
+/**
+ * The persona shell with the live alerts. On the phone the alert count is a badge on the bottom bar's Alerts entry and the floating button is not shown
+ * (it would cover the bar); on a laptop and a tablet the floating button stays.
+ */
+function PersonaFrame({ children, ...props }) {
+  const layout = useLayout();
+  const alerts = useAlertCount();
+  const phone = layout === "phone";
+  // D20: on the phone the bar carries the quest count (Factory, Quests, Orders, Me); the alerts are among the quests
+  const [questCount, setQuestCount] = useState(null);
+  const loadQuests = useCallback(() => { Promise.resolve().then(() => questsApi.list()).then((r) => setQuestCount(Number(r?.open ?? r?.items?.length ?? 0))).catch(() => setQuestCount(0)); }, []);
+  useEffect(() => { if (phone) loadQuests(); }, [phone, loadQuests]);
+  useLive("quest.changed", () => { if (phone) loadQuests(); });
+  return (
+    <PersonaShell {...props} layout={layout} alertCount={phone && questCount == null ? alerts.total : null} questCount={phone ? questCount : null}>
+      {children}
+      <LiveAlerts badge={!phone} />
+    </PersonaShell>
+  );
+}
+
+/**
+ * The menu entries this person may open (D22): the full menu's entries with the same checks the full menu made (platform and customer administrators,
+ * the modules the customer uses, the sample company). The Control room and All apps list them by the one menu definition (navigation/places.ts).
+ */
+function menuEntries({ roles, features, sample }) {
+  const canPlatform = roles.some((r) => r.code === "platform.admin");
+  const canMetadata = canPlatform || roles.some((r) => r.code === "iam.admin");
+  const ok = (item) => !(item.platform && !canPlatform) && !(item.platformOrAdmin && !canMetadata) && !(item.sampleOnly && !sample)
+    && !(item.feature && features && features[item.feature] === false) && !(item.anyFeature && features && item.anyFeature.every((f) => features[f] === false));
+  const out = [];
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items || []) if (ok(item)) out.push({ to: item.to, label: item.label, section: section.label });
+    for (const group of section.groups || []) for (const item of group.items || []) if (ok(item)) out.push({ to: item.to, label: item.label, section: group.label ? `${section.label}: ${group.label}` : section.label });
+  }
+  return out;
+}
+
 export default function App() {
   const [me, setMe] = useState(null);
   const [access, setAccess] = useState(null);
@@ -632,12 +692,13 @@ export default function App() {
   const navigate = useNavigate();
   // The simple shell (D2): a person with a persona gets the short menu and a front page of cards; "All apps" opens the full menu.
   const [shell, setShell] = useState(null);
-  const [fullMenu, setFullMenu] = useState(() => {
-    try { return window.localStorage.getItem("ff.fullMenu") === "1"; } catch { return false; }
-  });
-  const chooseFullMenu = (on) => {
-    setFullMenu(on);
-    try { window.localStorage.setItem("ff.fullMenu", on ? "1" : "0"); } catch { /* ignore */ }
+  // What the server says about the person's shell even without a persona: the customer's brand and whether this is the sample company.
+  const [shellInfo, setShellInfo] = useState(null);
+  const saveViewMode = useCallback((mode) => personasApi.setViewMode?.(mode), []);
+  // Each person chooses the factory view (the default) or the classic view, from a button in either shell (ui/viewMode.ts).
+  const { mode: viewMode, setMode: setViewMode } = useViewMode(me?.id, { server: shellInfo?.view_mode, save: saveViewMode });
+  const chooseView = (mode) => {
+    setViewMode(mode);
     navigate("/");
   };
 
@@ -684,13 +745,14 @@ export default function App() {
   useEffect(() => {
     if (!me || !tenant) {
       setShell(null);
+      setShellInfo(null);
       return undefined;
     }
     let live = true;
     try {
       Promise.resolve(personasApi.shell())
-        .then((s) => live && setShell(s?.persona ? s : null))
-        .catch(() => live && setShell(null));
+        .then((s) => { if (!live) return; setShell(s?.persona ? s : null); setShellInfo(s || null); })
+        .catch(() => { if (live) { setShell(null); setShellInfo(null); } });
     } catch {
       setShell(null); // no personas interface (an older server): the full menu, as before
     }
@@ -698,6 +760,17 @@ export default function App() {
       live = false;
     };
   }, [me?.id, tenant?.id]);
+
+  // A persona whose home is not the workspace lands on its own home (homes.json home_path) after sign-in, once, and only from the front page; unless the
+  // factory is the home (D16, the customer's home.factory setting, on by default), where everybody starts.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!me) { landed.current = false; return; }
+    if (!shell || landed.current || viewMode === "classic" || shell.factory_home) return; // D16: with the factory as home, everybody starts there
+    landed.current = true;
+    if (location.pathname === "/" && shell.home_key && shell.home_key !== "home" && shell.home_path && shell.home_path !== "/") navigate(shell.home_path, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, shell]);
 
   async function switchTenant(id) {
     if (!id || id === tenant?.id) return;
@@ -734,20 +807,24 @@ export default function App() {
     );
   }
 
-  const simple = Boolean(shell) && !fullMenu;
+  // D22: everyone gets the persona shell (a person without a persona gets the default places their permissions allow); the full menu stays only for a
+  // server that has no personas interface. All apps is the searchable list of every page the person may open.
+  // The classic view is the full sidebar menu for everyone who chose it.
+  const frameShell = shell || shellInfo;
+  const simple = Boolean(frameShell) && viewMode !== "classic";
   const isAdmin = (access?.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
+  const entries = menuEntries({ roles: access?.roles || [], features: deployment?.features || null, sample: Boolean(frameShell?.sample) });
   const modulesOff = (path) => {
     const feature = featureForPath(path, FEATURE_ROUTES);
     return Boolean(feature) && deployment?.features?.[feature] === false;
   };
   const frame = (children) =>
     simple ? (
-      <PersonaShell shell={shell} userName={me.display_name || ""} canOpenAllApps={isAdmin} onAllApps={() => chooseFullMenu(true)} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
+      <PersonaFrame shell={frameShell} userName={me.display_name || ""} canOpenAllApps onAllApps={() => navigate("/apps")} onClassic={() => chooseView("classic")} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
         {children}
-        <LiveAlerts />
-      </PersonaShell>
+      </PersonaFrame>
     ) : (
-      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
+      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} onSwitch={switchTenant} onLogout={logout} onSimple={frameShell ? () => chooseView("factory") : null}>
         {children}
       </Shell>
     );
@@ -758,8 +835,23 @@ export default function App() {
       <React.Suspense fallback={<div className="page-loading mono">Loading…</div>}>
       <EntitlementGate deployment={deployment}>
       <Routes>
-        <Route path="/" element={simple ? <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} /> : <DashboardPage me={me} />} />
+        <Route path="/" element={simple ? (
+          // D16: a persona user's home is their factory, with the places, the quest log beside it, and their cards and missions under it
+          <HomeWorld me={me} persona={frameShell.persona} brand={frameShell.brand} isAdmin={isAdmin}
+            cards={<PersonaHome home={frameShell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
+        ) : shell ? (
+          // the classic view of a persona user: their home cards and missions, without the factory
+          <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />
+        ) : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
+        <Route path="/quests" element={<QuestsPage me={me} />} />
+        <Route path="/events/:alertId" element={<EventPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/me" element={<MePage />} />
+        <Route path="/control-room" element={<ControlRoom entries={entries} allowed={isAdmin} tenants={tenants} tenant={tenant} onSwitch={switchTenant} />} />
+        <Route path="/apps" element={<AllApps entries={entries} />} />
+        <Route path="/team" element={<TeamPage />} />
+        <Route path="/orders/:ref" element={<OrderRoadPage />} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
         <Route path="/quality" element={<QualityWorkspacePage />} />

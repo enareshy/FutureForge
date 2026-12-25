@@ -13,7 +13,9 @@ const BY_PATH: Array<[string, string]> = [
   ["/notifications", "Bell"],
   ["/analytics", "BarChart3"],
   ["/planning", "CalendarClock"],
+  ["/planning/alerts", "Bell"],
   ["/procurement/receiving", "PackageCheck"],
+  ["/procurement/dock", "PackageCheck"],
   ["/procurement/invoices", "FileText"],
   ["/procurement", "ShoppingCart"],
   ["/stock", "Boxes"],
@@ -35,3 +37,4 @@ export const MoreIcon: Icon = pick("Menu");
 export const SunIcon: Icon = pick("Sun");
 export const MoonIcon: Icon = pick("Moon");
 export const GridIcon: Icon = pick("LayoutGrid");
+export const BellIcon: Icon = pick("Bell");

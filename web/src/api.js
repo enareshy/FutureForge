@@ -263,11 +263,47 @@ export const registryLimits = {
 };
 
 // Personas: the kinds of person in a customer's company (Buyer, Planner, Operator ...). Each gives its people their access and home screen.
+// Places (D16): the ten departments of the home site, with their lights, quests and helpers.
+export const places = {
+  list: (site) => api(`/api/places${site ? `?site=${encodeURIComponent(site)}` : ""}`),
+  // D17: the helpers of the ten places and how they are shown
+  helpers: () => api("/api/places/helpers"),
+  saveHelpers: (helpers) => api("/api/places/helpers", { method: "PUT", body: { helpers } }),
+};
+
+// Event quests (D18): an open plan alert played as a guided event.
+export const gameEvents = {
+  get: (id) => api(`/api/game/events/${encodeURIComponent(id)}`),
+  play: (id) => api(`/api/game/events/${encodeURIComponent(id)}/play`, { method: "POST", body: {} }),
+  go: (id, body) => api(`/api/game/events/${encodeURIComponent(id)}/go`, { method: "POST", body }),
+};
+
+// The dock challenge (D20): "Not sure: ask Iris" keeps the lot held and asks the Quality lab.
+export const gameDock = {
+  askQuality: (inspectionId, note) => api("/api/game/dock/ask-quality", { method: "POST", body: { inspection_id: inspectionId, note } }),
+};
+
+// The order road (D19): one customer order from quote to shipment, and the list of orders by risk.
+export const orderRoad = {
+  list: (q) => api(`/api/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  get: (ref, fresh = false) => api(`/api/orders/${encodeURIComponent(ref)}/road${fresh ? "?fresh=1" : ""}`),
+};
+
+// The quest log (D15): everything waiting for the signed-in person, and "Not now".
+export const quests = {
+  list: (place) => api(`/api/quests${place ? `?place=${encodeURIComponent(place)}` : ""}`),
+  snooze: (key, until) => api("/api/quests/snooze", { method: "POST", body: until ? { key, until } : { key } }),
+};
+
 export const personas = {
   list: () => api("/api/personas"),
   me: () => api("/api/personas/me"),
   shell: () => api("/api/personas/shell"),
+  // the view the person chose: "factory" or "classic" (also in the shell response as view_mode)
+  setViewMode: (mode) => api("/api/personas/view-mode", { method: "PUT", body: { mode } }),
   missions: () => api("/api/personas/missions"),
+  // D21: the person's own level, points this week and last rewards
+  game: () => api("/api/personas/game"),
   homes: () => api("/api/personas/homes"),
   roles: () => api("/api/personas/roles"),
   unassigned: () => api("/api/personas/people/unassigned"),

@@ -89,7 +89,9 @@ function ActionCard({ action, busy, onDecide }) {
   );
 }
 
-export default function AiChatPage() {
+// `initialContext` (D16/D17): records to attach from the start, as the chat's own "attach" does ({ type, id, title }); the helper panel passes the selected
+// place's record so the question is about it.
+export default function AiChatPage({ initialContext = null } = {}) {
   const [mode, setMode] = useState("chat");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,7 +105,7 @@ export default function AiChatPage() {
   const [convoBusy, setConvoBusy] = useState(false);
   const [task, setTask] = useState("ask");
   const [outputFormat, setOutputFormat] = useState("markdown");
-  const [contextRefs, setContextRefs] = useState([]);
+  const [contextRefs, setContextRefs] = useState(() => (Array.isArray(initialContext) ? initialContext.filter((r) => r && r.type && r.id != null) : []));
   const [docQuery, setDocQuery] = useState("");
   const [docResults, setDocResults] = useState([]);
   const [docBusy, setDocBusy] = useState(false);

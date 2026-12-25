@@ -11,6 +11,7 @@ import { resolveConfigAsync } from "../config.js";
 import * as execution from "../mes-core/execution.js";
 import { CARDS, mayRead, type CardContext } from "../personas/cards.ts";
 import { homeOf, homes } from "../personas/index.ts";
+import { departmentRewards, gameSettings, processRewards } from "./rewards.ts";
 
 type Db = any;
 const DEF = JSON.parse(readFileSync(new URL("./missions.json", import.meta.url), "utf8"));
@@ -128,9 +129,15 @@ export async function teamBoard(db: Db, tenantId: number, today = new Date().toI
   );
   const byDept = new Map(rows.map((r: any) => [r.department, r]));
   const labels = DEPARTMENT_LABELS();
+  // D21: with the game on, the departments' rewards (events cleared, deliveries received, the on-time bonus) are added, and the bonus has its own line
+  const game = await gameSettings(db, tenant).catch(() => null);
+  if (game?.enabled) await processRewards(db, tenant).catch(() => 0);
+  const rewards = game?.enabled ? await departmentRewards(db, tenant) : new Map();
+  for (const key of rewards.keys()) known.add(key);
   const departments = [...known].map((key) => {
     const r: any = byDept.get(key);
-    return { key, label: labels.get(key) ?? key, points_today: num(r?.today_points), points_week: num(r?.week_points), missions_cleared: num(r?.cleared_today), missions_today: num(r?.missions_today) };
+    const g: any = rewards.get(key) ?? { today: 0, week: 0, bonus: 0 };
+    return { key, label: labels.get(key) ?? key, points_today: num(r?.today_points) + g.today, points_week: num(r?.week_points) + g.week, missions_cleared: num(r?.cleared_today), missions_today: num(r?.missions_today), ...(game?.enabled ? { on_time_bonus: g.bonus } : {}) };
   }).sort((a, b) => b.points_week - a.points_week || a.label.localeCompare(b.label));
 
   let people: any[] | null = null;

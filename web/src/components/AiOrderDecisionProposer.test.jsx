@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../aiApi.js", async (importActual) => {
   const actual = await importActual();
@@ -34,7 +35,7 @@ beforeEach(() => {
 describe("AiOrderDecisionProposer", () => {
   it("proposes an approval only with a reason, and never applies it", async () => {
     ai.proposeAssistantAction.mockResolvedValue(action());
-    render(<AiOrderDecisionProposer {...props()} />);
+    render(<MemoryRouter><AiOrderDecisionProposer {...props()} /></MemoryRouter>);
     const button = screen.getByRole("button", { name: "Propose approval" });
     expect(button).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Reason for approving"), "CCB agreed");
@@ -52,7 +53,7 @@ describe("AiOrderDecisionProposer", () => {
 
   it("offers release only for an approved order", async () => {
     ai.proposeAssistantAction.mockResolvedValue(action({ action_type: RELEASE_ORDER }));
-    render(<AiOrderDecisionProposer {...props({ status: "APPROVED" })} />);
+    render(<MemoryRouter><AiOrderDecisionProposer {...props({ status: "APPROVED" })} /></MemoryRouter>);
     expect(screen.queryByRole("button", { name: "Propose approval" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Propose release" }));
     expect(ai.proposeAssistantAction).toHaveBeenCalledWith(
@@ -64,10 +65,10 @@ describe("AiOrderDecisionProposer", () => {
     ai.assistantActions.mockResolvedValue({
       items: [action(), action({ id: 2, target: "change_order:OTHER", summary: "Other order" }), action({ id: 3, action_type: "change.add_affected_item", summary: "Not a decision" })],
     });
-    render(<AiOrderDecisionProposer {...props({ status: "RELEASED" })} />);
+    render(<MemoryRouter><AiOrderDecisionProposer {...props({ status: "RELEASED" })} /></MemoryRouter>);
     expect(screen.queryByRole("button", { name: /Propose/ })).not.toBeInTheDocument();
     expect(screen.getByText(/can be proposed while the order is in review/)).toBeInTheDocument();
-    expect(await screen.findByText("Approve change order ECO-000001")).toBeInTheDocument();
+    expect(await screen.findByText(/Approve change order ECO-000001/)).toBeInTheDocument();
     expect(screen.queryByText("Other order")).not.toBeInTheDocument();
     expect(screen.queryByText("Not a decision")).not.toBeInTheDocument();
   });
@@ -76,9 +77,9 @@ describe("AiOrderDecisionProposer", () => {
     const onApplied = vi.fn();
     ai.assistantActions.mockResolvedValue({ items: [action({ status: "approved" })] });
     ai.executeAssistantAction.mockResolvedValue(action({ status: "executed" }));
-    render(<AiOrderDecisionProposer {...props({ onApplied })} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
-    expect(ai.executeAssistantAction).toHaveBeenCalledWith(1);
+    render(<MemoryRouter><AiOrderDecisionProposer {...props({ onApplied })} /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: /^Yes,/ }));
+    await waitFor(() => expect(ai.executeAssistantAction).toHaveBeenCalledWith(1));
     await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
   });
 });

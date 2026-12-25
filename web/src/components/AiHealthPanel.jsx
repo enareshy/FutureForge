@@ -76,7 +76,7 @@ export default function AiHealthPanel({ onApplied }) {
       ) : null}
       {!status && loading ? <p className="subtle">Checking the AI platform…</p> : null}
       <button className="btn ghost" disabled={loading} onClick={load}>Refresh</button>
-      <AiActionQueue statuses={OPEN_STATUSES} title="AI proposals awaiting a decision" onApplied={onApplied} />
+      <AiActionQueue variant="table" statuses={OPEN_STATUSES} title="AI proposals awaiting a decision" onApplied={onApplied} />
     </div>
   );
 }

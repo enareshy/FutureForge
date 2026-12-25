@@ -4,6 +4,7 @@ import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import OperationPanel from "../shopfloor/OperationPanel.jsx";
+import { JobMission } from "../game/JobMission.tsx";
 import { TerminalContext } from "../shopfloor/TerminalContext.js";
 import { STATE_LABEL, formatMinutes, stateOf } from "../shopfloor/model.js";
 import { applyQueue, describeAction, isNetworkError, loadCachedList, loadQueue, queueSummary, saveCachedList } from "../shopfloor/offline.js";
@@ -286,6 +287,9 @@ export default function ShopFloorPage({ me }) {
         </div>
         <OfflineBanner online={online} queue={queue} cachedAt={cachedAt} onSend={send} onDismiss={(id) => terminal?.dismiss(id)} />
         {result ? <EndedPanel result={result} onClose={() => setResult(null)} /> : null}
+        {result ? <p className="m-0 text-base font-semibold text-ok" role="status" data-job-points>Job done: +1 for the shop-floor team.</p> : null}
+        {/* D20: the first job as a mission card, with the terminal's own Start, Pause and End */}
+        {terminal && items.length ? <JobMission item={items.find((i) => i.open_execution) ?? items[0]} terminal={terminal} onChanged={reload} onEnd={(it) => setSelected(keyOf(it))} /> : null}
         <div className={`grid items-start gap-4${items.length ? " xl:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]" : ""}`}>
           <DataState loading={status === "loading"} error={error} hasData={items.length > 0} noun="operations" emptyTitle="Nothing assigned to you" emptyMessage="When a planner books you on an operation of a released work order, it appears here." onRetry={reload}>
             <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-1" aria-label="Your operations">

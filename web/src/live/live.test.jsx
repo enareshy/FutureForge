@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the pop-up", () => {
-  it("shows a toast when an alert is raised, and one tap opens the ready fix", async () => {
+  it("shows a toast when an alert is raised, and one tap opens it as an event", async () => {
     render(<MemoryRouter><LiveAlerts /><Routes><Route path="*" element={<Where />} /></Routes></MemoryRouter>);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(fetch.mock.calls[0][0]).toBe("/api/live");
@@ -43,8 +43,8 @@ describe("the pop-up", () => {
     const toast = await screen.findByRole("alert");
     expect(toast).toHaveTextContent("Work order WO-000012 will finish 6 days late");
     expect(toast).toHaveTextContent("A supplier changed a delivery date.");
-    await userEvent.click(screen.getByRole("button", { name: "See the fix" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/planning/previews?focus=31");
+    await userEvent.click(screen.getByRole("button", { name: "Play this event" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/events/7"); // D18: the toast opens the event quest, whose moves include the ready fix
     await waitFor(() => expect(screen.getByLabelText(/Alerts, 1 open/)).toBeInTheDocument());
   });
 

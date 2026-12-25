@@ -24,6 +24,7 @@
   --ui-ok: #0f8a6e;
   --ui-ring: #2f5fe3;
   --ui-radius: 14px;
+  --ui-danger-fg: #ffffff;
 }
 [data-theme="dark"] {
   --ui-bg: #0b1020;
@@ -38,8 +39,36 @@
   --ui-warn: #f5c15a;
   --ui-ok: #3ee0c0;
   --ui-ring: #5b8cff;
+  --ui-danger-fg: #0b1020;
 }
 
+/* The game theme (00b rule 8): the default for persona users. Status colours are always paired with a word on screen; text contrast is at least 4.5:1. */
+[data-theme="game"] {
+  --ui-bg: #0B1426;          /* ground */
+  --ui-surface: #0F1B33;     /* panel */
+  --ui-surface-2: #13213A;   /* surface */
+  --ui-border: #23365A;      /* line */
+  --ui-text: #F1F5F9;
+  --ui-muted: #CBD5E1;
+  --ui-accent: #4F8CFF;
+  --ui-accent-fg: #0B1426;
+  --ui-danger: #F87171;      /* alert */
+  --ui-warn: #FBBF24;        /* attention */
+  --ui-ok: #34D399;
+  --ui-ring: #4F8CFF;
+  --ui-gold: #F5B83D;        /* rewards */
+  --ui-danger-fg: #0B1426;   /* dark text on the light alert colour (contrast above 4.5:1) */
+  --ui-event: #1A1626;       /* the slightly warmer ground of an event (D18) */
+  --ui-font: "Inter", "Segoe UI", system-ui, sans-serif;
+  --ui-font-heading: "Fredoka", "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Self-hosted typefaces (web/public/fonts, SIL OFL 1.1; see web/public/models/LICENSES.md). */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/inter-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fredoka"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/fredoka-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fredoka"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/fredoka-latin-600-normal.woff2") format("woff2"); }
 /* The older stylesheet's variables follow the theme: every older screen is light or dark with the rest, and takes the customer's colour.
    Set again on each element that changes the theme or the colour, because a variable that names another is resolved where it is set. */
 :root, [data-theme], .ui-shell, .shell, .nav {
@@ -66,6 +95,7 @@
 [data-theme="dark"] { --shadow: 0 18px 50px rgba(4, 8, 20, 0.45); }
 
 @theme inline {
+  --color-gold: var(--ui-gold, #b7791f);
   --color-background: var(--ui-bg);
   --color-surface: var(--ui-surface);
   --color-surface-2: var(--ui-surface-2);
@@ -75,6 +105,7 @@
   --color-accent: var(--ui-accent);
   --color-accent-foreground: var(--ui-accent-fg);
   --color-danger: var(--ui-danger);
+  --color-danger-foreground: var(--ui-danger-fg, #ffffff);
   --color-warn: var(--ui-warn);
   --color-ok: var(--ui-ok);
   --color-ring: var(--ui-ring);
@@ -83,8 +114,17 @@
 
 /* The new shell's frame. Everything inside uses utilities; these few rules are the frame itself. */
 @layer base {
-.ui-shell { background: var(--ui-bg); color: var(--ui-text); font-family: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif; min-height: 100%; }
+.ui-shell { background: var(--ui-bg); color: var(--ui-text); font-family: var(--ui-font, "Segoe UI", "IBM Plex Sans", system-ui, sans-serif); min-height: 100%; }
+[data-theme="game"] .ui-shell :is(h1, h2, h3, .font-heading) { font-family: var(--ui-font-heading); letter-spacing: 0.005em; }
+.font-heading { font-family: var(--ui-font-heading, inherit); }
+/* A visible focus ring on every control (00b rule 5). */
+.ui-shell :is(a, button, [role="button"], input, select, textarea, summary):focus-visible { outline: 3px solid var(--ui-ring); outline-offset: 2px; }
 .ui-shell a { color: inherit; }
+/* Without Tailwind's reset (the older pages keep theirs), a plain button or list would take the browser's own grey box and bullets: the new screens start
+   from nothing instead. Pages inside .legacy-surface keep their own look. */
+.ui-shell button:not(.btn):not(:where(.legacy-surface *)) { color: inherit; background-color: transparent; border: 0 solid; }
+.ui-shell :is(ul, ol):not(:where(.legacy-surface *)) { list-style: none; margin: 0; padding: 0; }
+.ui-shell blockquote:not(:where(.legacy-surface *)) { margin: 0; }
 /* Older pages sit straight on the page background, in the same theme as the new ones. */
 .legacy-surface { background: transparent; color: var(--text); min-height: 100%; }
 .legacy-surface a { color: var(--accent); }

@@ -184,12 +184,31 @@ describe("the shell", () => {
     expect(readableOn("#102040")).toBe("#ffffff");
   });
 
-  it("switches between light and dark and remembers it", async () => {
+  it("starts persona users in the game look, switches to light and back, and remembers it", async () => {
     render(tree());
     const before = document.documentElement.getAttribute("data-theme");
-    await userEvent.click(screen.getByRole("button", { name: "Switch between light and dark" }));
+    expect(before).toBe("game"); // 00b rule 8: the game theme is the default for persona users
+    await userEvent.click(screen.getByRole("button", { name: "Switch the look of the screens" }));
     const after = document.documentElement.getAttribute("data-theme");
     expect(after).not.toBe(before);
     expect(window.localStorage.getItem("ff.theme")).toBe(after);
+    expect(after).toBe("light");
+  });
+});
+
+describe("the alert count on the phone (D14)", () => {
+  it("is a badge on the bottom bar, and the floating alert button is not shown", async () => {
+    const { LiveAlertsOnPhone } = await import("./PersonaShell.d14-fixture.jsx");
+    render(<MemoryRouter><LiveAlertsOnPhone /></MemoryRouter>);
+    const bar = screen.getAllByRole("navigation", { name: "Menu" }).at(-1);
+    const entry = within(bar).getByRole("link", { name: "Alerts, 4 open" });
+    expect(entry).toHaveAttribute("href", "/planning/alerts");
+    expect(within(entry).getByText("4")).toBeInTheDocument();
+    expect(document.querySelector("[data-alert-badge]")).toBeNull();
+  });
+
+  it("is not added to the bar on a laptop or a tablet, where the floating button stays", () => {
+    render(tree({ layout: "laptop", alertCount: null }));
+    expect(document.querySelector("[data-phone-alerts]")).toBeNull();
   });
 });

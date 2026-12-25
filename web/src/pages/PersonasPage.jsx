@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { personas } from "../api.js";
+import { HelperSettings } from "../game/HelperSettings.tsx";
 
 // Personas: the kinds of person in this company (Buyer, Planner, Operator ...). Each gives its people their access and their home
 // screen. The main action is "Add person"; renaming, copying, roles, home screen and the plan-owner flag are behind "More".
@@ -199,6 +200,7 @@ export default function PersonasPage() {
           <button className="btn">Create persona</button>
         </form>
       ) : null}
+      <HelperSettings />
     </div>
   );
 }

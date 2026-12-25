@@ -9,7 +9,7 @@ import { Badge, Card, CardTitle, cn } from "../ui/index.ts";
 export interface MissionItem { key: string; title: string; text: string; to: string; remaining: number; cleared: number; state: "open" | "cleared" | "clear"; progress: number; points: number; shared: boolean }
 export interface MissionsData {
   enabled: boolean; items: MissionItem[]; points_today: number; persona: { code: string; name: string } | null;
-  board: null | { enabled: boolean; departments: Array<{ key: string; label: string; points_today: number; points_week: number; missions_cleared: number; missions_today: number }>; people: null | Array<{ name: string; department: string; points: number }> };
+  board: null | { enabled: boolean; departments: Array<{ key: string; label: string; points_today: number; points_week: number; missions_cleared: number; missions_today: number; on_time_bonus?: number }>; people: null | Array<{ name: string; department: string; points: number }> };
 }
 
 export function MissionList({ data, touch }: { data: MissionsData; touch?: boolean }) {
@@ -53,7 +53,7 @@ export function TeamBoard({ data }: { data: MissionsData }) {
           {b.departments.map((d) => (
             <li key={d.key} className="flex items-center justify-between gap-3" data-team={d.key}>
               <span className="font-medium">{d.label}</span>
-              <span className="text-sm text-muted">{d.points_today} today · {d.points_week} this week · {d.missions_cleared} of {d.missions_today} missions cleared</span>
+              <span className="text-sm text-muted">{d.points_today} today · {d.points_week} this week · {d.missions_cleared} of {d.missions_today} missions cleared{d.on_time_bonus ? ` · on-time bonus ${d.on_time_bonus}` : ""}</span>
             </li>
           ))}
         </ul>

@@ -1,0 +1,156 @@
+{
+  "note": "tower: the control tower department whose light and reason the place shows (server/services/controltower/tower.ts DEPARTMENTS); a place with none takes its light from its quests, and is restricted when the person may not read its resource. The ten places of the game-first UI (one per department) and the Control room, with their default names, helpers and colours. These are defaults only: a customer renames a place or a helper through the settings places.<key>.name, places.<key>.helper_name and places.<key>.helper_color. Which place a piece of work belongs to is decided here from the module that raised it, never in a screen.",
+  "places": [
+    {
+      "key": "sales",
+      "name": "Sales office",
+      "helper_name": "Echo",
+      "helper_color": "#F472B6",
+      "route": "/quotes",
+      "tower": "sales",
+      "resource": "iam.sales.quotes"
+    },
+    {
+      "key": "engineering",
+      "name": "Engineering lab",
+      "helper_name": "Ada",
+      "helper_color": "#A78BFA",
+      "route": "/pdm",
+      "tower": null,
+      "resource": "iam.pdm.items"
+    },
+    {
+      "key": "planning",
+      "name": "Planning tower",
+      "helper_name": "Atlas",
+      "helper_color": "#4F8CFF",
+      "route": "/planning/workbench",
+      "tower": "planning",
+      "resource": "iam.advanced-planning.runs"
+    },
+    {
+      "key": "buying",
+      "name": "Buying gate",
+      "helper_name": "Nova",
+      "helper_color": "#22D3EE",
+      "route": "/procurement/orders",
+      "tower": "buying",
+      "resource": "iam.procurement.orders"
+    },
+    {
+      "key": "receiving",
+      "name": "Receiving dock",
+      "helper_name": "Dex",
+      "helper_color": "#FB923C",
+      "route": "/procurement/dock",
+      "tower": "receiving",
+      "resource": "iam.procurement.receipts"
+    },
+    {
+      "key": "stores",
+      "name": "Stores",
+      "helper_name": "Sage",
+      "helper_color": "#A3E635",
+      "route": "/stock",
+      "tower": null,
+      "resource": "iam.mes-core.inventory"
+    },
+    {
+      "key": "shop_floor",
+      "name": "Shop floor",
+      "helper_name": "Bolt",
+      "helper_color": "#FACC15",
+      "route": "/production",
+      "tower": "shop_floor",
+      "resource": "iam.mes-core.work-orders"
+    },
+    {
+      "key": "quality",
+      "name": "Quality lab",
+      "helper_name": "Iris",
+      "helper_color": "#2DD4BF",
+      "route": "/manufacturing-quality",
+      "tower": "quality",
+      "resource": "iam.manufacturing-quality.issues"
+    },
+    {
+      "key": "maintenance",
+      "name": "Maintenance bay",
+      "helper_name": "Gear",
+      "helper_color": "#94A3B8",
+      "route": "/service",
+      "tower": null,
+      "resource": "iam.mes-core.service"
+    },
+    {
+      "key": "shipping",
+      "name": "Shipping yard",
+      "helper_name": "Vela",
+      "helper_color": "#E879F9",
+      "route": "/dispatch",
+      "tower": "dispatch",
+      "resource": "iam.mes-core.dispatch"
+    }
+  ],
+  "control_room": {
+    "key": "control_room",
+    "name": "Control room",
+    "route": "/control-room"
+  },
+  "by_home": {
+    "home": "planning",
+    "my_work": "planning",
+    "control_tower": "planning",
+    "analytics": "planning",
+    "engineering": "engineering",
+    "planning": "planning",
+    "demand": "sales",
+    "buying": "buying",
+    "receiving": "receiving",
+    "invoices": "buying",
+    "stock": "stores",
+    "production": "shop_floor",
+    "shop_floor": "shop_floor",
+    "quality": "quality",
+    "dispatch": "shipping",
+    "service": "maintenance"
+  },
+  "by_source": {
+    "procurement.requisition": "buying",
+    "procurement.order": "buying",
+    "procurement.receipt": "receiving",
+    "procurement.inspection": "receiving",
+    "mes-core.execution": "shop_floor",
+    "mes-core.work_order": "shop_floor",
+    "mes-core.stock": "stores",
+    "mes-core.dispatch": "shipping",
+    "mes-core.service": "maintenance",
+    "manufacturing-quality": "quality",
+    "quality_action": "quality",
+    "advanced-planning": "planning",
+    "sales": "sales",
+    "change_queue": "engineering",
+    "lifecycle_approval": "engineering",
+    "pdm": "engineering",
+    "change": "engineering",
+    "quality_inspection": "quality"
+  },
+  "alert_places": [
+    {
+      "match": "supplier|delivery|purchase|vendor",
+      "place": "buying"
+    },
+    {
+      "match": "machine|breakdown|stopped|down",
+      "place": "shop_floor"
+    },
+    {
+      "match": "lot|reject|inspection|quality",
+      "place": "quality"
+    },
+    {
+      "match": "",
+      "place": "planning"
+    }
+  ]
+}

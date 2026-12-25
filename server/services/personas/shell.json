@@ -79,6 +79,13 @@
     "work_orders_open",
     "quality_issues_open",
     "demand_open"
+   ],
+   "places": [
+    "planning",
+    "buying",
+    "shop_floor",
+    "quality",
+    "shipping"
    ]
   },
   "analytics": {
@@ -117,6 +124,13 @@
     "work_orders_open",
     "quality_issues_open",
     "demand_open"
+   ],
+   "places": [
+    "planning",
+    "buying",
+    "shop_floor",
+    "quality",
+    "shipping"
    ]
   },
   "engineering": {
@@ -153,6 +167,10 @@
    "cards": [
     "items_in_work",
     "changes_open"
+   ],
+   "places": [
+    "engineering",
+    "planning"
    ]
   },
   "planning": {
@@ -192,6 +210,12 @@
     "planned_orders_proposed",
     "late_deliveries",
     "work_orders_open"
+   ],
+   "places": [
+    "planning",
+    "buying",
+    "shop_floor",
+    "sales"
    ]
   },
   "demand": {
@@ -226,6 +250,11 @@
     "quotes_to_approve",
     "demand_open",
     "dispatch_open"
+   ],
+   "places": [
+    "sales",
+    "planning",
+    "shipping"
    ]
   },
   "buying": {
@@ -263,6 +292,11 @@
     "purchase_orders_open",
     "late_deliveries",
     "requisitions_open"
+   ],
+   "places": [
+    "buying",
+    "receiving",
+    "planning"
    ]
   },
   "receiving": {
@@ -291,6 +325,11 @@
    "cards": [
     "deliveries_expected",
     "inspections_waiting"
+   ],
+   "places": [
+    "receiving",
+    "stores",
+    "quality"
    ]
   },
   "invoices": {
@@ -318,6 +357,9 @@
    ],
    "cards": [
     "invoices_to_match"
+   ],
+   "places": [
+    "buying"
    ]
   },
   "stock": {
@@ -346,6 +388,11 @@
    "cards": [
     "stock_lines",
     "material_requests_waiting"
+   ],
+   "places": [
+    "stores",
+    "receiving",
+    "shop_floor"
    ]
   },
   "production": {
@@ -383,6 +430,12 @@
     "work_orders_open",
     "jobs_in_progress",
     "material_requests_waiting"
+   ],
+   "places": [
+    "shop_floor",
+    "stores",
+    "quality",
+    "maintenance"
    ]
   },
   "shop_floor": {
@@ -403,6 +456,12 @@
    "cards": [
     "my_machine",
     "next_job"
+   ],
+   "places": [
+    {
+     "key": "shop_floor",
+     "to": "/shop-floor"
+    }
    ]
   },
   "quality": {
@@ -435,6 +494,11 @@
    "cards": [
     "quality_issues_open",
     "inspections_waiting"
+   ],
+   "places": [
+    "quality",
+    "receiving",
+    "shop_floor"
    ]
   },
   "dispatch": {
@@ -463,6 +527,11 @@
    "cards": [
     "dispatch_open",
     "demand_open"
+   ],
+   "places": [
+    "shipping",
+    "stores",
+    "sales"
    ]
   },
   "service": {
@@ -490,7 +559,12 @@
    ],
    "cards": [
     "service_open"
+   ],
+   "places": [
+    "maintenance",
+    "shop_floor"
    ]
   }
- }
+ },
+ "places_note": "D16: a persona's menu is its places, in this order (Home and Quests first; at most 7 entries in all). A place is a key from server/services/game/places.json, or { key, to } where this persona's main screen of that place is not the place's own (the operator's Shop floor is the terminal). Its name is the customer's setting places.<key>.name. A profile without places keeps its menu."
 }

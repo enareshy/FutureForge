@@ -5,7 +5,7 @@ import { Banner, Page, useNotice } from "../ui/index.ts";
 import RequisitionList from "../procurement/requisitions/RequisitionList.jsx";
 import RequisitionRecord from "../procurement/requisitions/RequisitionRecord.jsx";
 import RequisitionForm from "../procurement/requisitions/RequisitionForm.jsx";
-import { EMPTY_FORM, VIEWS, fromView, toPayload } from "../procurement/requisitions/requisitionModel.js";
+import { EMPTY_FORM, OPEN_STATUSES, VIEWS, fromView, toPayload } from "../procurement/requisitions/requisitionModel.js";
 
 // Purchase requisitions, on the same list / record / form templates as purchase orders. The address says which shows:
 //   ?view=waiting        the list, on a view
@@ -32,7 +32,7 @@ export default function ProcurementRequisitionsPage() {
     try {
       const r = view === "waiting"
         ? await procurement.requisitionApprovals()
-        : await procurement.requisitions(view === "mine" ? "?mine=1" : view === "templates" ? "?templates=1" : "");
+        : await procurement.requisitions(view === "mine" ? "?mine=1" : view === "templates" ? "?templates=1" : view === "open" ? `?status=${OPEN_STATUSES}` : "");
       setItems(r.items || []);
     } catch (err) {
       setError(err);

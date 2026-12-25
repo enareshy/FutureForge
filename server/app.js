@@ -104,6 +104,10 @@ import { createDeploymentRouter } from "./services/deployment/router-deployment.
 import { createRegistryRouter } from "./services/registry/router-registry.js";
 import { createRegistryLimitsRouter } from "./services/registry/router-registry-limits.js";
 import { createPersonasRouter } from "./services/personas/router-personas.js";
+import { createQuestsRouter } from "./services/quests/router-quests.js";
+import { createPlacesRouter } from "./services/places/router-places.js";
+import { createGameEventsRouter, createGameDockRouter } from "./services/gameevents/router-gameevents.js";
+import { createOrderRoadRouter } from "./services/orderroad/router-orderroad.js";
 import * as personas from "./services/personas/index.ts";
 import { createRecordsRouter } from "./services/records/router-records.js";
 import { createMesCoreRouter } from "./services/mes-core/router-mes-core.js";
@@ -112,6 +116,7 @@ import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { ensureSalesEventTypes } from "./services/sales/events.ts";
+import { ensureGameEventTypes } from "./services/game/events.ts";
 import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
 import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
@@ -526,6 +531,7 @@ export function createApp(db) {
     ensureProcurementEventTypes(db);
     ensureAdvancedPlanningEventTypes(db);
     ensureSalesEventTypes(db);
+    ensureGameEventTypes(db);
     ensureProcurementThreadTypes(db);
     startLive(db);
     startPlanWatcher(db);
@@ -10917,6 +10923,25 @@ export function createApp(db) {
   const personasRouter = createPersonasRouter({ express, db, authAsync, canAsync, wrap });
   app.use("/api/personas", personasRouter);
   app.use("/api/v1/personas", personasRouter);
+  // The quest log (D15): one feed of everything waiting for the signed-in person
+  const questsRouter = createQuestsRouter({ express, db, authAsync, wrap });
+  app.use("/api/quests", questsRouter);
+  app.use("/api/v1/quests", questsRouter);
+  // Places (D16): the ten departments of a site in the factory view
+  const placesRouter = createPlacesRouter({ express, db, authAsync, canAsync, wrap, clientIp });
+  app.use("/api/places", placesRouter);
+  app.use("/api/v1/places", placesRouter);
+  // Event quests (D18): an open plan alert played as a guided event (the domain event registry keeps /api/events)
+  const gameEventsRouter = createGameEventsRouter({ express, db, authAsync, canAsync, wrap, clientIp });
+  app.use("/api/game/events", gameEventsRouter);
+  app.use("/api/v1/game/events", gameEventsRouter);
+  const gameDockRouter = createGameDockRouter({ express, db, authAsync, canAsync, wrap });
+  app.use("/api/game/dock", gameDockRouter);
+  app.use("/api/v1/game/dock", gameDockRouter);
+  // The order road (D19): one customer order from quote to shipment
+  const orderRoadRouter = createOrderRoadRouter({ express, db, authAsync, wrap });
+  app.use("/api/orders", orderRoadRouter);
+  app.use("/api/v1/orders", orderRoadRouter);
 
   // Size classes and per-customer index limits: platform administrators only
   const registryLimitsRouter = createRegistryLimitsRouter({ express, db, authAsync, canAsync, wrap });

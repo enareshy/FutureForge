@@ -2430,6 +2430,56 @@
     "name": "Break area",
     "x": 46,
     "y": 25
+   },
+   {
+    "key": "place-buying",
+    "item": "buffer_area",
+    "name": "Buying gate",
+    "x": 4.5,
+    "y": 28.5,
+    "w": 7,
+    "d": 3.5,
+    "props": { "place": "buying" }
+   },
+   {
+    "key": "place-sales",
+    "item": "buffer_area",
+    "name": "Sales office",
+    "x": 44,
+    "y": 37,
+    "w": 8,
+    "d": 4,
+    "props": { "place": "sales" }
+   },
+   {
+    "key": "place-planning",
+    "item": "buffer_area",
+    "name": "Planning tower",
+    "x": 56.5,
+    "y": 12,
+    "w": 5,
+    "d": 5,
+    "props": { "place": "planning" }
+   },
+   {
+    "key": "place-engineering",
+    "item": "buffer_area",
+    "name": "Engineering lab",
+    "x": 33,
+    "y": 24,
+    "w": 6,
+    "d": 4,
+    "props": { "place": "engineering" }
+   },
+   {
+    "key": "place-maintenance",
+    "item": "buffer_area",
+    "name": "Maintenance bay",
+    "x": 26,
+    "y": 21,
+    "w": 5,
+    "d": 4,
+    "props": { "place": "maintenance" }
    }
   ],
   "chains": [

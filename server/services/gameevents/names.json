@@ -1,0 +1,10 @@
+{
+  "note": "D18: the plain name of an event, from what caused the plan alert (the first rule whose words match the alert's cause and title). Data, not code.",
+  "rules": [
+    { "match": "supplier|delivery date|vendor|arrive", "name": "Supplier storm", "verb": "Keep" },
+    { "match": "machine|breakdown|stopped|down", "name": "Machine breakdown", "verb": "Keep" },
+    { "match": "lot|reject|inspection|bad batch", "name": "Bad batch", "verb": "Keep" },
+    { "match": "rush|new customer order|urgent", "name": "Rush order", "verb": "Deliver" },
+    { "match": "", "name": "Plan disruption", "verb": "Keep" }
+  ]
+}

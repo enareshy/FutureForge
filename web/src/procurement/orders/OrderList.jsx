@@ -9,6 +9,7 @@ import { money, ordersToCsv } from "../orderModel.js";
 
 export const VIEWS = [
   { key: "mine", label: "My orders" },
+  { key: "open", label: "Open" },
   { key: "waiting", label: "Waiting for me" },
   { key: "late", label: "Late" },
   { key: "due_week", label: "Due this week" },
@@ -16,7 +17,8 @@ export const VIEWS = [
   { key: "at_vendor", label: "At vendors" },
   { key: "all", label: "All orders" },
 ];
-const SERVER_VIEWS = ["late", "due_week", "unacknowledged"];
+// "open" is the list the home card "Open purchase orders" counts (server/services/personas/cards.ts).
+const SERVER_VIEWS = ["open", "late", "due_week", "unacknowledged"];
 const PAGE_SIZES = [25, 50, 100];
 
 const today = () => new Date().toISOString().slice(0, 10);

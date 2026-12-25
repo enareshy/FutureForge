@@ -7,8 +7,12 @@ export const EMPTY_LINE = { kind: "ITEM", item: "", description: "", quantity: "
 export const EMPTY_FORM = { title: "", need_by: "", cost_centre: "", project: "", reason: "", lines: [{ ...EMPTY_LINE }] };
 export const DECISION_VERBS = ["approve", "reject", "return"];
 
+// The "Open" view: the same statuses the home card "Purchase requests open" counts (server/services/personas/cards.ts OPEN_REQUISITIONS).
+export const OPEN_STATUSES = "SUBMITTED,APPROVED,IN_REVIEW,PENDING";
+
 export const VIEWS = [
   { key: "mine", label: "My requisitions" },
+  { key: "open", label: "Open" },
   { key: "waiting", label: "Waiting for me" },
   { key: "all", label: "All" },
   { key: "templates", label: "Templates" },

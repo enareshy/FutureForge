@@ -4,6 +4,12 @@
 import { queryOneAsync } from "../../db-async.js";
 import { checkPermissionAsync } from "../authorization.js";
 import * as execution from "../mes-core/execution.js";
+import { listOrders } from "../procurement/orders.js";
+import { listRequisitions } from "../procurement/requisitions.js";
+import { listInspections } from "../procurement/inspection.js";
+import { dockList } from "../procurement/path.ts";
+import { listAlerts } from "../advanced-planning/alerts.ts";
+import { unreadCountAsync } from "../notifications/inbox.js";
 
 type Db = any;
 export interface CardContext { db: Db; tenantId: number; actor: { id: number; [k: string]: any }; today: string }
@@ -20,13 +26,16 @@ export interface CardDef {
   value: (c: CardContext) => Promise<CardValue>;
 }
 
+/** The requisition statuses the "Open" list of the requisitions page shows (?view=open); the card counts the same. */
+export const OPEN_REQUISITIONS = "SUBMITTED,APPROVED,IN_REVIEW,PENDING";
+
 const count = async (c: CardContext, sql: string, params: unknown[] = []): Promise<CardValue> => ({ value: Number((await queryOneAsync(c.db, sql, [c.tenantId, ...params]))?.n ?? 0) });
 
 export const CARDS: CardDef[] = [
   { key: "tasks_waiting", title: "Waiting for you", feature: null, resource: "iam.workflow.tasks", unit: "tasks", action: { label: "Open my tasks", to: "/workflows" },
     value: (c) => count(c, "SELECT count(*) AS n FROM workflow_tasks WHERE tenant_id = ? AND status IN ('open','pending','claimed','in_progress','OPEN','PENDING','CLAIMED','IN_PROGRESS') AND (assignee_id = ? OR claimed_by = ?)", [c.actor.id, c.actor.id]) },
-  { key: "alerts_unread", title: "Alerts", feature: null, resource: "iam.notifications.inbox", unit: "unread", action: { label: "Open alerts", to: "/notifications" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM notifications WHERE tenant_id = ? AND recipient_id = ? AND read_at IS NULL AND archived_at IS NULL AND deleted_at IS NULL", [c.actor.id]) },
+  { key: "alerts_unread", title: "Alerts", feature: null, resource: "iam.notifications.inbox", unit: "open", action: { label: "Open alerts", to: "/planning/alerts" },
+    value: async (c) => ({ value: (await alertCounts(c)).total }) },
   { key: "demand_open", title: "Customer orders to plan", feature: "advanced_planning", resource: "iam.advanced-planning.demand", unit: "orders", action: { label: "See customer orders", to: "/planning/demand" },
     value: (c) => count(c, "SELECT count(*) AS n FROM ap_demand WHERE tenant_id = ? AND status NOT IN ('CANCELLED','CLOSED','FULFILLED')") },
   { key: "quotes_open", title: "Quotes in progress", feature: "sales", resource: "iam.sales.quotes", unit: "quotes", action: { label: "Open quotes", to: "/quotes" },
@@ -37,16 +46,18 @@ export const CARDS: CardDef[] = [
     value: (c) => count(c, "SELECT count(*) AS n FROM plan_previews WHERE tenant_id = ? AND status = 'Preview'") },
   { key: "planned_orders_proposed", title: "Planned orders to review", feature: "advanced_planning", resource: "iam.advanced-planning.runs", unit: "orders", action: { label: "Review the plan", to: "/planning/workbench" },
     value: (c) => count(c, "SELECT count(*) AS n FROM ap_planned_orders WHERE tenant_id = ? AND status IN ('PROPOSED','FIRM')") },
-  { key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "Open buying", to: "/procurement" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM proc_orders WHERE tenant_id = ? AND closed_at IS NULL AND status NOT IN ('DRAFT','CANCELLED','CLOSED','REJECTED')") },
-  { key: "late_deliveries", title: "Late deliveries", feature: "procurement", resource: "iam.procurement.orders", unit: "deliveries", action: { label: "See what is late", to: "/procurement" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM proc_order_schedules s WHERE s.tenant_id = ? AND s.received_quantity < s.quantity AND COALESCE(s.confirmed_date, s.due_date) < ?", [c.today]) },
-  { key: "deliveries_expected", title: "Deliveries due this week", feature: "procurement", resource: "iam.procurement.receipts", unit: "deliveries", action: { label: "Receive goods", to: "/procurement/receiving" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM proc_order_schedules s WHERE s.tenant_id = ? AND s.received_quantity < s.quantity AND COALESCE(s.confirmed_date, s.due_date) <= to_char(?::date + 7, 'YYYY-MM-DD')", [c.today]) },
-  { key: "requisitions_open", title: "Purchase requests open", feature: "procurement", resource: "iam.procurement.requisitions", unit: "requests", action: { label: "See requests", to: "/procurement" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM proc_requisitions WHERE tenant_id = ? AND is_template = false AND status IN ('SUBMITTED','APPROVED','IN_REVIEW','PENDING')") },
-  { key: "inspections_waiting", title: "Parts waiting for inspection", feature: "procurement", resource: "iam.procurement.inspection", unit: "lots", action: { label: "Inspect parts", to: "/procurement/receiving" },
-    value: (c) => count(c, "SELECT count(*) AS n FROM proc_receipt_inspections WHERE tenant_id = ? AND status = 'PENDING'") },
+  { key: "purchase_orders_open", title: "Open purchase orders", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "Open buying", to: "/procurement/orders?view=open" },
+    value: async (c) => ({ value: Number((await listOrders(c.db, c.tenantId, { view: "open", pageSize: 1 }, c.actor))?.total ?? 0) }) },
+  { key: "late_deliveries", title: "Late deliveries", feature: "procurement", resource: "iam.procurement.orders", unit: "orders", action: { label: "See what is late", to: "/procurement/orders?view=late" },
+    // the same list the page shows under ?view=late: sent, not closed orders with a delivery past its date (the person's own read access applies)
+    value: async (c) => ({ value: Number((await listOrders(c.db, c.tenantId, { view: "late", pageSize: 1 }, c.actor))?.total ?? 0) }) },
+  { key: "deliveries_expected", title: "Deliveries due this week", feature: "procurement", resource: "iam.procurement.receipts", unit: "orders", action: { label: "Receive goods", to: "/procurement/dock?due=week" },
+    // the dock's own list of orders still to receive, those whose next delivery is due within seven days (or already overdue)
+    value: async (c) => ({ value: dueThisWeek((await dockList(c.db, c.tenantId)).items, c.today).length }) },
+  { key: "requisitions_open", title: "Purchase requests open", feature: "procurement", resource: "iam.procurement.requisitions", unit: "requests", action: { label: "See requests", to: "/procurement/requisitions?view=open" },
+    value: async (c) => ({ value: Number((await listRequisitions(c.db, c.tenantId, { status: OPEN_REQUISITIONS, pageSize: 1 }, c.actor))?.total ?? 0) }) },
+  { key: "inspections_waiting", title: "Parts waiting for inspection", feature: "procurement", resource: "iam.procurement.inspection", unit: "lots", action: { label: "Inspect parts", to: "/procurement/dock?show=inspect" },
+    value: async (c) => ({ value: (await listInspections(c.db, c.tenantId, { status: "PENDING" })).items.length }) },
   { key: "invoices_to_match", title: "Invoices to check", feature: "procurement", resource: "iam.procurement.invoices", unit: "invoices", action: { label: "Check invoices", to: "/procurement/invoices" },
     value: (c) => count(c, "SELECT count(*) AS n FROM proc_invoices WHERE tenant_id = ? AND status NOT IN ('PAID','CANCELLED','CANCELED') AND match_status NOT IN ('MATCHED','WAIVED')") },
   { key: "stock_lines", title: "Items on the shelf", feature: "mes_core", resource: "iam.mes-core.inventory", unit: "items", action: { label: "Open stock", to: "/stock" },
@@ -82,6 +93,25 @@ export const CARDS: CardDef[] = [
       return { value: [next.work_order, next.operation_name].filter(Boolean).join(" · ") || "A job is waiting", hint: next.quantity ? `${next.quantity} ${next.uom ?? ""} to make`.trim() : undefined };
     } },
 ];
+
+/** Orders at the dock whose next delivery is due by today + 7 days (overdue ones included): the dock's "Due this week" list. */
+export function dueThisWeek<T extends { next_date: string | null }>(items: T[], today: string): T[] {
+  const end = new Date(`${today}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 7);
+  const last = end.toISOString().slice(0, 10);
+  return items.filter((o) => o.next_date && String(o.next_date).slice(0, 10) <= last);
+}
+
+/**
+ * One alert number for a person: the open plan alerts for their personas (when they may read plan previews) plus their unread notifications. The alert
+ * screen (/planning/alerts) lists exactly these two, so the home, the badge and the screen agree.
+ */
+export async function alertCounts(c: CardContext): Promise<{ plan: number; unread: number; total: number; plan_allowed: boolean }> {
+  const planAllowed = await mayRead(c.db, c.actor, "iam.advanced-planning.previews");
+  const plan = planAllowed ? Number((await listAlerts(c.db, c.tenantId, Number(c.actor.id), { status: "open" }).catch(() => ({ total: 0 }))).total ?? 0) : 0;
+  const unread = Number((await unreadCountAsync(c.db, c.actor.id, c.tenantId))?.unread ?? 0);
+  return { plan, unread, total: plan + unread, plan_allowed: planAllowed };
+}
 
 const memo = new WeakMap<object, Promise<any>>();
 /** The signed-in operator's first job (the same list the shop floor shows); read once per request. */

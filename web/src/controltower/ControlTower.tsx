@@ -71,6 +71,8 @@ function LateOrderSheet({ order, onClose }: { order: any | null; onClose: () => 
             </>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
+            {/* D19: the order's road, from quote to shipment, with what is stuck */}
+            <Button asChild type="button" data-order-road-link><Link to={`/orders/${encodeURIComponent(order.number)}`}>See its road</Link></Button>
             {order.fix_preview_id ? <Link to={`/planning/previews?open=${order.fix_preview_id}`} className="text-accent" data-fix>See the fix the plan worked out</Link> : null}
             {order.alert_id ? <Link to="/planning/alerts" className="text-accent">Open the alert</Link> : null}
             <SheetClose asChild><Button variant="secondary" type="button">Close</Button></SheetClose>

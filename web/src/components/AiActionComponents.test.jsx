@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../aiApi.js", async (importActual) => {
   const actual = await importActual();
@@ -32,32 +33,46 @@ beforeEach(() => {
 });
 
 describe("AiActionQueue", () => {
-  it("shows only its own kind and offers the next step for each status", async () => {
+  it("shows only its own kind, each as a helper card with one Yes for the next step (D17)", async () => {
     ai.assistantActions.mockResolvedValue({
       items: [action({ id: 1 }), action({ id: 2, status: "approved", summary: "second" }), action({ id: 3, action_type: "other" })],
     });
-    render(<AiActionQueue actionType={CREATE_REQUEST} />);
-    expect(await screen.findByText("Create change request: Thin wall")).toBeInTheDocument();
-    expect(screen.getByText("second")).toBeInTheDocument();
-    expect(screen.getAllByRole("row")).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    render(<MemoryRouter><AiActionQueue actionType={CREATE_REQUEST} /></MemoryRouter>);
+    expect(await screen.findByText(/Create change request: Thin wall/)).toBeInTheDocument();
+    expect(screen.getByText("“second”")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-helper-card]")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Yes, create change request: Thin wall" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes, second" })).toBeInTheDocument();
+  });
+
+  it("Yes on a waiting proposal approves and then applies it: the same two calls as before (D17)", async () => {
+    const onApplied = vi.fn();
+    ai.assistantActions.mockResolvedValue({ items: [action()] });
+    ai.approveAssistantAction.mockResolvedValue(action({ status: "approved" }));
+    ai.executeAssistantAction.mockResolvedValue(action({ status: "executed" }));
+    render(<MemoryRouter><AiActionQueue actionType={CREATE_REQUEST} onApplied={onApplied} /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: /^Yes,/ }));
+    await waitFor(() => expect(ai.executeAssistantAction).toHaveBeenCalledWith(1));
+    expect(ai.approveAssistantAction).toHaveBeenCalledWith(1, {});
+    expect(ai.approveAssistantAction.mock.invocationCallOrder[0]).toBeLessThan(ai.executeAssistantAction.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
   });
 
   it("applies an approved proposal and then reports it", async () => {
     const onApplied = vi.fn();
     ai.assistantActions.mockResolvedValue({ items: [action({ status: "approved" })] });
     ai.executeAssistantAction.mockResolvedValue(action({ status: "executed" }));
-    render(<AiActionQueue actionType={CREATE_REQUEST} onApplied={onApplied} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
-    expect(ai.executeAssistantAction).toHaveBeenCalledWith(1);
+    render(<MemoryRouter><AiActionQueue actionType={CREATE_REQUEST} onApplied={onApplied} /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: /^Yes,/ }));
+    await waitFor(() => expect(ai.executeAssistantAction).toHaveBeenCalledWith(1));
+    expect(ai.approveAssistantAction).not.toHaveBeenCalled(); // approved already: only applied
     await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
   });
 
   it("will not reject without a reason", async () => {
     ai.assistantActions.mockResolvedValue({ items: [action()] });
     ai.rejectAssistantAction.mockResolvedValue(action({ status: "rejected" }));
-    render(<AiActionQueue actionType={CREATE_REQUEST} />);
+    render(<MemoryRouter><AiActionQueue actionType={CREATE_REQUEST} /></MemoryRouter>);
     const reject = await screen.findByRole("button", { name: "Reject" });
     expect(reject).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/Reason/), "Duplicate");

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { procurement } from "../api.js";
 import { SavedViews } from "../ui/index.ts";
 
@@ -9,7 +10,9 @@ const EMPTY_PLAN = { item: "", vendor: "", name: "", sample_percent: "100", cert
 const EMPTY_RETURN = { order: "", line: "1", lot_number: "", quantity: "", location: "", reason: "", expectation: "CREDIT", inspection_id: "" };
 
 export default function ProcurementReceivingPage() {
-  const [tab, setTab] = useState("inspect");
+  // ?tab= opens one section directly (the Dock's "Show the details" links here)
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => (TABS.some(([k]) => k === params.get("tab")) ? params.get("tab") : "inspect"));
   const [inspections, setInspections] = useState([]);
   const [selected, setSelected] = useState(null);
   const [decision, setDecision] = useState({ decision: "ACCEPT", reason: "", severity: "MEDIUM", results: {} });

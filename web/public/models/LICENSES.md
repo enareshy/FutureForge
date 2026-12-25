@@ -36,3 +36,13 @@ compresses the mesh (meshopt); the shapes are Kenney's. The small pictures in `p
 
 A customer's own models (added by its administrator in the layout editor) are stored with that customer's data, not here; the customer is
 responsible for their licence.
+
+## Fonts (game theme, D15)
+
+The game theme's two typefaces are served from `web/public/fonts`, never from a font service. Both are under the SIL Open Font License 1.1; the full
+licence text sits beside the files.
+
+| File | Typeface | Source | Licence |
+| --- | --- | --- | --- |
+| `fonts/fredoka-latin-500-normal.woff2`, `fonts/fredoka-latin-600-normal.woff2` | Fredoka (headings) | [@fontsource/fredoka 5.3.1](https://www.npmjs.com/package/@fontsource/fredoka), from The Fredoka Project Authors | SIL OFL 1.1 (`fonts/OFL-Fredoka.txt`) |
+| `fonts/inter-latin-400-normal.woff2`, `fonts/inter-latin-600-normal.woff2`, `fonts/inter-latin-700-normal.woff2` | Inter (text) | [@fontsource/inter 5.3.2](https://www.npmjs.com/package/@fontsource/inter), from The Inter Project Authors | SIL OFL 1.1 (`fonts/OFL-Inter.txt`) |

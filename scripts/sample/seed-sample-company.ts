@@ -230,6 +230,9 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // the sample people are shown on shift whatever the clock says (the living factory, D9): a system-only setting, so it is written here like the one above
     const always = JSON.parse((await queryOneAsync(db, "SELECT value FROM platform_settings WHERE key = 'living.always_on_tenants'", []))?.value ?? "[]");
     if (!always.includes(data.tenant.code)) await runAsync(db, "INSERT INTO platform_settings (key, value, feature, description) VALUES ('living.always_on_tenants', $1, 'mes_core', 'Customers whose people are shown whatever the shift calendar says') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify([...always, data.tenant.code])]);
+    // D21: points, levels and the team board are on for the sample company (they are off for a new customer until its administrator turns them on);
+    // kept if the customer changed it since
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('game.enabled', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -389,6 +392,7 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
         return {
           key: o.key, type: part.type, item: o.item, name: o.name, x: o.x, y: o.y, r: o.r ?? 0, w: o.w ?? part.size.w, d: o.d ?? part.size.d, h: o.h ?? part.size.h,
           ...(o.wc ? { work_centre_id: Number(cells[o.wc].id) } : {}), ...(o.store && store?.id ? { storage_location_id: Number(store.id) } : {}),
+          ...(o.props ? { props: o.props } : {}), // D16: a painted area marked as a department (a place)
         };
       });
       for (const chain of data.layout.chains ?? []) for (let i = 1; i < chain.length; i += 1) objects = connect(objects, { key: chain[i - 1], port: "out" }, { key: chain[i], port: "in" });

@@ -9,7 +9,7 @@
     { "key": "planning", "label": "Planning workbench", "path": "/planning/workbench" },
     { "key": "demand", "label": "Customer demand", "path": "/planning/demand" },
     { "key": "buying", "label": "Buying", "path": "/procurement" },
-    { "key": "receiving", "label": "Receiving", "path": "/procurement/receiving" },
+    { "key": "receiving", "label": "Receiving", "path": "/procurement/dock" },
     { "key": "invoices", "label": "Supplier invoices", "path": "/procurement/invoices" },
     { "key": "stock", "label": "Stock", "path": "/stock" },
     { "key": "production", "label": "Production board", "path": "/production" },
