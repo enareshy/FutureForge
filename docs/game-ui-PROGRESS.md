@@ -52,6 +52,23 @@ Built in a separate worktree (`../FutureForge-game`) so the open UI restyle pull
 
 If the session restarts: read this file, then carry on from the first step not marked done.
 
+## After D23: merged with #192, and two views for each person
+
+- PR #192 (the restyle of every screen) is merged into main, and main is merged into this branch. #192's rewritten purchase order and
+  requisition pages are kept; the home cards and quests link to their `?view=` lists (an Open view is added to both) and one order opens at
+  `?order=`.
+- Each person chooses between two views, from a button in either shell, and the choice is remembered per person in that browser
+  (`web/src/ui/viewMode.ts`):
+  - Factory view (the default): the game-first UI of D14 to D23: the 3D factory as home, quests, the persona's short menu, the game look.
+    Its menu has a "Classic view" button.
+  - Classic view: #192's full sidebar menu with every section, the persona's home cards and missions, and light or dark (remembered
+    separately, so it never takes the game look). Its sidebar has a "Factory view" button.
+- Not done: the choice is per browser, not stored on the server, so a person who changes device starts in the Factory view again. The
+  server has no per-person setting yet; adding one is a migration.
+- Tested: the web tests of the merged areas (34 files, 253 tests) plus the new view test, the production build, and the server tests of the
+  home card links and the persona shell (13 tests). The browser check of the two views could not be made: the test browser hung on loading
+  the page while the servers answered.
+
 ## How the work is tested
 
 - After each step: the tests the step names, plus every existing test file the step's changes touch (web: vitest; server: node --test against the

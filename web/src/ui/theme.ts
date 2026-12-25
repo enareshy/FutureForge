@@ -11,10 +11,10 @@ export const GAME_TOKENS = {
   accent: "#4F8CFF", gold: "#F5B83D", ok: "#34D399", attention: "#FBBF24", alert: "#F87171",
 } as const;
 
-const preferred = (fallback?: Theme): Theme => {
+const preferred = (fallback?: Theme, key: string = KEY, allowed: Theme[] = THEMES): Theme => {
   try {
-    const saved = window.localStorage.getItem(KEY) as Theme | null;
-    if (saved && THEMES.includes(saved)) return saved;
+    const saved = window.localStorage.getItem(key) as Theme | null;
+    if (saved && allowed.includes(saved)) return saved;
   } catch { /* storage may be blocked */ }
   if (fallback) return fallback;
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -23,16 +23,18 @@ const preferred = (fallback?: Theme): Theme => {
 /**
  * The page's theme, remembered per browser; it sets data-theme on the page, which the CSS variables follow. `fallback` is the theme when the person has
  * not chosen one (the persona shell passes "game"). `toggle` switches between the default and light, so light always stays a choice.
+ * `key` keeps a separate choice: the classic view (viewMode.ts) remembers its own light or dark, and never takes the game look.
  */
-export function useTheme(fallback?: Theme): { theme: Theme; setTheme: (t: Theme) => void; toggle: () => void } {
-  const [theme, set] = useState<Theme>(() => preferred(fallback));
+export function useTheme(fallback?: Theme, key: string = KEY): { theme: Theme; setTheme: (t: Theme) => void; toggle: () => void } {
+  const allowed: Theme[] = key === KEY ? THEMES : ["light", "dark"];
+  const [theme, set] = useState<Theme>(() => preferred(fallback, key, allowed));
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
   const setTheme = useCallback((t: Theme) => {
     set(t);
-    try { window.localStorage.setItem(KEY, t); } catch { /* ignore */ }
-  }, []);
+    try { window.localStorage.setItem(key, t); } catch { /* ignore */ }
+  }, [key]);
   const other: Theme = fallback === "game" ? "game" : "dark";
   return { theme, setTheme, toggle: () => setTheme(theme === "light" ? other : "light") };
 }

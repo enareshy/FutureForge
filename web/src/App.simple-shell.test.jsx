@@ -155,4 +155,20 @@ describe("the simple shell in the app", () => {
     renderAt("/");
     expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
   });
+  it("lets each person switch between the factory view (the default) and the classic view, and remembers the choice", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue(shell);
+    const first = renderAt("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Classic view" }));
+    // the classic view: the full sidebar menu, and the person's home cards without the factory
+    expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(window.localStorage.getItem("ff.viewMode.1")).toBe("classic");
+    first.unmount();
+    renderAt("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Factory view" }));
+    expect(await screen.findByRole("button", { name: "Classic view" })).toBeInTheDocument();
+    expect(screen.queryByText("My workspace")).toBeNull();
+    expect(window.localStorage.getItem("ff.viewMode.1")).toBe("factory");
+  });
 });

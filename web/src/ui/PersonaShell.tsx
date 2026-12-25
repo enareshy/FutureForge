@@ -22,6 +22,8 @@ interface Props {
   /** True for people who may also open the full menu (administrators). */
   canOpenAllApps: boolean;
   onAllApps: () => void;
+  /** Switches this person to the classic view (the full sidebar menu); offered when given. */
+  onClassic?: () => void;
   onLogout: () => void;
   /** Where a menu entry goes when its module is switched off for the customer: it is not offered. */
   isHidden?: (path: string) => boolean;
@@ -46,7 +48,7 @@ const PHONE_TABS = 4;
  * The simple shell: a short menu chosen for the persona (7 entries at most), laid out for the device. Laptop: a sidebar. Tablet: a
  * rail of large touch targets. Phone: a bottom tab bar, with the rest under More.
  */
-export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLogout, isHidden, legacy, layout: forced, alertCount, questCount, children }: Props) {
+export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onClassic, onLogout, isHidden, legacy, layout: forced, alertCount, questCount, children }: Props) {
   const detected = useLayout();
   const layout = forced ?? detected;
   const { theme, toggle } = useTheme("game");
@@ -102,6 +104,11 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
       <span className={layout === "tablet" ? "sr-only" : ""}>{WORDS.allApps}</span>
     </Button>
   ) : null;
+  const classicView = onClassic ? (
+    <Button variant="ghost" size={touch ? "large" : "default"} onClick={onClassic} className="justify-start">
+      <span className={layout === "tablet" ? "text-sm" : ""}>{WORDS.classicView}</span>
+    </Button>
+  ) : null;
   const signOut = (
     <Button variant="ghost" size={touch ? "large" : "default"} onClick={onLogout} className="justify-start">
       <span className={layout === "tablet" ? "text-sm" : ""}>{WORDS.signOut}</span>
@@ -131,6 +138,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
             <div className="px-3 text-sm text-muted">{layout === "laptop" ? `${userName}${shell.persona ? ` · ${shell.persona.name}` : ""}` : ""}</div>
             {themeButton}
             {allApps}
+            {classicView}
             {signOut}
           </div>
         </aside>
@@ -159,7 +167,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
               {alertCount > 0 ? <span className="absolute right-2 top-1 rounded-full bg-danger px-1.5 text-xs font-bold text-danger-foreground" data-open-alerts>{alertCount}</span> : null}
             </NavLink>
           ) : null}
-          {phoneMore.length || canOpenAllApps ? (
+          {phoneMore.length || canOpenAllApps || onClassic ? (
             <Sheet>
               <SheetTrigger asChild>
                 <button className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-ui px-1 text-xs font-semibold text-foreground hover:bg-surface-2">
@@ -171,6 +179,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onLog
                 <div className="flex flex-col gap-2">
                   {phoneMore.map((m) => link(m, false))}
                   {allApps}
+                  {classicView}
                   {signOut}
                 </div>
               </SheetContent>

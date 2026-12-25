@@ -10,6 +10,9 @@ export const WORDS = {
   alertsHint: "What needs your attention",
   allApps: "All apps",
   simpleMenu: "Simple menu",
+  // the two views each person chooses between (viewMode.ts)
+  classicView: "Classic view",
+  factoryView: "Factory view",
   more: "More",
   signOut: "Sign out",
   loading: "Loading…",

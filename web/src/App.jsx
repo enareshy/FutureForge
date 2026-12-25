@@ -20,6 +20,7 @@ import { BarChart3, Boxes, CalendarClock, ChevronRight, Cog, Factory, FileText, 
 // One picture per menu section, so the menu reads at a glance instead of as a list of words.
 const SECTION_ICONS = { "platform-admin": ShieldCheck, mydata: Home, engineering: Layers, production: Factory, procurement: ShoppingCart, advanced_planning: CalendarClock, sales: Handshake, analytics: BarChart3, ai: Sparkles, documents: FileText, jobs: Cog, admin: Users };
 import { useTheme } from "./ui/theme.ts";
+import { useViewMode } from "./ui/viewMode.ts";
 import { PersonaHome } from "./ui/PersonaHome.tsx";
 const GroupDetailPage = React.lazy(() => import("./pages/GroupDetailPage.jsx"));
 const RolesPage = React.lazy(() => import("./pages/RolesPage.jsx"));
@@ -526,7 +527,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
     mainRef.current?.scrollTo({ top: 0 });
   }, [location.pathname]);
 
-  const { theme, toggle: toggleTheme } = useTheme();
+  const { theme, toggle: toggleTheme } = useTheme(undefined, "ff.theme.classic");
   // Every screen this user can open, for Ctrl+K, and the trail to the current one, shown above the page.
   const screens = NAV_SECTIONS.flatMap((section) => [
     ...(section.items || []).filter(visible).map((item) => ({ ...item, group: section.label, trail: [section.label] })),
@@ -626,7 +627,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
             </button>
             <button className="nav-iconbtn" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut aria-hidden size={16} /></button>
           </div>
-          {onSimple ? <button className="btn ghost" onClick={onSimple}>Simple menu</button> : null}
+          {onSimple ? <button className="btn ghost" onClick={onSimple}>Factory view</button> : null}
         </div>
       </aside>
       <main className="main" ref={mainRef}>
@@ -693,12 +694,10 @@ export default function App() {
   const [shell, setShell] = useState(null);
   // What the server says about the person's shell even without a persona: the customer's brand and whether this is the sample company.
   const [shellInfo, setShellInfo] = useState(null);
-  const [fullMenu, setFullMenu] = useState(() => {
-    try { return window.localStorage.getItem("ff.fullMenu") === "1"; } catch { return false; }
-  });
-  const chooseFullMenu = (on) => {
-    setFullMenu(on);
-    try { window.localStorage.setItem("ff.fullMenu", on ? "1" : "0"); } catch { /* ignore */ }
+  // Each person chooses the factory view (the default) or the classic view, from a button in either shell (ui/viewMode.ts).
+  const { mode: viewMode, setMode: setViewMode } = useViewMode(me?.id);
+  const chooseView = (mode) => {
+    setViewMode(mode);
     navigate("/");
   };
 
@@ -766,7 +765,7 @@ export default function App() {
   const landed = useRef(false);
   useEffect(() => {
     if (!me) { landed.current = false; return; }
-    if (!shell || landed.current || fullMenu || shell.factory_home) return; // D16: with the factory as home, everybody starts there
+    if (!shell || landed.current || viewMode === "classic" || shell.factory_home) return; // D16: with the factory as home, everybody starts there
     landed.current = true;
     if (location.pathname === "/" && shell.home_key && shell.home_key !== "home" && shell.home_path && shell.home_path !== "/") navigate(shell.home_path, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -809,8 +808,9 @@ export default function App() {
 
   // D22: everyone gets the persona shell (a person without a persona gets the default places their permissions allow); the full menu stays only for a
   // server that has no personas interface. All apps is the searchable list of every page the person may open.
+  // The classic view is the full sidebar menu for everyone who chose it.
   const frameShell = shell || shellInfo;
-  const simple = Boolean(frameShell);
+  const simple = Boolean(frameShell) && viewMode !== "classic";
   const isAdmin = (access?.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
   const entries = menuEntries({ roles: access?.roles || [], features: deployment?.features || null, sample: Boolean(frameShell?.sample) });
   const modulesOff = (path) => {
@@ -819,11 +819,11 @@ export default function App() {
   };
   const frame = (children) =>
     simple ? (
-      <PersonaFrame shell={frameShell} userName={me.display_name || ""} canOpenAllApps onAllApps={() => navigate("/apps")} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
+      <PersonaFrame shell={frameShell} userName={me.display_name || ""} canOpenAllApps onAllApps={() => navigate("/apps")} onClassic={() => chooseView("classic")} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
         {children}
       </PersonaFrame>
     ) : (
-      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} onSwitch={switchTenant} onLogout={logout} onSimple={shell ? () => chooseFullMenu(false) : null}>
+      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} onSwitch={switchTenant} onLogout={logout} onSimple={frameShell ? () => chooseView("factory") : null}>
         {children}
       </Shell>
     );
@@ -838,6 +838,9 @@ export default function App() {
           // D16: a persona user's home is their factory, with the places, the quest log beside it, and their cards and missions under it
           <HomeWorld me={me} persona={frameShell.persona} brand={frameShell.brand} isAdmin={isAdmin}
             cards={<PersonaHome home={frameShell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
+        ) : shell ? (
+          // the classic view of a persona user: their home cards and missions, without the factory
+          <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />
         ) : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
         <Route path="/quests" element={<QuestsPage me={me} />} />
