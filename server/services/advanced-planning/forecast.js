@@ -33,7 +33,9 @@ export const DEFAULT_FORECAST_VERSION = "Plan";
 export const planningForecastVersion = (settings) => String(settings?.forecast_version ?? "").trim() || DEFAULT_FORECAST_VERSION;
 
 async function checkLine(db, tenant, body, bucket, settings = null) {
-  const version = String(body.version ?? "").trim() || planningForecastVersion(settings);
+  // no version named: the planning one; a version given empty is a mistake, and refused
+  const version = body.version === undefined || body.version === null ? planningForecastVersion(settings) : String(body.version).trim();
+  if (!version) throw bad("version is required");
   if (version.length > 60) throw bad("version must be at most 60 characters");
   const key = String(body.item ?? "").trim();
   if (!key) throw bad("item is required");

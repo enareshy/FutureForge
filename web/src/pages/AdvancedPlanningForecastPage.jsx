@@ -39,7 +39,7 @@ export default function AdvancedPlanningForecastPage() {
     e.preventDefault();
     setError(""); setMessage("");
     try {
-      await advancedPlanning.saveForecast({ version: form.version.trim(), item: form.item.trim(), period: form.period, quantity: Number(form.quantity), ...(form.variant.trim() ? { variant: form.variant.trim() } : {}) });
+      await advancedPlanning.saveForecast({ ...(form.version.trim() ? { version: form.version.trim() } : {}), item: form.item.trim(), period: form.period, quantity: Number(form.quantity), ...(form.variant.trim() ? { variant: form.variant.trim() } : {}) });
       setMessage("Forecast line saved.");
       setPanel(null);
       setForm((f) => ({ ...f, item: "", period: "", quantity: "", variant: "" }));
