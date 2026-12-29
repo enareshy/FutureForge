@@ -5000,7 +5000,7 @@ export function createApp(db) {
     authAsync,
     canAsync("iam.notifications.inbox", "read"),
     wrap(async (req, res) => {
-      res.json(await notifications.unreadCountAsync(db, req.actor.id, notificationSelfTenant(req)));
+      res.json(await notifications.unreadCountAsync(db, req.actor.id, notificationSelfTenant(req), { excludeObjectType: req.query.exclude_object_type ? String(req.query.exclude_object_type) : null }));
     })
   );
 
@@ -6497,7 +6497,21 @@ export function createApp(db) {
 
   // Files are protected records: the door asks "any scope or share?" and the file services decide per file.
   const fileScopedGuard = createScopedGuard(db);
-  const fileScoped = (resource, action) => fileScopedGuard(resource, "file", action);
+  // A file shared with someone (a file or folder grant) can be read even without a files right of their own: the service then decides each
+  // file by its grants. Without either, and for every change, the route refuses as before.
+  const fileScoped = (resource, action) => {
+    const scoped = fileScopedGuard(resource, "file", action);
+    if (action !== "read") return scoped;
+    return (req, res, next) => scoped(req, res, async (error) => {
+      if (!error || error.status !== 403 || !req.actor) return next(error);
+      try {
+        if (await files.hasAnyFileGrantAsync(db, req.actor, fileTenant(req))) return next();
+      } catch (e) {
+        return next(e);
+      }
+      return next(error);
+    });
+  };
 
   // ── Uploads (single, multipart/chunked, resumable) ──
   app.get(

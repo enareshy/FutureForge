@@ -109,7 +109,7 @@ export function dueThisWeek<T extends { next_date: string | null }>(items: T[], 
 export async function alertCounts(c: CardContext): Promise<{ plan: number; unread: number; total: number; plan_allowed: boolean }> {
   const planAllowed = await mayRead(c.db, c.actor, "iam.advanced-planning.previews");
   const plan = planAllowed ? Number((await listAlerts(c.db, c.tenantId, Number(c.actor.id), { status: "open" }).catch(() => ({ total: 0 }))).total ?? 0) : 0;
-  const unread = Number((await unreadCountAsync(c.db, c.actor.id, c.tenantId))?.unread ?? 0);
+  const unread = Number((await unreadCountAsync(c.db, c.actor.id, c.tenantId, { excludeObjectType: "plan_alert" }))?.unread ?? 0);
   return { plan, unread, total: plan + unread, plan_allowed: planAllowed };
 }
 

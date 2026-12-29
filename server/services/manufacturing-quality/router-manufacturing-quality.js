@@ -216,6 +216,12 @@ export function createManufacturingQualityRouter({ express, db, auth, can, authA
     canActionsAsync("create"),
     wrap(async (req, res) => res.status(201).json(await withAction(req, await Quality.createCorrectiveActionAsync(db, tenantOf(req), body(req), req.actor, req.ip))))
   );
+  router.get(
+    "/corrective-actions/:ref",
+    authAsync,
+    canActionsAsync("read"),
+    wrap(async (req, res) => res.json(await withAction(req, Quality.publicAction(await Quality.requireActionRowAsync(db, tenantOf(req), req.params.ref)))))
+  );
   router.put(
     "/corrective-actions/:ref",
     authAsync,

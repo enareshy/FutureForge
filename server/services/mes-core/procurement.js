@@ -116,7 +116,7 @@ export async function updateVendor(db, tenantId, ref, body = {}, actor = null, i
 /** Qualify, suspend, disqualify or return to candidate. Any change needs the approval permission; the harsher ones need a reason. */
 export async function setVendorStatus(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await vendorRow(db, tenant, ref, "update");
+  const row = await vendorRow(db, tenant, ref, "read"); // the decision is the approver's: checked below with the vendor approval right
   const status = v.oneOf(body.status, VENDOR_STATUSES, { label: "status", fail: bad });
   if (status === row.status) throw conflict(`The vendor is already ${label(status)}`);
   if (row.status === "DISQUALIFIED" && status !== "CANDIDATE") throw conflict("A disqualified vendor can only go back to candidate, and be qualified again from there");
@@ -552,7 +552,7 @@ export async function recommend(db, tenantId, ref, body = {}, actor = null, ip =
 
 export async function approve(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await eventRow(db, tenant, ref, "update");
+  const row = await eventRow(db, tenant, ref, "read");
   must(row, "RECOMMENDED");
   await requireApprover(db, actor, tenant, row.organization_id, "Approving a recommendation");
   if (Number(row.recommended_by) === Number(actor.id)) throw conflict("The person who made the recommendation cannot approve it");
@@ -561,7 +561,7 @@ export async function approve(db, tenantId, ref, body = {}, actor = null, ip = n
 
 export async function returnForReview(db, tenantId, ref, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
-  const row = await eventRow(db, tenant, ref, "update");
+  const row = await eventRow(db, tenant, ref, "read");
   must(row, "RECOMMENDED");
   await requireApprover(db, actor, tenant, row.organization_id, "Returning a recommendation");
   const reason = v.text(body.reason, { max: 1000, label: "reason", required: true, fail: bad });

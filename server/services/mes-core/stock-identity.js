@@ -68,7 +68,11 @@ export async function splitLot(db, tenantId, ref, body = {}, actor = null, ip = 
     let location = null;
     if (placed.length) {
       if (body.location === undefined || body.location === null || body.location === "") throw bad("This lot has stock in a location: give the location the split part is in", { locations: placed.length });
-      location = await requireLocation(db, tenant, body.location, "update");
+      // the location the lot is already in: the split part stays there and no stock moves between places, so the right to change the lot
+      // (checked by the route) is enough; any other location needs the right to change stock there
+      const key = String(body.location).trim();
+      const named = await queryOneAsync(db, `SELECT * FROM mes_stock_locations WHERE tenant_id = ? AND ${/^\d+$/.test(key) ? "id = ?" : "code = ?"}`, [tenant, /^\d+$/.test(key) ? Number(key) : key.toUpperCase()]);
+      location = named && placed.some((p) => Number(p.location_id) === Number(named.id)) ? named : await requireLocation(db, tenant, body.location, "update");
       await queryAllAsync(db, "SELECT id FROM mes_stock_locations WHERE id = ? FOR UPDATE", [location.id]);
       const here = placed.find((p) => Number(p.location_id) === Number(location.id));
       if (!here || Number(here.q) < quantity - EPSILON) throw identityConflict(`Only ${here ? Number(here.q) : 0} of lot ${lot.lot_number} is at ${location.code}`, { on_hand: here ? Number(here.q) : 0 });

@@ -255,6 +255,22 @@ export async function canAccessAsync(db, resource, actor, permission, { tenantId
   return (await checkPermissionAsync(db, actor, iamResource, action, { organizationId: resource.organization_id })).allowed === true;
 }
 
+/**
+ * Whether someone holds any file or folder grant (the per-file sharing of the files module). Someone with no files right of their own
+ * still reaches the file routes then, and each file is decided by canAccessAsync: what was shared with them, and nothing else.
+ */
+export async function hasAnyFileGrantAsync(db, actor, tenantId) {
+  if (!actor?.id) return false;
+  const rows = await queryAllAsync(
+    db,
+    "SELECT * FROM file_permissions WHERE tenant_id = ? AND effect = 'allow' AND principal_type IN ('user', 'group', 'role') AND (expires_at IS NULL OR expires_at > ?)",
+    [Number(tenantId), nowIso()]
+  );
+  if (!rows.length) return false;
+  const principals = await principalsForActorAsync(db, actor);
+  return rows.some((row) => matchesPrincipal(row, principals, {}));
+}
+
 export async function assertAccessAsync(db, resource, actor, permission, options) {
   if (!(await canAccessAsync(db, resource, actor, permission, options))) {
     throw new HttpError(403, `Not authorized to ${permission.replace(/_/g, " ")}`);

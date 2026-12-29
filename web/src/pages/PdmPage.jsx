@@ -230,12 +230,13 @@ function ItemForm({ types, busy, onCancel, onCreate }) {
 }
 
 function BaselineForm({ busy, onCancel, onCreate }) {
-  const [form, setForm] = useState({ baseline_number: "", name: "" });
+  const [form, setForm] = useState({ baseline_number: "", name: "", item: "" });
   return (
-    <form aria-label="New baseline" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ baseline_number: form.baseline_number.trim(), name: form.name.trim() }); }}>
+    <form aria-label="New baseline" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ baseline_number: form.baseline_number.trim(), name: form.name.trim(), ...(form.item.trim() ? { item: form.item.trim() } : {}) }); }}>
       <p className="m-0 text-sm text-muted">A baseline freezes a set of revisions, for a build, a delivery or an audit.</p>
       <Field label="Baseline number"><Input value={form.baseline_number} onChange={(e) => setForm({ ...form, baseline_number: e.target.value })} autoFocus /></Field>
       <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+      <Field label="Item" hint="The product and its parts are frozen as they are now. Leave empty to add revisions yourself."><Input value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} placeholder="PX-200" /></Field>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !form.baseline_number.trim()}>Create baseline</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

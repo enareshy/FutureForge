@@ -62,6 +62,7 @@ export {
   revokePermissionAsync,
   listPermissions,
   listPermissionsAsync,
+  hasAnyFileGrantAsync,
 } from "./files/permissions.js";
 
 export {

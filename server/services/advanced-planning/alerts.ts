@@ -157,6 +157,7 @@ export async function dismissAlert(db: Db, tenantId: number, ref: unknown, actor
   const row = await queryOneAsync(db, "SELECT * FROM plan_alerts WHERE tenant_id = ? AND id = ?", [tenant, Number(ref)]);
   if (!row) throw new HttpError(404, "Alert not found");
   const done = await runAsync(db, "UPDATE plan_alerts SET status = 'dismissed', closed_at = now(), updated_at = now() WHERE id = ? AND status = 'open'", [row.id]);
+  if (done.changes) await runAsync(db, "UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE object_type = 'plan_alert' AND object_id = ?", [new Date().toISOString(), String(row.id)]).catch(() => undefined); // its message in the bell is read with it
   if (done.changes) {
     // what was dismissed is accepted: it is not new the next time the plan is looked at
     const base = (await baselineOf(db, tenant)) ?? new Set<string>();
@@ -166,6 +167,15 @@ export async function dismissAlert(db: Db, tenantId: number, ref: unknown, actor
     await publishApEvent(db, { eventType: "PlanAlertCleared", objectType: "plan_alert", objectId: row.id, tenantId: tenant, payload: { event: "plan.alert.cleared", alert_id: Number(row.id), reason: "dismissed", persona_ids: json(row.personas_json, []) } }, actor);
   }
   return publicAlert(await queryOneAsync(db, "SELECT * FROM plan_alerts WHERE id = ?", [row.id]));
+}
+
+/** Close one open alert: its message in the bell is read with it. True when this call closed it. */
+async function clearAlert(db: Db, tenant: number, a: any, reason: "plan_ok" | "fixed") {
+  const done = await runAsync(db, "UPDATE plan_alerts SET status = 'cleared', closed_at = now(), updated_at = now() WHERE id = ? AND status = 'open'", [a.id]);
+  if (!done.changes) return false;
+  await runAsync(db, "UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE object_type = 'plan_alert' AND object_id = ?", [new Date().toISOString(), String(a.id)]).catch(() => undefined);
+  await publishApEvent(db, { eventType: "PlanAlertCleared", objectType: "plan_alert", objectId: a.id, tenantId: tenant, payload: { event: "plan.alert.cleared", alert_id: Number(a.id), reason, title: a.title, persona_ids: json(a.personas_json, []) } }, null);
+  return true;
 }
 
 /** Look at the committed plan again. `rebaseline` (after a commit) takes what is broken now as the accepted state. */
@@ -184,11 +194,7 @@ export async function checkPlan(db: Db, tenantId: number, { causes = [] as strin
     const keys: string[] = json(a.keys_json, []);
     if (keys.some((k) => k.startsWith("floor|"))) continue; // a floor alert (a step not done) is closed when the step is done, not by the plan check
     if (keys.every((k) => !current.has(k))) {
-      const done = await runAsync(db, "UPDATE plan_alerts SET status = 'cleared', closed_at = now(), updated_at = now() WHERE id = ? AND status = 'open'", [a.id]);
-      if (done.changes) {
-        cleared += 1;
-        await publishApEvent(db, { eventType: "PlanAlertCleared", objectType: "plan_alert", objectId: a.id, tenantId: tenant, payload: { event: "plan.alert.cleared", alert_id: Number(a.id), reason: "plan_ok", title: a.title, persona_ids: json(a.personas_json, []) } }, null);
-      }
+      if (await clearAlert(db, tenant, a, "plan_ok")) cleared += 1;
     } else keys.forEach((k) => covered.add(k));
   }
   if (rebaseline) return { raised: null, cleared };
@@ -221,6 +227,12 @@ export async function checkPlan(db: Db, tenantId: number, { causes = [] as strin
   const fix = await createPreview(db, tenant, { name: `Fix: ${title}`.slice(0, 100), source: "alert", change_note: cause }, null, null, { wait: false });
   await runAsync(db, "UPDATE plan_alerts SET fix_preview_id = ?, updated_at = now() WHERE id = ?", [fix.id, alertId]);
   const alert = publicAlert(await queryOneAsync(db, "SELECT * FROM plan_alerts WHERE id = ?", [alertId]));
+  // the bell: each person of the personas the alert is for gets it in their inbox, with a link to the alert (the alert list alone is not seen from every screen)
+  try {
+    const { deliverDirectAsync } = await import("../notifications/delivery.js");
+    const people = personas.length ? await queryAllAsync(db, `SELECT DISTINCT u.id, u.username, u.email, u.tenant_id FROM personas p JOIN group_members gm ON gm.group_id = p.group_id JOIN users u ON u.id = gm.user_id WHERE p.tenant_id = ? AND p.id IN (${personas.map(() => "?").join(",")})`, [tenant, ...personas]) : [];
+    for (const u of people) await deliverDirectAsync(db, { user: u, tenantId: tenant, subject: title, body: cause, priority: alert.severity === "critical" ? "high" : "normal", objectType: "plan_alert", objectId: String(alertId), objectName: title, deepLink: `/events/${alertId}`, idempotencyKey: `plan-alert-${alertId}-${u.id}` });
+  } catch { /* the alert stands even when the inbox cannot be written */ }
   await publishApEvent(db, { eventType: "PlanAlertRaised", objectType: "plan_alert", objectId: alertId, tenantId: tenant, payload: { event: "plan.alert.raised", alert_id: alertId, title, severity: alert.severity, cause, fix_preview_id: fix.id, customer_orders: orders, persona_ids: personas } }, null);
   return { raised: alert, cleared };
 }
@@ -258,8 +270,18 @@ export function startPlanWatcher(db: Db): void {
   db.close = async () => { off(); for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); db.__watcher = null; db.close = close; return close(); };
 }
 
-/** After a commit: what is broken now is the plan's accepted state, and alerts the commit has settled clear. */
-export const settleAfterCommit = (db: Db, tenant: number) => enqueue(tenant, () => checkPlan(db, tenant, { rebaseline: true }));
+/**
+ * After a commit: what is broken now is the plan's accepted state, and alerts the commit has settled clear.
+ * An alert whose own fix was committed is closed too: the planner took that plan, and what is still late in it
+ * (a supplier's date a re-plan cannot move) is now the accepted state, not news. A later change raises a new alert.
+ */
+export const settleAfterCommit = (db: Db, tenant: number, previewId: number | null = null) => enqueue(tenant, async () => {
+  const result = await checkPlan(db, tenant, { rebaseline: true });
+  if (previewId == null) return result;
+  const fixed = await queryAllAsync(db, "SELECT * FROM plan_alerts WHERE tenant_id = ? AND status = 'open' AND fix_preview_id = ?", [Number(tenant), Number(previewId)]);
+  for (const a of fixed) if (await clearAlert(db, Number(tenant), a, "fixed")) result.cleared += 1;
+  return result;
+});
 
 // ── The test event ────────────────────────────────────────────────────────────
 

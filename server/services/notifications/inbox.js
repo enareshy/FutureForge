@@ -177,9 +177,11 @@ export function unreadCount(db, userId, tenantId) {
 }
 
 // Async twin of `unreadCount`.
-export async function unreadCountAsync(db, userId, tenantId) {
+export async function unreadCountAsync(db, userId, tenantId, { excludeObjectType = null } = {}) {
   const params = [Number(userId)];
   let clause = "recipient_id = ? AND read_at IS NULL AND deleted_at IS NULL AND archived_at IS NULL";
+  // a total of alerts and unread messages leaves out the messages that only announce a plan alert (the alert is counted itself)
+  if (excludeObjectType) { clause += " AND COALESCE(object_type, '') <> ?"; params.push(String(excludeObjectType)); }
   if (tenantId) {
     clause += " AND tenant_id = ?";
     params.push(Number(tenantId));

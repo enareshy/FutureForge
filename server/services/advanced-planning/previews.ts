@@ -337,7 +337,7 @@ export async function commitPreview(db: Db, tenantId: number, ref: unknown, body
     await writeAuditAsync(db, { actor, action: "advanced_planning.plan.commit", resourceType: "plan_preview", resourceId: row.id, ip, details: { name: row.name, reason, requisitions: created.requisitions.length, work_orders: created.work_orders.length, skipped: skipped.length, replaced_requisitions: replaced.requisitions.length, replaced_work_orders: replaced.work_orders.length, kept: replaced.kept.length } });
     await publishApEvent(db, { eventType: "PlanCommitted", objectType: "plan_preview", objectId: row.id, tenantId: tenant, payload: { event: "plan.committed", preview_id: Number(row.id), name: row.name, run_id: Number(row.run_id), committed_by: Number(actor.id), reason, requisitions: created.requisitions, work_orders: created.work_orders, skipped, persona_ids: await (await import("./alerts.ts")).planningPersonaIds(db, tenant) } }, actor);
     // what is broken now is the new plan's accepted state; alerts this commit has settled clear
-    void (await import("./alerts.ts")).settleAfterCommit(db, tenant).catch(() => undefined);
+    void (await import("./alerts.ts")).settleAfterCommit(db, tenant, Number(row.id)).catch(() => undefined);
   }
   return { preview: await getPreview(db, tenant, row.id), already_committed: !first, ...created, skipped, replaced };
 }

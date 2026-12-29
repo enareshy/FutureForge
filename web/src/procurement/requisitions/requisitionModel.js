@@ -26,6 +26,7 @@ export const STAGE_STEP = { approved: "done", pending: "current" };
 export const STAGE_WORD = { approved: "Approved", pending: "Waiting", rejected: "Rejected", returned: "Returned", superseded: "Replaced" };
 
 export const toPayload = (form) => ({
+  ...(form.version != null ? { expected_version: form.version } : {}),
   title: form.title,
   need_by: form.need_by || null,
   cost_centre: form.cost_centre || null,
@@ -45,6 +46,8 @@ export const toPayload = (form) => ({
 });
 
 export const fromView = (view) => ({
+  // the version opened: saved back with the changes, so a save over someone else's newer one is refused instead of losing it
+  version: view.version ?? null,
   title: view.title,
   need_by: view.need_by || "",
   cost_centre: view.cost_centre?.code || "",

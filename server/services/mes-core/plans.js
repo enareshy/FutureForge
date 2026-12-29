@@ -332,6 +332,28 @@ export async function releasePlan(db, tenantId, ref, { requireCoverage = false }
 }
 
 /** A new draft revision: a copy of the latest revision (operations, resource needs, consumed lines). Needs no open draft. */
+/** The MBOM revision a new plan revision is made on, and (when it moved) old line id -> new line id for the same part. */
+async function followReleasedMbom(db, tenant, revisionId) {
+  if (revisionId == null) return { revisionId: null, lineMap: null };
+  const rev = await queryOneAsync(db, "SELECT * FROM bom_revisions WHERE id = ? AND tenant_id = ?", [revisionId, tenant]);
+  if (!rev || rev.status !== "SUPERSEDED") return { revisionId, lineMap: null };
+  const now = await queryOneAsync(
+    db,
+    "SELECT id FROM bom_revisions WHERE tenant_id = ? AND bom_id = ? AND status = 'RELEASED' AND COALESCE(variant_code, '') = COALESCE(?, '') AND COALESCE(configuration_context, '') = COALESCE(?, '') ORDER BY id DESC LIMIT 1",
+    [tenant, rev.bom_id, rev.variant_code ?? "", rev.configuration_context ?? ""]
+  );
+  if (!now) return { revisionId, lineMap: null };
+  const oldLines = await queryAllAsync(db, "SELECT id, child_object_id, find_number FROM bom_lines WHERE bom_revision_id = ?", [rev.id]);
+  const newLines = await queryAllAsync(db, "SELECT id, child_object_id, find_number FROM bom_lines WHERE bom_revision_id = ? ORDER BY id", [now.id]);
+  const lineMap = new Map();
+  for (const l of oldLines) {
+    const same = newLines.find((n) => String(n.child_object_id) === String(l.child_object_id) && String(n.find_number ?? "") === String(l.find_number ?? ""))
+      ?? newLines.find((n) => String(n.child_object_id) === String(l.child_object_id));
+    if (same) lineMap.set(Number(l.id), Number(same.id));
+  }
+  return { revisionId: Number(now.id), lineMap };
+}
+
 export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const source = await requirePlan(db, tenant, ref, { action: "update" });
@@ -339,12 +361,16 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
   if (latest.status === "DRAFT") throw planConflict("This plan already has a draft revision; finish or delete it first", { revision: Number(latest.revision) });
   if (Number(latest.id) !== Number(source.id)) throw planConflict("Only the latest revision can be revised", { latest_revision: Number(latest.revision) });
   const ts = nowIso();
+  // The new revision follows the bill as it is released now: when the MBOM revision the plan was made on has been superseded,
+  // the draft points at the released revision of the same bill (same variant and context), and each material link moves to the
+  // line for the same part there (a part the new bill no longer has loses its link).
+  const mbom = await followReleasedMbom(db, tenant, source.mbom_revision_id);
   const newId = await transactionAsync(db, async () => {
     const created = await runAsync(
       db,
       `INSERT INTO mes_process_plans (tenant_id, organization_id, code, revision, name, description, status, mbom_revision_id, bop_bom_id, item_id, metadata_json, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?)`,
-      [tenant, source.organization_id, source.code, Number(source.revision) + 1, source.name, source.description, source.mbom_revision_id, source.bop_bom_id, source.item_id, source.metadata_json, actor?.id ?? null, ts, ts]
+      [tenant, source.organization_id, source.code, Number(source.revision) + 1, source.name, source.description, mbom.revisionId, source.bop_bom_id, source.item_id, source.metadata_json, actor?.id ?? null, ts, ts]
     );
     const planId = Number(created.lastInsertId);
     const ops = await queryAllAsync(db, "SELECT * FROM mes_operations WHERE plan_id = ? ORDER BY sequence", [source.id]);
@@ -374,12 +400,19 @@ export async function revisePlan(db, tenantId, ref, actor = null, ip = null) {
          SELECT tenant_id, ?, seq, text, safety, mandatory, document_item_id, ? FROM mes_operation_steps WHERE operation_id = ?`,
         [opId, ts, op.id]
       );
-      await runAsync(
-        db,
-        `INSERT INTO mes_operation_materials (tenant_id, operation_id, bom_line_id, notes, created_at)
-         SELECT tenant_id, ?, bom_line_id, notes, ? FROM mes_operation_materials WHERE operation_id = ?`,
-        [opId, ts, op.id]
-      );
+      if (!mbom.lineMap) {
+        await runAsync(
+          db,
+          `INSERT INTO mes_operation_materials (tenant_id, operation_id, bom_line_id, notes, created_at)
+           SELECT tenant_id, ?, bom_line_id, notes, ? FROM mes_operation_materials WHERE operation_id = ?`,
+          [opId, ts, op.id]
+        );
+      } else {
+        for (const m of await queryAllAsync(db, "SELECT * FROM mes_operation_materials WHERE operation_id = ?", [op.id])) {
+          const line = mbom.lineMap.get(Number(m.bom_line_id));
+          if (line != null) await runAsync(db, "INSERT INTO mes_operation_materials (tenant_id, operation_id, bom_line_id, notes, created_at) VALUES (?, ?, ?, ?, ?)", [m.tenant_id, opId, line, m.notes, ts]);
+        }
+      }
     }
     return planId;
   });

@@ -136,7 +136,7 @@ async function bottleneck(c: Ctx) {
       }
     }
     if (!best || best.utilisation_percent <= 0) return null;
-    return { ...best, why: `${best.name} is ${best.utilisation_percent}% loaded in its busiest week${best.week ? `, the week of ${best.week}` : ""}${best.overloaded ? ", more than it can do" : ""}: the busiest work centre in the plan.` };
+    return { ...best, route: "/planning/workbench", why: `${best.name} is ${best.utilisation_percent}% loaded in its busiest week${best.week ? `, the week of ${best.week}` : ""}${best.overloaded ? ", more than it can do" : ""}: the busiest work centre in the plan.` };
   } catch { return null; }
 }
 

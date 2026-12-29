@@ -153,6 +153,11 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
     // Published registry versions are history the application never deletes. Removing the whole customer is the one case that must, so the guard is
     // lifted for this transaction only (it is put back below, and rolls back with the transaction if anything fails).
     await runAsync(db, "ALTER TABLE registry_versions DISABLE TRIGGER registry_versions_guard");
+    // So is append-only history that holds a key to the customer (quality status history): kept, it would stop the customer itself being removed.
+    // Its no-delete guard is lifted the same way; a trail with no key to the customer (the audit log) keeps what it recorded.
+    const guards = (await queryAllAsync(db, `SELECT t.tgname, c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE NOT t.tgisinternal AND t.tgname LIKE '%\_no\_delete' AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confrelid = 'organizations'::regclass)`)) as any[];
+    for (const g of guards) await runAsync(db, `ALTER TABLE ${g.relname} DISABLE TRIGGER ${g.tgname}`);
     let pending = todo;
     for (let pass = 0; pass < 12 && pending.length; pass += 1) {
       const next: typeof pending = [];
@@ -176,6 +181,7 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
     }
     await runAsync(db, `DELETE FROM organizations WHERE id IN (${orgIds.join(",")})`);
     await runAsync(db, "ALTER TABLE registry_versions ENABLE TRIGGER registry_versions_guard");
+    for (const g of guards) await runAsync(db, `ALTER TABLE ${g.relname} ENABLE TRIGGER ${g.tgname}`);
   });
   }
 }

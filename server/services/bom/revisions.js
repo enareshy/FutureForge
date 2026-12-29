@@ -502,6 +502,12 @@ export async function setRevisionStatusAsync(db, tenantId, ref, status, actor = 
   const updated = await queryOneAsync(db, "SELECT * FROM bom_revisions WHERE id = ?", [row.id]);
   if (target === "RELEASED") {
     await runAsync(db, "UPDATE bom_headers SET status = 'RELEASED', lifecycle_state = 'RELEASED', current_revision_id = ?, version = version + 1, updated_at = ? WHERE id = ?", [row.id, nowIso(), row.bom_id]);
+    // the revision it follows (same bill, same variant and context) is superseded: one released revision at a time
+    const previous = await queryAllAsync(db, "SELECT * FROM bom_revisions WHERE bom_id = ? AND id <> ? AND status = 'RELEASED' AND COALESCE(variant_code, '') = COALESCE(?, '') AND COALESCE(configuration_context, '') = COALESCE(?, '')", [row.bom_id, row.id, row.variant_code ?? "", row.configuration_context ?? ""]);
+    for (const old of previous) {
+      await updateRowAsync(db, "bom_revisions", old.id, { status: "SUPERSEDED", lifecycle_state: "SUPERSEDED", version: Number(old.version) + 1, updated_by: actor?.id ?? null }, { columns: UPDATE_COLUMNS });
+      await recordChangeAsync(db, { tenantId: tenant, entityType: "REVISION", entityId: old.id, entityRef: old.revision_ref, action: "STATUS_CHANGED", version: Number(old.version) + 1, status: "SUPERSEDED", before: publicRevision(old), after: { ...publicRevision(old), status: "SUPERSEDED" }, actor, ip, details: { from: "RELEASED", to: "SUPERSEDED", by: row.revision_ref } });
+    }
   }
   bumpEpoch(tenant);
   invalidate(tenant);

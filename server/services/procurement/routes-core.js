@@ -18,7 +18,7 @@ export function mountCoreProcurementRoutes(router, { db, authAsync, scoped, wrap
   post(`${prefix}/vendors`, vendorsR("create"), (req) => Procurement.createVendor(...A(req), req.body || {}, req.actor, req.ip), 201);
   router.get(`${prefix}/vendors/:ref`, ...vendorsR("read"), wrap(async (req, res) => res.json(await Procurement.getVendor(...A(req), req.params.ref))));
   router.patch(`${prefix}/vendors/:ref`, ...vendorsR("update"), wrap(async (req, res) => res.json(await Procurement.updateVendor(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
-  post(`${prefix}/vendors/:ref/status`, vendorsR("update"), (req) => Procurement.setVendorStatus(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  post(`${prefix}/vendors/:ref/status`, vendorsR("read"), (req) => Procurement.setVendorStatus(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   router.get(`${prefix}/sourcing`, ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.listEvents(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));
   post(`${prefix}/sourcing`, sourcing("create"), (req) => Procurement.createEvent(...A(req), req.body || {}, req.actor, req.ip), 201);
   router.get(`${prefix}/sourcing/:ref`, ...sourcing("read"), wrap(async (req, res) => res.json(await Procurement.getEvent(...A(req), req.params.ref))));
@@ -35,8 +35,9 @@ export function mountCoreProcurementRoutes(router, { db, authAsync, scoped, wrap
   post(`${prefix}/sourcing/:ref/technical-review`, sourcing("update"), (req) => Procurement.technicalReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post(`${prefix}/sourcing/:ref/commercial-review`, sourcing("update"), (req) => Procurement.commercialReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post(`${prefix}/sourcing/:ref/recommend`, sourcing("update"), (req) => Procurement.recommend(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post(`${prefix}/sourcing/:ref/approve`, sourcing("update"), (req) => Procurement.approve(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
-  post(`${prefix}/sourcing/:ref/return`, sourcing("update"), (req) => Procurement.returnForReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  // deciding a recommendation is the approver's: the approval right is checked in the service (requireApprover), not the right to edit the event
+  post(`${prefix}/sourcing/:ref/approve`, sourcing("read"), (req) => Procurement.approve(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  post(`${prefix}/sourcing/:ref/return`, sourcing("read"), (req) => Procurement.returnForReview(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   post(`${prefix}/sourcing/:ref/award`, sourcing("update"), (req) => Procurement.award(...A(req), req.params.ref, req.body || {}, req.actor, req.ip), 201);
   post(`${prefix}/sourcing/:ref/cancel`, sourcing("update"), (req) => Procurement.cancelEvent(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   router.get(`${prefix}/purchase-agreements`, ...agreements("read"), wrap(async (req, res) => res.json(await Procurement.listAgreements(...A(req), { status: req.query.status, q: req.query.q, ...page(req) }))));

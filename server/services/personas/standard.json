@@ -152,6 +152,11 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "change_board",
+        "own_saved_searches"
       ]
     },
     {
@@ -218,7 +223,11 @@
       ],
       "extra_roles": [
         "engineer_definition",
-        "engineer_production"
+        "engineer_production",
+        "own_inbox",
+        "engineer_change",
+        "engineer_change_items",
+        "own_saved_searches"
       ]
     },
     {
@@ -307,7 +316,9 @@
         }
       ],
       "extra_roles": [
-        "planning_requisitions"
+        "planning_requisitions",
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -398,7 +409,10 @@
         }
       ],
       "extra_roles": [
-        "planning_requisitions"
+        "planning_requisitions",
+        "own_inbox",
+        "own_saved_searches",
+        "planning_reports"
       ]
     },
     {
@@ -488,7 +502,10 @@
       ],
       "extra_roles": [
         "buyer_requisitions",
-        "buyer_work_orders"
+        "buyer_work_orders",
+        "own_inbox",
+        "buyer_vendors",
+        "own_saved_searches"
       ]
     },
     {
@@ -534,6 +551,10 @@
             "execute"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -583,7 +604,9 @@
       ],
       "extra_roles": [
         "receiving_returns",
-        "receiving_lots"
+        "receiving_lots",
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -625,7 +648,9 @@
       ],
       "extra_roles": [
         "stores_items",
-        "stores_work_orders"
+        "stores_work_orders",
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -698,7 +723,11 @@
         }
       ],
       "extra_roles": [
-        "supervisor_routes"
+        "supervisor_routes",
+        "own_inbox",
+        "supervisor_actions",
+        "supervisor_roster",
+        "own_saved_searches"
       ]
     },
     {
@@ -745,7 +774,10 @@
         }
       ],
       "extra_roles": [
-        "operator_materials"
+        "operator_materials",
+        "own_inbox",
+        "operator_nc",
+        "own_saved_searches"
       ]
     },
     {
@@ -786,7 +818,11 @@
         }
       ],
       "extra_roles": [
-        "inspector_receiving"
+        "inspector_receiving",
+        "own_inbox",
+        "inspector_returns",
+        "inspector_issues",
+        "own_saved_searches"
       ]
     },
     {
@@ -825,6 +861,14 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "quality_receiving",
+        "quality_vv",
+        "change_board",
+        "quality_requirements",
+        "own_saved_searches"
       ]
     },
     {
@@ -859,7 +903,9 @@
       "extra_roles": [
         "dispatcher_work_orders",
         "stores_items",
-        "dispatch_lots"
+        "dispatch_lots",
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -921,6 +967,10 @@
             "update"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -1002,6 +1052,10 @@
             "execute"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "own_saved_searches"
       ]
     },
     {
@@ -1038,6 +1092,11 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "maintenance_units",
+        "own_saved_searches"
       ]
     },
     {
@@ -1080,6 +1139,10 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "own_inbox",
+        "own_saved_searches"
       ]
     }
   ],
@@ -1364,6 +1427,355 @@
           "resource": "iam.mes-core.work-orders",
           "actions": [
             "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "own_inbox",
+      "code": "persona.inbox",
+      "name": "Everyone: keep their own inbox",
+      "description": "Mark their own messages read and unread, and archive them.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.notifications.inbox",
+          "actions": [
+            "read",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "inspector_returns",
+      "code": "persona.quality-inspector.returns",
+      "name": "Quality inspector: returns and lots",
+      "description": "Draft the return of a rejected lot to the supplier, and split or relabel a lot.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.procurement.returns",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "quality_receiving",
+      "code": "persona.quality-manager.receiving",
+      "name": "Quality manager: receiving inspection",
+      "description": "Keep the inspection plans of received parts and decide received lots.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.procurement.inspection",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "operator_nc",
+      "code": "persona.operator.non-conformance",
+      "name": "Operator: report a non-conformance",
+      "description": "Raise a non-conformance for quality from their own job (creates a quality issue; it does not manage or close issues).",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "create",
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "engineer_change",
+      "code": "persona.product-engineer.change",
+      "name": "Product engineer: change, classify and keep drawings",
+      "description": "Make and release change orders, remove lines from a draft bill, classify parts, link requirements to operations, and check drawings out and in.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.change.orders",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.bom.lines",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "resource": "iam.classification",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.requirement-manufacturing",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.files.locks",
+          "actions": [
+            "read",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.files.details",
+          "actions": [
+            "read",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "quality_vv",
+      "code": "persona.quality-manager.verification",
+      "name": "Quality manager: test cases and their runs",
+      "description": "Write test cases and procedures, link them to requirements and record their results.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.verification-validation",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "change_board",
+      "code": "persona.change-board",
+      "name": "Change board: screen and approve changes",
+      "description": "Screen and approve change requests and change orders someone else raised, and see what they touch.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.change.ccb",
+          "actions": [
+            "read",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.change.requests",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.change.orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.change.affected-items",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "engineer_change_items",
+      "code": "persona.product-engineer.change-items",
+      "name": "Product engineer: what a change touches",
+      "description": "List the parts and documents a change order revises, and find the assemblies a part is used in.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.change.affected-items",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "quality_requirements",
+      "code": "persona.quality-manager.requirements",
+      "name": "Quality manager: read requirements",
+      "description": "Read the requirements a test case verifies, and their coverage.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.requirements.items",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "supervisor_actions",
+      "code": "persona.supervisor.actions",
+      "name": "Supervisor: do corrective actions",
+      "description": "Start and implement the corrective actions given to them; quality verifies and closes them (whoever did it cannot also verify it).",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.manufacturing-quality.corrective-actions",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "inspector_issues",
+      "code": "persona.quality-inspector.issues",
+      "name": "Quality inspector: work issues",
+      "description": "Investigate, contain and resolve quality issues; the quality manager closes them (whoever resolved one cannot also close it).",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.manufacturing-quality.issues",
+          "actions": [
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "supervisor_roster",
+      "code": "persona.supervisor.roster",
+      "name": "Supervisor: operators and machines",
+      "description": "See the operators on the roster with their skills, and the machines, to plan who runs what.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.mes-core.resources",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "maintenance_units",
+      "code": "persona.maintenance.units",
+      "name": "Maintenance: find the units",
+      "description": "Find the serial-numbered units a service request is for.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "buyer_vendors",
+      "code": "persona.buyer.vendors",
+      "name": "Buyer: add and keep vendors",
+      "description": "Add vendors, keep their documents and the parts they are approved for; the purchasing approver qualifies them.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.procurement.vendors",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "planning_reports",
+      "code": "persona.planning-head.reports",
+      "name": "Planning head: reports and schedules",
+      "description": "Make reports, dashboards and KPIs, and schedule them to run.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.reporting",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.jobs.schedules",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "own_saved_searches",
+      "code": "persona.saved-searches",
+      "name": "Everyone: save own searches",
+      "description": "Save a search and find it again.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.search.saved",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "delete"
           ]
         }
       ]
