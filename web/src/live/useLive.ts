@@ -14,12 +14,16 @@ function dispatch(topic: string, data: unknown) {
   for (const fn of [...(listeners.get("*") ?? [])]) { try { fn({ topic, ...(data as object) }); } catch { /* same */ } }
 }
 
+// Each connection keeps its own controller. When screens close and open again quickly (sign-in, sign-out, a view switch), an old connection that ends
+// late must neither forget the new one nor start a second one: either left a stream open for good, and a browser allows only six to one server, so
+// after a few sign-ins nothing else (not even signing in or out) got through.
 async function connect() {
   const token = getToken();
-  if (!token || users === 0 || typeof fetch === "undefined") return;
-  controller = new AbortController();
+  if (!token || users === 0 || controller || typeof fetch === "undefined") return;
+  const mine = new AbortController();
+  controller = mine;
   try {
-    const res = await fetch("/api/live", { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, signal: controller.signal });
+    const res = await fetch("/api/live", { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, signal: mine.signal });
     if (!res.ok || !res.body) throw new Error(`live ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -40,8 +44,9 @@ async function connect() {
   } catch {
     /* fall through to the retry */
   }
+  if (controller !== mine) return; // closed on purpose, and perhaps already replaced: nothing more to do
   controller = null;
-  if (users > 0) timer = setTimeout(() => { timer = null; void connect(); }, 3000);
+  if (users > 0 && !timer) timer = setTimeout(() => { timer = null; void connect(); }, 3000);
 }
 
 function acquire() {

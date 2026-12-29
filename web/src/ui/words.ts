@@ -20,7 +20,6 @@ export const WORDS = {
   couldNotLoad: "We could not load this. Try again in a moment.",
   lightTheme: "Light",
   darkTheme: "Dark",
-  gameTheme: "Game look",
   switchTheme: "Switch the look of the screens",
   menu: "Menu",
   // quotes

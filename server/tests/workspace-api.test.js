@@ -223,6 +223,46 @@ describe("workspace capabilities API", () => {
     assert.equal(await denyCount(), before);
   });
 
+  describe("readable menu resources", () => {
+    const readable = async (token, codes) => {
+      const res = await call("GET", `/api/workspace/readable?resources=${encodeURIComponent(codes.join(","))}`, token);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return res.body.readable;
+    };
+
+    test("requires authentication", async () => {
+      assert.equal((await call("GET", "/api/workspace/readable?resources=iam.pdm")).status, 401);
+    });
+
+    test("a person sees the modules of their own roles, and a module counts when they may read something inside it", async () => {
+      const engineer = await makeUser(helix.id);
+      await assign(await roleWith([["iam.pdm", "read"], ["iam.manufacturing-quality.issues", "read"]]), engineer);
+      const r = await readable(await loginAs(engineer), ["iam.pdm", "iam.pdm.metrics", "iam.manufacturing-quality", "iam.bom", "iam.users"]);
+      assert.deepEqual(r, { "iam.pdm": true, "iam.pdm.metrics": true, "iam.manufacturing-quality": true, "iam.bom": false, "iam.users": false });
+    });
+
+    test("judges AI permissions by the AI service's rule: the exact permission, or everything for a platform administrator", async () => {
+      const ask = async (token, permissions) => {
+        const res = await call("GET", `/api/workspace/readable?permissions=${encodeURIComponent(permissions.join(","))}`, token);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        return res.body.permissions;
+      };
+      const wanted = ["ai.chat:execute", "iam.pdm.items:read", "iam.bom.boms:read"];
+      assert.deepEqual(await ask(admin, wanted), { "ai.chat:execute": true, "iam.pdm.items:read": true, "iam.bom.boms:read": true });
+      const engineer = await makeUser(helix.id);
+      await assign(await roleWith([["iam.pdm.items", "read"]]), engineer);
+      assert.deepEqual(await ask(await loginAs(engineer), wanted), { "ai.chat:execute": false, "iam.pdm.items:read": true, "iam.bom.boms:read": false });
+      assert.deepEqual(await ask(reader, ["not a permission", "ai.chat:execute"]), { "ai.chat:execute": false });
+    });
+
+    test("leaves out what it cannot judge and refuses nothing for odd input", async () => {
+      const r = await readable(reader, ["iam.no-such-module", "DROP TABLE", "iam.pdm"]);
+      assert.deepEqual(Object.keys(r), ["iam.pdm"]);
+      assert.equal(r["iam.pdm"], false);
+      assert.deepEqual((await call("GET", "/api/workspace/readable", reader)).body, { readable: {}, permissions: {} });
+    });
+  });
+
   describe("tenant boundary", () => {
     test("reports the caller's own tenant", async () => {
       const res = await call("GET", "/api/workspace", admin);

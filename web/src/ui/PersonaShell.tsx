@@ -95,7 +95,7 @@ export function PersonaShell({ shell, userName, canOpenAllApps, onAllApps, onCla
   const themeButton = (
     <Button variant="ghost" size={touch ? "large" : "default"} onClick={toggle} aria-label={WORDS.switchTheme} className="justify-start">
       {theme !== "light" ? <SunIcon aria-hidden className="h-5 w-5" /> : <MoonIcon aria-hidden className="h-5 w-5" />}
-      <span className={layout === "tablet" ? "sr-only" : ""}>{theme !== "light" ? WORDS.lightTheme : WORDS.gameTheme}</span>
+      <span className={layout === "tablet" ? "sr-only" : ""}>{theme !== "light" ? WORDS.lightTheme : WORDS.darkTheme}</span>
     </Button>
   );
   const allApps = canOpenAllApps ? (

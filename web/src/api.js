@@ -112,6 +112,9 @@ export const iam = {
     api("/api/authentication/login", { method: "POST", body: { username, password, provider } }),
   me: () => api("/api/auth/me"),
   workspace: () => api("/api/workspace"),
+  // which of these resources the signed-in person may read, and which of these AI permissions they hold, for the menus
+  readable: (resources, permissions = []) =>
+    api(`/api/workspace/readable?resources=${encodeURIComponent(resources.join(","))}&permissions=${encodeURIComponent(permissions.join(","))}`),
   onboarding: () => api("/api/onboarding"),
   onboardingAction: (body) => api("/api/onboarding", { method: "PUT", body }),
   logout: () => api("/api/authentication/logout", { method: "POST" }),
