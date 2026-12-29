@@ -818,8 +818,8 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
   const approver = await queryOneAsync(db, "SELECT id FROM proc_order_stages WHERE order_id = ? AND state = 'approved' AND (decided_by = ? OR on_behalf_of = ?) LIMIT 1", [row.id, actor?.id ?? 0, actor?.id ?? 0]);
   if (approver) warnings.push("Received by a person who approved this order");
   await transactionAsync(db, async () => {
-    const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip);
-    if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip);
+    const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip, { itemFromRecord: true }); // the part comes from the order line being received
+    if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip, { itemFromRecord: true });
     const receiptMade = await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, order_id, order_line_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, line.id, line.item_id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
     lotNumber = lot.lot_number;
     checks = await afterReceipt(db, tenant, { order: row, line, receiptId: Number(receiptMade.lastInsertId), lot, quantity, body, actor });

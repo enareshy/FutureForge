@@ -9,6 +9,16 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+// A bare "Forbidden" says nothing; the server sends which right was missing, so the message names it and who can give it.
+const VERBS = { read: "see", create: "create", update: "change", delete: "delete", execute: "do this for" };
+export function refusalText(status, data) {
+  if (status !== 403 || !data || typeof data !== "object" || data.error !== "Forbidden") return null;
+  const d = data.details || {};
+  if (!d.resource) return "You do not have the right to do this. Ask your administrator.";
+  const what = String(d.resource).replace(/^iam\./, "").split(".").map((p) => p.replace(/-/g, " ")).join(" ");
+  return `You do not have the right to ${VERBS[d.action] || d.action || "use"} ${what}. Ask your administrator to give your role this right.`;
+}
+
 export async function api(path, { method = "GET", body, headers: extraHeaders } = {}) {
   const headers = { Accept: "application/json" };
   const token = getToken();
@@ -40,7 +50,7 @@ export async function api(path, { method = "GET", body, headers: extraHeaders } 
     data = text;
   }
   if (!res.ok) {
-    const err = new Error((data && typeof data === "object" && data.error) || `Request failed (${res.status})`);
+    const err = new Error(refusalText(res.status, data) || (data && typeof data === "object" && data.error) || `Request failed (${res.status})`);
     err.status = res.status;
     err.details = data?.details;
     // Additive: existing callers keep reading message/status/details.

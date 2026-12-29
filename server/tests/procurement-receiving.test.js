@@ -250,6 +250,23 @@ describe("Procurement phase 6: receiving checks, inspection, tolerances and retu
     assert.ok((await api("designer", "GET", "/returns?status=SHIPPED")).body.items.some((r) => r.number === small.body.number));
   });
 
+  test("a receiving clerk who may not read product data still receives against an order; a plain stock receipt still needs it", async () => {
+    const o = await sent("RC-D", 4);
+    // the editor role without product data (the sample company's receiving role has no product data either)
+    const pdmRead = queryOne(h.db, "SELECT p.id FROM permissions p JOIN resources r ON r.id = p.resource_id WHERE r.code = 'iam.pdm.items' AND p.action = 'read'").id;
+    const editor = queryOne(h.db, "SELECT id FROM roles WHERE code = 'procrc.editor'").id;
+    run(h.db, "DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?", [editor, pdmRead]);
+    try {
+      const got = await receive("englead", o.number, { lot_number: "D-NOPDM", quantity: 4 });
+      assert.equal(got.status, 201, JSON.stringify(got.body));
+      assert.equal(onHand("D-NOPDM"), 4, "the stock went up");
+      const plain = await h.api("englead", "POST", "/api/v1/mes-core/stock/receipts", { item: "RC-D", lot_number: "D-NOPDM", quantity: 1, location: "RC-STORES" });
+      assert.equal(plain.status, 404, "outside an order the item is still checked");
+    } finally {
+      run(h.db, "INSERT INTO role_permissions (role_id, permission_id, effect, organization_id) VALUES (?, ?, 'allow', 0)", [editor, pdmRead]);
+    }
+  });
+
   test("permissions and departments apply, and the module's events are registered", async () => {
     assert.equal((await api("nobody", "GET", "/inspections")).status, 403);
     assert.equal((await api("nobody", "GET", "/returns")).status, 403);

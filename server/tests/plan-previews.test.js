@@ -171,8 +171,23 @@ describe("plan previews", { timeout: 1500000 }, () => {
     const made = await api(planner, "POST", "/plan-previews", { name: "Next month" });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     third = made.body;
+    await settled(planner, third.id);
+    // the earlier plan's drafts, as the first commit released them
+    const earlier = (kind) => queryAll(db, "SELECT released_ref AS ref FROM ap_planned_orders WHERE tenant_id = ? AND run_id = ? AND status = 'RELEASED' AND kind = ?", [tenant, first.run_id, kind]).map((x) => x.ref);
+    const oldReqs = earlier("BUY"), oldWos = earlier("MAKE");
+    assert.ok(oldReqs.length > 0 && oldWos.length > 0);
+    // the reason is kept with the plan, so it is asked for
+    const silent = await api(planningHead, "POST", `/plan-previews/${third.id}/commit`, { reason: " " });
+    assert.equal(silent.status, 422, JSON.stringify(silent.body));
     const r = await api(planningHead, "POST", `/plan-previews/${third.id}/commit`, { reason: "Next month" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    // it replaces the plan committed before: that plan's untouched drafts are cancelled, so nothing is ordered twice
+    assert.deepEqual([...r.body.replaced.requisitions].sort(), [...oldReqs].sort(), JSON.stringify(r.body.replaced.kept));
+    assert.deepEqual([...r.body.replaced.work_orders].sort(), [...oldWos].sort());
+    const statusOf = (table, ref) => queryOne(db, `SELECT status FROM ${table} WHERE tenant_id = ? AND number = ?`, [tenant, ref]).status;
+    assert.ok(oldReqs.every((ref) => statusOf("proc_requisitions", ref) === "CANCELLED"));
+    assert.ok(oldWos.every((ref) => statusOf("mes_work_orders", ref) === "CANCELLED"));
+    assert.equal(count("SELECT count(*)::int AS n FROM proc_requisitions WHERE tenant_id = ? AND source_kind = 'PLANNING' AND status = 'DRAFT'"), r.body.requisitions.length, "only the new plan's drafts are open");
     const list = (await api(planner, "GET", "/plan-previews")).body.items;
     assert.equal(list.find((p) => p.id === first.id).status, "Superseded");
     assert.equal(list.find((p) => p.id === third.id).status, "Committed");

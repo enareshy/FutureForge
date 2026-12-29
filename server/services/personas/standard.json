@@ -1,6 +1,6 @@
 {
   "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped. Extra standard roles (extra_roles) carry rights a customer may want to take away from one persona without editing its main role: each persona that lists one gets it by default, and a customer's administrator removes it from that persona under its roles. An extra role added in a later version of this set is given once to the customers that already have their personas (version).",
-  "version": 2,
+  "version": 3,
   "common_grants": [
     {
       "resource": "iam.workflow.tasks",
@@ -301,6 +301,9 @@
             "delete"
           ]
         }
+      ],
+      "extra_roles": [
+        "planning_requisitions"
       ]
     },
     {
@@ -389,6 +392,9 @@
             "delete"
           ]
         }
+      ],
+      "extra_roles": [
+        "planning_requisitions"
       ]
     },
     {
@@ -677,6 +683,9 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "supervisor_routes"
       ]
     },
     {
@@ -827,6 +836,9 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "dispatcher_work_orders"
       ]
     },
     {
@@ -1070,6 +1082,58 @@
           "resource": "iam.manufacturing-quality.issues",
           "actions": [
             "create",
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "planning_requisitions",
+      "code": "persona.planning.requisitions",
+      "name": "Planning: raise requisitions from the catalogue",
+      "description": "Search the purchase catalogue and submit the requisitions the plan needs for approval. Remove it to leave requisitions to Purchasing.",
+      "since": 3,
+      "grants": [
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.procurement.agreements",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "supervisor_routes",
+      "code": "persona.supervisor.routes",
+      "name": "Supervisor: read the released routings",
+      "description": "Read the process plans (routings) a new work order is made from.",
+      "since": 3,
+      "grants": [
+        {
+          "resource": "iam.mes-core.plans",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "dispatcher_work_orders",
+      "code": "persona.dispatcher.work-orders",
+      "name": "Dispatcher: read work orders and their finished goods",
+      "description": "Look up the finished goods of a work order to put them on a dispatch list.",
+      "since": 3,
+      "grants": [
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
             "read"
           ]
         }

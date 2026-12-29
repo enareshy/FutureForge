@@ -420,6 +420,14 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     }
 
     lap("purchase orders done");
+
+    // approval: a requisition and a new purchase order go to the purchasing approver, so the buying flow can be walked end to end
+    for (const kind of ["requisition", "purchase_order"]) {
+      const rules = (await find(`/api/procurement/approval-rules?kind=${kind}`))?.items ?? [];
+      if (rules.length) continue;
+      await api("POST", "/api/procurement/approval-rules", { record_kind: kind, name: kind === "requisition" ? "Requisitions: purchasing approver" : "Purchase orders: purchasing approver", priority: 100, stages: [{ role: "persona.purchasing_approver", label: "Purchasing approver" }] });
+    }
+    lap("approval rules done");
     // customer orders (demand the planner works from)
     const haveDemand = new Set(((await find("/api/advanced-planning/demand?page_size=200"))?.items ?? []).map((d: any) => d.external_ref));
     let c = 0;

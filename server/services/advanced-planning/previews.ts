@@ -16,6 +16,9 @@ import { compareRuns } from "./runs.js";
 import { getParams, saveParams } from "./params.js";
 import { createPlanRun, listPlannedOrders, updatePlannedOrder } from "./planned-orders.js";
 import { releasePlannedOrder } from "./release.js";
+import { cancelWorkOrder } from "../mes-core/work-orders.js";
+import { runWithRequestContext } from "../../request-context.js";
+import { takeStep as requisitionStep } from "../procurement/requisitions.js";
 import { abcClassify, economicOrderQuantity, meanAndDeviation, reorderPoint, safetyStock, type AbcClass } from "./science.ts";
 
 type Db = any;
@@ -251,6 +254,46 @@ async function releaseOpenOrders(db: Db, tenant: number, runId: number, actor: a
   return skipped.filter((x) => still.has(x.number));
 }
 
+/**
+ * A new plan replaces the plan committed before: the draft requisitions and draft work orders that earlier committed plans released, and that nobody has
+ * moved on since, are cancelled (the new plan orders afresh; drafts are not counted as supply). Anything submitted, approved, released or started is kept and
+ * named, so a buyer never orders the same parts twice from two plans.
+ */
+// The plan's own drafts are cancelled by the plan, not by the person's record rights: the planning head may commit (replace) the plan, and these drafts are
+// the ones an earlier commit made and nobody has touched since. The audit and history still name the planning head.
+const asPlan = <T>(fn: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => runWithRequestContext(() => { fn().then(resolve, reject); }));
+
+async function replaceEarlierDrafts(db: Db, tenant: number, row: any, actor: any, ip: string | null) {
+  const earlier = await queryAllAsync(db, `SELECT o.id, o.number, o.kind, o.released_ref FROM ap_planned_orders o
+      WHERE o.tenant_id = ? AND o.status = 'RELEASED' AND o.released_ref IS NOT NULL AND o.run_id <> ?
+        AND o.run_id IN (SELECT p.run_id FROM plan_previews p JOIN plan_commits c ON c.preview_id = p.id WHERE p.tenant_id = ? AND p.run_id IS NOT NULL)
+      ORDER BY o.id`, [tenant, Number(row.run_id), tenant]);
+  const reason = `Replaced by the plan ${row.name || `#${row.id}`}`;
+  const out = { requisitions: [] as string[], work_orders: [] as string[], kept: [] as Array<{ number: string; reason: string }> };
+  for (const o of earlier as any[]) {
+    const ref = String(o.released_ref);
+    try {
+      if (o.kind === "BUY") {
+        const req = await queryOneAsync(db, "SELECT status FROM proc_requisitions WHERE tenant_id = ? AND number = ?", [tenant, ref]);
+        if (!req) continue;
+        if (req.status !== "DRAFT") { if (req.status !== "CANCELLED") out.kept.push({ number: ref, reason: `already ${String(req.status).toLowerCase().replace("_", " ")}` }); continue; }
+        await asPlan(() => requisitionStep(db, tenant, ref, "cancel_draft", { reason }, actor, ip));
+        out.requisitions.push(ref);
+      } else {
+        const wo = await queryOneAsync(db, "SELECT status FROM mes_work_orders WHERE tenant_id = ? AND number = ?", [tenant, ref]);
+        if (!wo) continue;
+        if (wo.status !== "DRAFT") { if (wo.status !== "CANCELLED") out.kept.push({ number: ref, reason: `already ${String(wo.status).toLowerCase().replace("_", " ")}` }); continue; }
+        await asPlan(() => cancelWorkOrder(db, tenant, ref, { reason }, actor, ip));
+        out.work_orders.push(ref);
+      }
+      await runAsync(db, "UPDATE ap_planned_orders SET status = 'CANCELLED', notes = ?, updated_at = now() WHERE id = ? AND tenant_id = ?", [reason.slice(0, 200), o.id, tenant]);
+    } catch (error: any) {
+      out.kept.push({ number: ref, reason: String(error?.message ?? error) });
+    }
+  }
+  return out;
+}
+
 async function releasedOf(db: Db, tenant: number, runId: number) {
   const rows = await queryAllAsync(db, "SELECT number, kind, released_ref FROM ap_planned_orders WHERE tenant_id = ? AND run_id = ? AND status = 'RELEASED' ORDER BY number", [tenant, runId]);
   return {
@@ -265,6 +308,7 @@ export async function commitPreview(db: Db, tenantId: number, ref: unknown, body
   const row = await requirePreview(db, tenant, ref);
   const reason = String(body.reason ?? "").trim().slice(0, 500);
   let first = false;
+  if (row.status === "Preview" && reason.length < 3) throw new HttpError(422, "Say why this plan is committed: the reason is kept with the plan");
   if (row.status === "Preview") {
     if (row.build_state !== "ready" || row.run_id == null) throw new HttpError(409, row.build_state === "failed" ? "This preview could not be built; make a new one" : "This preview is still being built; try again in a moment");
     first = await transactionAsync(db, async () => {
@@ -284,16 +328,18 @@ export async function commitPreview(db: Db, tenantId: number, ref: unknown, body
   } else if (row.status !== "Committed") {
     throw new HttpError(409, `A ${String(row.status).toLowerCase()} preview cannot be committed`);
   }
+  // The plan committed before is replaced: its untouched drafts go before the new plan's orders are made.
+  const replaced = first ? await replaceEarlierDrafts(db, tenant, row, actor, ip) : { requisitions: [], work_orders: [], kept: [] };
   // Pressed again (or at the same moment): nothing is created twice, orders left over from a first press that stopped half way are finished.
   const skipped = await releaseOpenOrders(db, tenant, Number(row.run_id), actor, ip);
   const created = await releasedOf(db, tenant, Number(row.run_id));
   if (first) {
-    await writeAuditAsync(db, { actor, action: "advanced_planning.plan.commit", resourceType: "plan_preview", resourceId: row.id, ip, details: { name: row.name, reason, requisitions: created.requisitions.length, work_orders: created.work_orders.length, skipped: skipped.length } });
+    await writeAuditAsync(db, { actor, action: "advanced_planning.plan.commit", resourceType: "plan_preview", resourceId: row.id, ip, details: { name: row.name, reason, requisitions: created.requisitions.length, work_orders: created.work_orders.length, skipped: skipped.length, replaced_requisitions: replaced.requisitions.length, replaced_work_orders: replaced.work_orders.length, kept: replaced.kept.length } });
     await publishApEvent(db, { eventType: "PlanCommitted", objectType: "plan_preview", objectId: row.id, tenantId: tenant, payload: { event: "plan.committed", preview_id: Number(row.id), name: row.name, run_id: Number(row.run_id), committed_by: Number(actor.id), reason, requisitions: created.requisitions, work_orders: created.work_orders, skipped, persona_ids: await (await import("./alerts.ts")).planningPersonaIds(db, tenant) } }, actor);
     // what is broken now is the new plan's accepted state; alerts this commit has settled clear
     void (await import("./alerts.ts")).settleAfterCommit(db, tenant).catch(() => undefined);
   }
-  return { preview: await getPreview(db, tenant, row.id), already_committed: !first, ...created, skipped };
+  return { preview: await getPreview(db, tenant, row.id), already_committed: !first, ...created, skipped, replaced };
 }
 
 // ── Inputs and what the formulas suggest ──────────────────────────────────────

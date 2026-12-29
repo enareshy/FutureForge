@@ -69,7 +69,13 @@ describe("personas", () => {
     assert.equal(list.length, 17);
     assert.deepEqual(list.map((p) => p.code).sort(), personas.standardPersonas().map((p) => p.code).sort());
     for (const p of list) {
-      const extra = p.code === "receiving" ? ["persona.receiving.returns"] : [];
+      const extra = {
+        receiving: ["persona.receiving.returns"],
+        planner: ["persona.planning.requisitions"],
+        planning_head: ["persona.planning.requisitions"],
+        supervisor: ["persona.supervisor.routes"],
+        dispatcher: ["persona.dispatcher.work-orders"],
+      }[p.code] ?? [];
       assert.deepEqual(p.roles.map((r) => r.code).sort(), [`persona.${p.code}`, ...extra].sort(), `${p.code} has its role${extra.length ? " and its extra role" : ""}`);
       assert.ok(personas.homes().some((h) => h.key === p.home_key), `${p.code} has a real home`);
     }

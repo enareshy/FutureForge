@@ -188,9 +188,9 @@ export async function finishSerials(db, workOrderId) {
 // ── Received lots ─────────────────────────────────────────────────────────────
 
 /** An input lot arriving (for example a lot of nuts from a supplier). The item must be tracked by lot. */
-export async function receiveLot(db, tenantId, body = {}, actor = null, ip = null) {
+export async function receiveLot(db, tenantId, body = {}, actor = null, ip = null, { itemFromRecord = false } = {}) {
   const tenant = Number(tenantId);
-  const item = await requireItem(db, tenant, body.item ?? body.item_id ?? body.item_number);
+  const item = await requireItem(db, tenant, body.item ?? body.item_id ?? body.item_number, { fromRecord: itemFromRecord });
   const { mode, row: tracking } = await trackingModeOf(db, tenant, item.id);
   if (mode !== "LOT") throw bad(`Item ${item.item_number} is ${mode === "NONE" ? "not tracked" : "tracked by serial number"}; set its tracking to LOT to receive lots`, { mode });
   const number = lotNumber(body.lot_number);

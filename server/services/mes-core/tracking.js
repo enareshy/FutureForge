@@ -34,10 +34,18 @@ export function publicTracking(row, item) {
   };
 }
 
-/** An item by id or number, for a caller who may read it (otherwise "not found"). */
-export async function requireItem(db, tenantId, ref) {
+/**
+ * An item by id or number, for a caller who may read it (otherwise "not found"). `fromRecord`: the item comes from a record the caller is already allowed
+ * to act on (a purchase order line being received), so it is looked up without the product-data check.
+ */
+export async function requireItem(db, tenantId, ref, { fromRecord = false } = {}) {
   const key = String(ref ?? "").trim();
   let row;
+  if (fromRecord) {
+    row = await queryOneAsync(db, `SELECT * FROM pdm_items WHERE tenant_id = ? AND ${isId(key) ? "id = ?" : "lower(item_number) = lower(?)"}`, [Number(tenantId), key]);
+    if (!row) throw new HttpError(404, "Item not found", { ref: key });
+    return row;
+  }
   if (isId(key)) {
     row = await requireRecordById(db, {
       tenantId,

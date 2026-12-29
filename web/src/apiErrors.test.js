@@ -25,7 +25,8 @@ describe("enterprise API client errors", () => {
     );
     const err = await api("/api/users/1", { method: "DELETE" }).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.message).toBe("Forbidden");
+    // a bare "Forbidden" is put in words: which right is missing and who can give it
+    expect(err.message).toBe("You do not have the right to use users. Ask your administrator to give your role this right.");
     expect(err.status).toBe(403);
     expect(err.details).toEqual({ resource: "iam.users" });
     expect(err.code).toBe("forbidden");

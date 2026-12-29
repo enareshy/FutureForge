@@ -23,12 +23,21 @@ import { PDM_RESOURCES } from "../pdm/constants.js";
 import { cancelRun as cancelSimulation, getRun as getSimulation, listRuns as listSimulations, makePlanPreview as simulationToPreview, runLog as simulationLog, scenarioOptions, simulatorStatus, startRun as startSimulation } from "../simulation/runs.ts";
 import { dismissAlert, listAlerts, listTestEvents, machineDown, machineUp, palletArrives, supplierConfirmsLate } from "./alerts.ts";
 import { HttpError } from "../../validation.js";
+import { effectiveAccessAsync } from "../access.js";
 
 export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   const router = express.Router();
   const scoped = createScopedGuard(db);
   const gate = (resource, action) => [authAsync, scoped(resource, undefined, action)];
   const tenantOf = (req) => Number(req.tenantId);
+  // The sample company's test events and panel are for its administrators (customer or platform administrator), not for everyone whose role covers all of
+  // planning: a planner is never offered buttons that would then be refused.
+  const sampleAdmin = (req, res, next) => {
+    effectiveAccessAsync(db, req.actor.id).then((access) => {
+      if ((access?.roles || []).some((r) => r.code === "iam.admin" || r.code === "platform.admin")) return next();
+      next(new HttpError(403, "Test events and the sample panel are for the sample company's administrators"));
+    }, next);
+  };
   const A = (req) => [db, tenantOf(req)];
 
   router.get("/health", authAsync, scoped(R.overview, undefined, "read"), wrap(async (_req, res) => res.json({ status: "ok", source_module: SOURCE_MODULE })));
@@ -121,16 +130,16 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   // Alerts of the plan watcher (D5) and the sample company's test event
   router.get("/alerts", ...gate(R.previews, "read"), wrap(async (req, res) => res.json(await listAlerts(...A(req), Number(req.actor?.id ?? req.user?.id), { status: req.query.status }))));
   router.post("/alerts/:id/dismiss", ...gate(R.previews, "update"), wrap(async (req, res) => res.json(await dismissAlert(...A(req), req.params.id, req.actor, req.ip))));
-  router.get("/test-events", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await listTestEvents(...A(req)))));
-  router.post("/test-events/pallet-arrives", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await palletArrives(...A(req), req.body || {}, req.actor, req.ip))));
-  router.post("/test-events/machine-down", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineDown(...A(req), req.body || {}, req.actor, req.ip))));
-  router.post("/test-events/machine-up", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await machineUp(...A(req), req.body || {}, req.actor, req.ip))));
-  router.post("/test-events/new-enquiry", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await newEnquiry(...A(req), req.body || {}, req.actor, req.ip))));
-  router.post("/test-events/bad-pallet", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await badPallet(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/test-events", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await listTestEvents(...A(req)))));
+  router.post("/test-events/pallet-arrives", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await palletArrives(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/machine-down", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await machineDown(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/machine-up", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await machineUp(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/new-enquiry", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await newEnquiry(...A(req), req.body || {}, req.actor, req.ip))));
+  router.post("/test-events/bad-pallet", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await badPallet(...A(req), req.body || {}, req.actor, req.ip))));
   // The sample-company control panel (D12): status against the seed, and reset to the start. Sample customer and its administrator only.
-  router.get("/sample-panel", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await panelStatus(...A(req)))));
-  router.post("/sample-panel/reset", ...gate(R.admin, "update"), wrap(async (req, res) => res.status(202).json(await startReset(...A(req), req.actor, req.ip, req.socket?.localPort ?? null))));
-  router.post("/test-events/supplier-late", ...gate(R.admin, "update"), wrap(async (req, res) => res.json(await supplierConfirmsLate(...A(req), req.body || {}, req.actor, req.ip))));
+  router.get("/sample-panel", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await panelStatus(...A(req)))));
+  router.post("/sample-panel/reset", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.status(202).json(await startReset(...A(req), req.actor, req.ip, req.socket?.localPort ?? null))));
+  router.post("/test-events/supplier-late", ...gate(R.admin, "update"), sampleAdmin, wrap(async (req, res) => res.json(await supplierConfirmsLate(...A(req), req.body || {}, req.actor, req.ip))));
 
   return router;
 }
