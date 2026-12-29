@@ -5,6 +5,7 @@ import { missionsFor } from "../missions/index.ts";
 import { helperSettings, helperPatch, HELPER_PALETTE } from "../game/places.ts";
 import { putValuesAsync } from "../config.js";
 import { HttpError } from "../../validation.js";
+import { homeSceneLayout } from "../mes-core/layouts.ts";
 
 export function createPlacesRouter({ express, db, authAsync, canAsync, wrap, clientIp = (req) => req.ip }) {
   const router = express.Router();
@@ -18,6 +19,12 @@ export function createPlacesRouter({ express, db, authAsync, canAsync, wrap, cli
     // points today come from the missions service (one source of truth for points)
     const m = await missionsFor(db, tenant, req.actor).catch(() => null);
     res.json({ ...out, view: await places.homeView(db, tenant), points_today: m?.enabled ? m.points_today : null });
+  }));
+  // the drawing of the home site for the 3D home, for everyone who sees the home (the factory screens keep their own layout permission)
+  router.get("/scene", authAsync, wrap(async (req, res) => {
+    const tenant = tenantOf(req);
+    const site = await places.homeSite(db, tenant, req.query.site);
+    res.json({ layout: site?.published ? await homeSceneLayout(db, tenant, site.id) : null, plan: null });
   }));
   // D17: the helpers of the ten places and how they are shown; any signed-in person (the names are not secret)
   router.get("/helpers", authAsync, wrap(async (req, res) => res.json({ ...(await helperSettings(db, tenantOf(req))), palette: HELPER_PALETTE })));

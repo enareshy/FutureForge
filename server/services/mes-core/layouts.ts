@@ -103,6 +103,17 @@ export async function publishedLayout(db: Db, tenantId: number, siteRef: unknown
   return row ? full(db, tenantId, row) : null;
 }
 
+/**
+ * The published drawing of a site for the home factory (D16), which every signed-in person of the customer sees: the floor and the drawn objects, with no
+ * record check on the site and none of the people who drew it. What each machine is doing is still read with the person's own permissions.
+ */
+export async function homeSceneLayout(db: Db, tenantId: number, siteId: number) {
+  const row = await queryOneAsync(db, `${HEADER} WHERE l.tenant_id = ? AND l.site_node_id = ? AND l.status = 'published'`, [Number(tenantId), num(siteId)]);
+  if (!row) return null;
+  const { created_by, updated_by, published_by, ...rest } = await full(db, tenantId, row);
+  return rest;
+}
+
 export async function getLayout(db: Db, tenantId: number, id: unknown) {
   return full(db, tenantId, await requireLayout(db, tenantId, id, "read"));
 }

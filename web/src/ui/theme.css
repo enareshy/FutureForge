@@ -26,6 +26,11 @@
   --ui-radius: 14px;
   --ui-danger-fg: #ffffff;
 }
+/* One typeface in every view and theme (the factory view and the classic view look the same). */
+:root {
+  --ui-font: "Inter", "Segoe UI", system-ui, sans-serif;
+  --ui-font-heading: "Fredoka", "Inter", "Segoe UI", system-ui, sans-serif;
+}
 [data-theme="dark"] {
   --ui-bg: #0b1020;
   --ui-surface: #121a2f;
@@ -59,8 +64,6 @@
   --ui-gold: #F5B83D;        /* rewards */
   --ui-danger-fg: #0B1426;   /* dark text on the light alert colour (contrast above 4.5:1) */
   --ui-event: #1A1626;       /* the slightly warmer ground of an event (D18) */
-  --ui-font: "Inter", "Segoe UI", system-ui, sans-serif;
-  --ui-font-heading: "Fredoka", "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
 /* Self-hosted typefaces (web/public/fonts, SIL OFL 1.1; see web/public/models/LICENSES.md). */
@@ -115,7 +118,7 @@
 /* The new shell's frame. Everything inside uses utilities; these few rules are the frame itself. */
 @layer base {
 .ui-shell { background: var(--ui-bg); color: var(--ui-text); font-family: var(--ui-font, "Segoe UI", "IBM Plex Sans", system-ui, sans-serif); min-height: 100%; }
-[data-theme="game"] .ui-shell :is(h1, h2, h3, .font-heading) { font-family: var(--ui-font-heading); letter-spacing: 0.005em; }
+:is(.ui-shell, .shell) :is(h1, h2, h3, .font-heading) { font-family: var(--ui-font-heading); letter-spacing: 0.005em; }
 .font-heading { font-family: var(--ui-font-heading, inherit); }
 /* A visible focus ring on every control (00b rule 5). */
 .ui-shell :is(a, button, [role="button"], input, select, textarea, summary):focus-visible { outline: 3px solid var(--ui-ring); outline-offset: 2px; }

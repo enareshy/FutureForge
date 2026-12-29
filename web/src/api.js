@@ -270,6 +270,8 @@ export const registryLimits = {
 export const places = {
   list: (site) => api(`/api/places${site ? `?site=${encodeURIComponent(site)}` : ""}`),
   // D17: the helpers of the ten places and how they are shown
+  // the drawing of the home site for the 3D home, for people who may not open the factory screens
+  scene: (site) => api(`/api/places/scene${site ? `?site=${encodeURIComponent(site)}` : ""}`),
   helpers: () => api("/api/places/helpers"),
   saveHelpers: (helpers) => api("/api/places/helpers", { method: "PUT", body: { helpers } }),
 };

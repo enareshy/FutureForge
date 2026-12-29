@@ -86,7 +86,7 @@ export function HomeWorld({ me, persona, brand, isAdmin = false, cards, forceVie
   const onMap = places.some((p) => p.outline);
   React.useEffect(() => {
     if (view !== "flat" || !site?.published || plan) return;
-    layouts.published(site.id).then((r: any) => setPlan(r?.layout ? { floor: r.layout.floor, objects: r.layout.objects ?? [] } : null)).catch(() => setPlan(null));
+    layouts.published(site.id).catch(() => placesApi.scene(site.id)).then((r: any) => setPlan(r?.layout ? { floor: r.layout.floor, objects: r.layout.objects ?? [] } : null)).catch(() => setPlan(null));
   }, [view, site, plan]);
 
   const selectPlace = (key: string | null) => {

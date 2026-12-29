@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { layouts, mes, personas, planPreviews } from "../api.js";
+import { layouts, mes, personas, places, planPreviews } from "../api.js";
 import { useWorld } from "../world/useWorld.js";
 import { useLiving } from "../world/living/useLiving.js";
 import { badgeOf, byResource, heatColor, personaOf } from "../world/worldModel.js";
@@ -19,7 +19,11 @@ function usePublished(siteId) {
     try {
       const [pub, plan] = await Promise.all([layouts.published(siteId), layouts.plan(siteId)]);
       setS({ status: "ready", layout: pub.layout, plan: plan.plan });
-    } catch (error) { setS({ status: "error", error }); }
+    } catch (error) {
+      // someone who may not open the factory screens still sees their home factory: the drawing alone, from the places service
+      if (error?.status !== 403 && error?.status !== 404) { setS({ status: "error", error }); return; }
+      try { const scene = await places.scene(siteId); setS({ status: "ready", layout: scene.layout, plan: scene.plan }); } catch (again) { setS({ status: "error", error: again }); }
+    }
   }, [siteId]);
   useEffect(() => { load(); }, [load]);
   return { ...s, reload: load };
