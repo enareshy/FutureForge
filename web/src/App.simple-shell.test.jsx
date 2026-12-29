@@ -14,6 +14,7 @@ vi.mock("./api.js", () => {
       workspace: vi.fn(() => Promise.resolve({ capabilities: {} })),
       users: empty, groups: empty, roles: empty, audit: empty, permissions: empty, orgs: empty,
       logout: vi.fn(() => Promise.resolve({})),
+      login: vi.fn(),
       onboarding: vi.fn(() => Promise.resolve({ completed: true, state: {} })),
     },
     personas: { shell: vi.fn(), setViewMode: vi.fn().mockResolvedValue({ view_mode: "factory" }), missions: vi.fn().mockResolvedValue({ enabled: false, items: [] }) },
@@ -66,14 +67,16 @@ beforeEach(() => {
 });
 
 describe("the simple shell in the app", () => {
-  it("gives a person with a persona the short menu and the front page of cards", async () => {
+  it("gives a person with a persona the one role-based menu and the front page of cards", async () => {
     iam.me.mockResolvedValue(me([{ code: "buyer" }]));
     personas.shell.mockResolvedValue(shell);
     renderAt("/");
     expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument(); // the factory home loads lazily
     expect(screen.getByRole("link", { name: /My missions/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Buying" })).toBeInTheDocument();
-    expect(screen.queryByText("Platform administration")).toBeNull(); // the full menu is not there
+    // the same left menu as the classic view, never the persona's own short list
+    expect(screen.getAllByRole("button", { name: "My workspace" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Buying" })).toBeNull();
+    expect(screen.queryByText("Platform administration")).toBeNull(); // not for a buyer
     // D22: All apps is for everyone now: the searchable list of the pages the person may open, never the old full menu
     expect(screen.getByRole("button", { name: "All apps" })).toBeInTheDocument();
   });
@@ -114,11 +117,12 @@ describe("the simple shell in the app", () => {
     expect(await screen.findByRole("link", { name: "Sample company panel" })).toBeInTheDocument();
   });
 
-  it("gives a person with no persona the same simple shell, with the places their permissions allow (D22)", async () => {
+  it("gives a person with no persona the same shell, with the pages their roles allow (D22)", async () => {
     iam.me.mockResolvedValue(me([{ code: "iam.admin" }]));
     personas.shell.mockResolvedValue({ ...shell, persona: null, menu: [{ to: "/", label: "Home" }, { to: "/quests", label: "Quests" }, { to: "/pdm", label: "Engineering lab" }] });
     renderAt("/");
-    expect(await screen.findByRole("link", { name: "Engineering lab" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Engineering" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Engineering lab" })).toBeNull(); // the role-based menu, not the persona's list
     expect(screen.queryByText("Platform administration")).toBeNull();
   });
 
@@ -141,12 +145,12 @@ describe("the simple shell in the app", () => {
     expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
   });
 
-  it("still opens an old page inside the simple shell when it is reached by its address", async () => {
+  it("still opens an old page inside the shell when it is reached by its address, with its menu section open", async () => {
     iam.me.mockResolvedValue(me([{ code: "buyer" }]));
     personas.shell.mockResolvedValue(shell);
     renderAt("/pdm");
     expect(await screen.findByText("Product data page")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("link", { name: "Buying" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: "Product data (PDM)" })).toBeInTheDocument());
   });
 
   it("falls back to the full menu when the server has no personas interface", async () => {
@@ -159,19 +163,76 @@ describe("the simple shell in the app", () => {
     iam.me.mockResolvedValue(me([{ code: "buyer" }]));
     personas.shell.mockResolvedValue(shell);
     const first = renderAt("/");
+    await waitFor(() => expect(document.querySelector("[data-home-world]")).not.toBeNull(), { timeout: 5000 }); // the factory home
     await userEvent.click(await screen.findByRole("button", { name: "Classic view" }));
-    // the classic view: the full sidebar menu, and the person's home cards without the factory
+    // the classic view: the same sidebar menu, and the person's home cards without the factory
     expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0);
     expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(document.querySelector("[data-home-world]")).toBeNull();
     expect(window.localStorage.getItem("ff.viewMode.1")).toBe("classic");
     first.unmount();
     renderAt("/");
     await userEvent.click(await screen.findByRole("button", { name: "Factory view" }));
     expect(await screen.findByRole("button", { name: "Classic view" })).toBeInTheDocument();
-    expect(screen.queryByText("My workspace")).toBeNull();
+    await waitFor(() => expect(document.querySelector("[data-home-world]")).not.toBeNull(), { timeout: 5000 }); // the factory home again
+    expect((await screen.findAllByText("My workspace")).length).toBeGreaterThan(0); // the same menu in both views
     expect(window.localStorage.getItem("ff.viewMode.1")).toBe("factory");
     // the choice is saved on the server too, so it follows the person to another device
     expect(personas.setViewMode.mock.calls.map(([m]) => m)).toEqual(["classic", "factory"]);
+  });
+
+  it("after signing out and in again, waits for the person's own view and never shows the full menu without its Factory view button", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue({ ...shell, view_mode: "factory" });
+    iam.login.mockResolvedValue({ token: "t2", user: { id: 1, username: "u", display_name: "Una User" } });
+    renderAt("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Classic view" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    let answer;
+    personas.shell.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const user = await screen.findByLabelText("Username");
+    await userEvent.clear(user);
+    await userEvent.type(user, "u");
+    await userEvent.type(screen.getByLabelText("Password"), "pw");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Loading console…")).toBeInTheDocument();
+    expect(screen.queryByText("My workspace")).toBeNull(); // no guessed shell while the answer is on its way
+    answer({ ...shell, view_mode: "factory" });
+    expect(await screen.findByRole("button", { name: "Classic view" })).toBeInTheDocument(); // the Factory view, with its switch
+  });
+
+  it("offers in both views only the pages of the person's roles: a buyer sees Procurement and the AI pages they hold, not Engineering or Production", async () => {
+    iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+    personas.shell.mockResolvedValue(shell);
+    iam.readable = vi.fn((codes, permissions) => Promise.resolve({
+      readable: Object.fromEntries(codes.map((c) => [c, c.startsWith("iam.procurement") || c === "iam.notifications"])),
+      permissions: Object.fromEntries(permissions.map((p) => [p, p === "ai.chat:execute"])), // of the AI pages, only the Copilot
+    }));
+    try {
+      renderAt("/");
+      // the factory view's sidebar: the same sections as the classic view's
+      expect(await screen.findByRole("button", { name: "Procurement" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Engineering" })).toBeNull();
+      // the factory view's All apps
+      await userEvent.click(await screen.findByRole("button", { name: "All apps" }));
+      expect(await screen.findByRole("link", { name: "Purchase orders" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Product data (PDM)" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Work orders" })).toBeNull();
+      // the classic view's sidebar
+      await userEvent.click(await screen.findByRole("button", { name: "Classic view" }));
+      expect(await screen.findByRole("button", { name: "Procurement" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Engineering" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Production" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Advanced planning" })).toBeNull();
+      expect(screen.getAllByRole("button", { name: "My workspace" }).length).toBeGreaterThan(0); // pages for everyone stay
+      await userEvent.click(screen.getByRole("button", { name: "AI Platform" }));
+      expect(screen.getByRole("link", { name: "Enterprise Copilot" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "AI dashboard" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Models & providers" })).toBeNull();
+      expect(iam.readable).toHaveBeenCalledTimes(1);
+    } finally {
+      delete iam.readable;
+    }
   });
 
   it("opens in the view the server says the person chose, on a device that has never seen them", async () => {

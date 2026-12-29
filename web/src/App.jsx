@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, personas as personasApi, quests as questsApi, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -13,7 +13,6 @@ const UsersPage = React.lazy(() => import("./pages/UsersPage.jsx"));
 const UserDetailPage = React.lazy(() => import("./pages/UserDetailPage.jsx"));
 const GroupsPage = React.lazy(() => import("./pages/GroupsPage.jsx"));
 const PersonasPage = React.lazy(() => import("./pages/PersonasPage.jsx"));
-import { PersonaShell } from "./ui/PersonaShell.tsx";
 import { CommandPalette } from "./ui/command-palette.tsx";
 import { BarChart3, Boxes, CalendarClock, ChevronRight, Cog, Factory, FileText, Handshake, Home, Layers, LogOut, Moon, ShieldCheck, ShoppingCart, Sparkles, Sun, Users } from "lucide-react";
 
@@ -85,9 +84,6 @@ const ProcurementSetupPage = React.lazy(() => import("./pages/ProcurementSetupPa
 const AdvancedPlanningWorkbenchPage = React.lazy(() => import("./pages/AdvancedPlanningWorkbenchPage.jsx"));
 const AdvancedPlanningDemandPage = React.lazy(() => import("./pages/AdvancedPlanningDemandPage.jsx"));
 import { LiveAlerts } from "./live/LiveAlerts.tsx";
-import { useAlertCount } from "./live/useAlertCount.ts";
-import { useLive } from "./live/useLive.ts";
-import { useLayout } from "./ui/layout.ts";
 const AlertCentre = React.lazy(() => import("./live/AlertCentre.tsx").then((m) => ({ default: m.AlertCentre })));
 const BuyingList = React.lazy(() => import("./procurement/BuyingList.tsx").then((m) => ({ default: m.BuyingList })));
 const Dock = React.lazy(() => import("./procurement/Dock.tsx").then((m) => ({ default: m.Dock })));
@@ -187,12 +183,16 @@ const QualityWorkspacePage = React.lazy(() => import("./pages/QualityWorkspacePa
 // - `platformOrAdmin: true` -> Admin only (iam.admin role, tenant-scoped) or
 //   Super Admin. True configuration/admin surfaces a plain business user
 //   never needs.
-// - no flag -> everyone, including plain Users. This covers business
-//   modules (PDM, BOM, Change Management, ...): the backend's own
-//   `can(resource, action)` check is what actually enforces a User's
-//   granted access (403s anything ungranted) — the nav's job is to stop
-//   hiding a module a User genuinely has access to, not to duplicate that
-//   check.
+// - `resources: [...]` -> offered only to someone whose roles and groups let
+//   them read at least one of these resources, or something inside one
+//   (GET /api/workspace/readable). So each person's menu holds the pages of
+//   their own roles, in the classic view as in the factory view. The
+//   backend's own `can(resource, action)` check still enforces access on
+//   every page and API; the menu only stops offering what would be refused.
+// - `aiPermissions: [...]` -> the AI service's pages: offered only to someone
+//   holding one of these permissions by the AI service's own rule (the
+//   exact permission, a wildcard, or the platform administrator's).
+// - no flag -> everyone, including plain Users.
 const NAV_SECTIONS = [
   {
     key: "platform-admin",
@@ -210,11 +210,15 @@ const NAV_SECTIONS = [
     items: [
       { to: "/", label: "Overview", end: true },
       { to: "/my-work", label: "My work", end: true },
+      { to: "/quests", label: "Quests", end: true },
+      { to: "/orders", label: "Orders", end: true },
+      { to: "/me", label: "Me", end: true },
+      { to: "/control-room", label: "Control room", end: true, platformOrAdmin: true },
       { to: "/onboarding", label: "Getting started", platformOrAdmin: true },
-      { to: "/explorer", label: "Data explorer" },
-      { to: "/objects", label: "Business objects" },
-      { to: "/workflows", label: "My tasks & approvals", end: true },
-      { to: "/notifications", label: "Inbox", end: true },
+      { to: "/explorer", label: "Data explorer", resources: ["iam.objects", "iam.records"] },
+      { to: "/objects", label: "Business objects", resources: ["iam.objects"] },
+      { to: "/workflows", label: "My tasks & approvals", end: true, resources: ["iam.workflow", "iam.lifecycle.approvals"] },
+      { to: "/notifications", label: "Inbox", end: true, resources: ["iam.notifications"] },
       { to: "/edition", label: "Edition & features", end: true },
     ],
   },
@@ -222,40 +226,40 @@ const NAV_SECTIONS = [
     key: "engineering",
     label: "Engineering",
     items: [
-      { to: "/pdm", label: "Product data (PDM)", feature: "pdm" },
-      { to: "/requirements", label: "Requirements manager", feature: "requirements" },
-      { to: "/requirement-pdm", label: "Requirement / PDM", feature: "requirement_pdm" },
-      { to: "/requirement-manufacturing", label: "Requirement / Manufacturing", feature: "requirement_manufacturing" },
-      { to: "/verification-validation", label: "Verification & validation", feature: "verification_validation" },
-      { to: "/manufacturing", label: "Manufacturing workspace", feature: "requirement_manufacturing", capabilities: ["requirement_manufacturing"] },
-      { to: "/quality", label: "Quality workspace", feature: "manufacturing_quality", capabilities: ["mfq", "mfq_metrics", "mfq_issues", "mfq_inspections", "mfq_actions"] },
-      { to: "/manufacturing-quality", label: "Manufacturing & quality", feature: "manufacturing_quality" },
-      { to: "/predictive-intelligence", label: "Predictive intelligence", feature: "predictive_intelligence" },
-      { to: "/bom", label: "Bill of materials", feature: "bom" },
-      { to: "/change", label: "Change management", feature: "change_management" },
-      { to: "/classification", label: "Classification", feature: "classification" },
-      { to: "/digital-thread", label: "Digital thread", feature: "digital_thread" },
-      { to: "/traceability", label: "Traceability engine", feature: "digital_thread" },
-      { to: "/standards-exchange", label: "Standards & exchange", feature: "standards_exchange" },
+      { to: "/pdm", label: "Product data (PDM)", feature: "pdm", resources: ["iam.pdm"] },
+      { to: "/requirements", label: "Requirements manager", feature: "requirements", resources: ["iam.requirements"] },
+      { to: "/requirement-pdm", label: "Requirement / PDM", feature: "requirement_pdm", resources: ["iam.requirement-pdm"] },
+      { to: "/requirement-manufacturing", label: "Requirement / Manufacturing", feature: "requirement_manufacturing", resources: ["iam.requirement-manufacturing"] },
+      { to: "/verification-validation", label: "Verification & validation", feature: "verification_validation", resources: ["iam.verification-validation"] },
+      { to: "/manufacturing", label: "Manufacturing workspace", feature: "requirement_manufacturing", capabilities: ["requirement_manufacturing"], resources: ["iam.requirement-manufacturing"] },
+      { to: "/quality", label: "Quality workspace", feature: "manufacturing_quality", capabilities: ["mfq", "mfq_metrics", "mfq_issues", "mfq_inspections", "mfq_actions"], resources: ["iam.manufacturing-quality"] },
+      { to: "/manufacturing-quality", label: "Manufacturing & quality", feature: "manufacturing_quality", resources: ["iam.manufacturing-quality"] },
+      { to: "/predictive-intelligence", label: "Predictive intelligence", feature: "predictive_intelligence", resources: ["iam.predictive-intelligence"] },
+      { to: "/bom", label: "Bill of materials", feature: "bom", resources: ["iam.bom"] },
+      { to: "/change", label: "Change management", feature: "change_management", resources: ["iam.change"] },
+      { to: "/classification", label: "Classification", feature: "classification", resources: ["iam.classification"] },
+      { to: "/digital-thread", label: "Digital thread", feature: "digital_thread", resources: ["iam.thread"] },
+      { to: "/traceability", label: "Traceability engine", feature: "digital_thread", resources: ["iam.thread"] },
+      { to: "/standards-exchange", label: "Standards & exchange", feature: "standards_exchange", resources: ["iam.exchange"] },
     ],
   },
   {
     key: "production",
     label: "Production",
     items: [
-      { to: "/production", label: "Work orders", feature: "mes_core" },
-      { to: "/schedule", label: "Schedule", feature: "mes_core" },
-      { to: "/shop-floor", label: "Shop floor", feature: "mes_core" },
-      { to: "/trace", label: "Trace", feature: "mes_core" },
-      { to: "/stock", label: "Stock", feature: "mes_core" },
-      { to: "/analytics", label: "Analytics", feature: "mes_core" },
-      { to: "/factory", label: "Factory", feature: "mes_core", end: true },
-      { to: "/factory/structure", label: "Factory structure", feature: "mes_core" },
-      { to: "/plans", label: "Plans", feature: "mes_core" },
-      { to: "/mes-setup", label: "Setup", feature: "mes_core" },
-      { to: "/dispatch", label: "Dispatch", feature: "mes_core" },
-      { to: "/service", label: "Service", feature: "mes_core" },
-      { to: "/operators", label: "Operators", feature: "mes_core" },
+      { to: "/production", label: "Work orders", feature: "mes_core", resources: ["iam.mes-core.work-orders"] },
+      { to: "/schedule", label: "Schedule", feature: "mes_core", resources: ["iam.mes-core.work-orders", "iam.mes-core.planning"] },
+      { to: "/shop-floor", label: "Shop floor", feature: "mes_core", resources: ["iam.mes-core.execution"] },
+      { to: "/trace", label: "Trace", feature: "mes_core", resources: ["iam.mes-core.tracking", "iam.mes-core.identities"] },
+      { to: "/stock", label: "Stock", feature: "mes_core", resources: ["iam.mes-core.inventory", "iam.mes-core.material-requests"] },
+      { to: "/analytics", label: "Analytics", feature: "mes_core", resources: ["iam.mes-core.overview"] },
+      { to: "/factory", label: "Factory", feature: "mes_core", end: true, resources: ["iam.mes-core.factory", "iam.mes-core.resources", "iam.mes-core.execution", "iam.mes-core.overview"] },
+      { to: "/factory/structure", label: "Factory structure", feature: "mes_core", resources: ["iam.mes-core.factory", "iam.mes-core.layout"] },
+      { to: "/plans", label: "Plans", feature: "mes_core", resources: ["iam.mes-core.plans"] },
+      { to: "/mes-setup", label: "Setup", feature: "mes_core", resources: ["iam.mes-core.admin"] },
+      { to: "/dispatch", label: "Dispatch", feature: "mes_core", resources: ["iam.mes-core.dispatch"] },
+      { to: "/service", label: "Service", feature: "mes_core", resources: ["iam.mes-core.service"] },
+      { to: "/operators", label: "Operators", feature: "mes_core", resources: ["iam.mes-core.execution", "iam.mes-core.resources"] },
     ],
   },
   {
@@ -263,94 +267,94 @@ const NAV_SECTIONS = [
     label: "Procurement",
     items: [
       // Sourcing and agreements stay open to a customer that has only MES core (they were part of it before the module existed).
-      { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"] },
-      { to: "/procurement/buying-list", label: "Buying list", feature: "procurement" },
-      { to: "/procurement/dock", label: "Receiving dock", feature: "procurement" },
-      { to: "/procurement/requisitions", label: "Requisitions", feature: "procurement" },
-      { to: "/procurement/proposals", label: "Reorders & changes", feature: "procurement" },
-      { to: "/procurement/orders", label: "Purchase orders", feature: "procurement" },
-      { to: "/procurement/receiving", label: "Receiving & inspection", feature: "procurement" },
-      { to: "/procurement/invoices", label: "Invoices", feature: "procurement" },
-      { to: "/procurement/analytics", label: "Analytics & scorecards", feature: "procurement" },
-      { to: "/procurement/contracts", label: "Contracts & catalogue", feature: "procurement" },
-      { to: "/procurement/vendors", label: "Vendors", feature: "procurement" },
-      { to: "/procurement/portal", label: "Supplier portal", feature: "procurement" },
-      { to: "/procurement/setup", label: "Setup guide", feature: "procurement" },
-      { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement" },
-      { to: "/procurement/settings", label: "Settings", feature: "procurement" },
+      { to: "/procurement", label: "Sourcing & agreements", end: true, anyFeature: ["procurement", "mes_core"], resources: ["iam.procurement.sourcing", "iam.procurement.agreements", "iam.procurement.vendors", "iam.procurement.receipts", "iam.mes-core.procurement"] },
+      { to: "/procurement/buying-list", label: "Buying list", feature: "procurement", resources: ["iam.procurement.requisitions", "iam.procurement.orders"] },
+      { to: "/procurement/dock", label: "Receiving dock", feature: "procurement", resources: ["iam.procurement.receipts", "iam.procurement.inspection"] },
+      { to: "/procurement/requisitions", label: "Requisitions", feature: "procurement", resources: ["iam.procurement.requisitions", "iam.procurement.requisition-approval"] },
+      { to: "/procurement/proposals", label: "Reorders & changes", feature: "procurement", resources: ["iam.procurement.orders", "iam.procurement.sourcing"] },
+      { to: "/procurement/orders", label: "Purchase orders", feature: "procurement", resources: ["iam.procurement.orders", "iam.procurement.order-approval"] },
+      { to: "/procurement/receiving", label: "Receiving & inspection", feature: "procurement", resources: ["iam.procurement.receipts", "iam.procurement.inspection", "iam.procurement.returns"] },
+      { to: "/procurement/invoices", label: "Invoices", feature: "procurement", resources: ["iam.procurement.invoices"] },
+      { to: "/procurement/analytics", label: "Analytics & scorecards", feature: "procurement", resources: ["iam.procurement.analytics"] },
+      { to: "/procurement/contracts", label: "Contracts & catalogue", feature: "procurement", resources: ["iam.procurement.agreements"] },
+      { to: "/procurement/vendors", label: "Vendors", feature: "procurement", resources: ["iam.procurement.vendors", "iam.procurement.vendor-approval"] },
+      { to: "/procurement/portal", label: "Supplier portal", feature: "procurement", resources: ["iam.procurement.vendor-portal"] },
+      { to: "/procurement/setup", label: "Setup guide", feature: "procurement", resources: ["iam.procurement.admin"] },
+      { to: "/procurement/approval-setup", label: "Approval setup", feature: "procurement", resources: ["iam.procurement.admin"] },
+      { to: "/procurement/settings", label: "Settings", feature: "procurement", resources: ["iam.procurement.admin"] },
     ],
   },
   {
     key: "advanced_planning",
     label: "Advanced planning",
     items: [
-      { to: "/planning/workbench", label: "Planning workbench", feature: "advanced_planning" },
-      { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning" },
-      { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning" },
-      { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning" },
-      { to: "/factory?mode=simulate", label: "Factory simulation", feature: "advanced_planning" },
-      { to: "/control-tower", label: "Control tower", feature: "advanced_planning" },
-      { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning" },
-      { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning" },
-      { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning" },
-      { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning" },
-      { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning" },
+      { to: "/planning/workbench", label: "Planning workbench", feature: "advanced_planning", resources: ["iam.advanced-planning.runs", "iam.advanced-planning.overview"] },
+      { to: "/planning/demand", label: "Customer demand", feature: "advanced_planning", resources: ["iam.advanced-planning.demand"] },
+      { to: "/planning/forecast", label: "Forecast", feature: "advanced_planning", resources: ["iam.advanced-planning.demand"] },
+      { to: "/planning/previews", label: "Plan previews", feature: "advanced_planning", resources: ["iam.advanced-planning.previews"] },
+      { to: "/factory?mode=simulate", label: "Factory simulation", feature: "advanced_planning", resources: ["iam.advanced-planning.previews", "iam.advanced-planning.runs"] },
+      { to: "/control-tower", label: "Control tower", feature: "advanced_planning", resources: ["iam.advanced-planning"] },
+      { to: "/control-tower/engineering", label: "Engineering view", feature: "advanced_planning", resources: ["iam.advanced-planning"] },
+      { to: "/planning/alerts", label: "Plan alerts", feature: "advanced_planning", resources: ["iam.advanced-planning.overview"] },
+      { to: "/planning/inputs", label: "Planning inputs", feature: "advanced_planning", resources: ["iam.advanced-planning.parameters"] },
+      { to: "/planning/orders", label: "Planned orders", feature: "advanced_planning", resources: ["iam.advanced-planning.runs", "iam.advanced-planning.release", "iam.advanced-planning.commit"] },
+      { to: "/planning/settings", label: "Planning settings", feature: "advanced_planning", resources: ["iam.advanced-planning.settings", "iam.advanced-planning.admin"] },
     ],
   },
   {
     key: "sales",
     label: "Sales",
-    items: [{ to: "/quotes", label: "Quotes", feature: "sales" }],
+    items: [{ to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"] }],
   },
   {
     key: "analytics",
     label: "Analytics & search",
     items: [
-      { to: "/search", label: "Search & discovery", end: true },
-      { to: "/search/foundation", label: "Enterprise search" },
-      { to: "/reporting", label: "Reporting & analytics", feature: "reporting" },
+      { to: "/search", label: "Search & discovery", end: true, resources: ["iam.search"] },
+      { to: "/search/foundation", label: "Enterprise search", resources: ["iam.search"] },
+      { to: "/reporting", label: "Reporting & analytics", feature: "reporting", resources: ["iam.reporting"] },
     ],
   },
   {
     key: "ai",
     label: "AI Platform",
     items: [
-      { to: "/ai", label: "AI dashboard", end: true },
-      { to: "/ai/chat", label: "Enterprise Copilot" },
-      { to: "/ai/search", label: "AI search & intelligence" },
-      { to: "/ai/knowledge", label: "Knowledge sources" },
-      { to: "/ai/jobs", label: "Indexing jobs" },
-      { to: "/ai/agents", label: "Agents" },
-      { to: "/ai/agents/admin", label: "Agent platform" },
-      { to: "/ai/graph", label: "Knowledge graph" },
-      { to: "/ai/product", label: "Product & BOM" },
-      { to: "/ai/manufacturing-quality", label: "Manufacturing & Quality" },
-      { to: "/ai/predictive", label: "Predictive intelligence" },
-      { to: "/ai/models", label: "Models & providers" },
-      { to: "/ai/experiments", label: "Experiments & models" },
-      { to: "/ai/evaluations", label: "Evaluation & feedback" },
-      { to: "/ai/usage", label: "Usage & cost" },
-      { to: "/ai/events", label: "Events & observability", platformOrAdmin: true },
-      { to: "/ai/audit", label: "AI audit log", platformOrAdmin: true },
+      { to: "/ai", label: "AI dashboard", end: true, aiPermissions: ["ai.platform:read"] },
+      { to: "/ai/chat", label: "Enterprise Copilot", aiPermissions: ["ai.chat:execute"] },
+      { to: "/ai/search", label: "AI search & intelligence", aiPermissions: ["ai.retrieval:execute"] },
+      { to: "/ai/knowledge", label: "Knowledge sources", aiPermissions: ["ai.knowledge:read", "iam.graph.entities:read"] },
+      { to: "/ai/jobs", label: "Indexing jobs", aiPermissions: ["ai.knowledge:read"] },
+      { to: "/ai/agents", label: "Agents", aiPermissions: ["ai.agents:read"] },
+      { to: "/ai/agents/admin", label: "Agent platform", aiPermissions: ["ai.agents:update", "ai.agent_tools:update", "ai.agent_approvals:read"] },
+      { to: "/ai/graph", label: "Knowledge graph", aiPermissions: ["iam.graph.entities:read"] },
+      { to: "/ai/product", label: "Product & BOM", aiPermissions: ["iam.pdm.items:read", "iam.bom.boms:read"] },
+      { to: "/ai/manufacturing-quality", label: "Manufacturing & Quality", aiPermissions: ["iam.manufacturing-quality.manufacturing:read", "iam.manufacturing-quality.quality:read"] },
+      { to: "/ai/predictive", label: "Predictive intelligence", aiPermissions: ["iam.predictive-intelligence.predictions:read"] },
+      { to: "/ai/models", label: "Models & providers", aiPermissions: ["ai.platform:read"] },
+      { to: "/ai/experiments", label: "Experiments & models", aiPermissions: ["ai.ml:read"] },
+      { to: "/ai/evaluations", label: "Evaluation & feedback", aiPermissions: ["ai.ml:read", "ai.feedback:read"] },
+      { to: "/ai/usage", label: "Usage & cost", aiPermissions: ["ai.usage:read"] },
+      { to: "/ai/events", label: "Events & observability", platformOrAdmin: true, aiPermissions: ["ai.audit:read"] },
+      { to: "/ai/audit", label: "AI audit log", platformOrAdmin: true, aiPermissions: ["ai.audit:read"] },
     ],
   },
   {
     key: "documents",
     label: "Documents",
     items: [
-      { to: "/files", label: "File browser", end: true },
-      { to: "/content", label: "Content library", end: true },
+      { to: "/files", label: "File browser", end: true, resources: ["iam.files"] },
+      { to: "/content", label: "Content library", end: true, resources: ["iam.content"] },
     ],
   },
   {
     key: "jobs",
     label: "Jobs & operations",
     items: [
-      { to: "/jobs", label: "Job dashboard", end: true },
-      { to: "/jobs/list", label: "Jobs" },
-      { to: "/jobs/execution", label: "Execution" },
-      { to: "/jobs/workers", label: "Workers" },
-      { to: "/jobs/dead-letter", label: "Dead letters" },
+      { to: "/jobs", label: "Job dashboard", end: true, resources: ["iam.jobs"] },
+      { to: "/jobs/list", label: "Jobs", resources: ["iam.jobs"] },
+      { to: "/jobs/execution", label: "Execution", resources: ["iam.jobs"] },
+      { to: "/jobs/workers", label: "Workers", resources: ["iam.jobs"] },
+      { to: "/jobs/dead-letter", label: "Dead letters", resources: ["iam.jobs"] },
     ],
   },
   // Every configuration/governance surface an Admin (iam.admin) or Super Admin
@@ -460,6 +464,14 @@ const NAV_SECTIONS = [
 // The rule matches the navigation's: only an explicit "false" counts, so missing data shows the page
 // and lets the API answer.
 const FEATURE_ROUTES = featureRoutes(NAV_SECTIONS);
+// Every resource and AI permission the menu entries name, asked about once per person.
+const MENU_ITEMS = NAV_SECTIONS.flatMap((section) => [...(section.items || []), ...(section.groups || []).flatMap((g) => g.items || [])]);
+const MENU_RESOURCES = [...new Set(MENU_ITEMS.flatMap((item) => item.resources || []))];
+const MENU_AI_PERMISSIONS = [...new Set(MENU_ITEMS.flatMap((item) => item.aiPermissions || []))];
+// An entry is offered when the person may read one of its resources and holds one of its AI permissions; what the server did not judge (not
+// loaded, or not on this installation) does not hide it, and each page still checks access itself.
+const noneOf = (codes, answers) => Boolean(codes && answers) && codes.every((c) => answers[c] === false);
+const mayOpen = (item, menu) => !menu || (!noneOf(item.resources, menu.readable) && !noneOf(item.aiPermissions, menu.permissions));
 function EntitlementGate({ deployment, children }) {
   const { pathname } = useLocation();
   const feature = featureForPath(pathname, FEATURE_ROUTES);
@@ -467,7 +479,14 @@ function EntitlementGate({ deployment, children }) {
   return children;
 }
 
-function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitch, onLogout, onSimple, children }) {
+// The one left menu of both views (the factory view and the classic view): the pages the person's roles may open. The factory view keeps its own colours
+// (the dark game look, which the 3D home is drawn in) and its 3D home; the classic view keeps its own light or dark choice.
+/** The screens made with the design system (the factory home, quests, orders, Me): its plain buttons and lists, inside the one shell. */
+function NewScreen({ children }) {
+  return <div className="ui-shell bg-transparent">{children}</div>;
+}
+
+function Shell({ me, access, tenant, tenants, deployment, brand, sample, readable, onSwitch, onLogout, onAllApps, view = "classic", onOtherView, children }) {
   const location = useLocation();
   const roles = access?.roles || [];
   const canPlatform = roles.some((r) => r.code === "platform.admin");
@@ -486,6 +505,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
 
   const visible = (item) => {
     if (item.capabilities && caps && !item.capabilities.some((c) => caps[c])) return false;
+    if (!mayOpen(item, readable)) return false;
     if (item.platform && !canPlatform) return false;
     if (item.platformOrAdmin && !canMetadata) return false;
     if (item.sampleOnly && !sample) return false;
@@ -527,7 +547,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
     mainRef.current?.scrollTo({ top: 0 });
   }, [location.pathname]);
 
-  const { theme, toggle: toggleTheme } = useTheme(undefined, "ff.theme.classic");
+  const { theme, toggle: toggleTheme } = useTheme(view === "factory" ? "game" : undefined, view === "factory" ? "ff.theme" : "ff.theme.classic"); // the shell is drawn again (key) when the view changes
   // Every screen this user can open, for Ctrl+K, and the trail to the current one, shown above the page.
   const screens = NAV_SECTIONS.flatMap((section) => [
     ...(section.items || []).filter(visible).map((item) => ({ ...item, group: section.label, trail: [section.label] })),
@@ -622,12 +642,13 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
           <div className="nav-user">
             <span className="nav-avatar" aria-hidden>{(me.display_name || "?").trim().charAt(0).toUpperCase()}</span>
             <span className="nav-name">{me.display_name}</span>
-            <button className="nav-iconbtn" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"}>
-              {theme === "dark" ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
+            <button className="nav-iconbtn" onClick={toggleTheme} aria-label={theme !== "light" ? "Light theme" : "Dark theme"} title={theme !== "light" ? "Light theme" : "Dark theme"}>
+              {theme !== "light" ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
             </button>
             <button className="nav-iconbtn" onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut aria-hidden size={16} /></button>
           </div>
-          {onSimple ? <button className="btn ghost" onClick={onSimple}>Factory view</button> : null}
+          {onAllApps ? <button className="btn ghost" onClick={onAllApps}>All apps</button> : null}
+          {onOtherView ? <button className="btn ghost" onClick={onOtherView}>{view === "factory" ? "Classic view" : "Factory view"}</button> : null}
         </div>
       </aside>
       <main className="main" ref={mainRef}>
@@ -645,34 +666,13 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, onSwitc
 }
 
 /**
- * The persona shell with the live alerts. On the phone the alert count is a badge on the bottom bar's Alerts entry and the floating button is not shown
- * (it would cover the bar); on a laptop and a tablet the floating button stays.
- */
-function PersonaFrame({ children, ...props }) {
-  const layout = useLayout();
-  const alerts = useAlertCount();
-  const phone = layout === "phone";
-  // D20: on the phone the bar carries the quest count (Factory, Quests, Orders, Me); the alerts are among the quests
-  const [questCount, setQuestCount] = useState(null);
-  const loadQuests = useCallback(() => { Promise.resolve().then(() => questsApi.list()).then((r) => setQuestCount(Number(r?.open ?? r?.items?.length ?? 0))).catch(() => setQuestCount(0)); }, []);
-  useEffect(() => { if (phone) loadQuests(); }, [phone, loadQuests]);
-  useLive("quest.changed", () => { if (phone) loadQuests(); });
-  return (
-    <PersonaShell {...props} layout={layout} alertCount={phone && questCount == null ? alerts.total : null} questCount={phone ? questCount : null}>
-      {children}
-      <LiveAlerts badge={!phone} />
-    </PersonaShell>
-  );
-}
-
-/**
  * The menu entries this person may open (D22): the full menu's entries with the same checks the full menu made (platform and customer administrators,
  * the modules the customer uses, the sample company). The Control room and All apps list them by the one menu definition (navigation/places.ts).
  */
-function menuEntries({ roles, features, sample }) {
+function menuEntries({ roles, features, sample, readable }) {
   const canPlatform = roles.some((r) => r.code === "platform.admin");
   const canMetadata = canPlatform || roles.some((r) => r.code === "iam.admin");
-  const ok = (item) => !(item.platform && !canPlatform) && !(item.platformOrAdmin && !canMetadata) && !(item.sampleOnly && !sample)
+  const ok = (item) => mayOpen(item, readable) && !(item.platform && !canPlatform) && !(item.platformOrAdmin && !canMetadata) && !(item.sampleOnly && !sample)
     && !(item.feature && features && features[item.feature] === false) && !(item.anyFeature && features && item.anyFeature.every((f) => features[f] === false));
   const out = [];
   for (const section of NAV_SECTIONS) {
@@ -694,6 +694,12 @@ export default function App() {
   const [shell, setShell] = useState(null);
   // What the server says about the person's shell even without a persona: the customer's brand and whether this is the sample company.
   const [shellInfo, setShellInfo] = useState(null);
+  // Whose shell answer we hold ("person:customer"). Until it is in, nothing is drawn: drawing a guessed shell first loaded a whole home page only to
+  // throw it away when the answer came, and slowed the answer itself.
+  const [shellFor, setShellFor] = useState(null);
+  // Which menu resources this person may read and which AI permissions they hold (GET /api/workspace/readable): both views offer only the pages of
+  // the person's roles.
+  const [readable, setReadable] = useState(null);
   const saveViewMode = useCallback((mode) => personasApi.setViewMode?.(mode), []);
   // Each person chooses the factory view (the default) or the classic view, from a button in either shell (ui/viewMode.ts).
   const { mode: viewMode, setMode: setViewMode } = useViewMode(me?.id, { server: shellInfo?.view_mode, save: saveViewMode });
@@ -746,15 +752,28 @@ export default function App() {
     if (!me || !tenant) {
       setShell(null);
       setShellInfo(null);
+      setReadable(null);
+      setShellFor(null); // signed out: the next sign-in, even as the same person, waits for its own answer
       return undefined;
     }
     let live = true;
+    const key = `${me.id}:${tenant.id}`;
+    // the menu's answer comes with the shell's, so the menu is drawn once, already for this person
+    let menuCall;
     try {
-      Promise.resolve(personasApi.shell())
+      menuCall = Promise.resolve(iam.readable?.(MENU_RESOURCES, MENU_AI_PERMISSIONS)).then((r) => { if (live) setReadable(r || null); });
+    } catch {
+      menuCall = Promise.resolve();
+    }
+    menuCall = menuCall.catch(() => { if (live) setReadable(null); });
+    try {
+      const shellCall = Promise.resolve(personasApi.shell())
         .then((s) => { if (!live) return; setShell(s?.persona ? s : null); setShellInfo(s || null); })
         .catch(() => { if (live) { setShell(null); setShellInfo(null); } });
+      Promise.all([shellCall, menuCall]).finally(() => { if (live) setShellFor(key); });
     } catch {
       setShell(null); // no personas interface (an older server): the full menu, as before
+      menuCall.finally(() => { if (live) setShellFor(key); });
     }
     return () => {
       live = false;
@@ -784,8 +803,9 @@ export default function App() {
     }
   }
 
-  async function logout() {
-    try { await iam.logout(); } catch {}
+  function logout() {
+    // Tell the server (the request takes the token now), but sign out here at once: a slow or unreachable server must not leave the button doing nothing.
+    Promise.resolve(iam.logout?.()).catch(() => {});
     setToken(null);
     setMe(null);
     setAccess(null);
@@ -800,31 +820,23 @@ export default function App() {
     return (
       <LoginForm
         onLogin={(user) => {
-          setMe(user);
-          iam.me().then(applyMe).catch(() => {});
+          // Wait for the full sign-in details (customer, roles) before drawing anything, so the shell is drawn once.
+          iam.me().then(applyMe).catch(() => setMe(user));
         }}
       />
     );
   }
+  if (tenant && shellFor !== `${me.id}:${tenant.id}`) return <p className="mono" style={{ padding: 24 }}>Loading console…</p>;
 
-  // D22: everyone gets the persona shell (a person without a persona gets the default places their permissions allow); the full menu stays only for a
-  // server that has no personas interface. All apps is the searchable list of every page the person may open.
-  // The classic view is the full sidebar menu for everyone who chose it.
+  // Each person chooses the factory view (the default: the 3D factory as home, in the game colours) or the classic view (the home cards). Both have the
+  // same left menu, of the pages the person's roles may open. All apps is the searchable list of those pages.
   const frameShell = shell || shellInfo;
   const simple = Boolean(frameShell) && viewMode !== "classic";
   const isAdmin = (access?.roles || []).some((r) => r.code === "platform.admin" || r.code === "iam.admin");
-  const entries = menuEntries({ roles: access?.roles || [], features: deployment?.features || null, sample: Boolean(frameShell?.sample) });
-  const modulesOff = (path) => {
-    const feature = featureForPath(path, FEATURE_ROUTES);
-    return Boolean(feature) && deployment?.features?.[feature] === false;
-  };
-  const frame = (children) =>
-    simple ? (
-      <PersonaFrame shell={frameShell} userName={me.display_name || ""} canOpenAllApps onAllApps={() => navigate("/apps")} onClassic={() => chooseView("classic")} onLogout={logout} isHidden={modulesOff} legacy={location.pathname !== "/"}>
-        {children}
-      </PersonaFrame>
-    ) : (
-      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} onSwitch={switchTenant} onLogout={logout} onSimple={frameShell ? () => chooseView("factory") : null}>
+  const entries = menuEntries({ roles: access?.roles || [], features: deployment?.features || null, sample: Boolean(frameShell?.sample), readable });
+  // One shell and one left menu in both views, on every device: the role-based Shell. The factory view differs only by its 3D home and its colours.
+  const frame = (children) => (
+      <Shell me={me} access={access} tenant={tenant} tenants={tenants} deployment={deployment} brand={(shellInfo || shell)?.brand} sample={Boolean((shellInfo || shell)?.sample)} readable={readable} onSwitch={switchTenant} onLogout={logout} onAllApps={() => navigate("/apps")} key={simple ? "factory" : "classic"} view={simple ? "factory" : "classic"} onOtherView={frameShell ? () => chooseView(simple ? "classic" : "factory") : null}>
         {children}
       </Shell>
     );
@@ -837,21 +849,21 @@ export default function App() {
       <Routes>
         <Route path="/" element={simple ? (
           // D16: a persona user's home is their factory, with the places, the quest log beside it, and their cards and missions under it
-          <HomeWorld me={me} persona={frameShell.persona} brand={frameShell.brand} isAdmin={isAdmin}
-            cards={<PersonaHome home={frameShell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} />
+          <NewScreen><HomeWorld me={me} persona={frameShell.persona} brand={frameShell.brand} isAdmin={isAdmin}
+            cards={<PersonaHome home={frameShell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />} /></NewScreen>
         ) : shell ? (
           // the classic view of a persona user: their home cards and missions, without the factory
           <PersonaHome home={shell} userName={me.display_name || ""} features={deployment?.features} extra={<React.Suspense fallback={null}><DailyMissions /></React.Suspense>} />
         ) : <DashboardPage me={me} />} />
         <Route path="/my-work" element={<MyWorkPage me={me} />} />
-        <Route path="/quests" element={<QuestsPage me={me} />} />
-        <Route path="/events/:alertId" element={<EventPage />} />
-        <Route path="/orders" element={<OrdersPage />} />
-        <Route path="/me" element={<MePage />} />
-        <Route path="/control-room" element={<ControlRoom entries={entries} allowed={isAdmin} tenants={tenants} tenant={tenant} onSwitch={switchTenant} />} />
-        <Route path="/apps" element={<AllApps entries={entries} />} />
-        <Route path="/team" element={<TeamPage />} />
-        <Route path="/orders/:ref" element={<OrderRoadPage />} />
+        <Route path="/quests" element={<NewScreen><QuestsPage me={me} /></NewScreen>} />
+        <Route path="/events/:alertId" element={<NewScreen><EventPage /></NewScreen>} />
+        <Route path="/orders" element={<NewScreen><OrdersPage /></NewScreen>} />
+        <Route path="/me" element={<NewScreen><MePage /></NewScreen>} />
+        <Route path="/control-room" element={<NewScreen><ControlRoom entries={entries} allowed={isAdmin} tenants={tenants} tenant={tenant} onSwitch={switchTenant} /></NewScreen>} />
+        <Route path="/apps" element={<NewScreen><AllApps entries={entries} /></NewScreen>} />
+        <Route path="/team" element={<NewScreen><TeamPage /></NewScreen>} />
+        <Route path="/orders/:ref" element={<NewScreen><OrderRoadPage /></NewScreen>} />
         <Route path="/edition" element={<EditionPage access={access} />} />
         <Route path="/manufacturing" element={<ManufacturingWorkspacePage />} />
         <Route path="/quality" element={<QualityWorkspacePage />} />

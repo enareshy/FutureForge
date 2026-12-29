@@ -7,7 +7,7 @@ import { HttpError } from "../../validation.js";
 import { resolveConfigAsync } from "../config.js";
 import { hasAnyAccess } from "../access-control/engine.js";
 import { controlTower } from "../controltower/tower.ts";
-import { layoutSites, publishedLayout } from "../mes-core/layouts.ts";
+import { layoutSites, homeSceneLayout } from "../mes-core/layouts.ts";
 import { questsFor, type Quest } from "../quests/index.ts";
 import { PLACES, placeSettings } from "../game/places.ts";
 import { placeOutlines, type LayoutObject, type Outline } from "../../../shared/layout/geometry.ts";
@@ -65,7 +65,7 @@ export async function placesFor(db: Db, tenantId: number, actor: { id: number; [
   let outlines = new Map<string, { outline: Outline | null; from: "area" | "derived" | null }>();
   let layoutInfo: any = null;
   if (site?.published) {
-    const layout = await publishedLayout(db, tenant, site.id);
+    const layout = await homeSceneLayout(db, tenant, site.id);
     if (layout) {
       const wcs = await queryAllAsync(db, "SELECT id, metadata_json FROM mes_factory_nodes WHERE tenant_id = ?", [tenant]);
       const namedDept = new Map<number, string>();

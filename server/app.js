@@ -979,6 +979,21 @@ export function createApp(db) {
     })
   );
 
+  // Which of the named resources (?resources=a,b) the signed-in user can read, and which permissions (?permissions=ai.chat:execute) they hold for the
+  // AI service's pages, so the menus offer only the pages of the person's roles. Self only.
+  app.get(
+    "/api/workspace/readable",
+    authAsync,
+    wrap(async (req, res) => {
+      const list = (v) => String(v || "").split(",").filter(Boolean);
+      const [readable, permissions] = await Promise.all([
+        workspace.readableResources(db, req.actor, list(req.query.resources), req.tenantId ?? null),
+        workspace.heldPermissions(db, req.actor, list(req.query.permissions)),
+      ]);
+      res.json({ readable, permissions });
+    })
+  );
+
   // Unified "My work": a read-only view over work that lives in the workflow engine,
   // lifecycle, change, reference-data and quality modules. It performs nothing: each
   // item carries the actions its original API supports, and those APIs authorize again.
