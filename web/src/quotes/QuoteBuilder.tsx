@@ -13,7 +13,7 @@ interface Preview {
   unit_cost: number; list_price: number; unit_price: number; margin_percent: number; promise_date: string | null; promise_constraint: string; currency: string; needs_head_approval: boolean;
   breakdown: { cost: { material: number; labour: number; overhead: number; total_cost: number; material_lines: any[]; labour_lines: any[] }; bom: any[]; routing: any[]; warnings: string[] };
 }
-interface Line { key: number; model: string; options: Record<string, string>; quantity: string; unit_price: string; preview?: Preview; error?: string; busy?: boolean }
+interface Line { key: number; model: string; options: Record<string, string>; quantity: string; unit_price: string; preview?: Preview; error?: string; busy?: boolean; note?: string }
 
 let nextKey = 1;
 const money = (n: number, currency = "") => `${currency ? `${currency} ` : ""}${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -89,7 +89,14 @@ export function QuoteBuilder() {
       return next;
     }));
   };
-  const setModel = (key: number, item: string) => change(key, { model: item, options: defaultsOf(models.find((m) => m.item === item)), preview: undefined });
+  // A new model keeps every choice it also offers (the casing, the seal); only a choice the new model does not have goes back to its default, and the line says which.
+  const setModel = (key: number, item: string) => {
+    const m = models.find((x) => x.item === item);
+    const before = lines.find((l) => l.key === key)?.options ?? {};
+    const kept = Object.fromEntries((m?.groups ?? []).map((g) => [g.code, g.options.some((o) => o.active && o.code === before[g.code]) ? before[g.code] : defaultsOf(m)[g.code] ?? ""]).filter(([, v]) => v));
+    const reset = (m?.groups ?? []).filter((g) => before[g.code] && kept[g.code] !== before[g.code]).map((g) => g.name.toLowerCase());
+    change(key, { model: item, options: kept, preview: undefined, note: reset.length ? `${m?.name ?? item} does not offer the ${reset.join(" and ")} you chose: set to its default.` : undefined });
+  };
 
   const body = () => ({ customer, notes, lines: lines.map((l) => ({ model: l.model, options: l.options, quantity: Number(l.quantity), unit_price: l.unit_price === "" ? null : Number(l.unit_price) })) });
   const run = async (what: () => Promise<any>, done: string, then?: (r: any) => void) => {
@@ -109,6 +116,8 @@ export function QuoteBuilder() {
   const total = lines.reduce((t, l) => t + (l.preview ? l.preview.unit_price * (Number(l.quantity) || 0) : 0), 0);
   const later = lines.map((l) => l.preview?.promise_date ?? quote?.lines?.[0]?.promise_date).filter(Boolean).sort().at(-1);
   const needsHead = lines.some((l) => l.preview?.needs_head_approval) || quote?.needs_head_approval;
+  // a line in error, or changes not saved yet: the saved quote is not what is on screen, so it is not decided until the lines are right and saved
+  const linesOk = lines.every((l) => !l.error && !l.busy);
   const canSave = editable && customer.trim() !== "" && lines.length > 0 && lines.every((l) => l.model && Number(l.quantity) > 0 && l.preview && !l.error);
 
   return (
@@ -142,7 +151,7 @@ export function QuoteBuilder() {
               </Field>
               {(model?.groups ?? []).map((g) => (
                 <Field key={g.code} label={g.name}>
-                  <Select value={l.options[g.code] ?? ""} disabled={!editable} onChange={(e) => change(l.key, { options: { ...l.options, [g.code]: e.target.value } })}>
+                  <Select value={l.options[g.code] ?? ""} disabled={!editable} onChange={(e) => change(l.key, { options: { ...l.options, [g.code]: e.target.value }, note: undefined })}>
                     {!g.required || !l.options[g.code] ? <option value="">—</option> : null}
                     {g.options.filter((o) => o.active).map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
                   </Select>
@@ -153,6 +162,7 @@ export function QuoteBuilder() {
 
             <div aria-live="polite" className="rounded-ui bg-surface-2 p-4">
               {l.error ? <p className="font-semibold text-danger" data-problem>{l.error}</p> : null}
+              {l.note && !l.error ? <p className="text-sm text-muted" data-option-note>{l.note}</p> : null}
               {!l.error && !l.preview ? <p className="text-muted">{WORDS.loading}</p> : null}
               {l.preview && !l.error ? (
                 <div className={cn("grid gap-4", layout === "phone" ? "grid-cols-1" : "grid-cols-3")}>
@@ -198,8 +208,8 @@ export function QuoteBuilder() {
         <div className="flex flex-wrap gap-2">
           {editable ? <Button size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={save}>{WORDS.save}</Button> : null}
           {editable ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={sendOut}>{WORDS.sendQuote}</Button> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy} onClick={approve}>{WORDS.approve}</Button> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={reject}>{WORDS.reject}</Button> : null}
+          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
+          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
         </div>
       </Card>

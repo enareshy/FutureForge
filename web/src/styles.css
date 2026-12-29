@@ -139,7 +139,7 @@ textarea { min-height: 80px; resize: vertical; }
 .nav-group-body a, .nav-group.plain a { padding-left: 44px; }
 .nav-section.plain { margin-bottom: 2px; }
 .nav-section.plain a { padding-left: 12px; }
-.main { padding: 28px 32px 48px; height: 100%; overflow: auto; }
+.main { padding: 28px 32px 48px; height: 100%; overflow: auto; min-width: 0; } /* a wide table scrolls inside the page, never pushes the menu */
 .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
 .stat {

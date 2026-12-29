@@ -402,6 +402,9 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       counts.layout_objects = objects.length;
       lap("layout published");
     }
+    // buying is in the same currency as selling (the quotes are in USD), and an order line is priced at the part's standard cost
+    await api("PATCH", "/api/procurement/settings", { default_currency: "USD" });
+    const standardCost = new Map<string, number>((data.sales?.costs ?? []).map((c: any) => [c.item, Number(c.standard_cost)]));
     // purchase orders: open, some shipped (in transit), one late
     const haveOrders = new Set(((await find("/api/procurement/orders?page_size=200"))?.items ?? []).map((o: any) => `${o.vendor_code}|${o.reference ?? o.notes ?? ""}`));
     let n = 0;
@@ -411,7 +414,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       if (haveOrders.has(`${po.vendor}|${tag}`)) { bump("purchase_orders"); continue; }
       const order = await api("POST", "/api/procurement/orders", {
         vendor: po.vendor, reference: tag, notes: tag,
-        lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
+        currency: "USD",
+        lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, ...(standardCost.has(l.item) ? { unit_price: standardCost.get(l.item) } : {}), schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
       });
       // The sample company's orders are already with the vendors (the planning engine counts only sent orders), so they are marked sent here; approval of a new order is not what the sample shows.
       await runAsync(db, "UPDATE proc_orders SET status = 'SENT', submitted_at = COALESCE(submitted_at, $3), approved_at = COALESCE(approved_at, $3), sent_at = COALESCE(sent_at, $3) WHERE id = $1 AND tenant_id = $2", [order.id, tenantId, new Date().toISOString()]);

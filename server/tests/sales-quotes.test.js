@@ -199,6 +199,8 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(orders.length, 2);
     assert.deepEqual(orders.map((o) => [o.line_ref, o.item_number, Number(o.quantity), o.status, o.customer]), [["1", "PX-300", 2, "OPEN", "Harbour Water Works"], ["2", "PX-100", 3, "OPEN", "Harbour Water Works"]]);
     assert.deepEqual(orders.map((o) => o.due_date), q.lines.map((l) => l.promise_date));
+    // the customer's choices reach planning: each order names the bill variants chosen (here its motor), so the chosen parts are planned
+    assert.deepEqual(orders.map((o) => o.variant.split("+").includes(o.line_ref === "1" ? "M110" : "M75")), [true, true], JSON.stringify(orders.map((o) => o.variant)));
     // approving again cannot make more
     const twice = await api(head, "POST", `/quotes/${q.number}/approve`, {});
     assert.equal(twice.status, 409);

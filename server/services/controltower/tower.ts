@@ -121,18 +121,22 @@ async function stockValue(c: Ctx) {
   return { value: round(value, 2), currency, items: rows.length, uncosted, why: `${plural(rows.length, "item")} on the shelf at standard cost${uncosted ? `; ${plural(uncosted, "item")} without a cost are not valued` : ""}.` };
 }
 
+// The busiest work centre is the one with the fullest week over the planning horizon: the same weeks the planner's workbench shows, so both name the same
+// work centre. A short look-ahead would name whatever happens to be busy this week (a weld at 2%) while the real crunch is a month out.
 async function bottleneck(c: Ctx) {
   try {
-    const view = await capacityView(c.db, c.tenant, { from: c.today, to: isoDay(Date.parse(c.today) + c.s.look_ahead_days * DAY), bucket: "week" });
+    const view = await capacityView(c.db, c.tenant, { from: c.today, bucket: "week" });
     let best: any = null;
     for (const centre of view.centres ?? []) {
-      const available = (centre.buckets ?? []).reduce((t: number, b: any) => t + num(b.available_minutes), 0);
-      const load = (centre.buckets ?? []).reduce((t: number, b: any) => t + num(b.load_minutes), 0);
-      if (available <= 0) continue;
-      const util = (100 * load) / available;
-      if (!best || util > best.utilisation_percent) best = { code: centre.code, name: centre.name, utilisation_percent: round(util, 1), overloaded: load > available };
+      for (const b of centre.buckets ?? []) {
+        const available = num(b.available_minutes);
+        if (available <= 0) continue;
+        const util = (100 * num(b.load_minutes)) / available;
+        if (!best || util > best.utilisation_percent) best = { code: centre.code, name: centre.name, utilisation_percent: round(util, 1), overloaded: num(b.load_minutes) > available, week: view.buckets?.[centre.buckets.indexOf(b)]?.start ?? null };
+      }
     }
-    return best ? { ...best, why: `${best.name} is ${best.utilisation_percent}% loaded over the next ${c.s.look_ahead_days} days${best.overloaded ? ", more than it can do" : ""}: the busiest work centre.` } : null;
+    if (!best || best.utilisation_percent <= 0) return null;
+    return { ...best, why: `${best.name} is ${best.utilisation_percent}% loaded in its busiest week${best.week ? `, the week of ${best.week}` : ""}${best.overloaded ? ", more than it can do" : ""}: the busiest work centre in the plan.` };
   } catch { return null; }
 }
 

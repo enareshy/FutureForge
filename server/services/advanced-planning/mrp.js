@@ -8,7 +8,10 @@ import { plan } from "./planning.js";
 
 const EPS = 1e-9;
 const sameVariant = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
-const variantOk = (k, variant) => !k.variant || sameVariant(k.variant, variant); // a line with no variant applies to all
+// An order's variant may name several bill variants joined with "+" (a configured pump: its motor, seal and casing). A line with no variant applies to all;
+// a line with one applies when the order names it.
+const variantsOf = (v) => String(v || "").split("+").map((x) => x.trim().toLowerCase()).filter(Boolean);
+const variantOk = (k, variant) => !k.variant || variantsOf(variant).includes(String(k.variant).trim().toLowerCase());
 const activeOn = (k, date) => (!k.from || !date || k.from <= date) && (!k.to || !date || date <= k.to); // a component's effectivity window
 const DAY = 86400000;
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -29,7 +32,7 @@ export function forecastDemand({ today, bucket = "week", fenceDays = 14, forecas
     const end = addDays(f.period_start, bucket === "week" ? 7 : 1);
     if (end <= today) continue; // a period that is over; the current one still counts
     let remaining = quantity;
-    if (f.period_start < fenceEnd) remaining -= actual.filter((a) => a.item === f.item && (!f.variant || sameVariant(a.variant, f.variant)) && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
+    if (f.period_start < fenceEnd) remaining -= actual.filter((a) => a.item === f.item && (!f.variant || variantsOf(a.variant).includes(String(f.variant).trim().toLowerCase())) && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
     remaining = round4(Math.max(0, remaining));
     if (remaining > EPS) out.push({ forecastId: f.id, item: f.item, variant: f.variant || "", quantity: remaining, due_date: f.period_start < today ? today : f.period_start, period_start: f.period_start });
   }

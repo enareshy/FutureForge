@@ -69,6 +69,32 @@ describe("the quote builder", () => {
     expect(body.lines).toEqual([{ model: "PX-300", options: { motor: "M110", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: null }]);
   });
 
+  it("a new model keeps the choices it also offers, and says which one went back to its default", async () => {
+    sales.models.mockResolvedValue({ items: [...models.items, { item: "PX-100", name: "PX-100 pump", groups: [
+      { code: "motor", name: "Motor", required: true, options: [{ code: "M55", name: "Motor 5.5 kW", is_default: true, active: true }] },
+      { code: "casing", name: "Casing", required: true, options: [{ code: "CI", name: "Cast iron casing", is_default: true, active: true }, { code: "SS", name: "Stainless casing", is_default: false, active: true }] },
+    ] }] });
+    at();
+    await screen.findByText("2027-02-01");
+    await userEvent.selectOptions(screen.getByLabelText("Motor"), "M110");
+    await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
+    await userEvent.selectOptions(screen.getByLabelText(WORDS.model), "PX-100");
+    await waitFor(() => expect(sales.preview).toHaveBeenLastCalledWith(expect.objectContaining({ model: "PX-100", options: { motor: "M55", casing: "SS" } })));
+    expect(screen.getByText("PX-100 pump does not offer the motor you chose: set to its default.")).toBeInTheDocument();
+  });
+
+  it("does not offer Approve while a line breaks a rule", async () => {
+    sales.get.mockResolvedValue({ number: "Q-00009", status: "Draft", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "",
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
+    at("/quotes/Q-00009");
+    const approve = await screen.findByRole("button", { name: WORDS.approve });
+    await waitFor(() => expect(approve).toBeEnabled());
+    sales.preview.mockRejectedValueOnce(new Error("These choices cannot be combined: Stainless needs a mechanical seal"));
+    await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
+    await screen.findByText(/Stainless needs a mechanical seal/);
+    expect(screen.getByRole("button", { name: WORDS.approve })).toBeDisabled();
+  });
+
   it("tells when the Sales head is needed", async () => {
     sales.preview.mockResolvedValue(preview({ needs_head_approval: true }));
     at();

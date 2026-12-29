@@ -228,6 +228,16 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   if (q.valid_until && day(q.valid_until)! < new Date().toISOString().slice(0, 10)) throw new HttpError(409, `The quote was valid until ${day(q.valid_until)}`);
   const orders: Array<{ line_no: number; demand_number: string; item: string; quantity: number; due_date: string }> = [];
+  // The customer's choices go to planning as the order's variant: every bill variant they select (the motor, the seal, the casing), joined with "+", so the
+  // planned parts are the chosen ones and not only the parts every pump has.
+  const variantOf = new Map<number, string>();
+  for (const l of lines) {
+    try {
+      const model = await getModel(db, tenant, l.item_number);
+      const checked = await checkSelection(db, tenant, model, typeof l.options_json === "string" ? JSON.parse(l.options_json || "{}") : (l.options_json ?? {}));
+      variantOf.set(Number(l.id), [...new Set(checked.selection.map((s: any) => String(s.bom_variant ?? "").trim().toUpperCase()).filter(Boolean))].join("+").slice(0, 40));
+    } catch { variantOf.set(Number(l.id), ""); }
+  }
   await transactionAsync(db, async () => {
     // Claim the quote first, so two approvals at once cannot both create orders.
     const claimed = await runAsync(db, "UPDATE sales_quotes SET status = 'APPROVED', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() WHERE id = ? AND status IN ('DRAFT', 'SENT')", [actor?.id ?? null, String(body.note ?? "").slice(0, 2000), Number(q.id)]);
@@ -235,7 +245,7 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
     for (const l of lines) {
       if (!l.promise_date) throw new HttpError(409, `Line ${l.line_no} has no promised date: send the quote again so one is worked out`);
       const due = day(l.promise_date)!;
-      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: `Quote ${q.number} line ${l.line_no}`, variant: "" }, actor, ip, { source: "API" });
+      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: `Quote ${q.number} line ${l.line_no}`, variant: variantOf.get(Number(l.id)) ?? "" }, actor, ip, { source: "API" });
       await runAsync(db, "UPDATE sales_quote_lines SET demand_number = ? WHERE id = ?", [made.number, Number(l.id)]);
       orders.push({ line_no: Number(l.line_no), demand_number: made.number, item: l.item_number, quantity: num(l.quantity), due_date: due });
     }
