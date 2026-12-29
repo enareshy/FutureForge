@@ -1,3 +1,4 @@
+import { localStamp } from "../ui/time.ts";
 // Words, views and colours for the requirements screens.
 
 export const VIEWS = [
@@ -20,7 +21,7 @@ export const toneOf = (s) => TONE[s] || "neutral";
 
 /** "IN_REVIEW" -> "In review"; "functional_requirement" -> "Functional requirement". */
 export const words = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1).toLowerCase().replace(/_/g, " ") : "");
-export const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+export const when = (v) => (v ? localStamp(v) : "");
 
 export function listOf(meta, key, fallback) {
   return meta?.vocabulary?.[key] || fallback;

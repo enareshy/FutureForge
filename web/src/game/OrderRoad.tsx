@@ -9,6 +9,7 @@ import { Badge, Button, Card, Field, Input, Page, WORDS, cn, useLayout } from ".
 import { Helper } from "./Helper.tsx";
 import { ChanceRing } from "./EventPage.tsx";
 import "./game.css";
+import { localStamp } from "../ui/time.ts";
 
 const STOP_STYLE: Record<string, string> = {
   done: "border-ok bg-ok text-[#0B1426]",
@@ -110,7 +111,7 @@ export function OrderRoadPage() {
             <li key={i} className="flex items-start gap-3" data-story-line>
               <span aria-hidden className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", line.tone === "alert" ? "bg-danger" : line.tone === "ok" ? "bg-ok" : "bg-accent")} />
               <span className="flex-1">{line.link ? <Link to={line.link} className="underline">{line.text}</Link> : line.text}</span>
-              <span className="text-sm text-muted">{String(line.at ?? "").slice(0, 16).replace("T", " ")}</span>
+              <span className="text-sm text-muted">{localStamp(line.at ?? "")}</span>
             </li>
           ))}
         </ol>

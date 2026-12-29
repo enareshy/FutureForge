@@ -3,11 +3,12 @@ import { procurement } from "../../api.js";
 import { Badge, Banner, Breadcrumbs, Button, Field, Input, KeyValues, MenuButton, RecordHeader, Section, Steps, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 import { money } from "../orderModel.js";
 import { MATCH, SITE, STATUS, tone, word, words } from "./invoiceModel.js";
+import { localStamp } from "../../ui/time.ts";
 
 // One vendor invoice. Finance sees the actions that fit its state in the header (hand off, match again, hold, waive, cancel); the receiving
 // plant sees confirm, comment or dispute. Actions that need a reason open a reason box first. The server decides what is allowed.
 
-const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+const when = (v) => (v ? localStamp(v) : "");
 
 export default function InvoiceRecord({ number, plant, onBack, onChanged, notify }) {
   const [inv, setInv] = useState(null);

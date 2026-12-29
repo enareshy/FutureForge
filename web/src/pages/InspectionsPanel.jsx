@@ -5,6 +5,7 @@ import InspectionTransitionDialog from "../components/InspectionTransitionDialog
 import { formatError } from "../errors.js";
 import { MAX_TEXT, fieldEditable, isEditableStatus, offeredActions, parseCount, validateCounts } from "../mfq/inspectionModel.js";
 import { Badge, Banner, Breadcrumbs, Button, Drawer, Field, Input, KeyValues, RecordHeader, SavedViews, Section, Select, Steps, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/index.ts";
+import { localStamp } from "../ui/time.ts";
 
 // The Inspections tab of the Manufacturing & Quality page, on the list / record templates used by purchase orders:
 // a list with status views, "New inspection" in a side panel, and one inspection with its lifecycle actions in the header.
@@ -28,7 +29,7 @@ const statusWord = (s) => STATUS[s]?.[0] || s;
 const statusTone = (s) => STATUS[s]?.[1] || "neutral";
 const typeWord = (t) => (t ? t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, " ") : "");
 const fmt = (value) => (value === null || value === undefined || value === "" ? "–" : value);
-const when = (value) => (value ? String(value).replace("T", " ").slice(0, 16) : "");
+const when = (value) => (value ? localStamp(value) : "");
 const grid = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3";
 
 function editFormOf(record) {

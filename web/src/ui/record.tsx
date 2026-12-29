@@ -76,7 +76,8 @@ export function KeyValues({ items, columns = 2 }: { items: Array<{ label: string
 
 export type StepState = "done" | "current" | "todo";
 
-/** How far a record has come: Created, Approved, Sent... Done steps carry a tick and the word "done" for screen readers, so colour is never the only sign. */
+/** How far a record has come: Created, Approved, Sent... Done steps carry a tick and the word "done" for screen readers, so colour is never the only sign; the
+ *  highlighted step is the one it waits for, and says "Next" (a draft is not approved yet). */
 export function Steps({ steps, label }: { steps: Array<{ label: string; state: StepState; hint?: string }>; label: string }) {
   return (
     <ol aria-label={label} className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0">
@@ -94,7 +95,7 @@ export function Steps({ steps, label }: { steps: Array<{ label: string; state: S
           <span>
             {step.label}
             {step.state === "done" ? <span className="sr-only"> (done)</span> : null}
-            {step.hint ? <span className="block text-xs font-normal text-muted">{step.hint}</span> : null}
+            {step.hint ? <span className="block text-xs font-normal text-muted">{step.hint}</span> : step.state === "current" ? <span className="block text-xs font-normal text-muted">Next</span> : null}
           </span>
         </li>
       ))}

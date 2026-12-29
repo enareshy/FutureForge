@@ -50,8 +50,17 @@ describe("AdvancedPlanningDemandPage", () => {
     await userEvent.type(screen.getByLabelText("Quantity"), "25");
     await userEvent.click(screen.getByRole("button", { name: "Save demand" }));
     await waitFor(() => expect(advancedPlanning.updateDemand).toHaveBeenCalledWith("DM-000001", expect.objectContaining({ quantity: 25, item: "SHAFT" })));
-    await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
-    await waitFor(() => expect(advancedPlanning.cancelDemand).toHaveBeenCalledWith("DM-000001"));
+    // it asks first: a "no" cancels nothing, a "yes" cancels
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
+      expect(advancedPlanning.cancelDemand).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
+      await waitFor(() => expect(advancedPlanning.cancelDemand).toHaveBeenCalledWith("DM-000001"));
+      expect(ask).toHaveBeenCalledTimes(2);
+    } finally {
+      ask.mockRestore();
+    }
   });
 
   it("imports a file: a dry run shows what would happen, Import saves, and refused rows are listed with their reason", async () => {

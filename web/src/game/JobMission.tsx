@@ -5,6 +5,7 @@ import * as React from "react";
 import { cn } from "../ui/index.ts";
 import { Helper } from "./Helper.tsx";
 import { stateOf } from "../shopfloor/model.js";
+import { localStamp } from "../ui/time.ts";
 
 interface Props {
   item: any;
@@ -41,7 +42,7 @@ export function JobMission({ item, terminal, helper = { name: "Bolt", color: "#F
         <div><dt className="text-sm text-muted">Machine</dt><dd className="text-xl font-bold">{machine ? machine.name || machine.code : "None booked"}</dd></div>
         <div><dt className="text-sm text-muted">Make</dt><dd className="text-xl font-bold">{item.quantity} {item.uom ?? ""}</dd></div>
       </dl>
-      {item.planned_start ? <p className="text-muted">Planned to start {String(item.planned_start).slice(0, 16).replace("T", " ")}{item.planned_duration ? `, about ${item.planned_duration}` : ""}.</p> : null}
+      {item.planned_start ? <p className="text-muted">Planned to start {localStamp(item.planned_start)}{item.planned_duration ? `, about ${item.planned_duration}` : ""}.</p> : null}
       {blocked ? (
         <div className="flex items-start gap-3" data-helper-line>
           <Helper color={helper.color} name={helper.name} size={44} />

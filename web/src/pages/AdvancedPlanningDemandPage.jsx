@@ -59,6 +59,8 @@ export default function AdvancedPlanningDemandPage() {
   }
 
   async function cancel(row) {
+    // a cancelled customer order leaves the plan: ask first
+    if (!window.confirm(`Cancel ${row.number}${row.customer ? ` for ${row.customer}` : ""}? It leaves the plan and cannot be opened again.`)) return;
     setError(""); setMessage("");
     try { await advancedPlanning.cancelDemand(row.number); setMessage(`Demand ${row.number} cancelled.`); await load(); } catch (err) { setError(err.message); }
   }

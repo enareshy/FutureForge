@@ -1,3 +1,4 @@
+import { localStamp } from "../ui/time.ts";
 // Pure helpers for the planner's schedule view. The server owns scheduling (the calendar decides the end, a taken resource refuses the whole
 // request, the routing order is enforced); these helpers only place bars on a time axis, turn a drag into a new start, and shape the request.
 // Times are shown and typed in the planner's own clock and sent as instants.
@@ -101,7 +102,7 @@ export const WARNINGS = {
 export function conflictText(error) {
   const conflicts = error?.details?.conflicts;
   if (Array.isArray(conflicts) && conflicts.length) {
-    return conflicts.map((c) => `${c.resource_code || "A resource"} is already booked${c.work_order ? ` by ${c.work_order} ${c.operation || ""}`.trimEnd() : ""} (${String(c.start || "").slice(0, 16).replace("T", " ")} to ${String(c.end || "").slice(0, 16).replace("T", " ")}).`).join(" ");
+    return conflicts.map((c) => `${c.resource_code || "A resource"} is already booked${c.work_order ? ` by ${c.work_order} ${c.operation || ""}`.trimEnd() : ""} (${localStamp(c.start || "")} to ${localStamp(c.end || "")}).`).join(" ");
   }
   return "";
 }

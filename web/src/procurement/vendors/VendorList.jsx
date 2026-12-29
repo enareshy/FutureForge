@@ -101,6 +101,7 @@ function NewVendor({ onCancel, onCreate }) {
       <Field label="Code" hint="Short and unique, for example CASTWELL"><Input value={form.code} onChange={set("code")} autoFocus /></Field>
       <Field label="Name"><Input value={form.name} onChange={set("name")} /></Field>
       <Field label="Contact (optional)"><Input value={form.contact} onChange={set("contact")} placeholder="orders@vendor.example" /></Field>
+      <p className="text-sm text-muted">The category, payment terms, documents and qualification are set on the vendor's page once it is saved.</p>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !form.code.trim() || !form.name.trim()}>Add vendor</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

@@ -10,6 +10,7 @@ import { useLive } from "../live/useLive.ts";
 import { Badge, Button, Sheet, SheetContent, WORDS, cn, useLayout } from "../ui/index.ts";
 import { HelperCard } from "../game/HelperCard.tsx";
 import { opensScreen, questOrder, questRequest, suggestionQuest, type Quest, type QuestAction } from "./model.ts";
+import { localStamp } from "../ui/time.ts";
 
 interface Props {
   /** Only this place's quests (D16 puts the log beside the factory and filters it by the selected place). */
@@ -99,7 +100,7 @@ function Detail({ q, busy, message, onAction, onNotNow, onDetails, me, onDone }:
           <p>{q.impact}</p>
         </section>
       ) : null}
-      {q.due_at ? <p className="text-sm text-muted">Due {String(q.due_at).slice(0, 16).replace("T", " ")}</p> : null}
+      {q.due_at ? <p className="text-sm text-muted">Due {localStamp(q.due_at)}</p> : null}
       {q.progress ? <p className="text-sm text-muted">{q.progress.cleared} cleared today, {q.progress.remaining} still to do.</p> : null}
       {message ? <p role="status" className="font-semibold">{message}</p> : null}
       <div className="flex flex-wrap gap-2">

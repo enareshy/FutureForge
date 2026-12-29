@@ -3,11 +3,12 @@ import { procurement } from "../../api.js";
 import { Badge, Banner, Breadcrumbs, Button, Field, Input, KeyValues, MenuButton, RecordHeader, Section, Steps, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 import { formatMoney } from "../currency.js";
 import { DECISION_VERBS, STAGE_STEP, STAGE_WORD, toneOfKind } from "./requisitionModel.js";
+import { localStamp } from "../../ui/time.ts";
 
 // One requisition: the next steps in the header, a decision card when a stage waits for you, then tabs for the lines, the approval
 // route, attachments and history, with a summary beside them. Steps and who may decide come from the server.
 
-const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+const when = (v) => (v ? localStamp(v) : "");
 const words = (action) => action.toLowerCase().replace(/_/g, " ");
 
 export default function RequisitionRecord({ number, onBack, onEdit, onOpen, onChanged, notify }) {

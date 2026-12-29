@@ -820,6 +820,11 @@ export default function App() {
     return (
       <LoginForm
         onLogin={(user) => {
+          // Someone else than the person last signed in on this browser starts on the home page, never on the page the other person had open (it may not be
+          // theirs). The first sign-in on a browser keeps the address it was opened with, so a shared link still opens.
+          let last = null;
+          try { last = window.localStorage.getItem("ff.lastUser"); window.localStorage.setItem("ff.lastUser", String(user?.id ?? "")); } catch { /* storage may be blocked */ }
+          if (last != null && last !== String(user?.id ?? "") && location.pathname !== "/") navigate("/", { replace: true });
           // Wait for the full sign-in details (customer, roles) before drawing anything, so the shell is drawn once.
           iam.me().then(applyMe).catch(() => setMe(user));
         }}

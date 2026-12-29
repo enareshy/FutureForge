@@ -11,6 +11,7 @@ import { applyQueue, describeAction, isNetworkError, loadCachedList, loadQueue, 
 import { createTerminal } from "../shopfloor/terminal.js";
 import { useFloorLive } from "../live/useLive.ts";
 import { Badge, Button, Page } from "../ui/index.ts";
+import { localStamp } from "../ui/time.ts";
 
 // The operator's terminal: the operations assigned to the signed-in user, and for the one they open, what they need to do it and the
 // buttons for where it stands (start, pause, record material and measurements, end). It works on a shared terminal because signing in is
@@ -311,7 +312,7 @@ export default function ShopFloorPage({ me }) {
                       <span className="text-base">{item.operation_name}</span>
                       <span className="text-sm text-muted">
                         {item.quantity} {item.uom} · {item.planned_duration}
-                        {item.planned_start ? ` · ${item.planned_start.slice(0, 16).replace("T", " ")}` : ""}
+                        {item.planned_start ? ` · ${localStamp(item.planned_start)}` : ""}
                       </span>
                       {item.open_execution?.offline ? <span className="text-sm font-semibold text-warn">Saved on this device</span> : null}
                     </button>

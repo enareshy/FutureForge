@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { advancedPlanning } from "../api.js";
+import { localStamp } from "../ui/time.ts";
 
 const OPEN = ["PROPOSED", "FIRM"];
 
@@ -148,7 +149,7 @@ export default function AdvancedPlanningOrdersPage() {
           {check.operations.length > 0 && (
             <table>
               <thead><tr><th>Operation</th><th>Start</th><th>End</th><th>Machine</th></tr></thead>
-              <tbody>{check.operations.map((op, i) => <tr key={`${op.code}-${i}`}><td>{op.code}</td><td>{op.start.slice(0, 16).replace("T", " ")}</td><td>{op.end.slice(0, 16).replace("T", " ")}</td><td>{op.resources.map((r) => <span key={r}>{r}</span>)}</td></tr>)}</tbody>
+              <tbody>{check.operations.map((op, i) => <tr key={`${op.code}-${i}`}><td>{op.code}</td><td>{localStamp(op.start)}</td><td>{localStamp(op.end)}</td><td>{op.resources.map((r) => <span key={r}>{r}</span>)}</td></tr>)}</tbody>
             </table>
           )}
           <p className="muted">An advice only: nothing is booked, and the order is released as it is.</p>

@@ -1,3 +1,4 @@
+import { localStamp } from "../ui/time.ts";
 // Words, views and record kinds for the change screens (requests, orders, notices).
 
 export const VIEWS = [
@@ -27,7 +28,7 @@ export const toneOfPriority = (p) => PRIORITY_TONE[p] || "neutral";
 export const words = (s) => (s ? String(s).charAt(0) + String(s).slice(1).toLowerCase().replace(/_/g, " ") : "");
 const OBJECT_TYPE = { pdm_item: "Product data item", document: "Document", bom: "Bill of materials" };
 export const objectType = (t) => OBJECT_TYPE[t] || words(t);
-export const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+export const when = (v) => (v ? localStamp(v) : "");
 
 export const OPEN_KINDS = ["start", "working", "decision"];
 // Finished records: hidden from the "Open" list.

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { personas, planPreviews } from "../api.js";
 import { Badge, Button, Card, Field, Page, Sheet, SheetClose, SheetContent, Textarea, WORDS, cn, count, useLayout } from "../ui/index.ts";
+import { localStamp } from "../ui/time.ts";
 
 const tone = (s: string) => (s === "Committed" ? "good" : s === "Preview" ? "attention" : "neutral");
 const money = (n: number, currency: string) => `${currency ? `${currency} ` : ""}${Number(n ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -87,7 +88,7 @@ function CommitDialog({ preview, open, onOpenChange, onDone }: { preview: any; o
   };
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent title={`${WORDS.commitPlan}: ${preview.name}`} className="bottom-auto left-1/2 top-1/2 inset-x-auto w-[min(34rem,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-ui">
+      <SheetContent title={`${WORDS.commitPlan}: ${preview.name}`} className="inset-x-auto bottom-auto left-1/2 top-1/2 w-[min(34rem,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-ui">
         {result ? (
           <div className="flex flex-col gap-3" data-committed>
             <p className="text-lg font-semibold">The plan is committed.</p>
@@ -173,7 +174,7 @@ export function PlanPreviews() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold">{p.name}</h2>
-                <div className="text-sm text-muted">{p.created_by_name ? `${p.created_by_name} · ` : ""}{String(p.created_at ?? "").slice(0, 16).replace("T", " ")}</div>
+                <div className="text-sm text-muted">{p.created_by_name ? `${p.created_by_name} · ` : ""}{localStamp(p.created_at ?? "")}</div>
                 {p.change_note ? <div className="text-sm text-muted">{p.change_note}</div> : null}
               </div>
               <div className="flex items-center gap-2">

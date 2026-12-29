@@ -119,7 +119,7 @@
         "source": "late_deliveries",
         "title": "Chase late deliveries",
         "text": "Deliveries past their date",
-        "to": "/procurement"
+        "to": "/procurement/orders?view=late"
       },
       {
         "key": "tasks_waiting",
@@ -149,7 +149,7 @@
         "source": "invoices_to_match",
         "title": "Check the invoices",
         "text": "Invoices to check",
-        "to": "/procurement"
+        "to": "/procurement/invoices"
       }
     ],
     "receiving": [
@@ -389,7 +389,7 @@
         "source": "invoices_to_match",
         "title": "Check the invoices",
         "text": "Invoices to check",
-        "to": "/procurement"
+        "to": "/procurement/invoices"
       },
       {
         "key": "tasks_waiting",

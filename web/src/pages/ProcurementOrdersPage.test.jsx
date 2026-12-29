@@ -295,7 +295,7 @@ describe("ProcurementOrdersPage: raising an order", () => {
     await userEvent.click(screen.getByRole("button", { name: /An approved requisition/ }));
     expect(location.search).toBe("?new=requisition");
     await pick("Approved requisition", "REQ", /REQ-000004 Bearings/);
-    expect(procurement.requisitions).toHaveBeenLastCalledWith("?q=REQ&pageSize=20");
+    expect(procurement.requisitions).toHaveBeenLastCalledWith("?status=APPROVED&q=REQ&pageSize=20"); // only approved requisitions can become an order
     await userEvent.click(screen.getByRole("button", { name: "Create order" }));
     await waitFor(() => expect(procurement.orderFromRequisition).toHaveBeenCalledWith({ requisition: "REQ-000004" }));
     expect(location.search).toBe("?order=PO-000009");
