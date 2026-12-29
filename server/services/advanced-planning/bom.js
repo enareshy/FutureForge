@@ -64,11 +64,12 @@ export async function loadBoms(db, tenant, made, { withOptional = false } = {}) 
   const codes = [...new Set(made.map((m) => String(m.make_plan_code || "").toUpperCase()).filter(Boolean))];
   for (const m of made) bom[m.item_number] = [];
   if (!codes.length) return { bom, warnings, children };
-  // Three reads for all the made items: their plans, the lines of those plans' bills, and the items the lines name.
+  // An optional line with a variant is a choice of the customer (the stainless casing): planning reads it, and uses it for the orders that name its variant
+  // in place of the line it replaces. An optional line with no variant is not planned. Three reads for all the made items: their plans, the lines of those plans' bills, and the items the lines name.
   const plans = await queryAllAsync(db, `SELECT DISTINCT ON (upper(code)) upper(code) AS code, mbom_revision_id FROM mes_process_plans WHERE tenant_id = ? AND upper(code) IN (${codes.map(() => "?").join(",")}) AND status = 'RELEASED' ORDER BY upper(code), revision DESC`, [tenant, ...codes]);
   const revisionOf = new Map(plans.filter((p) => p.mbom_revision_id != null).map((p) => [p.code, Number(p.mbom_revision_id)]));
   const revisions = [...new Set(revisionOf.values())];
-  const lines = revisions.length ? await queryAllAsync(db, `SELECT bom_revision_id, child_object_id, quantity, effectivity_json, variant_code, optional, attributes_json FROM bom_lines WHERE tenant_id = ? AND bom_revision_id IN (${revisions.map(() => "?").join(",")}) AND line_status = 'ACTIVE'${withOptional ? "" : " AND optional = 0"} AND substitute = 0 ORDER BY bom_revision_id, sequence, id`, [tenant, ...revisions]) : [];
+  const lines = revisions.length ? await queryAllAsync(db, `SELECT bom_revision_id, child_object_id, quantity, effectivity_json, variant_code, optional, attributes_json FROM bom_lines WHERE tenant_id = ? AND bom_revision_id IN (${revisions.map(() => "?").join(",")}) AND line_status = 'ACTIVE'${withOptional ? "" : " AND (optional = 0 OR variant_code <> '')"} AND substitute = 0 ORDER BY bom_revision_id, sequence, id`, [tenant, ...revisions]) : [];
   const keys = [...new Set(lines.map((l) => String(l.child_object_id ?? "").trim().toLowerCase()).filter(Boolean))];
   const found = keys.length ? await queryAllAsync(db, `SELECT id, item_number, name FROM pdm_items WHERE tenant_id = ? AND lower(item_number) IN (${keys.map(() => "?").join(",")})`, [tenant, ...keys]) : [];
   const byKey = new Map(found.map((f) => [f.item_number.toLowerCase(), f]));
@@ -90,7 +91,7 @@ export async function loadBoms(db, tenant, made, { withOptional = false } = {}) 
       if (missing) { warn(m.item_number, `change ${missing} is not in force: line ${raw} not used`); continue; } // not released, or no date to plan by
       for (const c of refs.changes) if (!window.from || forceFrom.get(c) > window.from) window.from = forceFrom.get(c); // in force from the latest of its changes
       if (refs.serialOrLot) warn(m.item_number, `line ${raw} has serial or lot effectivity, which planning does not use`);
-      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to, variant: String(l.variant_code || "").trim(), ...(withOptional ? { optional: Number(l.optional) === 1, replaces: [].concat(parsed(l.attributes_json).replaces ?? []).map(String) } : {}) });
+      bom[m.item_number].push({ child: item.item_number, quantity: num(l.quantity), from: window.from, to: window.to, variant: String(l.variant_code || "").trim(), replaces: [].concat(parsed(l.attributes_json).replaces ?? []).map(String), ...(withOptional ? { optional: Number(l.optional) === 1 } : {}) });
       children.set(item.item_number, { id: Number(item.id), name: item.name });
     }
   }

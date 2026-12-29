@@ -62,6 +62,21 @@ function startServer({ seed }) {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Helix IAM API listening on http://0.0.0.0:${PORT}`);
   });
+  // Search stays current without a separate job worker: one process (the standalone one, or the first web replica) drains the queue of record changes every
+  // SEARCH_DRAIN_SECONDS (default 30; 0 turns it off, for an installation that runs the search job on its own worker).
+  const drainEvery = Number(process.env.SEARCH_DRAIN_SECONDS ?? 30);
+  if (drainEvery > 0 && (!clustered || cluster.worker?.id === 1)) {
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      import("./services/search/indexing.js")
+        .then((m) => m.drainIndexQueueAsync(db, { limit: 200 }))
+        .catch((err) => console.error("Search: draining the index queue failed", err.message))
+        .finally(() => { busy = false; });
+    }, drainEvery * 1000);
+    timer.unref();
+  }
   // Customers that existed before personas get their standard starting set once (later also on first use of the personas screen)
   if (seed) {
     import("./services/personas/index.ts")

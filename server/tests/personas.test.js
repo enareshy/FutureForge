@@ -70,11 +70,16 @@ describe("personas", () => {
     assert.deepEqual(list.map((p) => p.code).sort(), personas.standardPersonas().map((p) => p.code).sort());
     for (const p of list) {
       const extra = {
-        receiving: ["persona.receiving.returns"],
+        receiving: ["persona.receiving.returns", "persona.receiving.lots"],
         planner: ["persona.planning.requisitions"],
         planning_head: ["persona.planning.requisitions"],
         supervisor: ["persona.supervisor.routes"],
-        dispatcher: ["persona.dispatcher.work-orders"],
+        dispatcher: ["persona.dispatcher.work-orders", "persona.storekeeper.items", "persona.dispatcher.lots"],
+        buyer: ["persona.buyer.requisitions", "persona.buyer.work-orders"],
+        operator: ["persona.operator.materials"],
+        quality_inspector: ["persona.quality-inspector.receiving"],
+        product_engineer: ["persona.product-engineer.definition", "persona.product-engineer.production"],
+        storekeeper: ["persona.storekeeper.items", "persona.storekeeper.work-orders"],
       }[p.code] ?? [];
       assert.deepEqual(p.roles.map((r) => r.code).sort(), [`persona.${p.code}`, ...extra].sort(), `${p.code} has its role${extra.length ? " and its extra role" : ""}`);
       assert.ok(personas.homes().some((h) => h.key === p.home_key), `${p.code} has a real home`);
@@ -215,7 +220,7 @@ describe("personas", () => {
     const kept = all.receiving.roles.filter((r) => r.code !== "persona.receiving.returns").map((r) => r.id);
     const removed = await api("PUT", `/${all.receiving.id}/roles`, { role_ids: kept });
     assert.equal(removed.status, 200, JSON.stringify(removed.body));
-    assert.deepEqual(removed.body.roles.map((r) => r.code), ["persona.receiving"]);
+    assert.deepEqual(removed.body.roles.map((r) => r.code), ["persona.receiving", "persona.receiving.lots"], "its other extra role (lots at the dock) stays");
     for (const [res, act] of rights) assert.equal(await can(db, clerk.id, res, act), false, `after the removal receiving may not ${act} ${res}`);
     assert.equal(await can(db, clerk.id, "iam.procurement.receipts", "create"), true, "the rest of receiving's access is untouched");
     assert.ok((await byCode(acme)).receiving.roles.some((r) => r.code === "persona.receiving.returns"), "another customer is not affected");

@@ -7,6 +7,7 @@
 //   mes.node.contains           factory node  -> child node
 //   mes.resource.located-at     resource      -> factory node
 //   mes.plan.builds             process plan  -> BOM revision (the MBOM it builds)
+//   mes.plan.makes              process plan  -> PDM item (the part it makes), so a part leads to how it is made
 //   mes.plan.follows-bop        process plan  -> BOM header (the BOP it belongs to)
 //   mes.plan.performed-at       process plan  -> factory node (work centres of its operations)
 //   mes.plan.requires-resource  process plan  -> resource (named in an operation)
@@ -352,8 +353,9 @@ export const mesCoreProvider = {
     }
 
     if (planIds.length) {
-      const plans = await queryAllAsync(db, `SELECT id, revision, mbom_revision_id, bop_bom_id, status FROM mes_process_plans WHERE tenant_id = ? AND id IN (${marks(planIds)})`, [tenant, ...planIds]);
+      const plans = await queryAllAsync(db, `SELECT id, revision, mbom_revision_id, bop_bom_id, item_id, status FROM mes_process_plans WHERE tenant_id = ? AND id IN (${marks(planIds)})`, [tenant, ...planIds]);
       for (const p of plans) {
+        if (p.item_id != null) out.push(edge("mes.plan.makes", "mes_process_plan", p.id, ITEM_TYPE, p.item_id, `${p.id}-makes`, { lifecycle_context: p.status }));
         if (p.mbom_revision_id != null) out.push(edge("mes.plan.builds", "mes_process_plan", p.id, "bom_revision", p.mbom_revision_id, p.id, { lifecycle_context: p.status }));
         if (p.bop_bom_id != null) out.push(edge("mes.plan.follows-bop", "mes_process_plan", p.id, "bom_header", p.bop_bom_id, p.id, { lifecycle_context: p.status }));
       }
@@ -435,6 +437,8 @@ export const mesCoreProvider = {
       for (const r of lots) out.push(edge("mes.lot.of-item", "mes_lot", r.id, ITEM_TYPE, r.item_id, r.id));
       const serials = await queryAllAsync(db, `SELECT id, item_id FROM mes_serials WHERE tenant_id = ? AND item_id IN (${marks(itemIds)}) ORDER BY id DESC LIMIT 500`, [tenant, ...itemIds]);
       for (const r of serials) out.push(edge("mes.serial.of-item", "mes_serial", r.id, ITEM_TYPE, r.item_id, r.id));
+      const makers = await queryAllAsync(db, `SELECT id, item_id, status FROM mes_process_plans WHERE tenant_id = ? AND item_id IN (${marks(itemIds)}) ORDER BY id DESC LIMIT 200`, [tenant, ...itemIds]);
+      for (const p of makers) out.push(edge("mes.plan.makes", "mes_process_plan", p.id, ITEM_TYPE, p.item_id, `${p.id}-makes`, { lifecycle_context: p.status }));
     }
 
     // Service: a request leads to the unit it is for and to the parts it put in and took out; a serial or lot leads back to the requests that touched it.

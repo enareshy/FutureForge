@@ -10,6 +10,7 @@ import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { capacityView } from "./capacity.js";
 import { getDemand } from "./demand.js";
 import { loadBoms, loadModel, loadParams } from "./bom.js";
+import { planningForecastVersion } from "./forecast.js";
 import { buildCoverageProblem, runCoverage, stockByItem } from "./coverage-data.js";
 import { validDate } from "./dates.js";
 import { publishApEvent } from "./events.js";
@@ -98,14 +99,16 @@ export async function computeMulti(db, tenant, scope, settings) {
   const forecastPlanned = new Set();
   if (!scope.customer && !scope.from && !scope.to) {
     forecastLive = new Set();
-    if (settings.include_forecast && settings.forecast_version) {
-      for (const r of await queryAllAsync(db, "SELECT id FROM ap_forecast WHERE tenant_id = ? AND version = ?", [tenant, settings.forecast_version])) forecastLive.add(Number(r.id));
+    // the planning settings' forecast version, or the default one ("Plan") when none is chosen, so a forecast typed without a version is planned
+    const forecastVersion = planningForecastVersion(settings);
+    if (settings.include_forecast) {
+      for (const r of await queryAllAsync(db, "SELECT id FROM ap_forecast WHERE tenant_id = ? AND version = ?", [tenant, forecastVersion])) forecastLive.add(Number(r.id));
       const clauses = ["f.tenant_id = ?", "f.version = ?"];
-      const params = [tenant, settings.forecast_version];
+      const params = [tenant, forecastVersion];
       if (scope.item) { clauses.push("lower(i.item_number) = lower(?)"); params.push(String(scope.item).trim()); }
       const rows = await queryAllAsync(db, `SELECT f.id, f.item_id, f.period_start, f.quantity, f.variant, f.organization_id, i.item_number FROM ap_forecast f JOIN pdm_items i ON i.id = f.item_id WHERE ${clauses.join(" AND ")} ORDER BY f.period_start, f.id`, params);
       const access = await listFilter(db, { tenantId: tenant, resource: R.demand, objectType: "ap_forecast", orgColumn: "f.organization_id", idColumn: "f.id" });
-      const seeable = access ? new Set((await queryAllAsync(db, `SELECT f.id FROM ap_forecast f WHERE f.tenant_id = ? AND f.version = ? AND ${access.sql}`, [tenant, settings.forecast_version, ...access.params])).map((r) => Number(r.id))) : null;
+      const seeable = access ? new Set((await queryAllAsync(db, `SELECT f.id FROM ap_forecast f WHERE f.tenant_id = ? AND f.version = ? AND ${access.sql}`, [tenant, forecastVersion, ...access.params])).map((r) => Number(r.id))) : null;
       for (const r of rows) if (!seeable || seeable.has(Number(r.id))) forecastPlanned.add(Number(r.id));
       const wanted = forecastDemand({ today, bucket: settings.bucket, fenceDays: settings.forecast_fence_days, forecast: rows.map((r) => ({ id: Number(r.id), item: r.item_number, variant: r.variant || "", period_start: r.period_start, quantity: num(r.quantity) })), actual: problem.demand });
       const idByForecast = new Map(rows.map((r) => [Number(r.id), Number(r.item_id)]));

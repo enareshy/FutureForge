@@ -6,6 +6,7 @@
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
+import { resolveConfigAsync } from "../config.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
 import { requireBomAccessById } from "../bom/definitions.js";
 import { Revisions } from "../bom/index.js";
@@ -295,6 +296,14 @@ export async function releasePlan(db, tenantId, ref, { requireCoverage = false }
   }
   // A plan that makes a tracked item needs one operation that produces it (where serials or lots are recorded). If none is marked, the
   // last operation is, since that is where the finished item comes out.
+  // production.lot_track_made_items: a part whose tracking was never set, made on a released plan, is tracked by lot, so each work order makes one lot that can be
+  // traced and shipped (a part set to NONE on purpose stays untracked)
+  if (row.item_id != null) {
+    const on = await resolveConfigAsync(db, "production.lot_track_made_items", { tenantId: tenant }).then((c) => c.value === true || c.value === "1" || c.value === "true").catch(() => false);
+    if (on && !(await queryOneAsync(db, "SELECT 1 FROM mes_item_tracking WHERE tenant_id = ? AND item_id = ?", [tenant, row.item_id]))) {
+      await runAsync(db, "INSERT INTO mes_item_tracking (tenant_id, item_id, mode, updated_by) VALUES (?, ?, 'LOT', ?)", [tenant, row.item_id, actor?.id ?? null]);
+    }
+  }
   if (row.item_id != null && !ops.some((o) => o.produces_item)) {
     const { mode } = await trackingModeOf(db, tenant, row.item_id);
     if (mode !== "NONE") await runAsync(db, "UPDATE mes_operations SET produces_item = true, updated_at = ? WHERE id = ?", [nowIso(), ops[ops.length - 1].id]);

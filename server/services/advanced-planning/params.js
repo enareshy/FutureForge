@@ -37,7 +37,10 @@ export async function saveParams(db, tenantId, itemRef, body = {}, actor = null,
   const item = await itemOf(db, tenant, itemRef);
   const cur = await queryOneAsync(db, "SELECT * FROM ap_item_params WHERE tenant_id = ? AND item_id = ?", [tenant, item.id]);
   const pick = (k, c) => (body[k] !== undefined ? body[k] : cur ? c : undefined);
-  const supply = String(pick("supply", cur?.supply) ?? "STOCK").toUpperCase();
+  // An item planned for the first time that a released process plan makes is made, on that plan (a new part designed with its routing), unless told otherwise.
+  const madeBy = !cur && body.supply === undefined ? await queryOneAsync(db, "SELECT code FROM mes_process_plans WHERE tenant_id = ? AND item_id = ? AND status = 'RELEASED' ORDER BY revision DESC, id DESC LIMIT 1", [tenant, item.id]) : null;
+  if (madeBy && body.make_plan_code === undefined) body = { ...body, make_plan_code: madeBy.code };
+  const supply = String(pick("supply", cur?.supply) ?? (madeBy ? "MAKE" : "STOCK")).toUpperCase();
   if (!SUPPLY.includes(supply)) throw bad(`supply must be one of ${SUPPLY.join(", ")}`);
   let plan = String(pick("make_plan_code", cur?.make_plan_code) ?? "").trim().toUpperCase();
   if (supply === "MAKE") {

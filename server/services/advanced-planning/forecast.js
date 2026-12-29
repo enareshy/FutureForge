@@ -28,9 +28,12 @@ const SELECT = "SELECT f.*, i.item_number, i.name AS item_name FROM ap_forecast 
 const out = (r, change) => ({ id: Number(r.id), version: r.version, item: r.item_number, item_name: r.item_name, period_start: r.period_start, variant: r.variant || "", quantity: num(r.quantity), notes: r.notes, ...(change ? { change } : {}) });
 
 /** Checks one line; returns the clean values or throws a 422 naming the field. */
-async function checkLine(db, tenant, body, bucket) {
-  const version = String(body.version ?? "").trim();
-  if (!version) throw bad("version is required");
+// The forecast everyone plans with when no version is named: the version chosen in the planning settings, else "Plan".
+export const DEFAULT_FORECAST_VERSION = "Plan";
+export const planningForecastVersion = (settings) => String(settings?.forecast_version ?? "").trim() || DEFAULT_FORECAST_VERSION;
+
+async function checkLine(db, tenant, body, bucket, settings = null) {
+  const version = String(body.version ?? "").trim() || planningForecastVersion(settings);
   if (version.length > 60) throw bad("version must be at most 60 characters");
   const key = String(body.item ?? "").trim();
   if (!key) throw bad("item is required");
@@ -74,7 +77,7 @@ async function upsert(db, tenant, values, actor, ip, dryRun = false) {
 export async function saveForecastLine(db, tenantId, body = {}, actor = null, ip = null) {
   const tenant = Number(tenantId);
   const settings = await getSettings(db, tenant);
-  const values = await checkLine(db, tenant, body, settings.bucket);
+  const values = await checkLine(db, tenant, body, settings.bucket, settings);
   const r = await upsert(db, tenant, values, actor, ip);
   const row = await queryOneAsync(db, `${SELECT} WHERE f.id = ?`, [r.id]);
   if (r.change !== "unchanged") {

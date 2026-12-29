@@ -79,6 +79,8 @@ import * as Service from "./service.js";
 import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
 import * as DispatchForms from "./dispatch-forms.ts";
+import { HttpError } from "../../validation.js";
+import { resolveConfigAsync } from "../config.js";
 import * as World from "./world.ts";
 import * as Living from "./living.ts";
 import * as FloorPlan from "./floor-plan.ts";
@@ -223,7 +225,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/work-orders/:ref", ...workOrders("read"), wrap(async (req, res) => res.json(await WorkOrders.getWorkOrder(...A(req), req.params.ref))));
   router.patch("/work-orders/:ref", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.updateWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.delete("/work-orders/:ref", ...workOrders("delete"), wrap(async (req, res) => res.json(await WorkOrders.deleteWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
-  router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip, { schedule: req.body?.schedule !== false }))));
   router.post("/work-orders/:ref/cancel", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.cancelWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   // ── Calendars, bookings, scheduling, dispatch ──────────────────────────────
@@ -417,7 +419,15 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));
   post("/dispatch-lists/:ref/release", dsp("update"), (req) => Dispatch.releaseList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/reopen", dsp("update"), (req) => Dispatch.reopenList(...A(req), req.params.ref, req.actor, req.ip));
-  post("/dispatch-lists/:ref/dispatch", dsp("update"), (req) => Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  // dispatch.require_form: the customer's dispatch form must be complete before the goods go out (off: a missing field is a warning on the screen)
+  post("/dispatch-lists/:ref/dispatch", dsp("update"), async (req) => {
+    const required = await resolveConfigAsync(db, "dispatch.require_form", { tenantId: Number(req.tenantId) }).then((c) => c.value === true || c.value === "1" || c.value === "true").catch(() => false);
+    if (required) {
+      const form = await DispatchForms.renderDispatchForm(...A(req), req.params.ref);
+      if (form.missing.length) throw new HttpError(409, `Fill in the dispatch form first: ${form.missing.join(", ")}`, { missing: form.missing });
+    }
+    return Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip);
+  });
   post("/dispatch-lists/:ref/deliver", dsp("update"), (req) => Dispatch.deliverList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/cancel", dsp("update"), (req) => Dispatch.cancelList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   router.get("/work-orders/:ref/finished-goods", ...workOrders("read"), wrap(async (req, res) => res.json(await Dispatch.workOrderGoods(...A(req), req.params.ref))));

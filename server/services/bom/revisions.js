@@ -390,8 +390,9 @@ export function assertRevisionEditable(row) {
   }
 }
 
+// A released revision is frozen like a superseded one: its lines change only through a new revision (Revise), never in place.
 export function assertRevisionOpenForLines(row) {
-  if (["SUPERSEDED", "OBSOLETE"].includes(String(row.status).toUpperCase())) {
+  if (["RELEASED", "SUPERSEDED", "OBSOLETE"].includes(String(row.status).toUpperCase())) {
     throw lineImmutable(row.revision_ref);
   }
 }

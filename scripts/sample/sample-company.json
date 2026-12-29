@@ -1971,6 +1971,67 @@
      }
     ]
    }
+  },
+  {
+   "kind": "form",
+   "key": "default_dispatch_form",
+   "name": "Dispatch form (every other customer)",
+   "body": {
+    "target": "dispatch",
+    "title": "Delivery form",
+    "customers": [],
+    "default": true,
+    "sections": [
+     {
+      "title": "Order",
+      "fields": [
+       {
+        "key": "po_number",
+        "label": "PO number",
+        "source": "list.customer_ref",
+        "required": true
+       },
+       {
+        "key": "list_number",
+        "label": "Dispatch list",
+        "source": "list.number"
+       }
+      ]
+     },
+     {
+      "title": "Packing",
+      "fields": [
+       {
+        "key": "pallet_labels",
+        "label": "Pallet labels",
+        "type": "list",
+        "required": true
+       },
+       {
+        "key": "net_weight",
+        "label": "Net weight (kg)",
+        "type": "number",
+        "required": true
+       }
+      ]
+     },
+     {
+      "title": "Shipment",
+      "fields": [
+       {
+        "key": "ship_to",
+        "label": "Ship to",
+        "source": "list.ship_to"
+       },
+       {
+        "key": "carrier",
+        "label": "Carrier",
+        "source": "list.carrier"
+       }
+      ]
+     }
+    ]
+   }
   }
  ],
  "layout": {

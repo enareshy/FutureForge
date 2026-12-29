@@ -233,6 +233,10 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // D21: points, levels and the team board are on for the sample company (they are off for a new customer until its administrator turns them on);
     // kept if the customer changed it since
     await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('game.enabled', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    // a small make-to-order shop with no planner at the machines: a released work order is scheduled at once, so the floor can start it
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.schedule_on_release', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.lot_track_made_items', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('dispatch.require_form', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -337,7 +341,7 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       }
       bump("boms");
       const planCode = planCodeOf(parent);
-      const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id }));
+      const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id, item: parent })); // the part it makes
       if (plan.status === "DRAFT") {
         for (const op of data.routings[parent] ?? []) {
           const made = await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
@@ -354,6 +358,16 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     });
 
     lap("bills and routings done");
+
+    // the product structure in product data: each bill's parent has its parts (PRODUCT_HAS_PART), so PDM shows the structure the bills define
+    const idOf = new Map((await queryAllAsync(db, "SELECT id, item_number FROM pdm_items WHERE tenant_id = $1", [tenantId])).map((r: any) => [r.item_number, String(r.id)]));
+    for (const [parent, lines] of Object.entries(data.boms as Record<string, any[]>)) {
+      for (const l of lines) {
+        if (!idOf.has(parent) || !idOf.has(l.child)) continue;
+        await api("POST", "/api/pdm/relationships", { relationship_type: "PRODUCT_HAS_PART", source_id: idOf.get(parent), target_id: idOf.get(l.child), attributes: { quantity: l.quantity, ...(l.variant ? { variant: l.variant } : {}) } }, [200, 201, 409]);
+      }
+    }
+    lap("product structure done");
     // planning parameters
     await inParallel(data.items, async (i: any) => {
       await api("PUT", `/api/advanced-planning/item-params/${i.code}`, { supply: i.supply, make_plan_code: i.make_plan || undefined, preferred_vendor: i.vendor || undefined, lead_time_days: i.lead_days, min_lot: i.min_lot, safety_stock: i.safety_stock });
@@ -374,13 +388,19 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // stock: half the materials are on the shelf
     await ensure(`/api/mes-core/stock/locations/${data.stock_location.code}`, () => api("POST", "/api/mes-core/stock/locations", data.stock_location));
     const onHand = new Map<string, number>(((await find("/api/mes-core/stock?page_size=500"))?.items ?? []).map((r: any) => [`${r.item_number}`, Number(r.quantity)]));
+    // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held; the opening stock of a bought part is a lot
+    // too (OPENING-<part>), so it can be issued like any other lot
+    for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     for (const i of data.items.filter((x: any) => x.stock > 0)) {
-      if (!onHand.has(i.code)) await api("POST", "/api/mes-core/stock/receipts", { item: i.code, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+      if (!onHand.has(i.code)) {
+        if (i.supply === "BUY") {
+          const lot = `OPENING-${i.code}`;
+          await api("POST", "/api/mes-core/lots", { item: i.code, lot_number: lot, quantity: i.stock, supplier_ref: "Opening stock" }, [200, 201, 409]);
+          await api("POST", "/api/mes-core/stock/receipts", { item: i.code, lot_number: lot, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+        } else await api("POST", "/api/mes-core/stock/receipts", { item: i.code, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+      }
       bump("stocked_items");
     }
-
-    // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held (after the opening stock, which has no lot)
-    for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     lap("stock done");
     // the factory layout (D8): drawn from the parts library, linked to the work centres and the stores, published once (a site that has one keeps it)
     if (data.layout && !(await find(`/api/mes-core/layouts/site/${site.id}/published`))?.layout) {
@@ -463,6 +483,19 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       users.push({ persona: p.code, username, home_path: p.home_path });
       bump("users");
     }
+
+    // what search finds: the index is built once here (an installation without a job worker never drains the queue of changes)
+    // The modules set up each customer when the application starts, which was before this customer existed: the requirement types and settings now.
+    try { await (await import("../../server/services/requirements/foundation.js")).ensureRequirementsFoundationAsync(db); lap("requirement types done"); } catch (e: any) { lap(`requirement types not made: ${e?.message ?? e}`); }
+    // The modules register what search covers for every customer when the application starts, which was before this customer existed: register again, then build.
+    try {
+      const ensure: Array<[string, string]> = [["pdm/search.js", "ensurePdmSearchAsync"], ["bom/search.js", "ensureBomSearchAsync"], ["mes-core/search.js", "ensureMesCoreSearchAsync"], ["requirements/search.js", "ensureRequirementsSearchAsync"], ["classification/search.js", "ensureClassificationSearchAsync"], ["thread/search.js", "ensureThreadSearchAsync"], ["reporting/search.js", "ensureReportingSearchAsync"]];
+      for (const [file, fn] of ensure) { const m: any = await import(`../../server/services/${file}`); if (typeof m[fn] === "function") await m[fn](db); }
+      const registry: any = await import("../../server/services/search/registry.js");
+      if (typeof registry.refreshStateAsync === "function") await registry.refreshStateAsync(db);
+      const built = await (await import("../../server/services/search/indexing.js")).reindexTenantAsync(db, { tenantId }, null, null);
+      lap(`search index built: ${built?.indexed ?? 0} records`);
+    } catch (e: any) { lap(`search index not built: ${e?.message ?? e}`); }
 
     // the numbers the control panel compares against: "the start"
     await (await import("../../server/services/sample/panel.ts")).recordBaseline(db, tenantId, data.tenant.code);

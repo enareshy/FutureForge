@@ -95,6 +95,8 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   // Master data of the customer: anyone in the module can read it, the administrators change it.
   const read = [authAsync, scoped(R.overview, undefined, "read")];
   const admin = (action) => [authAsync, scoped(R.admin, undefined, action)];
+  // Reorder points are kept by stores as well as by procurement's administrators: either right is enough.
+  const stockOrAdmin = (req, res, next) => scoped(R.admin, undefined, "update")(req, res, (e) => (e ? scoped("iam.mes-core.inventory", undefined, "update")(req, res, next) : next()));
   router.get("/categories", ...read, send((_req, t) => Master.listCategories(db, t)));
   router.post("/categories", ...admin("create"), send((req, t) => Master.saveCategory(db, t, req.body || {}, req.actor, req.ip), 201));
   router.patch("/categories/:id", ...admin("update"), send((req, t) => Master.saveCategory(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
@@ -148,9 +150,9 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   // The reserved requisition sources: reorder points and released changes. Proposals are read on request; a person turns the ones they pick into a requisition.
   const sourcing = (action) => [authAsync, scoped(R.requisitions, undefined, action)];
   router.get("/reorder-points", ...sourcing("read"), send((_req, t) => Sources.listReorderPoints(db, t)));
-  router.put("/reorder-points", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.saveReorderPoint(db, t, req.body || {}, req.actor, req.ip)));
-  router.delete("/reorder-points/:item", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.deleteReorderPoint(db, t, req.params.item, req.actor, req.ip)));
-  router.get("/reorder-proposals", ...sourcing("read"), send((_req, t) => Sources.reorderProposals(db, t)));
+  router.put("/reorder-points", authAsync, stockOrAdmin, send((req, t) => Sources.saveReorderPoint(db, t, req.body || {}, req.actor, req.ip)));
+  router.delete("/reorder-points/:item", authAsync, stockOrAdmin, send((req, t) => Sources.deleteReorderPoint(db, t, req.params.item, req.actor, req.ip)));
+  router.get("/reorder-proposals", authAsync, (req, res, next) => sourcing("read")[1](req, res, (e) => (e ? scoped("iam.mes-core.inventory", undefined, "read")(req, res, next) : next())), send((_req, t) => Sources.reorderProposals(db, t)));
   router.post("/reorder-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createReorderRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/change-proposals", ...sourcing("read"), send((req, t) => Sources.changeProposals(db, t, { days: req.query.days })));
   router.post("/change-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createChangeRequisition(db, t, req.body || {}, req.actor, req.ip), 201));

@@ -1,6 +1,6 @@
 {
   "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped. Extra standard roles (extra_roles) carry rights a customer may want to take away from one persona without editing its main role: each persona that lists one gets it by default, and a customer's administrator removes it from that persona under its roles. An extra role added in a later version of this set is given once to the customers that already have their personas (version).",
-  "version": 3,
+  "version": 5,
   "common_grants": [
     {
       "resource": "iam.workflow.tasks",
@@ -215,6 +215,10 @@
             "update"
           ]
         }
+      ],
+      "extra_roles": [
+        "engineer_definition",
+        "engineer_production"
       ]
     },
     {
@@ -481,6 +485,10 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "buyer_requisitions",
+        "buyer_work_orders"
       ]
     },
     {
@@ -574,7 +582,8 @@
         }
       ],
       "extra_roles": [
-        "receiving_returns"
+        "receiving_returns",
+        "receiving_lots"
       ]
     },
     {
@@ -613,6 +622,10 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "stores_items",
+        "stores_work_orders"
       ]
     },
     {
@@ -730,6 +743,9 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "operator_materials"
       ]
     },
     {
@@ -768,6 +784,9 @@
             "read"
           ]
         }
+      ],
+      "extra_roles": [
+        "inspector_receiving"
       ]
     },
     {
@@ -838,7 +857,9 @@
         }
       ],
       "extra_roles": [
-        "dispatcher_work_orders"
+        "dispatcher_work_orders",
+        "stores_items",
+        "dispatch_lots"
       ]
     },
     {
@@ -1130,6 +1151,214 @@
       "name": "Dispatcher: read work orders and their finished goods",
       "description": "Look up the finished goods of a work order to put them on a dispatch list.",
       "since": 3,
+      "grants": [
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "buyer_requisitions",
+      "code": "persona.buyer.requisitions",
+      "name": "Buyer: raise requisitions and order them",
+      "description": "Raise a requisition and turn an approved one into a purchase order.",
+      "since": 4,
+      "grants": [
+        {
+          "resource": "iam.procurement.requisitions",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "receiving_lots",
+      "code": "persona.receiving.lots",
+      "name": "Receiving: lots of what arrives",
+      "description": "Make the lot of a delivery when it is received, and read lots at the dock.",
+      "since": 4,
+      "grants": [
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.tracking",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "operator_materials",
+      "code": "persona.operator.materials",
+      "name": "Operator: the parts of a job",
+      "description": "Read the parts a job uses, to ask the stores for them.",
+      "since": 4,
+      "grants": [
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "inspector_receiving",
+      "code": "persona.quality-inspector.receiving",
+      "name": "Quality inspector: receiving inspections and lot trace",
+      "description": "Decide the inspections of received lots and trace a lot.",
+      "since": 4,
+      "grants": [
+        {
+          "resource": "iam.procurement.inspection",
+          "actions": [
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "engineer_definition",
+      "code": "persona.product-engineer.definition",
+      "name": "Product engineer: requirements, routings and the thread",
+      "description": "Record requirements and link them to products, write process plans, and follow the digital thread.",
+      "since": 4,
+      "grants": [
+        {
+          "resource": "iam.requirements",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.requirement-pdm",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.plans",
+          "actions": [
+            "create",
+            "read",
+            "update",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.factory",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.thread",
+          "actions": [
+            "read",
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stores_items",
+      "code": "persona.storekeeper.items",
+      "name": "Stores and dispatch: the parts they handle",
+      "description": "Read the parts stores issue and dispatch ships, to issue material against a request and to put finished goods on a dispatch list.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.pdm.items",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "dispatch_lots",
+      "code": "persona.dispatcher.lots",
+      "name": "Dispatcher: the lots it ships",
+      "description": "Read the lots of finished goods, to put them on a dispatch list.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "engineer_production",
+      "code": "persona.product-engineer.production",
+      "name": "Product engineer: how a part is made and where it went",
+      "description": "Read the work orders and lots of a part, to follow it in the digital thread from design to the shop floor.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.mes-core.identities",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stores_work_orders",
+      "code": "persona.storekeeper.work-orders",
+      "name": "Stores: what a work order needs",
+      "description": "Read work orders, to see what each one needs against what is on hand.",
+      "since": 5,
+      "grants": [
+        {
+          "resource": "iam.mes-core.work-orders",
+          "actions": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "buyer_work_orders",
+      "code": "persona.buyer.work-orders",
+      "name": "Buyer: the work orders behind a shortage",
+      "description": "Read work orders, to raise a requisition from a work order's shortages.",
+      "since": 5,
       "grants": [
         {
           "resource": "iam.mes-core.work-orders",

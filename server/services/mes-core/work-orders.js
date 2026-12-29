@@ -8,6 +8,8 @@
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
+import { resolveConfigAsync } from "../config.js";
+import { runWithRequestContext } from "../../request-context.js";
 import { defaultOwnerOrg, guardCreate, guardRecord, listFilter } from "../access-control/engine.js";
 import { EVENT_CODES, MES_CORE_RESOURCES, OBJECT_TYPES, SOURCE_MODULE, WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "./constants.js";
 import { invalidWorkOrder, workOrderConflict, workOrderNotFound, workOrderState } from "./errors.js";
@@ -306,7 +308,7 @@ export async function updateWorkOrder(db, tenantId, ref, body = {}, actor = null
 }
 
 /** DRAFT -> RELEASED. The frozen plan revision must not have been made obsolete in the meantime (a superseded one is fine). */
-export async function releaseWorkOrder(db, tenantId, ref, actor = null, ip = null) {
+export async function releaseWorkOrder(db, tenantId, ref, actor = null, ip = null, { schedule = true } = {}) {
   const tenant = Number(tenantId);
   const row = await requireWorkOrder(db, tenant, ref, { action: "update" });
   if (row.status !== "DRAFT") throw workOrderState(`Only a draft work order can be released (this one is ${row.status.toLowerCase().replace("_", " ")})`, { status: row.status });
@@ -317,7 +319,53 @@ export async function releaseWorkOrder(db, tenantId, ref, actor = null, ip = nul
   const updated = await queryOneAsync(db, "SELECT * FROM mes_work_orders WHERE id = ?", [row.id]);
   await writeAuditAsync(db, { actor, action: "mes.work_order.release", resourceType: OBJECT_TYPE, resourceId: row.id, ip, details: { number: row.number, plan: plan.code, plan_revision: Number(plan.revision) } });
   await publishMesEvent(db, { eventType: EVENT_CODES.WORK_ORDER_RELEASED, objectType: OBJECT_TYPE, objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { number: row.number } }, actor);
-  return publicWorkOrder(updated);
+  // schedule: false when the caller places the operations itself right after (the living-factory loader books each one with its operator)
+  const scheduled = schedule ? await scheduleOnRelease(db, tenant, row, actor, ip) : null;
+  return scheduled ? { ...publicWorkOrder(updated), scheduled } : publicWorkOrder(updated);
+}
+
+/**
+ * A small shop without a planner (production.schedule_on_release): the released work order's pending operations are scheduled one after the other from now,
+ * each on the machine its plan names or, when it names only a kind, the first active machine of the operation's work centre. Each goes through
+ * scheduleOperation, so every rule, audit entry and event of a manual schedule applies; a clash moves the operation after the booking it clashes with. What
+ * cannot be scheduled is named, and the release stands.
+ */
+const asSystem = (fn) => new Promise((resolve, reject) => runWithRequestContext(() => { fn().then(resolve, reject); }));
+
+async function scheduleOnRelease(db, tenant, wo, actor, ip) {
+  const on = await resolveConfigAsync(db, "production.schedule_on_release", { tenantId: tenant }).then((c) => c.value === true || c.value === "1" || c.value === "true").catch(() => false);
+  if (!on) return null;
+  const { scheduleOperation } = await import("./scheduling.js");
+  // only what is not scheduled yet: an operation the planner already placed (with its machine and operator) keeps its booking
+  const ops = await queryAllAsync(db, "SELECT o.id, o.code, o.node_id, o.plan_operation_id, o.planned_minutes FROM mes_work_order_operations o WHERE o.work_order_id = ? AND o.status = 'PENDING' AND o.planned_start IS NULL ORDER BY o.sequence", [wo.id]);
+  if (!ops.length) return { operations: [], not_scheduled: [] };
+  const last = await queryOneAsync(db, "SELECT MAX(planned_end) AS e FROM mes_work_order_operations WHERE work_order_id = ? AND planned_end IS NOT NULL", [wo.id]);
+  const done = [], skipped = [];
+  let at = new Date(Math.max(Math.ceil(Date.now() / 60000) * 60000, last?.e ? Date.parse(String(last.e).replace(" ", "T") + (String(last.e).includes("Z") ? "" : "Z")) : 0));
+  for (const op of ops) {
+    const needs = await queryAllAsync(db, "SELECT resource_id, resource_type FROM mes_operation_resources WHERE operation_id = ? ORDER BY id", [op.plan_operation_id]);
+    const ids = [];
+    for (const n of needs) {
+      if (n.resource_id != null) { ids.push(Number(n.resource_id)); continue; }
+      const r = await queryOneAsync(db, "SELECT id FROM mes_resources WHERE tenant_id = ? AND node_id = ? AND resource_type = ? AND status = 'ACTIVE' ORDER BY code LIMIT 1", [tenant, op.node_id, n.resource_type]);
+      if (r) ids.push(Number(r.id));
+    }
+    let placed = null, why = "";
+    for (let tries = 0; tries < 20 && !placed; tries += 1) {
+      // the release is the supervisor's right; the machine is picked by the release itself, so it is booked as the system (the audit still names the person)
+      try { placed = await asSystem(() => scheduleOperation(db, tenant, wo.number, op.id, { start: at.toISOString(), resource_ids: ids }, actor, ip)); }
+      catch (e) {
+        why = String(e?.message ?? e);
+        const ends = (e?.details?.conflicts ?? e?.details ?? []).map?.((c) => Date.parse(String(c.end ?? c.end_at ?? "").replace(" ", "T") + (String(c.end ?? c.end_at ?? "").includes("Z") ? "" : "Z"))).filter((t) => Number.isFinite(t)) ?? [];
+        if (!ends.length) break;
+        at = new Date(Math.max(...ends));
+      }
+    }
+    if (!placed) { skipped.push({ operation: op.code, reason: why }); continue; }
+    done.push({ operation: op.code, start: placed.operation.planned_start, end: placed.operation.planned_end });
+    at = new Date(Date.parse(placed.operation.planned_end));
+  }
+  return { operations: done, not_scheduled: skipped };
 }
 
 export async function cancelWorkOrder(db, tenantId, ref, body = {}, actor = null, ip = null) {
