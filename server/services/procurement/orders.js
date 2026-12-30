@@ -7,6 +7,7 @@
 // the requester never decides their order or its amendment, nobody decides two stages of one approval, reject and return need a reason, and
 // an order the ERP owns is changed in the ERP.
 import { delegatorsOf } from "./cost-centres.js";
+import { orderProjects } from "../projects/cost.js";
 import { runWithRequestContext } from "../../request-context.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
@@ -142,6 +143,7 @@ export async function getOrder(db, tenantId, ref, actor = null) {
     events: (await queryAllAsync(db, "SELECT * FROM proc_order_events WHERE order_id = ? ORDER BY id", [row.id])).map(eventOut),
     revisions: (await listRevisions(db, tenant, row.id)).items,
     payment_terms: row.payment_terms_id ? (await queryOneAsync(db, "SELECT code, name, net_days FROM proc_payment_terms WHERE id = ?", [row.payment_terms_id])) : null,
+    projects: await orderProjects(db, row.id), // the projects the shared purchase served: planned for and used
   };
   if (actor) {
     view.steps = (await availableStepsAsync(db, spec, tenant, row, actor)).steps;

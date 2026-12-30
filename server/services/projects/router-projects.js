@@ -5,6 +5,8 @@ import { createScopedGuard } from "../access-control/guard.js";
 import { HttpError } from "../../validation.js";
 import { PROJECTS_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
 import { createProject, getProject, listProjects, moveProject, setMembers, updateProject } from "./projects.js";
+import { addExpense, listExpenses, removeExpense } from "./expenses.js";
+import { costCsv, projectCost } from "./cost.js";
 
 export function createProjectsRouter({ express, db, authAsync, wrap }) {
   const router = express.Router();
@@ -25,6 +27,18 @@ export function createProjectsRouter({ express, db, authAsync, wrap }) {
   for (const [path, to] of [["close", "CLOSED"], ["lost", "LOST"], ["cancel", "CANCELLED"]]) {
     router.post(`/:ref/${path}`, ...gate(R.close, "execute"), wrap(async (req, res) => res.json(await moveProject(db, tenantOf(req), req.params.ref, to, req.body || {}, req.actor, req.ip))));
   }
+
+  // cost and margin; other direct costs (who may record them is checked in the service: finance, the planning head or the project's manager)
+  router.get("/:ref/cost", ...gate(R.costs, "read"), wrap(async (req, res) => res.json(await projectCost(db, tenantOf(req), req.params.ref))));
+  router.get("/:ref/cost.csv", ...gate(R.costs, "read"), wrap(async (req, res) => {
+    const cost = await projectCost(db, tenantOf(req), req.params.ref);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${cost.project.number}-cost.csv"`);
+    res.send(costCsv(cost));
+  }));
+  router.get("/:ref/expenses", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await listExpenses(db, tenantOf(req), req.params.ref))));
+  router.post("/:ref/expenses", ...gate(R.projects, "read"), wrap(async (req, res) => res.status(201).json(await addExpense(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  router.delete("/:ref/expenses/:id", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await removeExpense(db, tenantOf(req), req.params.ref, req.params.id, req.actor, req.ip))));
 
   return router;
 }
