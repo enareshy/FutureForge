@@ -148,6 +148,27 @@ describe("gaps from the scenario run", { timeout: 900000 }, () => {
     assert.equal((await mnt("POST", "/api/v1/predictive-intelligence/foundation/ensure", {})).status, 403, "the model set-up stays the administrator's");
   });
 
+  test("the quality inspector works for Production only: the Service workshop's held lot is not theirs to see or decide; receiving sees it", async () => {
+    const P = "/api/v1/procurement";
+    const workshop = queryOne(db, "SELECT o.number FROM proc_orders o JOIN organizations g ON g.id = o.organization_id WHERE g.code = 'sample-pumps-service'").number;
+    const held = queryOne(db, `SELECT i.id FROM proc_receipt_inspections i JOIN proc_orders o ON o.id = i.order_id WHERE o.number = ? AND i.status = 'PENDING'`, [workshop]);
+    assert.ok(held, "the workshop's delivery waits for inspection");
+    const seen = (await as("sample.receiving")("GET", `${P}/inspections?status=PENDING`)).body.items ?? [];
+    assert.ok(seen.some((x) => Number(x.id) === Number(held.id)), "receiving sees every department's deliveries");
+    const qi = as("sample.quality-inspector");
+    const theirs = (await qi("GET", `${P}/inspections?status=PENDING`)).body.items ?? [];
+    assert.ok(!theirs.some((x) => Number(x.id) === Number(held.id)), "the inspector does not see the workshop's lot");
+    const decide = await qi("POST", `${P}/inspections/${held.id}/lot-decision`, { decision: "ACCEPT", reason: "try" });
+    assert.ok([403, 404].includes(decide.status), `${decide.status} ${JSON.stringify(decide.body)}`);
+    // a bad pallet on one of Production's orders is the inspector's to decide
+    const pallet = await as("sample.admin")("POST", "/api/advanced-planning/test-events/bad-pallet", {});
+    assert.equal(pallet.status, 200, JSON.stringify(pallet.body));
+    const mine = ((await qi("GET", `${P}/inspections?status=PENDING`)).body.items ?? []).find((x) => Number(x.id) === Number(pallet.body.inspection_id));
+    assert.ok(mine, "Production's held lot is on the inspector's list");
+    const ok = await qi("POST", `${P}/inspections/${mine.id}/lot-decision`, { decision: "ACCEPT", reason: "checked" });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  });
+
   test("the sample company has its own tree under the tenant: company, plant and departments", async () => {
     const rows = queryAll(db, `WITH RECURSIVE t AS (SELECT id, code, kind, parent_id, 0 AS depth FROM organizations WHERE code = 'sample-pumps' AND kind = 'tenant'
       UNION ALL SELECT o.id, o.code, o.kind, o.parent_id, t.depth + 1 FROM organizations o JOIN t ON o.parent_id = t.id) SELECT code, kind, depth FROM t ORDER BY depth, code`);
@@ -158,6 +179,21 @@ describe("gaps from the scenario run", { timeout: 900000 }, () => {
       ["sample-pumps-production", "department", 3],
       ["sample-pumps-service", "department", 3],
     ]);
+    // the records are the departments': the sample data was made in Production, the people work in a department (maintenance in the Service workshop)
+    const id = (code) => Number(queryOne(db, "SELECT id FROM organizations WHERE code = ?", [code]).id);
+    const [production, workshop, tenant] = [id("sample-pumps-production"), id("sample-pumps-service"), id("sample-pumps")];
+    const owners = (table) => queryAll(db, `SELECT organization_id, count(*)::int AS n FROM ${table} WHERE tenant_id = ? GROUP BY organization_id`, [tenant]);
+    for (const table of ["pdm_items", "mes_process_plans", "mes_resources", "mes_vendors", "ap_demand"]) {
+      const rows = owners(table);
+      assert.ok(rows.length && rows.every((r) => Number(r.organization_id) === production), `${table}: ${JSON.stringify(rows)}`);
+    }
+    const orders = owners("proc_orders");
+    assert.deepEqual(orders.map((r) => [Number(r.organization_id), r.n]).sort(), [[production, 7], [workshop, 1]].sort());
+    const homes = Object.fromEntries(queryAll(db, "SELECT username, organization_id FROM users WHERE username LIKE 'sample.%'").map((u) => [u.username, Number(u.organization_id)]));
+    assert.equal(homes["sample.maintenance"], workshop);
+    assert.equal(homes["sample.quality-inspector"], production);
+    assert.equal(homes["sample.admin"], production);
+
     // the administrator can add another department where a department may sit
     const plant = queryOne(db, "SELECT id FROM organizations WHERE code = 'sample-pumps-main'").id;
     const dept = await as("sample.admin")("POST", "/api/organizations", { code: "sample-pumps-paint", name: "Paint shop", kind: "department", parent_id: Number(plant) });

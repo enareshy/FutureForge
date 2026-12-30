@@ -5,7 +5,8 @@ const REC = "sample.receiving", QI = "sample.quality-inspector", QM = "sample.qu
 await step(1, async () => {
   const a = await post("sample.admin", `${PV}/test-events/bad-pallet`, {}), b = await post("sample.admin", `${PV}/test-events/bad-pallet`, {});
   must(a.ok && b.ok, `${err(a)} / ${err(b)}`);
-  const held = items((await get(REC, `${P}/inspections?status=PENDING`)).body); S.held = held;
+  // the Service workshop's gasket delivery (WS-GASKET-1) waits there from the start: it is step 20's, not one of the two pallets
+  const held = items((await get(REC, `${P}/inspections?status=PENDING`)).body).filter((h) => (h.lot_number ?? h.lot) !== "WS-GASKET-1"); S.held = held;
   return `two bad pallets: ${held.length} lots held (${held.slice(0, 3).map((h) => `${h.lot_number ?? h.lot} ${h.item_number ?? h.item}`).join(", ")})`;
 });
 await step(2, async () => {
@@ -144,7 +145,13 @@ await step(19, async () => {
   const r = await post(QI, `${Q}/issues/${i.body.id}/transition`, { action: "close", reason: "skip", version: i.body.version }); must(!r.ok, "jumped to Closed");
   return `refused: "${r.body.error}"`;
 });
-await step(20, async () => ["Skipped", "The sample company's records all belong to the company, not to one of its departments (Production, Service workshop), and the inspector is not limited to one, so there is no order outside the inspector's scope to try"]);
+await step(20, async () => {
+  // the Service workshop's delivery waits for inspection; the inspector works for Production only
+  const ws = items((await get(REC, `${P}/inspections?status=PENDING`)).body).find((h) => (h.lot_number ?? h.lot) === "WS-GASKET-1"); needs(ws, "no Service workshop lot waiting");
+  const listed = items((await get(QI, `${P}/inspections?status=PENDING`)).body).some((h) => h.id === ws.id);
+  const d = await post(QI, `${P}/inspections/${ws.id}/lot-decision`, { decision: "ACCEPT", reason: `${T} outside my scope` });
+  return [!listed && [403, 404].includes(d.status) ? "Pass" : "Fail", `workshop lot ${ws.lot_number} on order ${ws.order_number ?? ws.order ?? ""}: on the inspector's list ${listed}; deciding it ${d.status} "${d.body?.error ?? ""}"`];
+});
 await step(21, async () => {
   needs(S.dev, "no deviation lot");
   const lot = S.dev.lot_number;

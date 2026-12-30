@@ -33,7 +33,7 @@ await step(5, async () => {
   const copy = await post("sample.sales", "/api/sales/quotes", { customer: `${T} Water Utility (step 5 check)`, lines: [{ ...L300(), unit_price: Math.round(S.q.lines[0].unit_price * 0.95 * 100) / 100 }] });
   const a = await post("sample.sales", `/api/sales/quotes/${copy.body.number}/approve`, {});
   if (a.status === 403) return `refused for sales: "${a.body.error}"`;
-  return ["Fail", `Test data: a 5% discount on 3 pumps is a ${copy.body.lines[0].margin_percent}% margin (minimum 10%) and USD ${copy.body.total_price} (limit 50,000), so no rule needs the Sales head and sales may approve (done on a copy, ${copy.body.number}). The step needs a quote over the limit, e.g. PX-300 x 30.`];
+  return ["Fail", `Test data: a 5% discount on 3 pumps is a ${copy.body.lines[0].margin_percent}% margin and USD ${copy.body.total_price} (limit 50,000), so no rule needs the Sales head and sales may approve (done on a copy, ${copy.body.number}). The step needs a quote over the limit, e.g. PX-300 x 30.`];
 });
 await step(6, async () => {
   const r = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(r.ok && r.body.status === "Sent", err(r));

@@ -11,7 +11,13 @@
   "departments": [
    { "code": "sample-pumps-production", "name": "Production" },
    { "code": "sample-pumps-service", "name": "Service workshop" }
-  ]
+  ],
+  "homes_note": "Where each sample person works: a new record is owned by its maker's department unless it takes one from its parent (a lot from its order). The builder of the sample company works in Production, so the sample records are Production's.",
+  "home": "sample-pumps-production",
+  "homes": { "sample.maintenance": "sample-pumps-service" },
+  "workshop_order_note": "The Service workshop buys its own spare gaskets; the delivery is booked in and waits for inspection (the quality inspector, who works for Production only, may not decide it: S4 step 20).",
+  "workshop_order": { "department": "sample-pumps-service", "vendor": "SEALTEC", "item": "GASKET", "quantity": 20, "due_in_days": 10 },
+  "production_only": { "user": "sample.quality-inspector", "outside": "sample-pumps-service", "rights": ["iam.procurement", "iam.mes-core", "iam.manufacturing-quality"], "actions": ["read", "create", "update", "delete", "execute"] }
  },
  "site": {
   "code": "MAIN",

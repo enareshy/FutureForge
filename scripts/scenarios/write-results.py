@@ -18,12 +18,20 @@ RUN = "Scripted run 30 Dec 2026"
 
 # step -> {column letter: new text}. Only what the run showed was wrong in the step itself (not product bugs, which were fixed).
 FIX = {
+    # S1 is prepared for manual runs only (prepare-manual.py); its scripted results were written separately
+    "S1": {
+        "5": {"F": "On a copy of the quote (a new quote for 'TST-NK3 Water Utility (step 5 check)' with the same line), give a 5% discount on the price each, so it is below the minimum margin of 22%. Press Approve as sales. (The step 1 quote goes on unchanged.)",
+              "G": "Refused for sales: the message names the minimum-margin rule (about 21% below 22%); Approve is for the Sales head."},
+    },
     "S2": {
         "18": {"F": "New requisition, From a shortage: pick a shortage from the Buying list (a shortage of a part made in house asks for the work order it is for).",
                "G": "Lines are filled from the shortage (item, quantity, need-by)."},
         "20": {"G": "A proposal for BOLT-M12 appears when what is available (on hand plus open requisitions and orders) is below 350; open requisitions count as available, so an earlier one can cover it."},
     },
     "S4": {
+        "1": {"G": "Two lots wait at the dock for a decision (the Service workshop's gasket lot WS-GASKET-1 waits there from the start: it is for step 20)."},
+        "20": {"F": "Look for the Service workshop's gasket lot WS-GASKET-1 (its own order for spare gaskets) and try to decide it. The inspector works for Production only.",
+               "G": "It is not on the inspector's list, and deciding it is refused (not found); receiving does see it."},
         "8": {"C": "sample.quality-manager (plan); sample.admin (limits)",
               "F": "As the quality manager add the plan for PLATE-MS: sample 5 per lot. As sample.admin save the customer-wide limits: over-delivery 5%."},
         "11": {"F": "Start the shaft job first (supervisor: release and schedule it). Tick each step. For D1 bearing seat type 25.01 on part 1."},

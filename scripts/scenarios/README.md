@@ -19,6 +19,15 @@ the sample company loaded, never a real one.
 3. Results go to `scripts/scenarios/results/` (not committed):
    `results-S<n>.json` per scenario and `out-s<n>.txt` with each step's line.
 
+## Ready for a manual run
+
+After a reset, `node scripts/scenarios/ready.mjs` signs every sample person in and checks the data each
+scenario starts from (it changes nothing). Every line must say OK.
+
+`python scripts/scenarios/prepare-manual.py <scripts workbook> <results workbook> scripts/scenarios/results`
+puts the corrected step texts into the workbook testers follow, sets Known issue from the latest scripted run
+(cleared where the step passed) and empties Result and Notes. It saves over the workbook: keep a copy.
+
 ## Write results into the workbook
 
 ```
@@ -38,3 +47,5 @@ Write into a copy: the script saves over the file it is given.
 | `s1.mjs` … `s10.mjs` | One scenario each, step numbers as in the workbook |
 | `run.sh` | Reset the sample company, then run scenarios |
 | `write-results.py` | Put a run's results into the workbook (needs `openpyxl`) |
+| `ready.mjs` | Check a reset sample company is ready for a manual run |
+| `prepare-manual.py` | Make the workbook ready for testers from the latest run |

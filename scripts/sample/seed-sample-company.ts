@@ -244,6 +244,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.schedule_on_release', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.lot_track_made_items', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('dispatch.require_form', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    // quotes sell at a 25% margin; one below 22% (a 5% discount, scenario S1 step 5) needs the sales head
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('sales.min_margin_percent', 'tenant', $1, '22') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -253,6 +255,22 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       if (res.status >= 300) throw new ApiError(res.status, res.body, `${method} ${path}`);
       return res.body;
     };
+    // the customer's own tree: company, plant and its departments (a department cannot sit right under the tenant), made first so the people can work in them
+    const orgIds: Record<string, number> = {};
+    if (data.organization) {
+      const orgNode = async (n: any, kind: string, parentId: number) => {
+        const have = await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1", [n.code]);
+        // made like the customer itself (createTenantAsync above): the platform administrator works in another customer, so the API would not let it
+        const made = have ?? (await (await import("../../server/services/orgs.js")).createOrganizationAsync(db, { code: n.code, name: n.name, kind, parent_id: parentId }, null, null));
+        orgIds[n.code] = Number(made.id ?? made.organization?.id);
+        return orgIds[n.code];
+      };
+      const company = await orgNode(data.organization.company, "company", tenantId);
+      const plant = await orgNode(data.organization.plant, "plant", company);
+      for (const d of data.organization.departments ?? []) await orgNode(d, "department", plant);
+      lap("organization tree");
+    }
+    const homeOf = (username: string) => orgIds[data.organization?.homes?.[username] ?? data.organization?.home] ?? tenantId;
     const builderRole = (await queryOneAsync(db, "SELECT id FROM roles WHERE code = $1", [data.builder.role])) ?? (await asPlatform("POST", "/api/roles", { code: data.builder.role, name: "Sample company builder" }));
     // The role's permissions in one statement (485 single grants through the API would take over a minute, each with its own audit
     // entry); the role and this grant are recorded once.
@@ -277,6 +295,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       builder = await createUserAsync(db, { username: data.builder.username, email: `${data.builder.username}@sample.example`, employee_id: "SAMPLE-ADMIN", display_name: "Sample company administrator", password: opts.password, organization_id: tenantId, contextTenantId: tenantId }, null, null);
       for (const roleId of [builderRole.id, adminRole.id]) await asPlatform("POST", `/api/roles/${roleId}/users`, { userId: Number(builder.id), organizationId: 0 });
     }
+    // the builder works in Production: what it makes below is Production's (its rights stay company-wide)
+    await runAsync(db, "UPDATE users SET organization_id = $2 WHERE id = $1 AND organization_id = $3", [builder.id, homeOf(data.builder.username), tenantId]);
     const login = await call("POST", "/api/auth/login", { username: data.builder.username, password: opts.password });
     if (!login.body?.token) throw new Error(`the sample administrator cannot sign in: ${JSON.stringify(login.body)}`);
     const token: string = login.body.token;
@@ -294,16 +314,6 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     const ensure = async (existsPath: string, create: () => Promise<any>) => (await find(existsPath)) ?? (await create());
 
     lap(`${wanted.length} permissions for the builder, signed in`);
-    // the customer's own tree: company, plant and its departments (a department cannot sit right under the tenant). Records stay owned by the
-    // customer; the departments are there for an administrator to scope people and records to.
-    if (data.organization) {
-      const orgNode = async (n: any, kind: string, parentId: number) =>
-        (await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1", [n.code])) ?? (await api("POST", "/api/organizations", { code: n.code, name: n.name, kind, parent_id: parentId }));
-      const company = await orgNode(data.organization.company, "company", tenantId);
-      const plant = await orgNode(data.organization.plant, "plant", Number(company.id ?? company.organization?.id));
-      for (const d of data.organization.departments ?? []) await orgNode(d, "department", Number(plant.id ?? plant.organization?.id));
-      lap("organization tree");
-    }
     const counts: Record<string, number> = {};
     const bump = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
 
@@ -460,6 +470,27 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       bump("purchase_orders");
     }
 
+    // the Service workshop's own order (its spare gaskets), booked in and waiting for inspection: a lot outside Production
+    const ws = data.organization?.workshop_order;
+    if (ws && orgIds[ws.department]) {
+      const tag = "SAMPLE-PO-WORKSHOP";
+      if (!haveOrders.has(`${ws.vendor}|${tag}`)) {
+        const order = await api("POST", "/api/procurement/orders", {
+          vendor: ws.vendor, reference: tag, notes: tag, currency: "USD", organization_id: orgIds[ws.department],
+          lines: [{ item: ws.item, quantity: ws.quantity, ...(standardCost.has(ws.item) ? { unit_price: standardCost.get(ws.item) } : {}), schedules: [{ due_date: day(ws.due_in_days), quantity: ws.quantity }] }],
+        });
+        await runAsync(db, "UPDATE proc_orders SET status = 'SENT', submitted_at = COALESCE(submitted_at, $3), approved_at = COALESCE(approved_at, $3), sent_at = COALESCE(sent_at, $3) WHERE id = $1 AND tenant_id = $2", [order.id, tenantId, new Date().toISOString()]);
+        // booked in like a delivery at the dock; the gasket has a full incoming inspection, so the lot waits for a decision
+        const Inspection: any = await import("../../server/services/procurement/inspection.js");
+        const Orders: any = await import("../../server/services/procurement/orders.js");
+        const hasPlan = await queryOneAsync(db, "SELECT p.id FROM proc_inspection_plans p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = $1 AND i.item_number = $2", [tenantId, ws.item]);
+        if (!hasPlan) await Inspection.savePlan(db, tenantId, { item: ws.item, name: `Incoming ${ws.item}`, sample_percent: 100 }, null, null);
+        const place = await queryOneAsync(db, "SELECT code FROM mes_stock_locations WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY (CASE WHEN lower(code) LIKE '%goods%' OR lower(code) LIKE '%dock%' OR lower(code) LIKE '%store%' THEN 0 ELSE 1 END), code LIMIT 1", [tenantId]);
+        const got = await Orders.receive(db, tenantId, order.number, { line: 1, quantity: ws.quantity, lot_number: "WS-GASKET-1", location: place?.code }, { id: Number(builder.id), username: data.builder.username }, null);
+        if (!got?.inspection_id) throw new Error(`the workshop delivery of ${ws.item} was not held for inspection`);
+      }
+      bump("workshop_orders");
+    }
     lap("purchase orders done");
 
     // approval: a requisition and a new purchase order go to the purchasing approver, so the buying flow can be walked end to end
@@ -499,6 +530,17 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       }
       users.push({ persona: p.code, username, home_path: p.home_path });
       bump("users");
+      // where the person works (their own records are that department's); a home an administrator changed since is kept
+      await runAsync(db, "UPDATE users SET organization_id = $2 WHERE id = $1 AND organization_id = $3", [user.id, homeOf(username), tenantId]);
+    }
+    // the quality inspector works for Production only: nothing of the Service workshop (its order, lot and inspection) may be seen or decided
+    const only = data.organization?.production_only;
+    const inspector = only ? await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [only.user]) : null;
+    if (inspector && orgIds[only.outside]) {
+      for (const resource of only.rights) for (const action of only.actions) {
+        await api("POST", "/api/access/user-grants", { user_id: Number(inspector.id), resource, action, effect: "deny", organization_id: orgIds[only.outside], reason: "Works for Production only (sample company)" }, [201, 409]);
+      }
+      lap("inspector limited to Production");
     }
 
     // what search finds: the index is built once here (an installation without a job worker never drains the queue of changes)
