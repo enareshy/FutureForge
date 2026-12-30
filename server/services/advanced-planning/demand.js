@@ -10,6 +10,7 @@ import { publishApEvent } from "./events.js";
 import { getSettings } from "./settings.js";
 import { projectForCreate } from "../projects/projects.js";
 import { projectFilter } from "../projects/refs.js";
+import { linkUsedProducts } from "../projects/products.js";
 
 export const DEMAND_OBJECT = "ap_demand";
 const bad = (message) => new HttpError(422, message);
@@ -78,6 +79,7 @@ export async function createDemand(db, tenantId, body = {}, actor = null, ip = n
       [tenant, owner, number, source, values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, values.variant, actor?.id ?? null, projectId]);
     return Number(made.lastInsertId);
   });
+  await linkUsedProducts(db, tenant, projectId, [values.item_id], actor); // an order for another project's product: this project uses it
   const row = await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.demand.create", resourceType: DEMAND_OBJECT, resourceId: id, ip, details: { number: row.number, item: row.item_number, quantity: num(row.quantity), source } });
   await publishApEvent(db, { eventType: "ApDemandChanged", objectType: DEMAND_OBJECT, objectId: id, tenantId: tenant, organizationId: owner, payload: { number: row.number, change: "created" } }, actor);

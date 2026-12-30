@@ -231,6 +231,9 @@ export async function checkPlan(db: Db, tenantId: number, { causes = [] as strin
   try {
     const { deliverDirectAsync } = await import("../notifications/delivery.js");
     const people = personas.length ? await queryAllAsync(db, `SELECT DISTINCT u.id, u.username, u.email, u.tenant_id FROM personas p JOIN group_members gm ON gm.group_id = p.group_id JOIN users u ON u.id = gm.user_id WHERE p.tenant_id = ? AND p.id IN (${personas.map(() => "?").join(",")})`, [tenant, ...personas]) : [];
+    // the managers and teams of the projects whose customer orders the alert hits get it too
+    const { deliverPlanAlertToProjects } = await import("../projects/progress.js").catch(() => ({ deliverPlanAlertToProjects: async () => null }));
+    await deliverPlanAlertToProjects(db, tenant, { alertId, title, cause, severity: alert.severity, orders }).catch(() => null);
     for (const u of people) await deliverDirectAsync(db, { user: u, tenantId: tenant, subject: title, body: cause, priority: alert.severity === "critical" ? "high" : "normal", objectType: "plan_alert", objectId: String(alertId), objectName: title, deepLink: `/events/${alertId}`, idempotencyKey: `plan-alert-${alertId}-${u.id}` });
   } catch { /* the alert stands even when the inbox cannot be written */ }
   await publishApEvent(db, { eventType: "PlanAlertRaised", objectType: "plan_alert", objectId: alertId, tenantId: tenant, payload: { event: "plan.alert.raised", alert_id: alertId, title, severity: alert.severity, cause, fix_preview_id: fix.id, customer_orders: orders, persona_ids: personas } }, null);

@@ -1550,7 +1550,9 @@
    "iam.bom",
    "iam.advanced-planning",
    "iam.versioning",
-   "iam.sales"
+   "iam.sales",
+   "iam.projects",
+   "iam.requirements"
   ]
  },
  "sales": {

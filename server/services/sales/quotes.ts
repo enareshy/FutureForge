@@ -17,6 +17,7 @@ import { getSalesSettings, type SalesSettings } from "./settings.ts";
 import { SALES_RESOURCES as R } from "./constants.js";
 import { advanceProject, createProject, findProject, projectForCreate } from "../projects/projects.js";
 import { projectFilter, projectRef, projectRefs } from "../projects/refs.js";
+import { linkUsedProducts } from "../projects/products.js";
 
 type Db = any;
 const bad = (message: string, details: unknown = null) => new HttpError(422, message, details);
@@ -160,6 +161,8 @@ export async function createQuote(db: Db, tenantId: number, body: any = {}, acto
     const quoteId = Number(made.lastInsertId);
     await saveLines(db, tenant, quoteId, lines, s, now);
     await totals(db, quoteId, s);
+    // a product another project owns, named here, is used by this project unchanged
+    await linkUsedProducts(db, tenant, projectId, (await queryAllAsync(db, "SELECT item_id FROM sales_quote_lines WHERE quote_id = ?", [quoteId])).map((r: any) => r.item_id), actor);
     return quoteId;
   });
   const out = await getQuote(db, tenant, id);
