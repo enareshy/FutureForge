@@ -116,6 +116,7 @@ import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { ensureSalesEventTypes } from "./services/sales/events.ts";
+import { ensureProjectsEventTypes } from "./services/projects/events.js";
 import { ensureGameEventTypes } from "./services/game/events.ts";
 import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
 import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
@@ -532,6 +533,7 @@ export function createApp(db) {
     ensureProcurementEventTypes(db);
     ensureAdvancedPlanningEventTypes(db);
     ensureSalesEventTypes(db);
+    ensureProjectsEventTypes(db);
     ensureGameEventTypes(db);
     ensureProcurementThreadTypes(db);
     startLive(db);

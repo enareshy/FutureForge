@@ -70,6 +70,15 @@ export const DEFAULT_DEFINITIONS = [
     description: "Margin a quote line is priced for, in percent of the price",
   },
   {
+    key: "projects.required",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "projects",
+    description: "Projects: a new quote, customer order, work order or requirement must name the project (customer contract) it is for; off: a record may have none until someone attaches it",
+  },
+  {
     key: "sales.min_margin_percent",
     value_type: "number",
     default_value: "10",

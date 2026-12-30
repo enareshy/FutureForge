@@ -1,6 +1,6 @@
 {
   "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped. Extra standard roles (extra_roles) carry rights a customer may want to take away from one persona without editing its main role: each persona that lists one gets it by default, and a customer's administrator removes it from that persona under its roles. An extra role added in a later version of this set is given once to the customers that already have their personas (version).",
-  "version": 6,
+  "version": 7,
   "common_grants": [
     {
       "resource": "iam.workflow.tasks",
@@ -156,7 +156,9 @@
       "extra_roles": [
         "own_inbox",
         "change_board",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read",
+        "projects_close"
       ]
     },
     {
@@ -227,7 +229,8 @@
         "own_inbox",
         "engineer_change",
         "engineer_change_items",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -318,7 +321,8 @@
       "extra_roles": [
         "planning_requisitions",
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -412,7 +416,10 @@
         "planning_requisitions",
         "own_inbox",
         "own_saved_searches",
-        "planning_reports"
+        "planning_reports",
+        "projects_read",
+        "projects_sales",
+        "projects_expenses"
       ]
     },
     {
@@ -506,7 +513,8 @@
         "own_inbox",
         "buyer_vendors",
         "own_saved_searches",
-        "buyer_vendor_portal"
+        "buyer_vendor_portal",
+        "projects_read"
       ]
     },
     {
@@ -555,7 +563,8 @@
       ],
       "extra_roles": [
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -607,7 +616,8 @@
         "receiving_returns",
         "receiving_lots",
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -651,7 +661,8 @@
         "stores_items",
         "stores_work_orders",
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -728,7 +739,8 @@
         "own_inbox",
         "supervisor_actions",
         "supervisor_roster",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -778,7 +790,8 @@
         "operator_materials",
         "own_inbox",
         "operator_nc",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -823,7 +836,8 @@
         "own_inbox",
         "inspector_returns",
         "inspector_issues",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -869,7 +883,8 @@
         "quality_vv",
         "change_board",
         "quality_requirements",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -906,7 +921,8 @@
         "stores_items",
         "dispatch_lots",
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read"
       ]
     },
     {
@@ -971,7 +987,9 @@
       ],
       "extra_roles": [
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read",
+        "projects_sales"
       ]
     },
     {
@@ -1056,7 +1074,10 @@
       ],
       "extra_roles": [
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read",
+        "projects_sales",
+        "projects_close"
       ]
     },
     {
@@ -1098,7 +1119,8 @@
         "own_inbox",
         "maintenance_units",
         "own_saved_searches",
-        "maintenance_predictions"
+        "maintenance_predictions",
+        "projects_read"
       ]
     },
     {
@@ -1144,7 +1166,9 @@
       ],
       "extra_roles": [
         "own_inbox",
-        "own_saved_searches"
+        "own_saved_searches",
+        "projects_read",
+        "projects_expenses"
       ]
     }
   ],
@@ -1849,6 +1873,69 @@
           ]
         }
       ]
+    },
+    {
+      "key": "projects_read",
+      "code": "persona.projects.read",
+      "name": "Projects: see every project",
+      "description": "Open any project (customer contract): its records, graph, cost and margin.",
+      "grants": [
+        {
+          "resource": "iam.projects",
+          "actions": [
+            "read"
+          ]
+        }
+      ],
+      "since": 7
+    },
+    {
+      "key": "projects_sales",
+      "code": "persona.projects.sales",
+      "name": "Projects: open and keep projects",
+      "description": "Open a project for an enquiry and keep its details, manager and team.",
+      "grants": [
+        {
+          "resource": "iam.projects.projects",
+          "actions": [
+            "create",
+            "update"
+          ]
+        }
+      ],
+      "since": 7
+    },
+    {
+      "key": "projects_close",
+      "code": "persona.projects.close",
+      "name": "Projects: close, lose or cancel",
+      "description": "Close a finished project, or mark it lost or cancelled.",
+      "grants": [
+        {
+          "resource": "iam.projects.close",
+          "actions": [
+            "execute"
+          ]
+        }
+      ],
+      "since": 7
+    },
+    {
+      "key": "projects_expenses",
+      "code": "persona.projects.expenses",
+      "name": "Projects: other direct costs",
+      "description": "Record subcontracting, freight, travel and other direct costs on a project.",
+      "grants": [
+        {
+          "resource": "iam.projects.expenses",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        }
+      ],
+      "since": 7
     }
   ]
 }
