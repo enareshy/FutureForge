@@ -278,3 +278,20 @@ export async function projectRecipients(db, tenantId, projectId) {
     [Number(projectId), Number(tenantId), Number(projectId)]
   );
 }
+
+/**
+ * Has everything the project's customers ordered been delivered? Per item: the quantity on the project's delivered dispatch lists covers the
+ * quantity of its customer orders that are not cancelled. (Customer orders are not marked done by deliveries, so the dispatch lists decide.)
+ */
+export async function deliveredInFull(db, tenantId, projectId) {
+  const ordered = await queryAllAsync(db, "SELECT item_id, SUM(quantity) AS q FROM ap_demand WHERE tenant_id = ? AND project_id = ? AND status <> 'CANCELLED' GROUP BY item_id", [Number(tenantId), Number(projectId)]);
+  if (!ordered.length) return false;
+  const shipped = await queryAllAsync(
+    db,
+    `SELECT w.item_id, SUM(l.quantity) AS q FROM mes_dispatch_lists d JOIN mes_dispatch_lines l ON l.dispatch_list_id = d.id JOIN mes_work_orders w ON w.id = l.work_order_id
+      WHERE d.tenant_id = ? AND d.project_id = ? AND d.status = 'DELIVERED' GROUP BY w.item_id`,
+    [Number(tenantId), Number(projectId)]
+  );
+  const got = new Map(shipped.map((s) => [Number(s.item_id), Number(s.q)]));
+  return ordered.every((o) => (got.get(Number(o.item_id)) ?? 0) + 1e-9 >= Number(o.q));
+}

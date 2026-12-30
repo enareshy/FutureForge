@@ -20,6 +20,7 @@ import { findSerialByNumber } from "./identities.js";
 import { fromStore, parseInstant, toIso, toStore } from "./time.js";
 import { requireItem } from "./tracking.js";
 import * as v from "./validation.js";
+import { findProject } from "../projects/projects.js";
 
 const bad = (message, details) => invalidService(message, details);
 const isId = (ref) => /^[0-9]+$/.test(String(ref).trim());
@@ -139,6 +140,10 @@ export async function createRequest(db, tenantId, body = {}, actor = null, ip = 
   if (serial && serial.status !== "FINISHED") throw serviceConflict(`Serial ${serial.serial_number} is ${serial.status.toLowerCase().replace("_", " ")}; only a finished unit can be serviced`, { status: serial.status });
   const subject = serial ?? machine;
   const subjectName = serial ? serial.serial_number : machine.code;
+  // optional: a unit in the field belongs to the project that delivered it, when someone knows which
+  const projectGiven = body.project_id ?? body.project;
+  const project = projectGiven != null && String(projectGiven).trim() !== "" ? await findProject(db, tenant, projectGiven) : null;
+  if (projectGiven != null && String(projectGiven).trim() !== "" && !project) throw bad(`Unknown project ${projectGiven}`);
   const title = v.text(body.title, { max: 200, label: "title", required: true, fail: bad });
   const priority = v.wholeNumber(body.priority ?? 3, { label: "priority", min: 1, max: 5, fail: bad });
   const owner = subject.organization_id != null ? Number(subject.organization_id) : defaultOwnerOrg(null);
@@ -163,6 +168,7 @@ export async function createRequest(db, tenantId, body = {}, actor = null, ip = 
     }
   }
   if (id == null) throw serviceConflict("Could not allocate a request number; try again");
+  if (project) await runAsync(db, "UPDATE mes_service_requests SET project_id = ? WHERE id = ?", [Number(project.id), id]);
   const result = await out(db, id);
   await writeAuditAsync(db, { actor, action: "mes.service_request.create", resourceType: OBJECT_TYPES.serviceRequest, resourceId: id, ip, details: { number: result.number, ...(serial ? { serial: subjectName } : { machine: subjectName }) } });
   await publishMesEvent(db, { eventType: EVENT_CODES.SERVICE_REQUEST_CREATED, objectType: OBJECT_TYPES.serviceRequest, objectId: id, tenantId: tenant, organizationId: owner, payload: { number: result.number, ...(serial ? { serial: subjectName } : { machine: subjectName }) } }, actor);

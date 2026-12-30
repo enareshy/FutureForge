@@ -8,6 +8,8 @@
 // resolved through the owning module.
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
+import { findProject } from "../projects/projects.js";
+import { HttpError as ProjectError } from "../../validation.js";
 import { updateRow, updateRowAsync, assertVersion, bumpVersion } from "../requirements/sql.js";
 import {
   normalizeText,
@@ -498,6 +500,10 @@ export async function createQualityIssueAsync(db, tenantId, body = {}, actor = n
   input.organization_id = defaultOwnerOrg(input.organization_id);
   await guardCreate(db, { tenantId: tenant, resource: ISSUE_RESOURCE, ownerOrg: input.organization_id });
   if (!input.title) throw invalidMq("title is required");
+  // optional: an issue on the shop floor is its work order's project's (the caller passes it); one at receiving may serve several or none
+  const projectGiven = body.project_id ?? body.project;
+  const project = projectGiven != null && String(projectGiven).trim() !== "" ? await findProject(db, tenant, projectGiven) : null;
+  if (projectGiven != null && String(projectGiven).trim() !== "" && !project) throw new ProjectError(422, `Unknown project ${projectGiven}`);
   const providedCode = normalizeText(body.code, { max: 64 }) || issueRef(shortId());
   if (await queryOneAsync(db, "SELECT id FROM quality_issues WHERE tenant_id = ? AND lower(code) = lower(?)", [tenant, providedCode])) {
     throw issueConflict({ code: providedCode });
@@ -538,6 +544,7 @@ export async function createQualityIssueAsync(db, tenantId, body = {}, actor = n
       ts,
     ]
   );
+  if (project) await runAsync(db, "UPDATE quality_issues SET project_id = ? WHERE id = ?", [Number(project.id), Number(result.lastInsertId)]);
   const row = await queryOneAsync(db, "SELECT * FROM quality_issues WHERE id = ?", [Number(result.lastInsertId)]);
   await writeAuditAsync(db, { actor, action: "manufacturing-quality.issue.create", resourceType: "quality_issue", resourceId: row.issue_ref, details: { code: row.code, severity: row.severity }, ip });
   await publishManufacturingQualityEventAsync(

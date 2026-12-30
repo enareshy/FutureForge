@@ -148,6 +148,7 @@ export async function raiseNonConformance(db, tenantId, executionId, body = {}, 
       issue_type: "NONCONFORMANCE",
       severity: body.severity ? v.oneOf(String(body.severity).toUpperCase(), ["LOW", "MEDIUM", "HIGH", "CRITICAL"], { label: "severity", fail: bad }) : "MEDIUM",
       organization_id: wo.organization_id,
+      project_id: wo.project_id ?? null, // the issue is the work order's project's
       source_ref: `mes:${wo.number}:${op.code}:execution-${exec.id}`,
       metadata: { work_order: wo.number, operation: op.code, execution_id: Number(exec.id), rejected, nonconforming_measurements: nonconforming },
     },

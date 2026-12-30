@@ -216,6 +216,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
           priority: req.query.priority,
           dueBefore: req.query.due_before,
           dueAfter: req.query.due_after,
+          project: req.query.project,
           page: req.query.page,
           pageSize: req.query.pageSize ?? req.query.page_size,
         })

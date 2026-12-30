@@ -15,6 +15,8 @@ import { costOf, marginOf } from "./cost.ts";
 import { promiseFor } from "./promise.ts";
 import { getSalesSettings, type SalesSettings } from "./settings.ts";
 import { SALES_RESOURCES as R } from "./constants.js";
+import { advanceProject, createProject, findProject, projectForCreate } from "../projects/projects.js";
+import { projectFilter, projectRef, projectRefs } from "../projects/refs.js";
 
 type Db = any;
 const bad = (message: string, details: unknown = null) => new HttpError(422, message, details);
@@ -74,8 +76,8 @@ const lineOut = (r: any) => ({
   line_total: money(num(r.unit_price) * num(r.quantity)), promise_date: day(r.promise_date), promise_constraint: r.promise_constraint, demand_number: r.demand_number,
   breakdown: json(r.breakdown_json),
 });
-const quoteOut = (q: any, lines: any[] = []) => ({
-  id: Number(q.id), number: q.number, customer: q.customer, status: label(q.status), status_code: q.status, currency: q.currency, valid_until: day(q.valid_until), notes: q.notes,
+const quoteOut = (q: any, lines: any[] = [], project: any = null) => ({
+  id: Number(q.id), number: q.number, customer: q.customer, project, status: label(q.status), status_code: q.status, currency: q.currency, valid_until: day(q.valid_until), notes: q.notes,
   total_cost: num(q.total_cost), total_price: num(q.total_price), margin_percent: num(q.margin_percent), needs_head_approval: q.needs_head_approval === true, approval_reason: q.approval_reason,
   decision_note: q.decision_note, created_at: q.created_at, updated_at: q.updated_at, submitted_at: q.submitted_at ?? null, decided_at: q.decided_at ?? null,
   promise_date: lines.map((l) => l.promise_date).filter(Boolean).sort().at(-1) ?? null,
@@ -92,21 +94,24 @@ async function requireQuote(db: Db, tenant: number, ref: unknown) {
 
 export async function getQuote(db: Db, tenantId: number, ref: unknown) {
   const q = await requireQuote(db, Number(tenantId), ref);
-  return quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]));
+  return quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
 }
 
-export async function listQuotes(db: Db, tenantId: number, { status, q, customer, page = 1, pageSize = 50 }: any = {}) {
+export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, page = 1, pageSize = 50 }: any = {}) {
   const clauses = ["tenant_id = ?"];
   const params: unknown[] = [Number(tenantId)];
   if (status) { if (!STATUSES.includes(upper(status))) throw bad(`status must be one of ${STATUSES.map(label).join(", ")}`); clauses.push("status = ?"); params.push(upper(status)); }
   if (customer) { clauses.push("lower(customer) = lower(?)"); params.push(String(customer)); }
   if (q) { clauses.push("(lower(number) LIKE ? OR lower(customer) LIKE ?)"); params.push(`%${String(q).toLowerCase()}%`, `%${String(q).toLowerCase()}%`); }
+  const byProject = await projectFilter(db, tenantId, project, "project_id");
+  if (byProject) { clauses.push(byProject.sql); params.push(...byProject.params); }
   const size = Math.min(200, Math.max(1, Number(pageSize) || 50));
   const offset = (Math.max(1, Number(page) || 1) - 1) * size;
   const total = num((await queryOneAsync(db, `SELECT count(*) AS n FROM sales_quotes WHERE ${clauses.join(" AND ")}`, params)).n);
   const rows = await queryAllAsync(db, `SELECT * FROM sales_quotes WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [...params, size, offset]);
   const lines = rows.length ? await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id IN (${rows.map(() => "?").join(",")}) ORDER BY l.line_no`, rows.map((r: any) => Number(r.id))) : [];
-  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)))) };
+  const projects = await projectRefs(db, rows.map((r: any) => r.project_id));
+  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)), r.project_id == null ? null : projects.get(Number(r.project_id)) ?? null)) };
 }
 
 /** Totals, margin and whether the Sales head must approve, from the saved lines. */
@@ -139,7 +144,9 @@ const checkLines = (lines: unknown): LineInput[] => {
 
 export async function createQuote(db: Db, tenantId: number, body: any = {}, actor: any = null, ip: string | null = null, now = new Date()) {
   const tenant = Number(tenantId);
-  const customer = String(body.customer ?? "").trim();
+  // a quote is made inside its project (the customer contract); without a customer it is the project's
+  const projectId = await projectForCreate(db, tenant, body, { kind: "quote" });
+  const customer = String(body.customer ?? "").trim() || (projectId != null ? String((await findProject(db, tenant, projectId))?.customer ?? "") : "");
   if (!customer) throw bad("customer is required");
   if (customer.length > 200) throw bad("customer is too long (200 characters at most)");
   const lines = checkLines(body.lines);
@@ -148,8 +155,8 @@ export async function createQuote(db: Db, tenantId: number, body: any = {}, acto
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valid) || Number.isNaN(Date.parse(valid))) throw bad("valid_until must be a date like 2027-03-31");
   const id = await transactionAsync(db, async () => {
     const number = await takeNumber(db, tenant, s);
-    const made = await runAsync(db, "INSERT INTO sales_quotes (tenant_id, organization_id, number, customer, currency, valid_until, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [tenant, actor?.organization_id ?? null, number, customer, s.currency, valid, String(body.notes ?? "").slice(0, 2000), actor?.id ?? null]);
+    const made = await runAsync(db, "INSERT INTO sales_quotes (tenant_id, organization_id, number, customer, currency, valid_until, notes, created_by, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [tenant, actor?.organization_id ?? null, number, customer, s.currency, valid, String(body.notes ?? "").slice(0, 2000), actor?.id ?? null, projectId]);
     const quoteId = Number(made.lastInsertId);
     await saveLines(db, tenant, quoteId, lines, s, now);
     await totals(db, quoteId, s);
@@ -212,6 +219,7 @@ export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor:
   });
   const out = await getQuote(db, tenant, Number(q.id));
   await writeAuditAsync(db, { actor, action: "sales.quote.submit", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number } });
+  await advanceProject(db, tenant, q.project_id, "QUOTED", actor);
   await publishSalesEvent(db, { eventType: "QuoteSubmitted", id: Number(q.id), tenantId: tenant, payload: { event: "quote.sent", number: out.number, customer: out.customer, total_price: out.total_price, needs_head_approval: out.needs_head_approval } }, actor);
   return out;
 }
@@ -228,6 +236,13 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   if (q.valid_until && day(q.valid_until)! < new Date().toISOString().slice(0, 10)) throw new HttpError(409, `The quote was valid until ${day(q.valid_until)}`);
   const orders: Array<{ line_no: number; demand_number: string; item: string; quantity: number; due_date: string }> = [];
+  // a quote made outside any project can open its project now (the customer contract it wins)
+  let projectId: number | null = q.project_id == null ? null : Number(q.project_id);
+  if (projectId == null && body.create_project === true) {
+    const made = await createProject(db, tenant, { name: String(body.project_name ?? "").trim() || `${q.customer} ${q.number}`, customer: q.customer, manager_user_id: actor?.id ?? null }, actor, ip);
+    projectId = made.id;
+    await runAsync(db, "UPDATE sales_quotes SET project_id = ? WHERE id = ? AND project_id IS NULL", [projectId, Number(q.id)]);
+  }
   // The customer's choices go to planning as the order's variant: every bill variant they select (the motor, the seal, the casing), joined with "+", so the
   // planned parts are the chosen ones and not only the parts every pump has.
   const variantOf = new Map<number, string>();
@@ -245,12 +260,13 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
     for (const l of lines) {
       if (!l.promise_date) throw new HttpError(409, `Line ${l.line_no} has no promised date: send the quote again so one is worked out`);
       const due = day(l.promise_date)!;
-      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: `Quote ${q.number} line ${l.line_no}`, variant: variantOf.get(Number(l.id)) ?? "" }, actor, ip, { source: "API" });
+      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: `Quote ${q.number} line ${l.line_no}`, variant: variantOf.get(Number(l.id)) ?? "", project_id: projectId }, actor, ip, { source: "API" });
       await runAsync(db, "UPDATE sales_quote_lines SET demand_number = ? WHERE id = ?", [made.number, Number(l.id)]);
       orders.push({ line_no: Number(l.line_no), demand_number: made.number, item: l.item_number, quantity: num(l.quantity), due_date: due });
     }
   });
   await writeAuditAsync(db, { actor, action: "sales.quote.approve", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, orders: orders.length } });
+  await advanceProject(db, tenant, projectId, "WON", actor);
   const out = await getQuote(db, tenant, Number(q.id));
   await publishSalesEvent(db, { eventType: "QuoteWon", id: Number(q.id), tenantId: tenant, payload: { event: "quote.won", number: out.number, customer: out.customer, total_price: out.total_price, currency: out.currency, orders } }, actor);
   return { ...out, orders };

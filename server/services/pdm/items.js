@@ -7,6 +7,8 @@
 // when a scheme is available; uniqueness is always enforced by the domain.
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
+import { requireOpenProject } from "../projects/projects.js";
+import { projectFilter, projectRef, withProjects } from "../projects/refs.js";
 import { updateRow, updateRowAsync, assertVersion, bumpVersion } from "./sql.js";
 import { publicItem } from "./repository.js";
 import { itemRef } from "./refs.js";
@@ -315,12 +317,18 @@ export async function requireItemRowAsync(db, tenantId, ref, { action = "read", 
 }
 
 export async function getItemAsync(db, tenantId, ref) {
-  return publicItem(await requireItemRowAsync(db, tenantId, ref));
+  const row = await requireItemRowAsync(db, tenantId, ref);
+  return { ...publicItem(row), project: await projectRef(db, row.project_id) };
 }
 
-export async function listItemsAsync(db, { tenantId, status, itemType, classificationCode, organizationId, plantId, siteId, ownerUserId, q, page, pageSize, sort, order } = {}) {
+export async function listItemsAsync(db, { tenantId, status, itemType, classificationCode, organizationId, plantId, siteId, ownerUserId, q, project, page, pageSize, sort, order } = {}) {
   const clauses = ["tenant_id = ?"];
   const params = [Number(tenantId)];
+  const byProject = await projectFilter(db, tenantId, project, "project_id");
+  if (byProject) {
+    clauses.push(byProject.sql);
+    params.push(...byProject.params);
+  }
   const access = await listFilter(db, { tenantId, resource: ITEM_RESOURCE, objectType: ITEM_OBJECT });
   if (access) {
     clauses.push(access.sql);
@@ -366,7 +374,8 @@ export async function listItemsAsync(db, { tenantId, status, itemType, classific
   const direction = String(order || "desc").toLowerCase() === "asc" ? "ASC" : "DESC";
   const total = Number((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM pdm_items ${where}`, params))?.c || 0);
   const rows = await queryAllAsync(db, `SELECT * FROM pdm_items ${where} ORDER BY ${column} ${direction} LIMIT ? OFFSET ?`, [...params, limit, offset]);
-  return { items: rows.map(publicItem), total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
+  const named = await withProjects(db, rows);
+  return { items: named.map((r) => ({ ...publicItem(r), project: r.project })), total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
 }
 
 export async function listItemAuditAsync(db, { tenantId, entityId = null, entityRef = null, action = null, from = null, to = null, page = null, pageSize = null } = {}) {
@@ -388,6 +397,9 @@ export async function createItemAsync(db, tenantId, body = {}, actor = null, ip 
   // allowed to create in it.
   normalized.organization_id = defaultOwnerOrg(normalized.organization_id);
   await guardCreate(db, { tenantId: tenant, resource: ITEM_RESOURCE, ownerOrg: normalized.organization_id });
+  // a product designed for a contract belongs to its project; an item without one is a shared catalogue part (never required)
+  const projectGiven = body.project_id ?? body.project;
+  const projectId = projectGiven != null && String(projectGiven).trim() !== "" ? Number((await requireOpenProject(db, tenant, projectGiven)).id) : null;
   const enforceUnique = (await getConfigAsync(db, tenant, "enforce_unique_item_number")) !== false;
   if (enforceUnique) {
     const existing = await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND item_number = ?", [tenant, normalized.item_number]);
@@ -444,12 +456,13 @@ export async function createItemAsync(db, tenantId, body = {}, actor = null, ip 
     ip
   );
   if (objectId) await updateRowAsync(db, "pdm_items", row.id, { object_id: objectId }, { columns: ["object_id"] });
+  if (projectId != null) await runAsync(db, "UPDATE pdm_items SET project_id = ? WHERE id = ?", [projectId, row.id]);
   const finalRow = await queryOneAsync(db, "SELECT * FROM pdm_items WHERE id = ?", [row.id]);
   bumpEpoch(tenant);
   invalidate(tenant);
   await recordChangeAsync(db, { tenantId: tenant, entityType: "ITEM", entityId: row.id, entityRef: row.item_ref, action: "CREATED", version: 1, status, after: publicItem(finalRow), actor, ip });
   await publishPdmEventAsync(db, { eventType: pdmEventCode("ITEM_CREATED"), objectType: "pdm_item", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { item_ref: row.item_ref, item_number: row.item_number, item_type: row.item_type } }, actor);
-  return publicItem(finalRow);
+  return { ...publicItem(finalRow), project: await projectRef(db, finalRow.project_id) };
 }
 
 export async function updateItemAsync(db, tenantId, ref, body = {}, actor = null, ip = null) {

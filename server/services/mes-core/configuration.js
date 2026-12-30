@@ -102,6 +102,7 @@ export async function raiseConfigurationNonConformance(db, tenantId, woRef, body
       issue_type: "NONCONFORMANCE",
       severity: body.severity ? v.oneOf(String(body.severity).toUpperCase(), ["LOW", "MEDIUM", "HIGH", "CRITICAL"], { label: "severity", fail: (m) => identityConflict(m) }) : "MEDIUM",
       organization_id: wo.organization_id,
+      project_id: wo.project_id ?? null, // the issue is the work order's project's
       source_ref: `mes:${wo.number}:configuration-check`,
       metadata: { work_order: wo.number, discrepancies: result.discrepancies.map((d) => ({ kind: d.kind, item: d.item, required: d.required, consumed: d.consumed })) },
     },

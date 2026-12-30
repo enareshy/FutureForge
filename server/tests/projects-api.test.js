@@ -107,7 +107,7 @@ describe("projects", { timeout: 900000 }, () => {
     assert.equal((await sales("GET", `${J}?status=NOPE`)).status, 422);
   });
 
-  test("a closed project takes nothing new", { todo: "wired when records carry their project (plan task 3)" }, async () => {
+  test("a closed project takes nothing new", async () => {
     const made = (await as("sample.sales")("POST", J, { name: "Closed", customer: "Closed Co" })).body;
     await as("sample.sales-head")("POST", `${J}/${made.number}/close`, { reason: "done" });
     const quote = await as("sample.sales")("POST", "/api/v1/sales/quotes", { project_id: made.id, customer: "Closed Co", lines: [] });

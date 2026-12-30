@@ -43,7 +43,7 @@ export function createAdvancedPlanningRouter({ express, db, authAsync, wrap }) {
   router.get("/health", authAsync, scoped(R.overview, undefined, "read"), wrap(async (_req, res) => res.json({ status: "ok", source_module: SOURCE_MODULE })));
 
   // Demand
-  router.get("/demand", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await listDemand(...A(req), { status: req.query.status, item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to, q: req.query.q, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.get("/demand", ...gate(R.demand, "read"), wrap(async (req, res) => res.json(await listDemand(...A(req), { status: req.query.status, item: req.query.item, customer: req.query.customer, from: req.query.from, to: req.query.to, q: req.query.q, project: req.query.project, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
   router.post("/demand", ...gate(R.demand, "create"), wrap(async (req, res) => res.status(201).json(await createDemand(...A(req), req.body || {}, req.actor, req.ip))));
   // The import is the one call the customer's ERP makes; `source` says which it was ("IMPORT" for a file chosen on screen, the default, or "API").
   router.post("/demand/import", ...gate(R.demand, "create"), wrap(async (req, res) => {
