@@ -47,7 +47,8 @@ export function createProjectsRouter({ express, db, authAsync, wrap }) {
   router.get("/:ref/products", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await projectProducts(db, tenantOf(req), req.params.ref))));
   router.post("/:ref/products", ...gate(R.projects, "update"), wrap(async (req, res) => res.json(await useProduct(db, tenantOf(req), req.params.ref, (req.body || {}).item, req.actor, req.ip))));
   router.post("/:ref/products/copy", ...gate(R.projects, "read"), wrap(async (req, res) => res.status(201).json(await copyProductForProject(db, tenantOf(req), req.params.ref, (req.body || {}).item, { item_number: (req.body || {}).item_number }, req.actor, req.ip))));
-  router.get("/:ref/expenses", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await listExpenses(db, tenantOf(req), req.params.ref))));
+  // other direct costs are cost: listed with the cost right, like the cost view (recording them is checked in the service)
+  router.get("/:ref/expenses", ...gate(R.costs, "read"), wrap(async (req, res) => res.json(await listExpenses(db, tenantOf(req), req.params.ref))));
   router.post("/:ref/expenses", ...gate(R.projects, "read"), wrap(async (req, res) => res.status(201).json(await addExpense(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.delete("/:ref/expenses/:id", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await removeExpense(db, tenantOf(req), req.params.ref, req.params.id, req.actor, req.ip))));
 

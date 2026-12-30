@@ -194,4 +194,31 @@ describe("records carry their project", { timeout: 900000 }, () => {
     assert.ok(none.length > 0 && none.every((d) => d.project === null), JSON.stringify(none.slice(0, 2)));
     assert.equal((await as("sample.sales")("GET", `${AP}/demand?project=PRJ-999999`)).status, 422, "an unknown project is not an empty one");
   });
+
+  // a person the customer has denied a right (the deny wins over the persona grants)
+  const deny = async (username, resource, action) => {
+    const user = queryOne(db, "SELECT id FROM users WHERE username = ?", [username]);
+    const r = await as("sample.admin")("POST", "/api/access/user-grants", { user_id: Number(user.id), resource, action, effect: "deny", reason: "test" });
+    assert.ok([201, 409].includes(r.status), JSON.stringify(r.body));
+  };
+
+  test("opening a project from a quote needs the right to create projects", async () => {
+    const q = (await as("sample.sales")("POST", "/api/v1/sales/quotes", { customer: "No-rights Water", lines: [L300()] })).body;
+    await deny("sample.sales-head", "iam.projects.projects", "create");
+    const refused = await as("sample.sales-head")("POST", `/api/v1/sales/quotes/${q.number}/approve`, { create_project: true });
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.match(JSON.stringify(refused.body), /iam\.projects\.projects/, "refused for the project right, not another");
+    assert.equal(queryOne(db, "SELECT count(*) AS n FROM projects WHERE customer = ?", ["No-rights Water"]).n, 0, "no project was opened");
+    assert.notEqual((await as("sample.sales")("GET", `/api/v1/sales/quotes/${q.number}`)).body.status, "APPROVED", "the quote is not approved either");
+  });
+
+  test("other direct costs are cost: a person denied project costs cannot list them", async () => {
+    const p = await newProject("Costs hidden");
+    await as("sample.finance")("POST", `${J}/${p.number}/expenses`, { spent_on: "2027-01-05", kind: "TRAVEL", description: "Visit", amount: 90 });
+    assert.equal((await as("sample.planner")("GET", `${J}/${p.number}/expenses`)).status, 200, "with the persona grants the planner sees them");
+    await deny("sample.planner", "iam.projects.costs", "read");
+    assert.equal((await as("sample.planner")("GET", `${J}/${p.number}/cost`)).status, 403);
+    assert.equal((await as("sample.planner")("GET", `${J}/${p.number}/expenses`)).status, 403, "the expenses list follows the cost right");
+    assert.equal((await as("sample.planner")("GET", `${J}/${p.number}`)).status, 200, "the project itself stays open to them");
+  });
 });
