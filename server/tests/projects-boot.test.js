@@ -41,7 +41,7 @@ test("the job worker indexes projects: the queue drain, the reindex job and the 
   try {
     migrate(db);
     seedDatabase(db);
-    createApp(db);
+    // no application boot here: the worker does not start one, and its own project search set-up would race this one
     await ensureProjectsSearchAsync(db);
     registerSearchHandlers();
     const tenant = Number((await queryOneAsync(db, "SELECT tenant_id FROM search_object_types WHERE code = 'project' ORDER BY tenant_id LIMIT 1")).tenant_id);
@@ -64,6 +64,20 @@ test("the job worker indexes projects: the queue drain, the reindex job and the 
     const sweep = await runSearchMaintenance(db);
     assert.equal(sweep.drained.failed, 0, JSON.stringify(sweep.drained));
     assert.ok(await indexed(second), "the periodic sweep indexes it too");
+  } finally {
+    await db.close();
+  }
+});
+
+test("setting up project search twice at once (two servers starting together) does not fail", async () => {
+  const db = openTestDatabase();
+  try {
+    migrate(db);
+    seedDatabase(db);
+    const results = await Promise.allSettled([ensureProjectsSearchAsync(db), ensureProjectsSearchAsync(db), ensureProjectsSearchAsync(db)]);
+    assert.deepEqual(results.filter((r) => r.status === "rejected").map((r) => String(r.reason?.message ?? r.reason)), []);
+    const rows = await queryOneAsync(db, "SELECT count(*) AS n, count(DISTINCT tenant_id) AS tenants FROM search_object_types WHERE code = 'project'");
+    assert.equal(Number(rows.n), Number(rows.tenants), "one project search type per customer");
   } finally {
     await db.close();
   }

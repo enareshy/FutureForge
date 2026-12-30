@@ -61,16 +61,27 @@ export function registerProjectSources() {
 }
 
 /** The project search type for every customer that does not have it yet (idempotent). */
+// Another server (or the boot of this one) may be setting the same customer up at the same moment: the one that loses the race finds the row made.
+const madeMeanwhile = (error) => error?.code === "23505" || /UNIQUE violation|duplicate key/i.test(String(error?.message ?? ""));
+
 export async function ensureProjectsSearchAsync(db) {
   registerProjectSources();
   let created = 0;
   for (const tenantId of await tenantIdsAsync(db)) {
     if (!(await queryOneAsync(db, "SELECT id FROM search_object_types WHERE code = 'project' AND tenant_id = ?", [Number(tenantId)]))) {
-      await registerObjectTypeAsync(db, PROJECT_SEARCH, null, tenantId, null);
-      created += 1;
+      try {
+        await registerObjectTypeAsync(db, PROJECT_SEARCH, null, tenantId, null);
+        created += 1;
+      } catch (error) {
+        if (!madeMeanwhile(error)) throw error;
+      }
     }
     if (!(await getObjectTypeAsync(db, tenantId, "project"))) {
-      await registerSecurityObjectTypeAsync(db, { object_type: "project", enforcement: "tenant", permission_resource: R.projects }, null, tenantId);
+      try {
+        await registerSecurityObjectTypeAsync(db, { object_type: "project", enforcement: "tenant", permission_resource: R.projects }, null, tenantId);
+      } catch (error) {
+        if (!madeMeanwhile(error)) throw error;
+      }
     }
   }
   return { created };
