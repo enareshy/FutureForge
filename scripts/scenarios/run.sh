@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Reset the sample company, then run the named scenarios in order (default: all ten).
-#   scripts/scenarios/run.sh            # s1 .. s10
+# Reset the sample company, then run the named scenarios in order (default: all eleven).
+#   scripts/scenarios/run.sh            # s1 .. s11
 #   scripts/scenarios/run.sh s2 s5      # only these
 # The API must be running (default http://127.0.0.1:3002, override with SCENARIO_API).
 # Each scenario writes results/results-S<n>.json and results/out-s<n>.txt.
@@ -8,7 +8,7 @@ set -u
 cd "$(dirname "$0")"
 B="${SCENARIO_API:-http://127.0.0.1:3002}"
 mkdir -p results
-[ $# -eq 0 ] && set -- s1 s2 s3 s4 s5 s6 s7 s8 s9 s10
+[ $# -eq 0 ] && set -- s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11
 
 for i in $(seq 1 40); do curl -s -o /dev/null -w "%{http_code}" "$B/api/health" | grep -q 200 && break; sleep 2; done
 tok() { curl -s -X POST "$B/api/authentication/login" -H "Content-Type: application/json" -d '{"username":"sample.admin","password":"Sample!Pass42"}' \

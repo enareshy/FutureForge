@@ -543,12 +543,26 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       lap("inspector limited to Production");
     }
 
+    // projects (customer contracts): opened by the administrator, their customers' orders and their products attached; statuses as the contracts stand
+    for (const pr of data.projects ?? []) {
+      let row = await queryOneAsync(db, "SELECT id FROM projects WHERE tenant_id = $1 AND name = $2", [tenantId, pr.name]);
+      if (!row) {
+        const userOf = async (u: string) => Number((await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [u]))?.id ?? 0) || null;
+        row = await api("POST", "/api/projects", { name: pr.name, customer: pr.customer, contract_ref: pr.contract_ref, start_date: day(0), due_date: day(pr.due_in_days), manager_user_id: await userOf(pr.manager), members: (await Promise.all((pr.team ?? []).map(userOf))).filter(Boolean) });
+        await runAsync(db, "UPDATE projects SET status = $2 WHERE id = $1", [row.id, pr.status]);
+        await runAsync(db, "UPDATE ap_demand SET project_id = $2 WHERE tenant_id = $1 AND customer = $3 AND project_id IS NULL", [tenantId, row.id, pr.customer]);
+        for (const it of pr.owns ?? []) await runAsync(db, "UPDATE pdm_items SET project_id = $2 WHERE tenant_id = $1 AND item_number = $3 AND project_id IS NULL", [tenantId, row.id, it]);
+        for (const it of pr.uses ?? []) await runAsync(db, "INSERT INTO project_products (project_id, item_id) SELECT $1, id FROM pdm_items WHERE tenant_id = $2 AND item_number = $3 ON CONFLICT DO NOTHING", [row.id, tenantId, it]);
+      }
+      bump("projects");
+    }
+    lap("projects done");
     // what search finds: the index is built once here (an installation without a job worker never drains the queue of changes)
     // The modules set up each customer when the application starts, which was before this customer existed: the requirement types and settings now.
     try { await (await import("../../server/services/requirements/foundation.js")).ensureRequirementsFoundationAsync(db); lap("requirement types done"); } catch (e: any) { lap(`requirement types not made: ${e?.message ?? e}`); }
     // The modules register what search covers for every customer when the application starts, which was before this customer existed: register again, then build.
     try {
-      const ensure: Array<[string, string]> = [["pdm/search.js", "ensurePdmSearchAsync"], ["bom/search.js", "ensureBomSearchAsync"], ["mes-core/search.js", "ensureMesCoreSearchAsync"], ["requirements/search.js", "ensureRequirementsSearchAsync"], ["classification/search.js", "ensureClassificationSearchAsync"], ["thread/search.js", "ensureThreadSearchAsync"], ["reporting/search.js", "ensureReportingSearchAsync"]];
+      const ensure: Array<[string, string]> = [["pdm/search.js", "ensurePdmSearchAsync"], ["bom/search.js", "ensureBomSearchAsync"], ["mes-core/search.js", "ensureMesCoreSearchAsync"], ["requirements/search.js", "ensureRequirementsSearchAsync"], ["classification/search.js", "ensureClassificationSearchAsync"], ["thread/search.js", "ensureThreadSearchAsync"], ["reporting/search.js", "ensureReportingSearchAsync"], ["projects/search.js", "ensureProjectsSearchAsync"]];
       for (const [file, fn] of ensure) { const m: any = await import(`../../server/services/${file}`); if (typeof m[fn] === "function") await m[fn](db); }
       const registry: any = await import("../../server/services/search/registry.js");
       if (typeof registry.refreshStateAsync === "function") await registry.refreshStateAsync(db);

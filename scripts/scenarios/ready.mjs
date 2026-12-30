@@ -27,6 +27,11 @@ const tree = JSON.stringify((await get("sample.admin", "/api/organizations/tree"
 line(["sample-pumps-ltd", "sample-pumps-main", "sample-pumps-production", "sample-pumps-service"].every((c) => tree.includes(c)), "tree: Sample Pumps Ltd > Main plant > Production, Service workshop", "reset the sample company");
 line(!tree.includes("tstnk3"), "no TST-NK3 organizations left from an earlier run (S9 step 14)", "reset, or use a new suffix (TST-NK4)");
 
+// projects (S11): the sample company's contracts
+const projectList = items((await get("sample.sales", "/api/v1/projects?page_size=50")).body);
+line(["Northern Water Board pumps", "Hillside Farms pumps", "Valley Irrigation enquiry"].every((n) => projectList.some((p) => p.name === n)), `projects: ${projectList.map((p) => `${p.number} ${p.name} (${p.status.toLowerCase()})`).join(", ")}`, "reset the sample company");
+line(!projectList.some((p) => /TST-NK3/.test(p.name)), "no TST-NK3 project left from an earlier run (S11)", "reset, or use a new suffix");
+
 // S1 / S2: quoting, demand, the margin rule
 const models = items((await get("sample.sales", "/api/sales/models")).body);
 line(models.some((m) => /PX-300/.test(JSON.stringify(m))), `quotable models (${models.length}), PX-300 among them (S1)`, "reset the sample company");

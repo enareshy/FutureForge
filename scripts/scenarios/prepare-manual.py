@@ -38,7 +38,9 @@ def main():
     corrected = openpyxl.load_workbook(RESULTS_BOOK)
     summary = []
     for key, title in SHEETS.items():
-        ws, src = wb[title], corrected[title]
+        if title not in wb.sheetnames:
+            continue  # add-s11.py adds S11 to the workbook
+        ws, src = wb[title], (corrected[title] if title in corrected.sheetnames else wb[title])
         results = latest(key)
         counts = {}
         for row in range(8, ws.max_row + 1):

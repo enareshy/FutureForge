@@ -1419,6 +1419,12 @@
   "code": "STORES",
   "name": "Main stores"
  },
+ "projects_note": "Customer contracts (docs/PROJECTS.md). The pump family was designed for the Northern Water Board contract; Hillside Farms uses PX-100 unchanged; Valley Irrigation is an enquiry. The other customers' orders came before projects and have none.",
+ "projects": [
+  { "name": "Northern Water Board pumps", "customer": "Northern Water Board", "contract_ref": "NWB-2027-01", "status": "WON", "due_in_days": 30, "manager": "sample.planning-head", "team": ["sample.planner", "sample.buyer"], "owns": ["PX-100", "PX-200", "PX-300"] },
+  { "name": "Hillside Farms pumps", "customer": "Hillside Farms", "contract_ref": "HF-2027-03", "status": "WON", "due_in_days": 45, "manager": "sample.sales", "team": ["sample.planner"], "uses": ["PX-100"] },
+  { "name": "Valley Irrigation enquiry", "customer": "Valley Irrigation", "contract_ref": "", "status": "ENQUIRY", "due_in_days": 90, "manager": "sample.sales", "team": [] }
+ ],
  "purchase_orders": [
   {
    "vendor": "CASTWELL",

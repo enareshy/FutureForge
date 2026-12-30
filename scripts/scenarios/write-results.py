@@ -12,7 +12,7 @@ import openpyxl
 BOOK, FOLDER = Path(sys.argv[1]), Path(sys.argv[2])
 SHEETS = {
     "S2": "S2 Repeat order", "S3": "S3 Late supplier", "S4": "S4 Quality", "S5": "S5 Engineering change", "S6": "S6 Breakdown",
-    "S7": "S7 Supplier to pay", "S8": "S8 Management review", "S9": "S9 Platform set-up", "S10": "S10 Factory view day",
+    "S7": "S7 Supplier to pay", "S8": "S8 Management review", "S9": "S9 Platform set-up", "S10": "S10 Factory view day", "S11": "S11 Project to margin",
 }
 RUN = "Scripted run 30 Dec 2026"
 
@@ -96,6 +96,8 @@ FIX = {
 def main():
     wb = openpyxl.load_workbook(BOOK)
     for key, title in SHEETS.items():
+        if title not in wb.sheetnames:
+            continue  # a workbook made before the scenario was added
         ws = wb[title]
         src = FOLDER / f"results-{key}.json"
         results = {str(r["step"]): r for r in json.loads(src.read_text(encoding="utf-8"))} if src.exists() else {}
