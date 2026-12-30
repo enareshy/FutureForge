@@ -1,0 +1,102 @@
+"""Write the scripted S2-S10 results into the results workbook and correct the step texts the run showed were wrong.
+
+Usage: python -I write-results.py <workbook> <results folder>
+Result goes in column I, the note in column J (prefixed with the run date); corrected texts replace columns C (sign in as), F (what to do) and G (expected).
+"""
+import json
+import sys
+from pathlib import Path
+
+import openpyxl
+
+BOOK, FOLDER = Path(sys.argv[1]), Path(sys.argv[2])
+SHEETS = {
+    "S2": "S2 Repeat order", "S3": "S3 Late supplier", "S4": "S4 Quality", "S5": "S5 Engineering change", "S6": "S6 Breakdown",
+    "S7": "S7 Supplier to pay", "S8": "S8 Management review", "S9": "S9 Platform set-up", "S10": "S10 Factory view day",
+}
+RUN = "Scripted run 29 Dec 2026"
+
+# step -> {column letter: new text}. Only what the run showed was wrong in the step itself (not product bugs, which were fixed).
+FIX = {
+    "S2": {
+        "18": {"F": "New requisition, From a shortage: pick a shortage from the Buying list (a shortage of a part made in house asks for the work order it is for).",
+               "G": "Lines are filled from the shortage (item, quantity, need-by)."},
+        "20": {"G": "A proposal for BOLT-M12 appears when what is available (on hand plus open requisitions and orders) is below 350; open requisitions count as available, so an earlier one can cover it."},
+    },
+    "S4": {
+        "8": {"C": "sample.quality-manager (plan); sample.admin (limits)",
+              "F": "As the quality manager add the plan for PLATE-MS: sample 5 per lot. As sample.admin save the customer-wide limits: over-delivery 5%."},
+        "11": {"F": "Start the shaft job first (supervisor: release and schedule it). Tick each step. For D1 bearing seat type 25.01 on part 1."},
+        "14": {"F": "After pressing End on the operation, raise a non-conformance: 'TST-NK3 scratch on shaft'."},
+        "18": {"C": "sample.quality-inspector, sample.supervisor and sample.quality-manager",
+               "F": "The inspector resolves the issue (disposition Return to vendor); the supervisor, owner of the action, starts and implements it; the quality manager tries to close the issue, verifies and closes the action, then closes the issue.",
+               "G": "The issue cannot close while its action is open; after the action closes it can. Whoever implements an action cannot verify it, and whoever resolves an issue cannot close it."},
+        "21": {"F": "Look up the accepted-with-deviation lot; Trace forward and back. Split 5 off the lot into the location it is in. (A serial number is only for a serial-tracked part: PLATE-MS is by lot.)"},
+    },
+    "S5": {
+        "1": {"F": "New baseline 'TST-NK3 BL before seal change' for item PX-200; Create baseline; Release. Press Check everything."},
+        "2": {"F": "New change request 'TST-NK3 change seal on PX-200', priority High, reason 'packed gland leaks'. Create request. Find affected assemblies for SEAL-PACK (the parts themselves go on the change order, step 4)."},
+        "3": {"C": "sample.product-engineer (submit); sample.quality-manager (change board)",
+              "F": "Submit the request. The change board (the quality manager) starts screening and approves it: whoever asked for a change cannot decide it."},
+        "4": {"F": "New change order for the request; Takes effect: by date, on the 1st of next month. Create order. Add affected items PX-200 (new revision) and SEAL-PACK (obsolete)."},
+        "8": {"F": "New class 'TST-NK3 bearings' in a classification (make 'Parts' first if there is none) with characteristic bore (mm), allowed values D25 = 25 mm and D40 = 40 mm (value codes start with a letter). Set it Active."},
+        "9": {"F": "Assign BRG-6205 to the class with bore D25 (25 mm); Validate."},
+        "11": {"F": "Create test case 'TST-NK3 pressure test PX-200' with 2 steps; link the requirement; send for review; approve."},
+        "15": {"F": "In folder TST-NK3 upload 'TST-NK3 seal change.pdf'. Check out; upload the file again as its new version (keep it checked out for step 16)."},
+        "16": {"F": "While the engineer has it checked out, try to change it. Then the engineer checks it in."},
+        "18": {"F": "Share the file with sample.operator (view details and content). Then sign in as sample.sales and try to open it."},
+    },
+    "S6": {
+        "2": {"F": "Machine down for the paint booth PAINT-1 (the one machine of its centre, so its work cannot move elsewhere)."},
+        "6": {"F": "Log a service request for a finished unit (PX-100 serial TST-NK3-SN-001), 'TST-NK3 booth fan failed', priority 2. (A machine cannot have a service request today: see the gap in Notes.)"},
+        "15": {"C": "sample.maintenance"},
+        "16": {"C": "sample.maintenance"},
+    },
+    "S7": {
+        "5": {"C": "sample.purchasing-approver (qualify); sample.buyer (approved items)",
+              "F": "The purchasing approver qualifies the vendor. The buyer sets BRG-6308 to Approved for it."},
+        "6": {"C": "sample.purchasing-approver and sample.buyer",
+              "F": "The approver disqualifies the vendor; the buyer tries to make an order to it; the approver puts it back to Candidate and qualifies it again (Reinstate); the buyer orders."},
+        "8": {"F": "New sourcing event 'TST-NK3 bearings RFP' with a scope of work; set the date bids are due; Add vendor SealTec and TST-NK3 Bearings; Issue RFP."},
+        "11": {"F": "New contract with Steelco for BAR-EN8, price breaks at 100 and 500; Save contract; Send; Confirm executed with the ERP reference."},
+        "19": {"F": "Receive 40 of the SealTec order (after it is sent) and let quality accept the lot. Look at Received, not invoiced."},
+        "20": {"F": "Enter invoice INV-TST-NK3-002 for half of the received line at the order price; Match; Hand off to finance."},
+        "21": {"F": "Enter invoice INV-TST-NK3-003 for the other half with price +10%; Match; Put on hold; Add comment 'TST-NK3 price dispute'; Hand off to finance.",
+               "G": "The difference shows under Match differences. Hand-off is not refused: finance receives it with the warnings 'On hold' and 'The three-way match found differences'."},
+        "9": {"F": "Record bid for each vendor (e.g. 180 and 165 per piece); Close bidding; give each bid its technical review (acceptable) and commercial review; Recommend the lower total with the reason."},
+    },
+    "S8": {
+        "3": {"F": "Create report 'TST-NK3 open orders by vendor'; Run; CSV. (Reporting has no purchase-order data today: make 'TST-NK3 suppliers by status' instead to try the report screens, and use the Purchase orders list for orders by vendor.)"},
+        "5": {"F": "Create schedule for the report made in step 3: weekly, Monday 08:00."},
+    },
+    "S9": {
+        "9": {"F": "Read the policy. Have the administrator reset the new user's password to 'abc' (a person cannot change their own password while signed in: see Notes)."},
+        "14": {"F": "New node 'TST-NK3 plant' under the company (make an organization level first if the company has only the tenant); Create child: 'TST-NK3 department' (a department is the lowest level and has no children); Deactivate the plant; Activate."},
+    },
+}
+
+
+def main():
+    wb = openpyxl.load_workbook(BOOK)
+    for key, title in SHEETS.items():
+        ws = wb[title]
+        src = FOLDER / f"results-{key}.json"
+        results = {str(r["step"]): r for r in json.loads(src.read_text(encoding="utf-8"))} if src.exists() else {}
+        for row in range(8, ws.max_row + 1):
+            step = ws.cell(row, 1).value
+            if step is None:
+                continue
+            step = str(step).strip()
+            for col, text in FIX.get(key, {}).get(step, {}).items():
+                ws[f"{col}{row}"] = text
+            r = results.get(step)
+            if not r:
+                continue
+            ws.cell(row, 9).value = r["result"]
+            ws.cell(row, 10).value = f"{RUN}: {r['note']}"
+    wb.save(BOOK)
+    print("written", ", ".join(SHEETS))
+
+
+if __name__ == "__main__":
+    main()
