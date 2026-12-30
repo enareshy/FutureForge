@@ -74,9 +74,9 @@ describe("personas", () => {
         planner: ["persona.planning.requisitions"],
         planning_head: ["persona.planning.requisitions", "persona.planning-head.reports"],
         supervisor: ["persona.supervisor.routes", "persona.supervisor.actions", "persona.supervisor.roster"],
-        maintenance: ["persona.maintenance.units"],
+        maintenance: ["persona.maintenance.units", "persona.maintenance.predictions"],
         dispatcher: ["persona.dispatcher.work-orders", "persona.storekeeper.items", "persona.dispatcher.lots"],
-        buyer: ["persona.buyer.requisitions", "persona.buyer.work-orders", "persona.buyer.vendors"],
+        buyer: ["persona.buyer.requisitions", "persona.buyer.work-orders", "persona.buyer.vendors", "persona.buyer.vendor-portal"],
         operator: ["persona.operator.materials", "persona.operator.non-conformance"],
         quality_inspector: ["persona.quality-inspector.receiving", "persona.quality-inspector.returns", "persona.quality-inspector.issues"],
         quality_manager: ["persona.quality-manager.receiving", "persona.quality-manager.verification", "persona.change-board", "persona.quality-manager.requirements"],
@@ -113,7 +113,7 @@ describe("personas", () => {
     const u = people.find((x) => x.username === "p.user1");
     assert.equal(people.length, before.length + 1);
     // what a buyer does
-    for (const [res, act] of [["iam.procurement.orders", "create"], ["iam.procurement.sourcing", "execute"], ["iam.procurement.requisitions", "update"], ["iam.workflow.tasks", "read"], ["iam.notifications.inbox", "read"]]) {
+    for (const [res, act] of [["iam.procurement.orders", "create"], ["iam.procurement.sourcing", "execute"], ["iam.procurement.requisitions", "update"], ["iam.workflow.tasks", "read"], ["iam.notifications.inbox", "read"], ["iam.procurement.vendor-portal", "update"]]) {
       assert.equal(await can(db, u.id, res, act), true, `${res} ${act}`);
     }
     // what a buyer does not do

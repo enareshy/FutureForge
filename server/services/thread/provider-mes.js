@@ -163,7 +163,7 @@ function nodeOfServiceRequest(row, definition) {
     number: row.number,
     revision: "",
     lifecycle_state: row.status || "",
-    metadata: { serial_id: Number(row.serial_id), priority: Number(row.priority), started_at: row.started_at || null, completed_at: row.completed_at || null },
+    metadata: { serial_id: row.serial_id == null ? null : Number(row.serial_id), resource_id: row.resource_id == null ? null : Number(row.resource_id), priority: Number(row.priority), started_at: row.started_at || null, completed_at: row.completed_at || null },
   };
 }
 
@@ -446,7 +446,7 @@ export const mesCoreProvider = {
       const marksOf = (ids) => (ids.length ? marks(ids) : "NULL");
       const touched = await queryAllAsync(
         db,
-        `SELECT r.id AS request_id, r.serial_id, a.id AS action_id, a.installed_lot_id, a.installed_serial_id, a.removed_lot_id, a.removed_serial_id
+        `SELECT r.id AS request_id, r.serial_id, r.resource_id, a.id AS action_id, a.installed_lot_id, a.installed_serial_id, a.removed_lot_id, a.removed_serial_id
          FROM mes_service_requests r LEFT JOIN mes_service_actions a ON a.request_id = r.id
          WHERE r.tenant_id = ? AND (r.id IN (${marksOf(serviceIds)}) OR r.serial_id IN (${marksOf(serialIds)})
            OR a.installed_lot_id IN (${marksOf(lotIds)}) OR a.removed_lot_id IN (${marksOf(lotIds)})
@@ -461,7 +461,8 @@ export const mesCoreProvider = {
         return type;
       };
       for (const r of touched) {
-        if (once("s", r.request_id, `mes_serial:${r.serial_id}`)) out.push(edge("mes.service.services", "mes_service_request", r.request_id, "mes_serial", r.serial_id, r.request_id));
+        if (r.serial_id != null && once("s", r.request_id, `mes_serial:${r.serial_id}`)) out.push(edge("mes.service.services", "mes_service_request", r.request_id, "mes_serial", r.serial_id, r.request_id));
+        if (r.resource_id != null && once("s", r.request_id, `mes_resource:${r.resource_id}`)) out.push(edge("mes.service.maintains", "mes_service_request", r.request_id, "mes_resource", r.resource_id, `${r.request_id}-machine`));
         const part = (kind, lot, serial) => {
           if (lot != null && once(kind, r.request_id, `lot:${lot}`)) out.push(edge(`mes.service.${kind}`, "mes_service_request", r.request_id, "mes_lot", lot, `${r.action_id}-lot-${lot}`));
           if (serial != null && once(kind, r.request_id, `serial:${serial}`)) out.push(edge(`mes.service.${kind}`, "mes_service_request", r.request_id, "mes_serial", serial, `${r.action_id}-serial-${serial}`));

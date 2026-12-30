@@ -1,6 +1,6 @@
 {
   "note": "The standard starting set of personas every customer receives once (a customer then changes, adds and removes freely). Each persona's grants become the global role persona.<code>, created once and never changed afterwards by the product. Resources that do not exist in an installation are skipped. Extra standard roles (extra_roles) carry rights a customer may want to take away from one persona without editing its main role: each persona that lists one gets it by default, and a customer's administrator removes it from that persona under its roles. An extra role added in a later version of this set is given once to the customers that already have their personas (version).",
-  "version": 5,
+  "version": 6,
   "common_grants": [
     {
       "resource": "iam.workflow.tasks",
@@ -505,7 +505,8 @@
         "buyer_work_orders",
         "own_inbox",
         "buyer_vendors",
-        "own_saved_searches"
+        "own_saved_searches",
+        "buyer_vendor_portal"
       ]
     },
     {
@@ -1096,7 +1097,8 @@
       "extra_roles": [
         "own_inbox",
         "maintenance_units",
-        "own_saved_searches"
+        "own_saved_searches",
+        "maintenance_predictions"
       ]
     },
     {
@@ -1776,6 +1778,74 @@
             "read",
             "update",
             "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "buyer_vendor_portal",
+      "code": "persona.buyer.vendor-portal",
+      "name": "Buyer: vendor portal",
+      "description": "Invite a vendor's people to the supplier portal, see what they sent and asked to change, and keep their EDI link.",
+      "since": 6,
+      "grants": [
+        {
+          "resource": "iam.procurement.vendor-portal",
+          "actions": [
+            "read",
+            "update"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "maintenance_predictions",
+      "code": "persona.maintenance.predictions",
+      "name": "Maintenance: run predictions",
+      "description": "Run the built-in risk predictions (delivery, engineering change, manufacturing readiness, quality), assess them, read why they say what they say and give feedback; not the model set-up.",
+      "since": 6,
+      "grants": [
+        {
+          "resource": "iam.predictive-intelligence.use-cases",
+          "actions": [
+            "read",
+            "execute"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence.predictions",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence.evaluations",
+          "actions": [
+            "create",
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence.explanations",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence.recommendations",
+          "actions": [
+            "create",
+            "read",
+            "update"
+          ]
+        },
+        {
+          "resource": "iam.predictive-intelligence.feedback",
+          "actions": [
+            "create",
+            "read"
           ]
         }
       ]

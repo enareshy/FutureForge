@@ -135,6 +135,7 @@ const JobDeadLetterPage = React.lazy(() => import("./pages/JobDeadLetterPage.jsx
 const AuthenticationPage = React.lazy(() => import("./pages/AuthenticationPage.jsx"));
 const SessionsPage = React.lazy(() => import("./pages/SessionsPage.jsx"));
 const MfaPage = React.lazy(() => import("./pages/MfaPage.jsx"));
+const AccountPage = React.lazy(() => import("./pages/AccountPage.jsx"));
 const FilesPage = React.lazy(() => import("./pages/FilesPage.jsx"));
 const FileDetailPage = React.lazy(() => import("./pages/FileDetailPage.jsx"));
 const FileAdminPage = React.lazy(() => import("./pages/FileAdminPage.jsx"));
@@ -641,7 +642,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
           <NotificationBell />
           <div className="nav-user">
             <span className="nav-avatar" aria-hidden>{(me.display_name || "?").trim().charAt(0).toUpperCase()}</span>
-            <span className="nav-name">{me.display_name}</span>
+            <NavLink className="nav-name" to="/account" title="Your account: change your password">{me.display_name}</NavLink>
             <button className="nav-iconbtn" onClick={toggleTheme} aria-label={theme !== "light" ? "Light theme" : "Dark theme"} title={theme !== "light" ? "Light theme" : "Dark theme"}>
               {theme !== "light" ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
             </button>
@@ -957,6 +958,7 @@ export default function App() {
         <Route path="/authentication" element={<AuthenticationPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/mfa" element={<MfaPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/tenants" element={<TenantsPage />} />
         <Route path="/configuration" element={<ConfigurationPage />} />
         <Route path="/metadata" element={<MetadataPage />} />

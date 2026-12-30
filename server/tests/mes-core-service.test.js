@@ -213,7 +213,8 @@ describe("MES core: service and maintenance", () => {
   test("for the AI sync a service request is an allowlist: the unit, state and the parts, not the description, customer or people", async () => {
     const event = { event_type_code: "MesServiceRequestChanged", tenant_id: h.tenant, source_object_id: String(request.id), source_module: "mes_core" };
     const snap = mesSnapshotFor(h.db, event);
-    assert.deepEqual(Object.keys(snap).sort(), ["actions", "actions_truncated", "completed_at", "id", "number", "organization_id", "priority", "serial", "started_at", "status", "title", "updated_at"]);
+    // machine (code and name) is there for a maintenance request on one of the factory's machines (migration 0038); null for a unit
+    assert.deepEqual(Object.keys(snap).sort(), ["actions", "actions_truncated", "completed_at", "id", "machine", "number", "organization_id", "priority", "serial", "started_at", "status", "title", "updated_at"]);
     assert.deepEqual([snap.number, snap.status, snap.serial.serial_number, snap.serial.item_number], [request.number, "COMPLETED", unit.serial_number, "SV-PUMP"]);
     const replace = snap.actions.find((a) => a.kind === "REPLACE");
     assert.deepEqual([replace.removed, replace.installed], [{ item_number: "SV-SEAL", lot_number: "SEAL-1" }, { item_number: "SV-SPARE", lot_number: "SP-1" }]);

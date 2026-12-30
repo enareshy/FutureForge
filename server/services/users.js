@@ -809,6 +809,28 @@ export async function setUserStatusAsync(db, id, status, actor, ip, extra = {}) 
   return user;
 }
 
+/**
+ * A signed-in person changes their own password (scenario run S9): the current password must be right, the new one must meet the password policy
+ * and must not be one used recently. An account that signs in through single sign-on has no password here to change.
+ */
+export async function changeOwnPasswordAsync(db, userId, currentPassword, newPassword, ip) {
+  if (!currentPassword || !newPassword) throw new HttpError(400, "current_password and new_password are required");
+  const user = await queryOneAsync(db, "SELECT id, username, status, password_hash, password_salt FROM users WHERE id = ?", [Number(userId)]);
+  if (!user) throw new HttpError(404, "User not found");
+  if (!user.password_hash) throw new HttpError(409, "This account signs in through single sign-on; change the password there");
+  const actor = { id: user.id, username: user.username };
+  if (!verifyPassword(String(currentPassword), user.password_hash, user.password_salt)) {
+    await writeAuditAsync(db, { actor, action: "user.change_password_failed", resourceType: "user", resourceId: user.id, ip });
+    throw new HttpError(400, "The current password is not right");
+  }
+  if (String(currentPassword) === String(newPassword)) throw new HttpError(400, "The new password must be different from the current one");
+  const policy = await getPolicyAsync(db);
+  const { hash, salt } = await storePasswordAsync(db, user.id, String(newPassword), policy);
+  await runAsync(db, "UPDATE users SET password_hash = ?, password_salt = ?, password_changed_at = ?, updated_at = ? WHERE id = ?", [hash, salt, nowIso(), nowIso(), user.id]);
+  await writeAuditAsync(db, { actor, action: "user.change_password", resourceType: "user", resourceId: user.id, ip });
+  return { ok: true };
+}
+
 export async function resetPasswordAsync(db, id, password, actor, ip) {
   await getUserInternalAsync(db, id);
   const policy = await getPolicyAsync(db);

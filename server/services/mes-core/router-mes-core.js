@@ -27,7 +27,8 @@
 //   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
 //   GET/POST /dispatch-lists  ... /lines /release /reopen /dispatch /deliver /cancel, GET /dispatch-forms, GET /dispatch-lists/:ref/form[?customer=], PUT /dispatch-lists/:ref/form-values (the customer's own form, D7), GET /work-orders/:ref/finished-goods (finished goods and their dispatch lists, FR-026)
-//   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance)
+//   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance;
+//   a request is for a finished unit, serial_id or item + serial_number, or for a machine, resource_id or machine code)
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
 //   GET/POST /factory/nodes/:ref/shifts      shift calendar of a node (weekdays, start_time, end_time, break_minutes); PATCH/DELETE .../shifts/:shift
@@ -434,7 +435,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
 
   // ── Service and maintenance (FR-037) ─────────────────────────────────────────
   const service = (action) => [authAsync, scoped(R.service, OBJECT_TYPES.serviceRequest, action)];
-  router.get("/service/requests", ...service("read"), wrap(async (req, res) => res.json(await Service.listRequests(...A(req), { status: req.query.status, serial: req.query.serial, q: req.query.q, assigned: req.query.assigned, ...page(req) }, req.actor))));
+  router.get("/service/requests", ...service("read"), wrap(async (req, res) => res.json(await Service.listRequests(...A(req), { status: req.query.status, serial: req.query.serial, machine: req.query.machine, kind: req.query.kind, q: req.query.q, assigned: req.query.assigned, ...page(req) }, req.actor))));
   router.post("/service/requests", ...service("create"), wrap(async (req, res) => res.status(201).json(await Service.createRequest(...A(req), req.body || {}, req.actor, req.ip))));
   router.get("/service/requests/:ref", ...service("read"), wrap(async (req, res) => res.json(await Service.getRequest(...A(req), req.params.ref))));
   router.post("/service/requests/:ref/plan", ...service("update"), wrap(async (req, res) => res.json(await Service.planRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));

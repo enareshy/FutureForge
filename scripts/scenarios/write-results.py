@@ -14,7 +14,7 @@ SHEETS = {
     "S2": "S2 Repeat order", "S3": "S3 Late supplier", "S4": "S4 Quality", "S5": "S5 Engineering change", "S6": "S6 Breakdown",
     "S7": "S7 Supplier to pay", "S8": "S8 Management review", "S9": "S9 Platform set-up", "S10": "S10 Factory view day",
 }
-RUN = "Scripted run 29 Dec 2026"
+RUN = "Scripted run 30 Dec 2026"
 
 # step -> {column letter: new text}. Only what the run showed was wrong in the step itself (not product bugs, which were fixed).
 FIX = {
@@ -48,11 +48,17 @@ FIX = {
     },
     "S6": {
         "2": {"F": "Machine down for the paint booth PAINT-1 (the one machine of its centre, so its work cannot move elsewhere)."},
-        "6": {"F": "Log a service request for a finished unit (PX-100 serial TST-NK3-SN-001), 'TST-NK3 booth fan failed', priority 2. (A machine cannot have a service request today: see the gap in Notes.)"},
-        "15": {"C": "sample.maintenance"},
-        "16": {"C": "sample.maintenance"},
+        "6": {"F": "Log a request For: a machine in the factory, Machine PAINT-1, 'TST-NK3 booth fan failed', priority 2.",
+              "G": "A service request with a number, status Open, for PAINT-1 Paint booth."},
+        "7": {"F": "Plan; Start service; record the work done (a repair: 'fan bearing replaced'); Complete.",
+              "G": "Status moves through each step (completing needs the work recorded); the history is kept."},
+        "15": {"C": "sample.maintenance",
+               "G": "The use cases are added and an assessment runs. Predictions are about engineering records: products, changes, operations and MBOM revisions."},
+        "16": {"C": "sample.maintenance",
+               "F": "Run a prediction on the S5 change (engineering change risk); explain it."},
     },
     "S7": {
+        "7": {"G": "The invitation shows in the mail log or, with no mail set up, the invite says why and gives the link to pass on; the lists load."},
         "5": {"C": "sample.purchasing-approver (qualify); sample.buyer (approved items)",
               "F": "The purchasing approver qualifies the vendor. The buyer sets BRG-6308 to Approved for it."},
         "6": {"C": "sample.purchasing-approver and sample.buyer",
@@ -66,12 +72,15 @@ FIX = {
         "9": {"F": "Record bid for each vendor (e.g. 180 and 165 per piece); Close bidding; give each bid its technical review (acceptable) and commercial review; Recommend the lower total with the reason."},
     },
     "S8": {
-        "3": {"F": "Create report 'TST-NK3 open orders by vendor'; Run; CSV. (Reporting has no purchase-order data today: make 'TST-NK3 suppliers by status' instead to try the report screens, and use the Purchase orders list for orders by vendor.)"},
+        "3": {"F": "Create report 'TST-NK3 open orders by vendor' (entity Purchase order, Open = yes, grouped by Vendor); Run; CSV."},
+        "4": {"F": "Create dashboard; Create KPI 'late PO lines' (entity Purchase order delivery line, Late = yes, count); Evaluate."},
         "5": {"F": "Create schedule for the report made in step 3: weekly, Monday 08:00."},
     },
     "S9": {
-        "9": {"F": "Read the policy. Have the administrator reset the new user's password to 'abc' (a person cannot change their own password while signed in: see Notes)."},
-        "14": {"F": "New node 'TST-NK3 plant' under the company (make an organization level first if the company has only the tenant); Create child: 'TST-NK3 department' (a department is the lowest level and has no children); Deactivate the plant; Activate."},
+        "9": {"C": "sample.admin (policy); the new user (change)",
+              "F": "Read the policy. As the new user, open Your account (click your name in the menu) and change the password to 'abc', then to a valid one.",
+              "G": "'abc' is refused with the policy's words; after the valid change the new password works and the old one does not."},
+        "14": {"F": "New node 'TST-NK3 plant' under the company (Sample Pumps Ltd); Create child: 'TST-NK3 department' (a department is the lowest level and has no children); Deactivate the plant; Activate."},
     },
 }
 

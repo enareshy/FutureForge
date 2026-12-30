@@ -36,17 +36,14 @@ await step(5, async () => {
   return `${out.join(", ")}, overdue ${od.body.total ?? od.status}`;
 });
 await step(6, async () => {
-  // a service request is for a finished unit (a serial number); machines have no maintenance requests (a gap: recorded)
-  const ser = items((await get("sample.maintenance", `${M}/serials?q=TST-NK3&page_size=50`)).body).find((x) => x.status === "FINISHED")
-    ?? items((await get("sample.maintenance", `${M}/serials?status=FINISHED&page_size=50`)).body)[0];
-  needs(ser, "no finished unit to service");
-  const r = await post("sample.maintenance", `${M}/service/requests`, { title: `${T} booth fan failed`, description: `${T} booth fan failed`, priority: 2, serial_id: ser.id });
-  must(r.ok, err(r)); S.sr = r.body; return `${r.body.number} ${r.body.status} for ${ser.serial_number} (machines cannot have a request: PAINT-1 was not offered)`;
+  // a maintenance request for the machine that is down (a service request names a machine or a finished unit)
+  const r = await post("sample.maintenance", `${M}/service/requests`, { title: `${T} booth fan failed`, description: `${T} booth fan failed`, priority: 2, machine: "PAINT-1" });
+  must(r.ok, err(r)); S.sr = r.body; return `${r.body.number} ${r.body.status} for ${r.body.machine?.code} ${r.body.machine?.name} (${r.body.machine?.status})`;
 });
 await step(7, async () => {
   needs(S.sr, "no request");
   const seen = [];
-  for (const s of ["plan", "start", "complete"]) { const r = await post("sample.maintenance", `${M}/service/requests/${S.sr.number}/${s}`, s === "plan" ? { planned_start: new Date().toISOString() } : s === "complete" ? { resolution: "fan replaced", notes: "fan replaced" } : {}); must(r.ok, `${s}: ${err(r)}`); seen.push(r.body.status); }
+  for (const s of ["plan", "start", "actions", "complete"]) { const r = await post("sample.maintenance", `${M}/service/requests/${S.sr.number}/${s}`, s === "plan" ? { planned_start: new Date().toISOString() } : s === "actions" ? { kind: "REPAIR", note: "fan bearing replaced", minutes: 40 } : s === "complete" ? { summary: "fan replaced" } : {}); must(r.ok, `${s}: ${err(r)}`); seen.push(r.body.status ?? `work ${r.body.kind}`); }
   return `status ${seen.join(" -> ")}`;
 });
 await step(8, async () => {
@@ -83,7 +80,7 @@ await step(14, async () => {
   return [n.ok ? "Pass" : "Fail", n.ok ? `cell ${n.body.code} under Main plant` : err(n)];
 });
 await step(15, async () => {
-  const PI = "sample.maintenance"; // predictive intelligence is the maintenance role's (no planning role has it)
+  const PI = "sample.maintenance"; // maintenance runs the predictions (persona.maintenance.predictions); the model set-up stays the administrator's
   const s = await post(PI, "/api/v1/predictive-intelligence/use-cases/seed", {});
   const uc = items((await get(PI, "/api/v1/predictive-intelligence/use-cases")).body)[0];
   needs(uc, `no use case: seed ${err(s)}`);
@@ -91,7 +88,10 @@ await step(15, async () => {
   return [a.ok ? "Pass" : "Fail", `use cases seeded ${s.status}; assessment of ${uc.code}: ${a.ok ? "ran" : err(a)}`];
 });
 await step(16, async () => {
-  const p = items((await get("sample.maintenance", "/api/v1/predictive-intelligence/predictions")).body)[0]; needs(p, "no prediction");
+  // predictions are about engineering records (product revision, change, operation, MBOM revision): one is run on the change of S5
+  const ch = items((await get("sample.product-engineer", "/api/v1/change/requests?q=TST-NK3&page_size=5")).body)[0]; needs(ch, "no change from S5");
+  const run = await post("sample.maintenance", "/api/v1/predictive-intelligence/predictions", { use_case: "ENGINEERING_CHANGE_RISK", subject_type: "CHANGE", subject_ref: ch.number }); must(run.ok, `run: ${err(run)}`);
+  const p = run.body.prediction;
   const e = await get("sample.maintenance", `/api/v1/predictive-intelligence/predictions/${p.id ?? p.prediction_ref}/explanation`); must(e.ok, err(e));
   return `explanation: ${JSON.stringify(e.body).slice(0, 120)}`;
 });

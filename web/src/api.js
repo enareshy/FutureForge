@@ -136,6 +136,7 @@ export const iam = {
   updateAuthSettings: (body) => api("/api/authentication/settings", { method: "PUT", body }),
   requestPasswordReset: (body) => api("/api/authentication/password-reset/request", { method: "POST", body }),
   completePasswordReset: (body) => api("/api/authentication/password-reset/complete", { method: "POST", body }),
+  changeMyPassword: (body) => api("/api/authentication/password", { method: "POST", body }),
   mySessions: () => api("/api/sessions"),
   revokeSession: (id) => api(`/api/sessions/${id}`, { method: "DELETE" }),
   revokeAllSessions: () => api("/api/sessions/revoke-all", { method: "POST" }),

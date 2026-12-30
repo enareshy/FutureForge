@@ -4,6 +4,15 @@
   "name": "Sample Pumps",
   "description": "A sample pump manufacturer for development, tests and presentations. Everything here is made up."
  },
+ "organization": {
+  "note": "The customer's own tree under the tenant: a department cannot sit right under the tenant, so the company and its plant come first.",
+  "company": { "code": "sample-pumps-ltd", "name": "Sample Pumps Ltd" },
+  "plant": { "code": "sample-pumps-main", "name": "Main plant" },
+  "departments": [
+   { "code": "sample-pumps-production", "name": "Production" },
+   { "code": "sample-pumps-service", "name": "Service workshop" }
+  ]
+ },
  "site": {
   "code": "MAIN",
   "name": "Main plant",

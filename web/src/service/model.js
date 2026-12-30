@@ -26,17 +26,26 @@ export function allowed(status) {
   };
 }
 
+/** What a request is for, in a few words: the machine, or the unit's item and serial number. */
+export function subjectText(r) {
+  if (r?.machine) return `${r.machine.code} ${r.machine.name}`;
+  if (r?.serial) return `${r.serial.item_number} serial ${r.serial.serial_number}`;
+  return "";
+}
+
 export function buildRequestBody(form) {
   const errors = [];
+  const forMachine = form.for === "machine";
   const item = String(form.item || "").trim();
   const serial = String(form.serial_number || "").trim();
-  if (!item || !serial) errors.push("Give the unit: its item and serial number.");
+  const machine = String(form.machine || "").trim();
+  if (forMachine && !machine) errors.push("Choose the machine.");
+  if (!forMachine && (!item || !serial)) errors.push("Give the unit: its item and serial number.");
   if (!String(form.title || "").trim()) errors.push("Give the request a title.");
   if (errors.length) return { errors };
   return {
     body: {
-      item,
-      serial_number: serial,
+      ...(forMachine ? { machine } : { item, serial_number: serial }),
       title: form.title.trim(),
       description: String(form.description || "").trim(),
       customer_ref: String(form.customer_ref || "").trim(),
@@ -107,5 +116,6 @@ export function reportRows(report) {
     ["Average wait before work starts", report.average_wait_minutes == null ? "–" : `${report.average_wait_minutes} min`],
     ["Average time in service", report.average_service_minutes == null ? "–" : `${report.average_service_minutes} min`],
     ["Work recorded", `${report.work_minutes} min in ${report.actions} actions`],
+    ...(report.machines?.length ? [["Machines maintained", report.machines.map((m) => `${m.code} (${m.requests})`).join(", ")]] : []),
   ];
 }

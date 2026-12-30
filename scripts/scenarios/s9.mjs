@@ -68,9 +68,13 @@ await step(8, async () => notRun("authenticator enrolment needs a phone app (a b
 await step(9, async () => {
   needs(S.u, "no user");
   const pol = await get(AD, "/api/password-policy"); must(pol.ok, err(pol));
-  // there is no screen or route for a signed-in person to change their own password: the administrator's reset is used to try the policy
-  const r = await post(AD, `/api/users/${S.u.id}/reset-password`, { password: "abc" });
-  return [!r.ok ? "Pass" : "Fail", `policy ${JSON.stringify(pol.body).slice(0, 100)}; 'abc' ${r.ok ? "accepted" : `refused: "${r.body.error}"`}. A person cannot change their own password when signed in (only the e-mail reset)`];
+  // the new user changes their own password while signed in (Your account): the policy applies, then the new one works and the old one not
+  const me = await signIn("tst.nk3.buyer", NEWPW); must(me.status === 200, `sign in: ${me.status}`);
+  const change = async (next) => { const r = await fetch(`${BASE}/api/authentication/password`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${me.body.token}` }, body: JSON.stringify({ current_password: NEWPW, new_password: next }) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const weak = await change("abc"), good = await change("Fresh!Pass77");
+  const oldPw = await signIn("tst.nk3.buyer", NEWPW), newPw = await signIn("tst.nk3.buyer", "Fresh!Pass77");
+  forget("tst.nk3.buyer");
+  return [weak.status === 400 && good.status === 200 && oldPw.status === 401 && newPw.status === 200 ? "Pass" : "Fail", `policy ${JSON.stringify(pol.body).slice(0, 80)}; 'abc' ${weak.status === 400 ? `refused: "${weak.body.error}"` : weak.status}; changed ${good.status}; old password ${oldPw.status}, new ${newPw.status}`];
 });
 await step(10, async () => {
   let last = null;
@@ -106,7 +110,7 @@ await step(14, async () => {
   // a department sits under the company's organization, a plant or a site (not under the tenant itself)
   const flat = []; const walk = (n) => { if (!n) return; flat.push(n); (n.children ?? []).forEach(walk); };
   (items(tree.body).length ? items(tree.body) : tree.body.tree ?? (Array.isArray(tree.body) ? tree.body : [])).forEach(walk);
-  const root = flat.find((n) => ["site", "plant", "organization"].includes(String(n.kind ?? n.type).toLowerCase()));
+  const root = flat.find((n) => ["company", "site", "plant", "organization"].includes(String(n.kind ?? n.type).toLowerCase()));
   let parent = root;
   if (!parent) {
     // the company has no organization level yet (only the tenant): it is made first, as a department cannot sit right under the tenant
@@ -120,7 +124,7 @@ await step(14, async () => {
   // a child of a department is whatever level the company's tree allows below it
   const c = await post(AD, "/api/organizations", { code: "tstnk3-dept", name: `${T} department`, kind: "department", parent_id: dep.id });
   const off = await post(AD, `/api/organizations/${dep.id}/deactivate`, {}), on = await post(AD, `/api/organizations/${dep.id}/activate`, {});
-  return [c.ok && off.ok && on.ok ? "Pass" : "Fail", `${S.madeOrg ? "an organization level was made first (the company had only the tenant); " : ""}plant ${dep.code}; department under it ${c.ok ? "made" : err(c)}; deactivate ${off.status}; activate ${on.status}`];
+  return [c.ok && off.ok && on.ok && !S.madeOrg ? "Pass" : "Fail", `${S.madeOrg ? "an organization level had to be made first (the company had only the tenant); " : `under ${root.code} (${root.kind}); `}plant ${dep.code}; department under it ${c.ok ? "made" : err(c)}; deactivate ${off.status}; activate ${on.status}`];
 });
 await step(15, async () => notRun("settings by scope: a browser check of the settings screen"));
 await step(16, async () => {
@@ -149,7 +153,7 @@ await step(35, async () => notRun("covered role by role by S1-S8 (each refusal a
 await step(36, async () => {
   needs(S.u, "no user");
   const off = await post(AD, `/api/users/${S.u.id}/deactivate`, {}); const s1 = await signIn("tst.nk3.buyer", NEWPW);
-  const on = await post(AD, `/api/users/${S.u.id}/activate`, {}); const s2 = await signIn("tst.nk3.buyer", NEWPW);
+  const on = await post(AD, `/api/users/${S.u.id}/activate`, {}); const s2 = await signIn("tst.nk3.buyer", "Fresh!Pass77"); // the password step 9 changed it to
   return [off.ok && s1.status !== 200 && on.ok && s2.status === 200 ? "Pass" : "Fail", `inactive sign-in ${s1.status} "${s1.body.error ?? ""}"; active again ${s2.status}`];
 });
 await step(37, async () => {

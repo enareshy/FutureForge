@@ -144,7 +144,7 @@ await step(19, async () => {
   const r = await post(QI, `${Q}/issues/${i.body.id}/transition`, { action: "close", reason: "skip", version: i.body.version }); must(!r.ok, "jumped to Closed");
   return `refused: "${r.body.error}"`;
 });
-await step(20, async () => ["Skipped", "The sample company has one department, so there is no order outside the inspector's scope to try"]);
+await step(20, async () => ["Skipped", "The sample company's records all belong to the company, not to one of its departments (Production, Service workshop), and the inspector is not limited to one, so there is no order outside the inspector's scope to try"]);
 await step(21, async () => {
   needs(S.dev, "no deviation lot");
   const lot = S.dev.lot_number;

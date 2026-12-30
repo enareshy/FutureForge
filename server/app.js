@@ -688,6 +688,15 @@ export function createApp(db) {
     })
   );
 
+  // A signed-in person changes their own password (no right needed beyond being signed in: it is their own account).
+  app.post(
+    "/api/authentication/password",
+    authAsync,
+    wrap(async (req, res) => {
+      res.json(await authentication.changeOwnPasswordAsync(db, req.actor, req.body || {}, { ...requestMeta(req), sessionToken: req.sessionToken }));
+    })
+  );
+
   app.post(
     "/api/authentication/password-reset/complete",
     wrap(async (req, res) => {

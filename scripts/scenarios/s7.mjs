@@ -44,11 +44,12 @@ await step(6, async () => {
 });
 await step(7, async () => {
   const inv = await post(BUY, `${P}/portal/vendors/TSTNK3BRG/users`, { email: "rep@tst.example", display_name: "TST-NK3 Rep" });
-  if (inv.status === 403) return ["Blocked", `the vendor portal is given to no standard role (the buyer is refused: ${err(inv)}); it is outside the small-shop core`];
   const mail = await get(BUY, `${P}/portal/mail`);
   const lists = []; for (const x of ["portal/requests", "portal/vendors/TSTNK3BRG/files"]) lists.push(`${x.split("/").pop()} ${(await get(BUY, `${P}/${x}`)).status}`);
   const logged = JSON.stringify(mail.body).includes("rep@tst.example");
-  return [inv.ok && logged ? "Pass" : "Fail", `invite ${inv.ok ? "sent" : err(inv)}; in the mail log: ${logged} (${mail.status}); ${lists.join(", ")}`];
+  // with no mail set up (the demo) the invite says why it was not sent and still gives the buyer the link to pass on
+  const explained = inv.ok && inv.body.mail?.sent === false && inv.body.invite_path;
+  return [inv.ok && (logged || explained) ? "Pass" : "Fail", `invite ${inv.ok ? "made" : err(inv)}; mail ${logged ? "in the mail log" : `not sent: ${inv.body?.mail?.reason ?? "?"} (link given: ${Boolean(inv.body?.invite_path)})`}; ${lists.join(", ")}`];
 });
 await step(8, async () => {
   const e = await post(BUY, `${P}/sourcing`, { title: `${T} bearings RFP`, scope: "Supply 100 BRG-6308 bearings, delivered to stores within 4 weeks", lines: [{ item: "BRG-6308", quantity: 100 }] }); must(e.ok, `event: ${err(e)}`); S.ev = e.body;

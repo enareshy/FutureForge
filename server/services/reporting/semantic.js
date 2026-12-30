@@ -15,8 +15,37 @@ import { SEMANTIC_ENTITIES } from "./constants.js";
 import { unknownEntity, unknownAttribute } from "./errors.js";
 import { createRecordAuthorizer, createRecordAuthorizerAsync } from "./security.js";
 import { parseJson } from "./repository.js";
+import { listFilter } from "../access-control/engine.js";
+import { checkPermissionAsync } from "../authorization.js";
 
 const ENTITY_BY_CODE = new Map(SEMANTIC_ENTITIES.map((entry) => [entry.code, entry]));
+
+// Purchasing sources: dates are stored as 'YYYY-MM-DD' text, so "today" is compared as text in UTC, as the purchase-order lists do.
+const TODAY_SQL = "to_char(now() at time zone 'utc', 'YYYY-MM-DD')";
+const LATE_SCHEDULE = `o.sent_at IS NOT NULL AND o.closed_at IS NULL AND s.received_quantity < s.quantity AND COALESCE(s.confirmed_date, s.due_date) < ${TODAY_SQL}`;
+const PURCHASE_ORDER_SQL = `SELECT o.id, o.organization_id, o.number, o.status, o.currency, o.source_kind, o.created_at, o.sent_at, o.total_minor / 100.0 AS total,
+    v.code AS vendor_code, v.name AS vendor_name,
+    CASE WHEN o.sent_at IS NOT NULL AND o.closed_at IS NULL THEN 'yes' ELSE 'no' END AS is_open,
+    (SELECT COUNT(*) FROM proc_order_lines l JOIN proc_order_schedules s ON s.order_line_id = l.id WHERE l.order_id = o.id AND ${LATE_SCHEDULE}) AS late_lines
+  FROM proc_orders o JOIN mes_vendors v ON v.id = o.vendor_id WHERE o.tenant_id = ? /*ACCESS*/ ORDER BY o.id LIMIT ?`;
+const PURCHASE_LINE_SQL = `SELECT s.id, o.organization_id, o.number AS order_number, l.line_no, o.status, v.code AS vendor_code, v.name AS vendor_name, i.item_number,
+    COALESCE(s.confirmed_date, s.due_date) AS due, s.quantity, s.received_quantity, GREATEST(s.quantity - s.received_quantity, 0) AS outstanding,
+    CASE WHEN o.sent_at IS NOT NULL AND o.closed_at IS NULL THEN 'yes' ELSE 'no' END AS is_open,
+    CASE WHEN ${LATE_SCHEDULE} THEN 'yes' ELSE 'no' END AS is_late,
+    CASE WHEN ${LATE_SCHEDULE} THEN (${TODAY_SQL})::date - (COALESCE(s.confirmed_date, s.due_date))::date ELSE 0 END AS days_late
+  FROM proc_order_schedules s JOIN proc_order_lines l ON l.id = s.order_line_id JOIN proc_orders o ON o.id = l.order_id
+  JOIN mes_vendors v ON v.id = o.vendor_id LEFT JOIN pdm_items i ON i.id = l.item_id WHERE o.tenant_id = ? /*ACCESS*/ ORDER BY s.id LIMIT ?`;
+const withLate = (rows) => rows.map((row) => ({ ...row, is_late: Number(row.late_lines) > 0 ? "yes" : "no" }));
+// Purchasing rows are read as the purchase-order list reads them: the person needs the orders right, and the department rules and record shares of
+// that list apply (access-control listFilter, in the SQL). The generic record check below is not used for them.
+const withAccess = (sql, access) => sql.replace("/*ACCESS*/", access ? `AND (${access.sql})` : "");
+async function purchasingAccess(db, entity, tenant, actor, organizationId) {
+  if (!actor?.id) return { sql: "1 = 0", params: [] };
+  const allowed = await checkPermissionAsync(db, { id: actor.id }, entity.auth_resource, "read", { organizationId: organizationId || 0 });
+  if (!allowed?.allowed) return { sql: "1 = 0", params: [] };
+  return (await listFilter(db, { tenantId: tenant, resource: entity.auth_resource, objectType: entity.auth_type, orgColumn: "o.organization_id", idColumn: "o.id" })) ?? null;
+}
+
 
 export function listEntities() {
   return SEMANTIC_ENTITIES.map((entity) => ({
@@ -65,7 +94,7 @@ function readAttribute(row, attribute) {
 
 function baseRecord(entity, row) {
   return {
-    object_type: entity.source === "object" ? row.type_code || entity.object_type || "object" : entity.source,
+    object_type: entity.source === "object" ? row.type_code || entity.object_type || "object" : entity.auth_type || entity.source,
     object_id: String(row.id),
     organization_id: row.organization_id ?? null,
     classification: row.classification_code || "",
@@ -111,7 +140,8 @@ export async function resolveEntityRowsAsync(db, entityCode, { tenantId, actor, 
   const entity = getEntity(entityCode);
   const tenant = Number(tenantId);
   const cappedLimit = Math.min(100000, Math.max(1, Number(limit) || 50000));
-  const rawRows = await readSourceAsync(db, entity, tenant, cappedLimit);
+  const access = entity.auth_resource && !system ? await purchasingAccess(db, entity, tenant, actor, organizationId) : null;
+  const rawRows = await readSourceAsync(db, entity, tenant, cappedLimit, access);
 
   const records = rawRows.map((row) => baseRecord(entity, row));
   await attachDerivedAsync(db, entity, tenant, rawRows, records);
@@ -132,6 +162,7 @@ export async function resolveEntityRowsAsync(db, entityCode, { tenantId, actor, 
   // The read-model builder runs as the platform, not as a subject: it copies
   // every row; per-subject authorization is applied when the model is queried.
   if (system) return { records: projected, denied: 0, total_before_security: projected.length };
+  if (entity.auth_resource) return { records: projected, denied: 0, total_before_security: projected.length }; // filtered in the SQL above
 
   const authorizer = await createRecordAuthorizerAsync(db, actor, { tenantId: tenant, action: "read", organizationId, ip, context });
   return { records: await authorizer.filter(projected), denied: await authorizer.deniedCount(projected), total_before_security: projected.length };
@@ -167,10 +198,12 @@ function readSource(db, entity, tenant, limit) {
   if (entity.source === "workflow_instance") {
     return queryAll(db, "SELECT * FROM workflow_instances WHERE tenant_id = ? ORDER BY id LIMIT ?", [tenant, limit]);
   }
+  if (entity.source === "proc_order") return withLate(queryAll(db, withAccess(PURCHASE_ORDER_SQL, null), [tenant, limit]));
+  if (entity.source === "proc_order_line") return queryAll(db, withAccess(PURCHASE_LINE_SQL, null), [tenant, limit]);
   return [];
 }
 
-async function readSourceAsync(db, entity, tenant, limit) {
+async function readSourceAsync(db, entity, tenant, limit, access = null) {
   if (entity.source === "object") {
     if (entity.object_type) {
       return await queryAllAsync(
@@ -200,6 +233,8 @@ async function readSourceAsync(db, entity, tenant, limit) {
   if (entity.source === "workflow_instance") {
     return await queryAllAsync(db, "SELECT * FROM workflow_instances WHERE tenant_id = ? ORDER BY id LIMIT ?", [tenant, limit]);
   }
+  if (entity.source === "proc_order") return withLate(await queryAllAsync(db, withAccess(PURCHASE_ORDER_SQL, access), [tenant, ...(access?.params ?? []), limit]));
+  if (entity.source === "proc_order_line") return await queryAllAsync(db, withAccess(PURCHASE_LINE_SQL, access), [tenant, ...(access?.params ?? []), limit]);
   return [];
 }
 

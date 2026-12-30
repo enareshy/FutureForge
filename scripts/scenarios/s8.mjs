@@ -23,22 +23,21 @@ await step(2, async () => {
   return `${key}: why "${String(r.body.why ?? r.body.reason ?? "").slice(0, 80)}"; ${(r.body.work_orders ?? []).length} work orders; road ${r.body.road || r.body.links ? "yes" : "no"}`;
 });
 await step(3, async () => {
-  // reporting reads parts, documents, changes, requirements, suppliers, quality and generic objects: purchase orders are not among its entities
-  const ent = await get("sample.planning-head", `${RP}/semantic/entities`);
-  const codes = items(ent.body).map((e) => e.code ?? e).join(", ") || JSON.stringify(ent.body).slice(0, 120);
-  // a report that can be made (suppliers by status), used by the schedule in step 5
-  const rep = await post("sample.planning-head", `${RP}/reports`, { code: "TST_NK3_SUPPLIERS", name: `${T} suppliers by status`, definition: { entity: "supplier", data_source: "", group_by: ["status"], aggregations: [{ function: "COUNT", attribute: null, alias: "value" }], visualization: { type: "BAR" } } });
-  S.report = rep.ok ? (rep.body.report ?? rep.body) : null;
-  return ["Fail", `(a suppliers-by-status report ${rep.ok ? "was made" : `failed: ${err(rep)}`}) a report of open purchase orders by vendor cannot be made: reporting has no purchase-order data (entities: ${codes}). The Purchase orders list itself filters by vendor and downloads a CSV.`];
+  // open purchase orders by vendor: reporting's purchase_order entity (open = sent and not closed)
+  const rep = await post("sample.planning-head", `${RP}/reports`, { code: "TST_NK3_OPEN_PO", name: `${T} open purchase orders by vendor`, definition: { entity: "purchase_order", data_source: "", filters: [{ attribute: "open", operator: "EQ", value: "yes" }], group_by: ["vendor"], aggregations: [{ function: "COUNT", attribute: null, alias: "orders" }, { function: "SUM", attribute: "total", alias: "value" }], visualization: { type: "BAR" } } });
+  must(rep.ok, `report: ${err(rep)}`); S.report = rep.body.report ?? rep.body;
+  const run = await post("sample.planning-head", `${RP}/reports/${S.report.code ?? S.report.id}/execute`, {}); must(run.ok, `run: ${err(run)}`);
+  const rows = run.body.rows ?? run.body.items ?? run.body.result?.rows ?? [];
+  return [rows.length ? "Pass" : "Fail", `${rows.length} vendor(s): ${rows.slice(0, 4).map((x) => `${x.vendor} ${x.orders}`).join(", ")}`];
 });
 await step(4, async () => {
   const d = await post("sample.planning-head", `${RP}/dashboards`, { code: "TST-NK3-DASH", name: `${T} dashboard`, visibility: "GLOBAL" });
-  const k = await post("sample.planning-head", `${RP}/kpis`, { code: "TST-NK3-SUPPLIERS", name: `${T} suppliers`, entity: "supplier", aggregation: "COUNT", target: 1 });
+  const k = await post("sample.planning-head", `${RP}/kpis`, { code: "TST-NK3-LATE-PO", name: `${T} late PO lines`, entity: "purchase_order_line", aggregation: "COUNT", filters: [{ attribute: "late", operator: "EQ", value: "yes" }], direction: "LOWER_IS_BETTER", target: 0 });
   const e = k.ok ? await post("sample.planning-head", `${RP}/kpis/${k.body.code ?? k.body.id}/evaluate`, {}) : k;
-  return ["Fail", `dashboard ${d.ok ? "made" : err(d)}; a KPI works (${e.ok ? `suppliers = ${JSON.stringify(e.body.value ?? e.body).slice(0, 40)}` : err(e)}) but 'late PO lines' cannot be one: reporting has no purchase-order data`];
+  return [d.ok && e.ok ? "Pass" : "Fail", `dashboard ${d.ok ? "made" : err(d)}; KPI late PO lines ${e.ok ? `= ${JSON.stringify(e.body.value ?? e.body).slice(0, 60)}` : err(e)}`];
 });
 await step(5, async () => {
-  const r = await post("sample.planning-head", `${RP}/schedules`, { name: `${T} weekly`, target_type: "REPORT", report_code: S.report?.code ?? "TST_NK3_SUPPLIERS", frequency: "WEEKLY", day_of_week: 1, time_of_day: "08:00", format: "CSV" });
+  const r = await post("sample.planning-head", `${RP}/schedules`, { name: `${T} weekly`, target_type: "REPORT", report_code: S.report?.code ?? "TST_NK3_OPEN_PO", frequency: "WEEKLY", day_of_week: 1, time_of_day: "08:00", format: "CSV" });
   must(r.ok, err(r));
   const s = r.body.schedule ?? r.body;
   return `schedule ${s.id ?? s.code} ${s.frequency ?? ""}, next run ${s.next_run_at ?? s.next_run ?? "?"}; job ${s.job_id ?? s.job?.id ?? "(made when it is due)"}`;

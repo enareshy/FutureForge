@@ -116,7 +116,8 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
   // A table's rows of this customer, as a WHERE clause (null: the table holds none).
   const scope = (table: string, seen: string[] = []): string | null => {
     if (seen.includes(table)) return null;
-    if (hasTenant.has(table)) return `tenant_id = ${tenant}`;
+    // tenant_id of any of the customer's organizations: a few modules register their set-up per organization rather than per tenant
+    if (hasTenant.has(table)) return `tenant_id IN (${orgIds.join(",")})`;
     if (table === "organizations") return `id IN (${orgIds.join(",")})`;
     const parts: string[] = [];
     for (const f of fks.filter((x: any) => x.child === table && x.parent !== table)) {
@@ -293,6 +294,16 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     const ensure = async (existsPath: string, create: () => Promise<any>) => (await find(existsPath)) ?? (await create());
 
     lap(`${wanted.length} permissions for the builder, signed in`);
+    // the customer's own tree: company, plant and its departments (a department cannot sit right under the tenant). Records stay owned by the
+    // customer; the departments are there for an administrator to scope people and records to.
+    if (data.organization) {
+      const orgNode = async (n: any, kind: string, parentId: number) =>
+        (await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1", [n.code])) ?? (await api("POST", "/api/organizations", { code: n.code, name: n.name, kind, parent_id: parentId }));
+      const company = await orgNode(data.organization.company, "company", tenantId);
+      const plant = await orgNode(data.organization.plant, "plant", Number(company.id ?? company.organization?.id));
+      for (const d of data.organization.departments ?? []) await orgNode(d, "department", Number(plant.id ?? plant.organization?.id));
+      lap("organization tree");
+    }
     const counts: Record<string, number> = {};
     const bump = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
 
