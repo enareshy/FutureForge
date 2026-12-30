@@ -121,6 +121,7 @@ import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
 import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
 import { createSalesRouter } from "./services/sales/router-sales.js";
+import { createProjectsRouter } from "./services/projects/router-projects.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -10872,6 +10873,9 @@ export function createApp(db) {
   const salesRouter = createSalesRouter({ express, db, authAsync, wrap });
   app.use("/api/sales", ...entitled("sales"), salesRouter);
   app.use("/api/v1/sales", ...entitled("sales"), salesRouter);
+  const projectsRouter = createProjectsRouter({ express, db, authAsync, wrap });
+  app.use("/api/projects", ...entitled("projects"), projectsRouter);
+  app.use("/api/v1/projects", ...entitled("projects"), projectsRouter);
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────
