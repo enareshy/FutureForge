@@ -80,6 +80,7 @@ export function searchTypeInfo(searchType) {
 }
 registerSearchType("pdm_item", { objectType: "pdm_item" });
 registerSearchType("bom", { objectType: "bom_header" });
+registerSearchType("project", { objectType: "project" });
 registerSearchType("requirement", { objectType: "requirement" });
 registerSearchType("pdm_revision", { resourceOf: "pdm_item" });
 for (const type of ["mes_factory_node", "mes_resource", "mes_process_plan", "mes_work_order", "mes_lot", "mes_serial", "mes_operation_execution", "mes_service_request", "mes_vendor", "mes_sourcing_event", "mes_purchase_agreement", "mes_dispatch_list"]) registerSearchType(type, { objectType: type });

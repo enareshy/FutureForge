@@ -1,0 +1,32 @@
+// Projects at boot: registering the project search source must never stop the rest of the boot. A resolver without the synchronous forms threw in
+// the boot block shared with the live updates and the plan watcher, so neither started and no plan alert was ever raised.
+// REQUIRES the dedicated PostgreSQL test instance (the boot test).
+process.env.FILE_STORAGE_PROVIDER = "memory";
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { migrate, openTestDatabase } from "../db.js";
+import { createApp } from "../app.js";
+import { registerProjectSources } from "../services/projects/search.js";
+import { getSourceResolver } from "../services/search/sources.js";
+
+test("the project search source registers with the forms the search indexer requires", () => {
+  assert.doesNotThrow(() => registerProjectSources());
+  const resolver = getSourceResolver("project");
+  assert.equal(typeof resolver?.resolveAsync, "function");
+  assert.equal(typeof resolver?.listIdsAsync, "function");
+  // the synchronous indexer gets no project ids (projects are indexed asynchronously), and is told so if it asks for one
+  assert.deepEqual(resolver.listIds(null, { tenantId: 1 }), []);
+  assert.throws(() => resolver.resolve(null, 1, { tenantId: 1 }), /asynchronously/);
+});
+
+test("the application starts the plan watcher with the projects module on", async () => {
+  const db = openTestDatabase();
+  try {
+    migrate(db);
+    createApp(db);
+    assert.ok(db.__watcher, "the plan watcher listens for the changes that can break the plan");
+  } finally {
+    await db.close();
+  }
+});

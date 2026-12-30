@@ -117,6 +117,7 @@ import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { ensureSalesEventTypes } from "./services/sales/events.ts";
 import { ensureProjectsEventTypes } from "./services/projects/events.js";
+import { ensureProjectsSearchAsync, registerProjectSources } from "./services/projects/search.js";
 import { ensureGameEventTypes } from "./services/game/events.ts";
 import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
 import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
@@ -533,13 +534,20 @@ export function createApp(db) {
     ensureProcurementEventTypes(db);
     ensureAdvancedPlanningEventTypes(db);
     ensureSalesEventTypes(db);
-    ensureProjectsEventTypes(db);
     ensureGameEventTypes(db);
     ensureProcurementThreadTypes(db);
     startLive(db);
     startPlanWatcher(db);
   } catch {
     /* Event type and thread type registration is idempotent and must never block application boot */
+  }
+  try {
+    // projects in a block of their own: a fault here must not stop the live updates and the plan watcher above
+    ensureProjectsEventTypes(db);
+    registerProjectSources();
+    ensureProjectsSearchAsync(db).catch(() => undefined); // the project search type for every customer (asynchronous, best-effort)
+  } catch {
+    /* Projects event types and search registration are idempotent and must never block application boot */
   }
   // Audit & History Framework: propagate a request/correlation id on every
   // request and capture failed access attempts automatically.

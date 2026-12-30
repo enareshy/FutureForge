@@ -30,4 +30,4 @@ export const PROJECTS_EVENT_TYPES = [
 ];
 
 // { code, name, description } each. Also register the search type in access-control/registry.js for protected records.
-export const SEARCH_OBJECT_TYPES = []; // the project search type is registered with the search set-up (Task 9 of the plan)
+export const SEARCH_OBJECT_TYPES = [{ code: "project", name: "Projects", description: "Customer contracts by number, name, customer and contract number." }];

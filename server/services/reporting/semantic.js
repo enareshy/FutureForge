@@ -17,6 +17,7 @@ import { createRecordAuthorizer, createRecordAuthorizerAsync } from "./security.
 import { parseJson } from "./repository.js";
 import { listFilter } from "../access-control/engine.js";
 import { checkPermissionAsync } from "../authorization.js";
+import { projectCost } from "../projects/cost.js";
 
 const ENTITY_BY_CODE = new Map(SEMANTIC_ENTITIES.map((entry) => [entry.code, entry]));
 
@@ -43,7 +44,7 @@ async function purchasingAccess(db, entity, tenant, actor, organizationId) {
   if (!actor?.id) return { sql: "1 = 0", params: [] };
   const allowed = await checkPermissionAsync(db, { id: actor.id }, entity.auth_resource, "read", { organizationId: organizationId || 0 });
   if (!allowed?.allowed) return { sql: "1 = 0", params: [] };
-  return (await listFilter(db, { tenantId: tenant, resource: entity.auth_resource, objectType: entity.auth_type, orgColumn: "o.organization_id", idColumn: "o.id" })) ?? null;
+  return (await listFilter(db, { tenantId: tenant, resource: entity.auth_resource, objectType: entity.auth_type, orgColumn: entity.auth_columns?.org ?? "o.organization_id", idColumn: entity.auth_columns?.id ?? "o.id" })) ?? null;
 }
 
 
@@ -202,6 +203,28 @@ function readSource(db, entity, tenant, limit) {
   return [];
 }
 
+// Projects: one row per project with its cost and margin, or one row per cost line (worked out as the project page does).
+async function projectRowsAsync(db, source, tenant, limit, access) {
+  const projects = await queryAllAsync(db, withAccess("SELECT p.*, u.display_name AS manager_name FROM projects p LEFT JOIN users u ON u.id = p.manager_user_id WHERE p.tenant_id = ? /*ACCESS*/ ORDER BY p.id LIMIT ?", access), [tenant, ...(access?.params ?? []), limit]);
+  const out = [];
+  for (const p of projects) {
+    const cost = await projectCost(db, tenant, p.id);
+    const day = (v) => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+    if (source === "project") {
+      out.push({ ...p, start_date: day(p.start_date), due_date: day(p.due_date), contract_won: cost.contract.won, cost_actual: cost.total.actual, cost_planned: cost.total.planned, margin_actual: cost.margin.actual, margin_planned: cost.margin.planned });
+      continue;
+    }
+    let n = 0;
+    for (const kind of ["material", "labour", "other"]) {
+      for (const l of cost[kind].lines) {
+        n += 1;
+        out.push({ id: `${p.id}-${n}`, organization_id: p.organization_id, project_number: p.number, customer: p.customer, kind, basis: l.basis, source_ref: l.source_ref, label: l.label, quantity: l.quantity, amount: l.amount, planned_or_actual: l.planned ? "planned" : "actual" });
+      }
+    }
+  }
+  return out;
+}
+
 async function readSourceAsync(db, entity, tenant, limit, access = null) {
   if (entity.source === "object") {
     if (entity.object_type) {
@@ -234,6 +257,7 @@ async function readSourceAsync(db, entity, tenant, limit, access = null) {
   }
   if (entity.source === "proc_order") return withLate(await queryAllAsync(db, withAccess(PURCHASE_ORDER_SQL, access), [tenant, ...(access?.params ?? []), limit]));
   if (entity.source === "proc_order_line") return await queryAllAsync(db, withAccess(PURCHASE_LINE_SQL, access), [tenant, ...(access?.params ?? []), limit]);
+  if (entity.source === "project" || entity.source === "project_cost_line") return await projectRowsAsync(db, entity.source, tenant, limit, access);
   return [];
 }
 
