@@ -7,7 +7,7 @@ export interface NavPlace { key: Owner; name: string; main: string; owns: string
 
 /** In order: the first rule whose path matches owns the route. A rule ending in "/*" owns the path and everything under it. */
 export const NAV_PLACES: NavPlace[] = [
-  { key: "top_bar", name: "Everywhere", main: "/", owns: ["/", "/quests", "/orders", "/orders/:ref", "/me", "/team", "/events/:alertId", "/my-work", "/workflows", "/notifications", "/search", "/search/foundation", "/ai/chat", "/apps", "/edition"] },
+  { key: "top_bar", name: "Everywhere", main: "/", owns: ["/", "/quests", "/orders", "/orders/:ref", "/me", "/account", "/team", "/events/:alertId", "/my-work", "/workflows", "/notifications", "/search", "/search/foundation", "/ai/chat", "/apps", "/edition"] },
   {
     key: "control_room", name: "Control room", main: "/control-room",
     owns: [

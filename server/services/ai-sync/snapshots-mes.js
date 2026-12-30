@@ -248,8 +248,15 @@ export function executionSnapshot(db, row) {
 
 // A service request: which unit, its state, and the parts put in and taken out. The description, customer reference, notes and who did it are not sent.
 export function serviceRequestSnapshot(db, row) {
-  const serial = row.serial_id == null ? null : queryOne(db, "SELECT s.id, s.serial_number, i.item_number FROM mes_serials s JOIN pdm_items i ON i.id = s.item_id WHERE s.id = ?", [row.serial_id]);
-  const machine = row.resource_id == null ? null : queryOne(db, "SELECT id, code, name FROM mes_resources WHERE id = ?", [row.resource_id]);
+  // the unit (a serial) or the factory's machine the request is for, in one read
+  const subject = queryOne(
+    db,
+    `SELECT s.id AS serial_id, s.serial_number, i.item_number, r.id AS machine_id, r.code AS machine_code, r.name AS machine_name
+     FROM (SELECT 1) one LEFT JOIN mes_serials s ON s.id = ? LEFT JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_resources r ON r.id = ?`,
+    [row.serial_id ?? null, row.resource_id ?? null]
+  );
+  const serial = subject?.serial_id != null ? { id: subject.serial_id, serial_number: subject.serial_number, item_number: subject.item_number } : null;
+  const machine = subject?.machine_id != null ? { id: subject.machine_id, code: subject.machine_code, name: subject.machine_name } : null;
   const actions = queryAll(
     db,
     `SELECT a.kind, a.quantity, a.minutes, i.item_number, il.lot_number AS installed_lot, isr.id AS installed_serial_id, rl.lot_number AS removed_lot, rs.id AS removed_serial_id,

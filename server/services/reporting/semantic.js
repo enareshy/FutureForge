@@ -198,8 +198,7 @@ function readSource(db, entity, tenant, limit) {
   if (entity.source === "workflow_instance") {
     return queryAll(db, "SELECT * FROM workflow_instances WHERE tenant_id = ? ORDER BY id LIMIT ?", [tenant, limit]);
   }
-  if (entity.source === "proc_order") return withLate(queryAll(db, withAccess(PURCHASE_ORDER_SQL, null), [tenant, limit]));
-  if (entity.source === "proc_order_line") return queryAll(db, withAccess(PURCHASE_LINE_SQL, null), [tenant, limit]);
+  // purchasing (proc_order, proc_order_line) is read only on the asynchronous path, with the purchase-order list's access: none here
   return [];
 }
 

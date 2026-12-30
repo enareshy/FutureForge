@@ -1135,7 +1135,8 @@ def mes_execution_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def mes_service_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """The entity of a service request, the unit (or the factory's machine) it is for and the parts it put in and took out."""
+    """The entity of a service request, the unit (or the factory's machine) it is for and the parts
+    it put in and took out."""
 
     number = _text(snapshot, "number")
     serial = snapshot.get("serial") if isinstance(snapshot.get("serial"), dict) else {}
