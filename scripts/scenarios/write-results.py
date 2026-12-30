@@ -1,6 +1,6 @@
 """Write the scripted S2-S10 results into the results workbook and correct the step texts the run showed were wrong.
 
-Usage: python -I write-results.py <workbook> <results folder>
+Usage: python write-results.py <workbook> <results folder>
 Result goes in column I, the note in column J (prefixed with the run date); corrected texts replace columns C (sign in as), F (what to do) and G (expected).
 """
 import json

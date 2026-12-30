@@ -31,8 +31,11 @@ puts the corrected step texts into the workbook testers follow, sets Known issue
 ## Write results into the workbook
 
 ```
-python -I scripts/scenarios/write-results.py <copy of the workbook>.xlsx scripts/scenarios/results
+python scripts/scenarios/write-results.py <copy of the workbook>.xlsx scripts/scenarios/results
 ```
+
+The workbook scripts need `openpyxl` (`pip install openpyxl`). Run them with plain `python`: `python -I` leaves out the
+user site-packages, where `pip install --user` puts `openpyxl`.
 
 It fills Result (column I) and Notes (column J) for S2 to S11, and replaces the
 step texts (columns C, F, G) that the 29 Dec 2026 run showed were wrong for the

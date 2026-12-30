@@ -221,4 +221,14 @@ describe("records carry their project", { timeout: 900000 }, () => {
     assert.equal((await as("sample.planner")("GET", `${J}/${p.number}/expenses`)).status, 403, "the expenses list follows the cost right");
     assert.equal((await as("sample.planner")("GET", `${J}/${p.number}`)).status, 200, "the project itself stays open to them");
   });
+
+  test("an approval that fails opens no project", async () => {
+    const q = (await as("sample.sales")("POST", "/api/v1/sales/quotes", { customer: "Half-done Water", lines: [L300()] })).body;
+    // a line with no promised date stops the approval after the project would have been opened
+    await run(db, "UPDATE sales_quote_lines SET promise_date = NULL WHERE quote_id = (SELECT id FROM sales_quotes WHERE number = ?)", [q.number]);
+    const refused = await as("sample.sales")("POST", `/api/v1/sales/quotes/${q.number}/approve`, { create_project: true });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(Number(queryOne(db, "SELECT count(*) AS n FROM projects WHERE customer = ?", ["Half-done Water"]).n), 0, "no project was left behind");
+    assert.equal(queryOne(db, "SELECT project_id FROM sales_quotes WHERE number = ?", [q.number]).project_id, null);
+  });
 });

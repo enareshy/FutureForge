@@ -239,13 +239,7 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   if (q.valid_until && day(q.valid_until)! < new Date().toISOString().slice(0, 10)) throw new HttpError(409, `The quote was valid until ${day(q.valid_until)}`);
   const orders: Array<{ line_no: number; demand_number: string; item: string; quantity: number; due_date: string }> = [];
-  // a quote made outside any project can open its project now (the customer contract it wins)
   let projectId: number | null = q.project_id == null ? null : Number(q.project_id);
-  if (projectId == null && body.create_project === true) {
-    const made = await createProject(db, tenant, { name: String(body.project_name ?? "").trim() || `${q.customer} ${q.number}`, customer: q.customer, manager_user_id: actor?.id ?? null }, actor, ip);
-    projectId = made.id;
-    await runAsync(db, "UPDATE sales_quotes SET project_id = ? WHERE id = ? AND project_id IS NULL", [projectId, Number(q.id)]);
-  }
   // The customer's choices go to planning as the order's variant: every bill variant they select (the motor, the seal, the casing), joined with "+", so the
   // planned parts are the chosen ones and not only the parts every pump has.
   const variantOf = new Map<number, string>();
@@ -260,6 +254,13 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
     // Claim the quote first, so two approvals at once cannot both create orders.
     const claimed = await runAsync(db, "UPDATE sales_quotes SET status = 'APPROVED', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() WHERE id = ? AND status IN ('DRAFT', 'SENT')", [actor?.id ?? null, String(body.note ?? "").slice(0, 2000), Number(q.id)]);
     if (!claimed.changes) throw new HttpError(409, "The quote was already decided");
+    // a quote made outside any project can open its project now (the customer contract it wins); inside the approval, so an approval that fails
+    // opens no project
+    if (projectId == null && body.create_project === true) {
+      const made = await createProject(db, tenant, { name: String(body.project_name ?? "").trim() || `${q.customer} ${q.number}`, customer: q.customer, manager_user_id: actor?.id ?? null }, actor, ip);
+      projectId = Number(made.id);
+      await runAsync(db, "UPDATE sales_quotes SET project_id = ? WHERE id = ? AND project_id IS NULL", [projectId, Number(q.id)]);
+    }
     for (const l of lines) {
       if (!l.promise_date) throw new HttpError(409, `Line ${l.line_no} has no promised date: send the quote again so one is worked out`);
       const due = day(l.promise_date)!;
