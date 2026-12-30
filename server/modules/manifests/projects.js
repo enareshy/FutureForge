@@ -12,5 +12,6 @@ export default {
   searchTypes: SEARCH_OBJECT_TYPES.map((t) => t.code),
   eventTypes: PROJECTS_EVENT_TYPES.map((t) => t.code),
   accessObjectTypes: ["project"],
-  recordTables: ["projects", "project_members", "project_products", "project_expenses", "project_allocations"],
+  // tables with a tenant_id, counted for usage (members and products used belong to a customer through their project)
+  recordTables: ["projects", "project_expenses", "project_allocations"],
 };

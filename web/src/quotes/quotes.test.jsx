@@ -111,9 +111,11 @@ describe("the quote builder", () => {
   });
 
   it("approving a quote made outside any project can open the project from it", async () => {
-    sales.get.mockResolvedValue({ number: "Q-00010", status: "Draft", customer: "Walk-in", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", project: null,
-      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
-    sales.approve.mockResolvedValue({ number: "Q-00010", status: "Approved", orders: [], lines: [], project: { number: "PRJ-000009" } });
+    const draft = { number: "Q-00010", status: "Draft", customer: "Walk-in", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", project: null,
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] };
+    sales.get.mockResolvedValue(draft);
+    // the approval answers with the whole quote, as the API does
+    sales.approve.mockResolvedValue({ ...draft, status: "Approved", orders: [], project: { number: "PRJ-000009" } });
     at("/quotes/Q-00010");
     const approve = await screen.findByRole("button", { name: WORDS.approve });
     await waitFor(() => expect(approve).toBeEnabled());

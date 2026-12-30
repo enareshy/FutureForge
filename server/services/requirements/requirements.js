@@ -148,15 +148,19 @@ function requirementFilters({ tenantId, status, requirement_type, owner_user_id,
   return { where: `WHERE ${clauses.join(" AND ")}`, params };
 }
 
+// The synchronous reads show the project like the asynchronous ones, from columns of the same query (no extra synchronous call).
+const PROJECT_COLUMNS = "(SELECT p.number FROM projects p WHERE p.id = requirements.project_id) AS project_number, (SELECT p.name FROM projects p WHERE p.id = requirements.project_id) AS project_name";
+const projectOfRow = (r) => (r.project_id == null || r.project_number == null ? null : { id: Number(r.project_id), number: r.project_number, name: r.project_name });
+
 export function getRequirementRow(db, tenantId, ref) {
   const id = Number(ref);
   if (Number.isInteger(id) && String(id) === String(ref).trim()) {
-    const row = queryOne(db, "SELECT * FROM requirements WHERE id = ? AND tenant_id = ?", [id, Number(tenantId)]);
+    const row = queryOne(db, `SELECT *, ${PROJECT_COLUMNS} FROM requirements WHERE id = ? AND tenant_id = ?`, [id, Number(tenantId)]);
     if (row) return row;
   }
   return queryOne(
     db,
-    "SELECT * FROM requirements WHERE tenant_id = ? AND (requirement_ref = ? OR lower(requirement_number) = lower(?))",
+    `SELECT *, ${PROJECT_COLUMNS} FROM requirements WHERE tenant_id = ? AND (requirement_ref = ? OR lower(requirement_number) = lower(?))`,
     [Number(tenantId), String(ref), String(ref)]
   );
 }
@@ -188,7 +192,8 @@ export async function requireRequirementRowAsync(db, tenantId, ref, { action = "
 }
 
 export function getRequirement(db, tenantId, ref) {
-  return publicRequirement(requireRequirementRow(db, tenantId, ref));
+  const row = requireRequirementRow(db, tenantId, ref);
+  return { ...publicRequirement(row), project: projectOfRow(row) };
 }
 
 export async function getRequirementAsync(db, tenantId, ref) {
@@ -200,8 +205,8 @@ export function listRequirements(db, opts = {}) {
   const { where, params } = requirementFilters(opts);
   const { limit, offset, page: currentPage } = paginate({ page: opts.page, pageSize: opts.pageSize }, { defaultPageSize: 50, maxPageSize: 500 });
   const total = Number(queryOne(db, `SELECT COUNT(*) AS c FROM requirements ${where}`, params)?.c || 0);
-  const rows = queryAll(db, `SELECT * FROM requirements ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
-  return { items: rows.map(publicRequirement), total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
+  const rows = queryAll(db, `SELECT *, ${PROJECT_COLUMNS} FROM requirements ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  return { items: rows.map((r) => ({ ...publicRequirement(r), project: projectOfRow(r) })), total, page: currentPage, page_size: limit, source_module: SOURCE_MODULE };
 }
 
 export async function listRequirementsAsync(db, opts = {}) {
@@ -347,7 +352,7 @@ export function createRequirement(db, tenantId, body = {}, actor = null, ip = nu
   });
   publishRequirementEvent(db, { eventType: "RequirementCreated", objectId: row.id, tenantId: tenant, organizationId: row.organization_id, payload: { requirement_ref: row.requirement_ref, requirement_number: row.requirement_number } }, actor);
   indexChangeSync(db, "upsert", row, tenant);
-  return publicRequirement(row);
+  return { ...publicRequirement(row), project: projectOfRow(row) };
 }
 
 export async function createRequirementAsync(db, tenantId, body = {}, actor = null, ip = null) {
