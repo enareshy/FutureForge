@@ -1,0 +1,114 @@
+import React from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+
+vi.mock("../api.js", () => ({
+  projects: {
+    list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), setMembers: vi.fn(), move: vi.fn(), cost: vi.fn(), costCsvPath: (r) => `/api/projects/${r}/cost.csv`, costCsv: vi.fn(),
+    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(),
+  },
+  auth: { me: vi.fn() },
+}));
+const success = vi.fn();
+vi.mock("../feedback/FeedbackProvider.jsx", () => ({ useFeedback: () => ({ success }) }));
+
+import { projects } from "../api.js";
+import { ProjectList } from "./ProjectList.tsx";
+import { ProjectPage } from "./ProjectPage.tsx";
+
+const project = (over = {}) => ({ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", contract_ref: "RW-1", status: "IN_PRODUCTION", due_date: "2027-03-14", manager: { user_id: 5, name: "Pat Planner" }, members: [{ user_id: 6, name: "Bo Buyer" }], ...over });
+const cost = {
+  currency: "USD", contract: { won: 33200, open: 0 },
+  material: { actual: 600, planned: 900, lines: [{ source_type: "proc_invoice", source_ref: "INV-1", label: "BOLT-M12 x 60", quantity: 60, unit_cost: 10, amount: 600, basis: "invoice" }] },
+  labour: { actual: 60, planned: 120, lines: [] }, other: { actual: 350, planned: 0, lines: [] },
+  total: { actual: 1010, planned: 1020 }, margin: { actual: 32190, planned: 32180, actual_percent: 97, planned_percent: 96.9 },
+};
+const graph = { stages: [{ key: "project", label: "Project", count: 1 }, { key: "production", label: "Production", count: 1 }], nodes: [
+  { id: "project:3", type: "project", number: "PRJ-000003", label: "Riverside pumps", stage: "project", href: "/projects/PRJ-000003" },
+  { id: "mes_work_order:9", type: "mes_work_order", number: "WO-000009", label: "Shaft", stage: "production", href: "/production?wo=WO-000009" },
+], edges: [{ from: "project:3", to: "mes_work_order:9", kind: "makes" }] };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  projects.list.mockResolvedValue({ items: [project(), project({ id: 4, number: "PRJ-000004", name: "Valley", customer: "Valley Irrigation", status: "ENQUIRY" })], total: 2 });
+  projects.get.mockResolvedValue(project());
+  projects.cost.mockResolvedValue(cost);
+  projects.graph.mockResolvedValue(graph);
+  projects.progress.mockResolvedValue({ orders: { by_status: { OPEN: 2 } }, work_orders: { done: 1, in_progress: 1, late: 1, total: 3 }, shortages: [], dispatches: [] });
+  projects.alerts.mockResolvedValue({ items: [{ kind: "plan_alert", title: "Order late: SHF-100", cause: "Steelco is late.", href: "/events/7" }] });
+  projects.expenses.mockResolvedValue({ items: [] });
+  projects.products.mockResolvedValue({ owned: [], used: [] });
+});
+
+const page = (path = "/projects/PRJ-000003") =>
+  render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/projects/:ref" element={<ProjectPage />} /><Route path="*" element={<p>elsewhere</p>} /></Routes></MemoryRouter>);
+
+describe("projects", () => {
+  it("lists projects and opens a new one", async () => {
+    projects.create.mockResolvedValue(project({ id: 5, number: "PRJ-000005", name: "Coast", status: "ENQUIRY" }));
+    const user = userEvent.setup();
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    expect(await screen.findByText("PRJ-000003 · Riverside pumps")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "New project" }));
+    const form = await screen.findByRole("form", { name: "New project" });
+    await user.click(within(form).getByRole("button", { name: "Open project" }));
+    expect(await within(form).findByText("Give the project a name and a customer.")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText("Name"), "Coast");
+    await user.type(within(form).getByLabelText("Customer"), "Coast Water");
+    await user.click(within(form).getByRole("button", { name: "Open project" }));
+    await waitFor(() => expect(projects.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Coast", customer: "Coast Water" })));
+  });
+
+  it("the page shows value, cost and margin, and the graph's stages", async () => {
+    page();
+    expect(await screen.findByRole("heading", { name: /Riverside pumps/ })).toBeInTheDocument();
+    expect(await screen.findByText("USD 33,200.00")).toBeInTheDocument();
+    expect(screen.getByText("USD 1,010.00")).toBeInTheDocument();
+    expect(screen.getByText("97%")).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Production" })).toBeInTheDocument();
+  });
+
+  it("a graph node opens its record", async () => {
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: /WO-000009/ }));
+    expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+  });
+
+  it("shows the cost by kind and what the project is waiting on", async () => {
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Cost and margin" }));
+    const table = await screen.findByRole("table", { name: "Cost and margin" });
+    expect(within(table).getByText("Material")).toBeInTheDocument();
+    expect(within(table).getByText("USD 900.00")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Alerts" }));
+    expect(await screen.findByRole("link", { name: "Order late: SHF-100" })).toHaveAttribute("href", "/events/7");
+  });
+
+  it("records an expense and shows it", async () => {
+    projects.addExpense.mockResolvedValue({ id: 1, kind: "FREIGHT", description: "Truck", amount: 80, spent_on: "2027-01-05" });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Expenses" }));
+    const form = await screen.findByRole("form", { name: "New expense" });
+    await user.type(within(form).getByLabelText("Description"), "Truck");
+    await user.clear(within(form).getByLabelText("Amount"));
+    await user.type(within(form).getByLabelText("Amount"), "80");
+    await user.selectOptions(within(form).getByLabelText("Kind"), "FREIGHT");
+    await user.click(within(form).getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(projects.addExpense).toHaveBeenCalledWith("PRJ-000003", expect.objectContaining({ kind: "FREIGHT", description: "Truck", amount: 80 })));
+  });
+
+  it("the sales head closes a project, with a reason", async () => {
+    projects.move.mockResolvedValue(project({ status: "CLOSED" }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Close project" }));
+    await user.type(await screen.findByLabelText("Reason"), "All delivered");
+    await user.click(screen.getByRole("button", { name: "Close it" }));
+    await waitFor(() => expect(projects.move).toHaveBeenCalledWith("PRJ-000003", "close", "All delivered"));
+  });
+});

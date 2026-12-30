@@ -21,7 +21,7 @@ export const NAV_PLACES: NavPlace[] = [
       "/procurement/approval-setup", "/procurement/settings",
     ],
   },
-  { key: "sales", name: "Sales office", main: "/quotes", owns: ["/quotes/*", "/planning/demand"] },
+  { key: "sales", name: "Sales office", main: "/quotes", owns: ["/projects/*", "/quotes/*", "/planning/demand"] },
   { key: "engineering", name: "Engineering lab", main: "/pdm", owns: ["/pdm", "/bom", "/change", "/requirements", "/requirement-pdm", "/requirement-manufacturing", "/verification-validation", "/classification", "/standards-exchange", "/control-tower/engineering", "/files/*", "/content"] },
   { key: "planning", name: "Planning tower", main: "/planning/workbench", owns: ["/planning/*", "/schedule", "/factory", "/simulation", "/world", "/control-tower", "/analytics", "/reporting"] },
   { key: "receiving", name: "Receiving dock", main: "/procurement/dock", owns: ["/procurement/dock", "/procurement/receiving"] },

@@ -114,6 +114,7 @@ export function buildWorkOrderBody(form) {
   const body = { plan: form.plan.trim(), quantity };
   for (const key of ["name", "customer", "reference", "due_date", "start_date", "end_date"]) if (String(form[key] || "").trim()) body[key] = form[key].trim();
   if (priority !== undefined) body.priority = priority;
+  if (form.project_id != null && form.project_id !== "") body.project_id = Number(form.project_id);
   return { body };
 }
 

@@ -101,6 +101,23 @@ describe("ProcurementInvoicesPage: one invoice", () => {
     expect(await screen.findByRole("list", { name: "History" })).toHaveTextContent("routed");
   });
 
+  it("shows each project's share of the invoice and what is still in stock", async () => {
+    procurement.invoice.mockResolvedValue(view({ projects: { lines: [{ line_no: 1, total: 1000, shares: [
+      { project: { id: 3, number: "PRJ-000003", name: "Riverside" }, actual: { quantity: 60, amount: 600 }, planned: { quantity: 70, amount: 700 }, after_close: false },
+      { project: { id: 4, number: "PRJ-000004", name: "Valley" }, actual: { quantity: 25, amount: 250 }, planned: { quantity: 0, amount: 0 }, after_close: true },
+    ], in_stock: { quantity: 15, amount: 150 }, without_project: { quantity: 0, amount: 0 } }] } }));
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Vendor One VI-1/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: /Projects/ }));
+    const table = await screen.findByRole("table", { name: "Project shares" });
+    expect(table).toHaveTextContent("PRJ-000003");
+    expect(table).toHaveTextContent("600.00");
+    expect(table).toHaveTextContent("700.00");
+    expect(table).toHaveTextContent("after close");
+    expect(table).toHaveTextContent("Still in stock");
+    expect(table).toHaveTextContent("150.00");
+  });
+
   it("an invoice on hold cannot be handed off until the hold is released", async () => {
     procurement.invoice.mockResolvedValue(view({ hold: true, hold_reason: "Three-way match differences" }));
     page("/procurement/invoices?invoice=INV-000001");

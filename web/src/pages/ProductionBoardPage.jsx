@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 import { useFloorLive } from "../live/useLive.ts";
 import { mes } from "../api.js";
 import DataTable from "../components/DataTable.jsx";
@@ -196,7 +197,7 @@ function Dispatch({ onOpen }) {
 function NewOrder({ onCancel, onCreated }) {
   const feedback = useFeedback();
   const plans = useLoad(() => mes.plans("?status=RELEASED&latest_only=true"), "plans");
-  const [form, setForm] = useState({ plan: "", quantity: "", name: "", customer: "", reference: "", due_date: "", priority: "3", start_date: "", end_date: "" });
+  const [form, setForm] = useState({ plan: "", quantity: "", name: "", customer: "", reference: "", due_date: "", priority: "3", start_date: "", end_date: "", project_id: null });
   const [problems, setProblems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
@@ -227,6 +228,7 @@ function NewOrder({ onCancel, onCreated }) {
           {(plans.data?.items || []).map((p) => <option key={p.id} value={`${p.code}@${p.revision}`}>{p.code} rev {p.revision} {p.name}</option>)}
         </Select>
       </Field>
+      <ProjectPicker value={form.project_id} initialNumber={typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("project")} onChange={(id) => set({ project_id: id })} onPicked={(p) => { if (p) setForm((f) => (f.customer.trim() ? f : { ...f, customer: p.customer })); }} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Quantity"><Input inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} /></Field>
         <Field label="Due date"><Input type="date" value={form.due_date} onChange={(e) => set({ due_date: e.target.value })} /></Field>

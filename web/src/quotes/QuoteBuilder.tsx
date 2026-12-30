@@ -2,7 +2,8 @@
 // a combination that breaks a rule says which, in plain words. One main action (Save); everything else is a small step beside it, the cost and the
 // parts behind "Details".
 import * as React from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 import { sales as salesApi } from "../api.js";
 import { Badge, Button, Card, Field, Input, Page, Select, Textarea, WORDS, cn, count, useLayout } from "../ui/index.ts";
 
@@ -28,6 +29,9 @@ export function QuoteBuilder() {
   const [models, setModels] = React.useState<Model[]>([]);
   const [quote, setQuote] = React.useState<any>(null);
   const [customer, setCustomer] = React.useState("");
+  const [searchParams] = useSearchParams();
+  const [projectId, setProjectId] = React.useState<number | null>(null);
+  const [openProject, setOpenProject] = React.useState(false);
   const [notes, setNotes] = React.useState("");
   const [lines, setLines] = React.useState<Line[]>([]);
   const [message, setMessage] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -64,7 +68,7 @@ export function QuoteBuilder() {
         if (ref && ref !== "new") {
           const q = await salesApi.get(ref);
           if (!live) return;
-          setQuote(q); setCustomer(q.customer); setNotes(q.notes);
+          setQuote(q); setCustomer(q.customer); setNotes(q.notes); setProjectId(q.project?.id ?? null);
           const ls: Line[] = q.lines.map((l: any) => ({ key: nextKey++, model: l.model, options: l.options, quantity: String(l.quantity), unit_price: l.price_overridden ? String(l.unit_price) : "" }));
           setLines(ls);
           if (q.status === "Draft") ls.forEach(price);
@@ -98,14 +102,14 @@ export function QuoteBuilder() {
     change(key, { model: item, options: kept, preview: undefined, note: reset.length ? `${m?.name ?? item} does not offer the ${reset.join(" and ")} you chose: set to its default.` : undefined });
   };
 
-  const body = () => ({ customer, notes, lines: lines.map((l) => ({ model: l.model, options: l.options, quantity: Number(l.quantity), unit_price: l.unit_price === "" ? null : Number(l.unit_price) })) });
+  const body = () => ({ customer, notes, ...(projectId != null && !quote ? { project_id: projectId } : {}), lines: lines.map((l) => ({ model: l.model, options: l.options, quantity: Number(l.quantity), unit_price: l.unit_price === "" ? null : Number(l.unit_price) })) });
   const run = async (what: () => Promise<any>, done: string, then?: (r: any) => void) => {
     setBusy(true); setMessage(null);
     try { const r = await what(); setQuote(r); setMessage({ tone: "ok", text: done }); then?.(r); } catch (e: any) { setMessage({ tone: "error", text: e?.message ?? WORDS.couldNotLoad }); } finally { setBusy(false); }
   };
   const save = () => run(() => (quote ? salesApi.update(quote.number, body()) : salesApi.create(body())), "Saved.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
   const sendOut = () => run(async () => { const saved = quote ? await salesApi.update(quote.number, body()) : await salesApi.create(body()); return salesApi.submit(saved.number); }, "The quote is sent.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
-  const approve = () => run(() => salesApi.approve(quote.number), "Approved. The customer orders are created.");
+  const approve = () => run(() => salesApi.approve(quote.number, openProject && !quote.project ? { create_project: true } : {}), openProject && !quote.project ? "Approved. The project and its customer orders are created." : "Approved. The customer orders are created.");
   const reject = () => { const note = window.prompt("Why is the quote rejected?"); if (note) run(() => salesApi.reject(quote.number, { note }), "The quote is rejected."); };
   const lost = () => { const note = window.prompt("Why was the quote lost?"); if (note) run(() => salesApi.lost(quote.number, { note }), "The quote is marked as lost."); };
   const print = async () => {
@@ -131,6 +135,7 @@ export function QuoteBuilder() {
       {message ? <p role={message.tone === "error" ? "alert" : "status"} className={cn("rounded-ui border px-4 py-3", message.tone === "error" ? "border-danger text-danger" : "border-ok text-ok")}>{message.text}</p> : null}
 
       <Card className="grid gap-4 md:grid-cols-2">
+        <ProjectPicker value={projectId} disabled={Boolean(quote)} initialNumber={searchParams.get("project")} onChange={setProjectId} onPicked={(p) => { if (p && !customer.trim()) setCustomer(p.customer); }} />
         <Field label={WORDS.customer}><Input value={customer} disabled={!editable} onChange={(e) => setCustomer(e.target.value)} placeholder="Who is this quote for?" /></Field>
         <Field label="Notes (shown on the printed quote)"><Textarea value={notes} disabled={!editable} onChange={(e) => setNotes(e.target.value)} /></Field>
       </Card>
@@ -208,6 +213,7 @@ export function QuoteBuilder() {
         <div className="flex flex-wrap gap-2">
           {editable ? <Button size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={save}>{WORDS.save}</Button> : null}
           {editable ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={sendOut}>{WORDS.sendQuote}</Button> : null}
+          {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}

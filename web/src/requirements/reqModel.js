@@ -44,6 +44,7 @@ export const EMPTY_RULE = { code: "", name: "", rule_type: "REQUIRED", target_at
 
 export function toPayload(form) {
   const payload = { ...form };
+  if (payload.project_id == null || payload.project_id === "") delete payload.project_id;
   if (!payload.owner_user_id) delete payload.owner_user_id;
   else payload.owner_user_id = Number(payload.owner_user_id);
   return payload;

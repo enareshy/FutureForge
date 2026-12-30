@@ -6,8 +6,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api.js", () => ({
   sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
+  projects: { list: vi.fn() },
 }));
-import { sales } from "../api.js";
+import { projects, sales } from "../api.js";
 import { QuoteBuilder } from "./QuoteBuilder.tsx";
 import { QuoteList } from "./QuoteList.tsx";
 import { WORDS, hasJargon } from "../ui/index.ts";
@@ -32,6 +33,7 @@ beforeEach(() => {
   window.innerWidth = 1366;
   sales.models.mockResolvedValue(models);
   sales.preview.mockResolvedValue(preview());
+  projects.list.mockResolvedValue({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] });
 });
 
 describe("the quote builder", () => {
@@ -93,6 +95,31 @@ describe("the quote builder", () => {
     await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
     await screen.findByText(/Stainless needs a mechanical seal/);
     expect(screen.getByRole("button", { name: WORDS.approve })).toBeDisabled();
+  });
+
+  it("a quote started from a project is made in it, for its customer", async () => {
+    sales.create.mockResolvedValue({ number: "Q-00002", status: "Draft", customer: "Riverside Water", lines: [], total_price: 0, notes: "", project: { id: 3, number: "PRJ-000003" } });
+    at("/quotes/new?project=PRJ-000003");
+    await screen.findByText("2027-02-01");
+    await waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("3"));
+    expect(screen.getByLabelText(WORDS.customer)).toHaveValue("Riverside Water");
+    const save = screen.getByRole("button", { name: WORDS.save });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(sales.create).toHaveBeenCalled());
+    expect(sales.create.mock.calls[0][0]).toMatchObject({ project_id: 3, customer: "Riverside Water" });
+  });
+
+  it("approving a quote made outside any project can open the project from it", async () => {
+    sales.get.mockResolvedValue({ number: "Q-00010", status: "Draft", customer: "Walk-in", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", project: null,
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
+    sales.approve.mockResolvedValue({ number: "Q-00010", status: "Approved", orders: [], lines: [], project: { number: "PRJ-000009" } });
+    at("/quotes/Q-00010");
+    const approve = await screen.findByRole("button", { name: WORDS.approve });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await userEvent.click(screen.getByLabelText("Open a project from this quote"));
+    await userEvent.click(approve);
+    await waitFor(() => expect(sales.approve).toHaveBeenCalledWith("Q-00010", { create_project: true }));
   });
 
   it("tells when the Sales head is needed", async () => {

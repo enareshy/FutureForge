@@ -559,6 +559,29 @@ export function setProcurementBase(licensed) {
   procurementBase = licensed ? "/api/v1/procurement" : MES;
 }
 const seg = encodeURIComponent;
+
+// Projects (customer contracts): the record, its team, cost and margin, graph, progress, alerts, expenses and products.
+const PRJ = "/api/projects";
+export const projects = {
+  list: (qs) => api(`${PRJ}${qs || ""}`),
+  get: (ref) => api(`${PRJ}/${seg(ref)}`),
+  create: (body) => api(PRJ, { method: "POST", body }),
+  update: (ref, body) => api(`${PRJ}/${seg(ref)}`, { method: "PATCH", body }),
+  setMembers: (ref, userIds) => api(`${PRJ}/${seg(ref)}/members`, { method: "PUT", body: { user_ids: userIds } }),
+  move: (ref, to, reason) => api(`${PRJ}/${seg(ref)}/${to}`, { method: "POST", body: { reason } }),
+  cost: (ref) => api(`${PRJ}/${seg(ref)}/cost`),
+  costCsvPath: (ref) => `${PRJ}/${seg(ref)}/cost.csv`,
+  costCsv: (ref) => apiDownload(`${PRJ}/${seg(ref)}/cost.csv`),
+  graph: (ref) => api(`${PRJ}/${seg(ref)}/graph`),
+  progress: (ref) => api(`${PRJ}/${seg(ref)}/progress`),
+  alerts: (ref) => api(`${PRJ}/${seg(ref)}/alerts`),
+  expenses: (ref) => api(`${PRJ}/${seg(ref)}/expenses`),
+  addExpense: (ref, body) => api(`${PRJ}/${seg(ref)}/expenses`, { method: "POST", body }),
+  removeExpense: (ref, id) => api(`${PRJ}/${seg(ref)}/expenses/${seg(id)}`, { method: "DELETE" }),
+  products: (ref) => api(`${PRJ}/${seg(ref)}/products`),
+  useProduct: (ref, item) => api(`${PRJ}/${seg(ref)}/products`, { method: "POST", body: { item } }),
+  copyProduct: (ref, item, itemNumber) => api(`${PRJ}/${seg(ref)}/products/copy`, { method: "POST", body: { item, ...(itemNumber ? { item_number: itemNumber } : {}) } }),
+};
 export const mes = {
   myWork: () => api(`${MES}/my-work`),
   start: (workOrder, operation, body = {}) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions`, { method: "POST", body }),

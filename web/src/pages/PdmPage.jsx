@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 import { useSearchParams } from "react-router-dom";
 import { pdm } from "../api.js";
 import DataTable from "../components/DataTable.jsx";
@@ -216,11 +217,13 @@ function ItemForm({ types, busy, onCancel, onCreate }) {
   const [form, setForm] = useState(EMPTY_ITEM);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   return (
-    <form aria-label="New item" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ ...form, item_number: form.item_number.trim(), name: form.name.trim() }); }}>
+    <form aria-label="New item" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); const { project_id, ...rest } = form; onCreate({ ...rest, item_number: form.item_number.trim(), name: form.name.trim(), ...(project_id != null ? { project_id } : {}) }); }}>
       <Field label="Item number"><Input value={form.item_number} onChange={set("item_number")} autoFocus placeholder="PUMP-HSG-100" /></Field>
       <Field label="Name"><Input value={form.name} onChange={set("name")} /></Field>
       <Field label="Type"><Select value={form.item_type} onChange={set("item_type")}>{types.map((t) => <option key={t} value={t}>{words(t)}</option>)}</Select></Field>
       <Field label="Description"><Textarea value={form.description} onChange={set("description")} rows={3} /></Field>
+      <ProjectPicker value={form.project_id ?? null} initialNumber={typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("project")} onChange={(id) => setForm((f) => ({ ...f, project_id: id }))} />
+      <p className="m-0 -mt-2 text-xs text-muted">A product designed for a contract belongs to its project; a standard part has none.</p>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !form.item_number.trim()}>Create item</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

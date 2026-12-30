@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 import { advancedPlanning } from "../api.js";
 import { Badge, Button, Drawer, Page } from "../ui/index.ts";
 
-const EMPTY = { item: "", quantity: "", due_date: "", customer: "", priority: "3", notes: "", variant: "" };
+const EMPTY = { item: "", quantity: "", due_date: "", customer: "", priority: "3", notes: "", variant: "", project_id: null };
+// a page opened from a project's "Add customer order" (?project=PRJ-…) adds to that project
+const projectFromUrl = () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("project"));
 
 function readFile(file) {
   return new Promise((resolve, reject) => {
@@ -45,6 +48,7 @@ export default function AdvancedPlanningDemandPage() {
     if (form.customer.trim()) body.customer = form.customer.trim();
     if (form.notes.trim()) body.notes = form.notes.trim();
     if (form.variant.trim() || editing) body.variant = form.variant.trim();
+    if (form.project_id != null && !editing) body.project_id = form.project_id;
     try {
       const saved = editing ? await advancedPlanning.updateDemand(editing, body) : await advancedPlanning.createDemand(body);
       setMessage(`Demand ${saved.number} saved.`);
@@ -108,11 +112,11 @@ export default function AdvancedPlanningDemandPage() {
 
       <div className="panel">
         <table aria-label="Demand">
-          <thead><tr><th>Number</th><th>Item</th><th>Customer</th><th>Variant</th><th className="text-right">Quantity</th><th>Due</th><th className="text-right">Priority</th><th>Status</th><th>Source</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Number</th><th>Project</th><th>Item</th><th>Customer</th><th>Variant</th><th className="text-right">Quantity</th><th>Due</th><th className="text-right">Priority</th><th>Status</th><th>Source</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold">{r.number}</td><td>{r.item}</td><td>{r.customer}</td><td>{r.variant}</td><td className="text-right tabular-nums">{r.quantity} {r.uom}</td><td>{r.due_date}</td><td className="text-right">{r.priority}</td>
+                <td className="font-semibold">{r.number}</td><td>{r.project ? r.project.number : ""}</td><td>{r.item}</td><td>{r.customer}</td><td>{r.variant}</td><td className="text-right tabular-nums">{r.quantity} {r.uom}</td><td>{r.due_date}</td><td className="text-right">{r.priority}</td>
                 <td><Badge size="small" tone={TONE[r.status] || "neutral"}>{r.status ? r.status[0] + r.status.slice(1).toLowerCase() : ""}</Badge></td><td>{r.source}</td>
                 <td className="text-right">{r.status === "OPEN" && (<span className="inline-flex gap-2">
                   <Button size="small" variant="secondary" type="button" onClick={() => edit(r)} aria-label={`Edit ${r.number}`}>Edit</Button>
@@ -120,7 +124,7 @@ export default function AdvancedPlanningDemandPage() {
                 </span>)}</td>
               </tr>
             ))}
-            {!rows.length ? <tr><td colSpan={10} className="text-muted">No demand yet. Use Add demand, or import a file of orders.</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={11} className="text-muted">No demand yet. Use Add demand, or import a file of orders.</td></tr> : null}
           </tbody>
         </table>
         {paging.total > paging.size && (
@@ -142,6 +146,7 @@ export default function AdvancedPlanningDemandPage() {
             <label className="field">Priority <input type="number" value={form.priority} onChange={set("priority")} /></label>
             <label className="field">Variant <input value={form.variant} onChange={set("variant")} /></label>
           </div>
+          {editing ? null : <ProjectPicker value={form.project_id} initialNumber={projectFromUrl()} onChange={(id) => setForm((f) => ({ ...f, project_id: id }))} onPicked={(p) => { if (p) setForm((f) => (f.customer.trim() ? f : { ...f, customer: p.customer })); }} />}
           <label className="field">Customer name <input value={form.customer} onChange={set("customer")} /></label>
           <label className="field">Notes <input value={form.notes} onChange={set("notes")} /></label>
           <div><Button type="submit">Save demand</Button></div>

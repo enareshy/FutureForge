@@ -1,0 +1,90 @@
+// Projects: every customer contract with its status, customer and due date; a tap opens it; "New project" opens one (sales works project first:
+// quotes are then made inside it).
+import * as React from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { projects as projectsApi } from "../api.js";
+import { Badge, Button, Card, Drawer, Input, Page, SavedViews, WORDS } from "../ui/index.ts";
+
+export const STATUS_LABEL: Record<string, string> = { ENQUIRY: "Enquiry", QUOTED: "Quoted", WON: "Won", IN_PRODUCTION: "In production", DELIVERED: "Delivered", CLOSED: "Closed", LOST: "Lost", CANCELLED: "Cancelled" };
+export const statusTone = (s: string) => (s === "WON" || s === "DELIVERED" ? "good" : s === "LOST" || s === "CANCELLED" ? "alert" : s === "IN_PRODUCTION" || s === "QUOTED" ? "attention" : "neutral");
+const VIEWS = [{ key: "", label: "All projects" }, { key: "ENQUIRY,QUOTED,WON,IN_PRODUCTION,DELIVERED", label: "Open" }, { key: "mine", label: "Mine" }, ...Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label }))];
+
+function NewProject({ onDone }: { onDone: (p: any) => void }) {
+  const [form, setForm] = React.useState({ name: "", customer: "", contract_ref: "", start_date: "", due_date: "" });
+  const [problem, setProblem] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim() || !form.customer.trim()) return setProblem("Give the project a name and a customer.");
+    setProblem("");
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = { name: form.name.trim(), customer: form.customer.trim() };
+      for (const k of ["contract_ref", "start_date", "due_date"] as const) if (form[k]) body[k] = form[k];
+      onDone(await projectsApi.create(body));
+    } catch (err: any) {
+      setProblem(err?.message ?? "The project was not opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form aria-label="New project" className="flex flex-col gap-2" onSubmit={save}>
+      <label className="field"><span>Name</span><input value={form.name} onChange={set("name")} /></label>
+      <label className="field"><span>Customer</span><input value={form.customer} onChange={set("customer")} /></label>
+      <label className="field"><span>Contract number</span><input value={form.contract_ref} onChange={set("contract_ref")} /></label>
+      <label className="field"><span>Start</span><input type="date" value={form.start_date} onChange={set("start_date")} /></label>
+      <label className="field"><span>Due</span><input type="date" value={form.due_date} onChange={set("due_date")} /></label>
+      {problem ? <p role="alert" className="m-0 text-sm text-danger">{problem}</p> : null}
+      <Button type="submit" disabled={busy} className="self-start">Open project</Button>
+    </form>
+  );
+}
+
+export function ProjectList() {
+  const navigate = useNavigate();
+  const [view, setView] = React.useState("ENQUIRY,QUOTED,WON,IN_PRODUCTION,DELIVERED");
+  const [q, setQ] = React.useState("");
+  const [rows, setRows] = React.useState<any[] | null>(null);
+  const [error, setError] = React.useState("");
+  const [creating, setCreating] = React.useState(false);
+
+  React.useEffect(() => {
+    let live = true;
+    const qs = new URLSearchParams();
+    if (view === "mine") qs.set("mine", "1");
+    else if (view) qs.set("status", view);
+    if (q.trim()) qs.set("q", q.trim());
+    const t = setTimeout(() => {
+      projectsApi.list(qs.toString() ? `?${qs}` : "").then((r: any) => { if (live) { setRows(r.items ?? []); setError(""); } }).catch((e: any) => { if (live) setError(e?.message ?? WORDS.couldNotLoad); });
+    }, q ? 250 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [view, q]);
+
+  return (
+    <Page title="Projects" subtitle="Every customer contract: what was made for it, what it cost and what it earned." actions={<Button onClick={() => setCreating(true)}>New project</Button>}>
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New project">
+        <NewProject onDone={(p) => { setCreating(false); navigate(`/projects/${p.number}`); }} />
+      </Drawer>
+      <SavedViews label="Projects" views={VIEWS} value={view} onChange={setView} />
+      <Input type="search" aria-label="Search projects" placeholder="Search by number, name, customer or contract" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-md" />
+      {error ? <p role="alert" className="text-danger">{error}</p> : null}
+      {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
+      {rows && rows.length === 0 ? <p className="text-muted">No projects here. Open one with “New project”.</p> : null}
+      <div className="flex flex-col gap-3">
+        {(rows ?? []).map((p) => (
+          <Link key={p.number} to={`/projects/${p.number}`} className="no-underline" data-project={p.number}>
+            <Card className="flex flex-wrap items-center justify-between gap-3 hover:border-accent">
+              <div>
+                <div className="text-lg font-semibold">{`${p.number} · ${p.name}`}</div>
+                <div className="text-sm text-muted">{p.customer}{p.contract_ref ? ` · ${p.contract_ref}` : ""}{p.due_date ? ` · due ${p.due_date}` : ""}{p.manager ? ` · ${p.manager.name}` : ""}</div>
+              </div>
+              <Badge tone={statusTone(p.status) as any}>{STATUS_LABEL[p.status] ?? p.status}</Badge>
+            </Card>
+          </Link>
+        ))}
+      </div>
+    </Page>
+  );
+}

@@ -91,6 +91,8 @@ const PlanPreviews = React.lazy(() => import("./planning/PlanPreviews.tsx").then
 const PlanInputs = React.lazy(() => import("./planning/PlanInputs.tsx").then((m) => ({ default: m.PlanInputs })));
 const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
 const QuoteBuilder = React.lazy(() => import("./quotes/QuoteBuilder.tsx").then((m) => ({ default: m.QuoteBuilder })));
+const ProjectList = React.lazy(() => import("./projects/ProjectList.tsx").then((m) => ({ default: m.ProjectList })));
+const ProjectPage = React.lazy(() => import("./projects/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
 const AdvancedPlanningForecastPage = React.lazy(() => import("./pages/AdvancedPlanningForecastPage.jsx"));
 const AdvancedPlanningOrdersPage = React.lazy(() => import("./pages/AdvancedPlanningOrdersPage.jsx"));
 const AdvancedPlanningSettingsPage = React.lazy(() => import("./pages/AdvancedPlanningSettingsPage.jsx"));
@@ -305,7 +307,10 @@ const NAV_SECTIONS = [
   {
     key: "sales",
     label: "Sales",
-    items: [{ to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"] }],
+    items: [
+      { to: "/projects", label: "Projects", feature: "projects", resources: ["iam.projects"] },
+      { to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"] },
+    ],
   },
   {
     key: "analytics",
@@ -932,6 +937,8 @@ export default function App() {
         <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
         <Route path="/planning/workbench" element={<AdvancedPlanningWorkbenchPage />} />
         <Route path="/planning/demand" element={<AdvancedPlanningDemandPage />} />
+        <Route path="/projects" element={<ProjectList />} />
+        <Route path="/projects/:ref" element={<ProjectPage />} />
         <Route path="/quotes" element={<QuoteList />} />
         <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />

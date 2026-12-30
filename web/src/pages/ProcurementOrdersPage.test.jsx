@@ -127,6 +127,14 @@ describe("ProcurementOrdersPage: an order", () => {
     expect(screen.queryByRole("tab", { name: "Vendor & receiving" }), "nothing to receive before it is sent").not.toBeInTheDocument();
   });
 
+  it("says which projects the shared order serves: planned for and used", async () => {
+    openOrder({ projects: [{ project: { id: 3, number: "PRJ-000003", name: "Riverside" }, planned_quantity: 70, used_quantity: 60 }] });
+    const served = await screen.findByLabelText("For projects");
+    expect(served).toHaveTextContent("PRJ-000003");
+    expect(served).toHaveTextContent("planned 70");
+    expect(served).toHaveTextContent("used 60");
+  });
+
   it("shows the decision controls only for my stage and sends the reason with a return", async () => {
     procurement.decideOrder.mockResolvedValue(view({ status_label: "Returned" }));
     openOrder({ status_kind: "decision", editable: false, steps: [], stages: [{ id: 1, round: 1, revision_no: 0, label: "Lead", role: "lead", state: "pending" }], my_stage: { label: "Lead", can_decide: true } });

@@ -202,6 +202,14 @@ export default function OrderRecord({ number, onBack, onEdit, notify }) {
         </Section>
       ) : null}
 
+      {detail.projects?.length ? (
+        <p className="m-0 text-sm" aria-label="For projects">
+          {"For projects: "}
+          {detail.projects.map((p, i) => (
+            <span key={p.project.number}>{i ? "; " : ""}<a href={`/projects/${p.project.number}`}>{p.project.number}</a> {p.project.name} (planned {p.planned_quantity}, used {p.used_quantity})</span>
+          ))}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[999_1_560px]">
           <Tabs value={tab} onValueChange={setTab}>
