@@ -465,6 +465,9 @@ export function createApp(db) {
   } catch {
     /* Change Management foundation is idempotent and must never block application boot */
   }
+  // the change order lifecycle is global metadata, written as the platform itself (asynchronous, best-effort; it finishes an empty draft). It starts
+  // once the synchronous start-up is done: run beside it, its locks and the blocking synchronous calls wait on each other for minutes.
+  setTimeout(() => { if (!db.__closed) change.ensureGenericLifecycleAsync(db).catch(() => undefined); }, 0);
   try {
     requirements.ensureRequirementsFoundation(db);
   } catch {
@@ -545,7 +548,7 @@ export function createApp(db) {
     // projects in a block of their own: a fault here must not stop the live updates and the plan watcher above
     ensureProjectsEventTypes(db);
     registerProjectSources();
-    ensureProjectsSearchAsync(db).catch(() => undefined); // the project search type for every customer (asynchronous, best-effort)
+    setTimeout(() => { if (!db.__closed) ensureProjectsSearchAsync(db).catch(() => undefined); }, 0); // the project search type for every customer (asynchronous, best-effort, after the synchronous start-up)
   } catch {
     /* Projects event types and search registration are idempotent and must never block application boot */
   }

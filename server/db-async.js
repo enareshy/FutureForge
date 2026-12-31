@@ -38,6 +38,7 @@ function quoteIdent(name) {
 // own connection settings, so async code always reaches the right database.
 export function poolFor(db) {
   if (db.__asyncPool) return db.__asyncPool;
+  if (db.__closed) throw new Error("The database is closed"); // a late query must not open a pool that keeps the process alive
   // A test clone is materialised on first use; touch it once so the physical
   // database exists before a pool connects to it.
   if (db.__seedTemplate) materializeDatabase(db);

@@ -265,6 +265,9 @@ async function registerGenericLifecycleAsync(db) {
   }
 }
 
+/** The change order lifecycle on its own, as the platform (start-up runs it after the synchronous foundation, which cannot write global metadata). */
+export const ensureGenericLifecycleAsync = (db) => registerGenericLifecycleAsync(db);
+
 export async function ensureChangeFoundationAsync(db) {
   const eventTypes = await ensureChangeEventTypesAsync(db);
   const numbering = await ensureNumberingFoundationAsync(db);

@@ -73,3 +73,25 @@ test("an empty draft left by the old set-up is finished on the next start", asyn
     await db.close();
   }
 });
+
+test("starting the application finishes the change order lifecycle", async () => {
+  const { createApp } = await import("../app.js");
+  const db = openTestDatabase();
+  try {
+    migrate(db);
+    seedDatabase(db);
+    createApp(db);
+    let lc = null;
+    for (let i = 0; i < 60; i += 1) {
+      lc = await lifecycle(db);
+      if (lc && Number(lc.states) === 4 && lc.version_status === "published") break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    assert.ok(lc, "the definition exists");
+    assert.equal(Number(lc.states), 4, "the start-up set-up gives it its states");
+    assert.equal(lc.version_status, "published");
+    assert.equal(Number(lc.assigned), 1);
+  } finally {
+    await db.close();
+  }
+});

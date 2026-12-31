@@ -72,6 +72,7 @@ export const Change = {
 
 export const ensureChangeFoundation = Foundation.ensureChangeFoundation;
 export const ensureChangeFoundationAsync = Foundation.ensureChangeFoundationAsync;
+export const ensureGenericLifecycleAsync = Foundation.ensureGenericLifecycleAsync;
 export const changeHealth = Foundation.changeHealth;
 export const changeHealthAsync = Foundation.changeHealthAsync;
 export const seedChange = Seed.seedChange;
