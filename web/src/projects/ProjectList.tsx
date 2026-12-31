@@ -69,6 +69,14 @@ export function ProjectList() {
   const [rows, setRows] = React.useState<any[] | null>(null);
   const [error, setError] = React.useState("");
   const [creating, setCreating] = React.useState(false);
+  // the team member filter: a person who manages or is on a project; left out when the people on projects cannot be listed
+  const [members, setMembers] = React.useState<Person[] | null>(null);
+  const [person, setPerson] = React.useState("");
+  React.useEffect(() => {
+    let live = true;
+    projectsApi.teamMembers().then((r: any) => live && setMembers(r?.items ?? [])).catch(() => live && setMembers(null));
+    return () => { live = false; };
+  }, []);
 
   React.useEffect(() => {
     let live = true;
@@ -76,11 +84,12 @@ export function ProjectList() {
     if (view === "mine") qs.set("mine", "1");
     else if (view) qs.set("status", view);
     if (q.trim()) qs.set("q", q.trim());
+    if (person) qs.set("person", person);
     const t = setTimeout(() => {
       projectsApi.list(qs.toString() ? `?${qs}` : "").then((r: any) => { if (live) { setRows(r.items ?? []); setError(""); } }).catch((e: any) => { if (live) setError(e?.message ?? WORDS.couldNotLoad); });
     }, q ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [view, q]);
+  }, [view, q, person]);
 
   return (
     <Page title="Projects" subtitle="Every customer contract: what was made for it, what it cost and what it earned." actions={<Button onClick={() => setCreating(true)}>New project</Button>}>
@@ -88,10 +97,20 @@ export function ProjectList() {
         <NewProject onDone={(p) => { setCreating(false); navigate(`/projects/${p.number}`); }} />
       </Drawer>
       <SavedViews label="Projects" views={VIEWS} value={view} onChange={setView} />
-      <Input type="search" aria-label="Search projects" placeholder="Search by number, name, customer or contract" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-md" />
+      <div className="flex flex-wrap items-end gap-3">
+        <Input type="search" aria-label="Search projects" placeholder="Search by number, name, customer or contract" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-md" />
+        {members ? (
+          <label className="field"><span>Team member</span>
+            <select value={person} onChange={(e) => setPerson(e.target.value)}>
+              <option value="">Anyone</option>
+              {members.map((m) => <option key={m.user_id} value={String(m.user_id)}>{m.name}</option>)}
+            </select>
+          </label>
+        ) : null}
+      </div>
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
-      {rows && rows.length === 0 ? <p className="text-muted">No projects here. Open one with “New project”.</p> : null}
+      {rows && rows.length === 0 ? <p className="text-muted">{person ? `${members?.find((m) => String(m.user_id) === person)?.name ?? "This person"} is not on any project in this view.` : "No projects here. Open one with “New project”."}</p> : null}
       <div className="flex flex-col gap-3">
         {(rows ?? []).map((p) => (
           <Link key={p.number} to={`/projects/${p.number}`} className="no-underline" data-project={p.number}>

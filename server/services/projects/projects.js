@@ -58,6 +58,16 @@ export async function listPeople(db, tenantId, { q } = {}) {
   return { items: rows.map((r) => ({ user_id: Number(r.id), name: r.display_name || r.username, username: r.username })) };
 }
 
+/** The people who manage or are on at least one of the customer's projects (for the list's team member filter; the list shows these names already). */
+export async function listTeamMembers(db, tenantId) {
+  const rows = await queryAllAsync(db, `SELECT DISTINCT u.id, u.username, u.display_name FROM users u WHERE u.id IN (
+      SELECT p.manager_user_id FROM projects p WHERE p.tenant_id = ? AND p.manager_user_id IS NOT NULL
+      UNION SELECT m.user_id FROM project_members m JOIN projects p ON p.id = m.project_id WHERE p.tenant_id = ?)`, [Number(tenantId), Number(tenantId)]);
+  const items = rows.map((r) => ({ user_id: Number(r.id), name: r.display_name || r.username, username: r.username }));
+  items.sort((a, b) => a.name.localeCompare(b.name) || a.user_id - b.user_id);
+  return { items };
+}
+
 const SELECT = `SELECT p.*, u.display_name AS manager_name FROM projects p LEFT JOIN users u ON u.id = p.manager_user_id`;
 
 async function membersOf(db, ids) {
@@ -189,7 +199,7 @@ export async function getProject(db, tenantId, ref) {
   return out(db, row.id);
 }
 
-export async function listProjects(db, tenantId, { status, q, customer, mine, page = 1, pageSize = 50 } = {}, actor = null) {
+export async function listProjects(db, tenantId, { status, q, customer, mine, person, page = 1, pageSize = 50 } = {}, actor = null) {
   const clauses = ["p.tenant_id = ?"];
   const params = [Number(tenantId)];
   if (status) {
@@ -210,6 +220,13 @@ export async function listProjects(db, tenantId, { status, q, customer, mine, pa
   if (mine && ["1", "true", "yes"].includes(String(mine).toLowerCase()) && actor?.id) {
     clauses.push("(p.manager_user_id = ? OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?))");
     params.push(Number(actor.id), Number(actor.id));
+  }
+  // the projects a person is on: as their manager or on their team
+  if (person != null && person !== "") {
+    const who = Number(person);
+    if (!Number.isInteger(who) || who <= 0) throw bad("person must be a user id");
+    clauses.push("(p.manager_user_id = ? OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?))");
+    params.push(who, who);
   }
   const access = await listFilter(db, { tenantId, resource: R.projects, objectType: PROJECT_OBJECT, orgColumn: "p.organization_id", idColumn: "p.id" });
   if (access) {

@@ -61,6 +61,10 @@ A supplier invoice shows each project's share per line: what its work orders use
 at the invoice price, plus what is still in stock and what was used without a project; the parts add up to the line.
 Until the goods are used, the planned share (from planning's allocations, `project_allocations`) shows.
 
+## The project list
+`/projects`: views by status and Mine, a search, and a team member filter (`?person=<user id>`: the projects that person
+manages or is on; the choice is `GET /team-members`, the people on any project). Each row shows the manager and team.
+
 ## The project page
 
 `/projects/:ref` (Sales office; Sales in the classic menu): status, value, cost, margin and progress, and tabs: the

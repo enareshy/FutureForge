@@ -126,4 +126,22 @@ describe("projects", { timeout: 900000 }, () => {
     assert.deepEqual(found.body.items.map((p) => p.username), ["sample.planning-head"]);
     assert.equal((await as("sample.operator")("GET", `${J}/people`)).status, 403, "only people who may change a project's team see the list");
   });
+
+  test("the list filters by a team member (manager or on the team), from the people on projects", async () => {
+    const managed = (await as("sample.sales")("POST", J, { name: "Filter managed", customer: "Filter Co", manager_user_id: userId("sample.storekeeper") })).body;
+    const member = (await as("sample.sales")("POST", J, { name: "Filter member", customer: "Filter Co", members: [userId("sample.storekeeper")] })).body;
+    const other = (await as("sample.sales")("POST", J, { name: "Filter other", customer: "Filter Co" })).body;
+    const listed = await as("sample.operator")("GET", `${J}?customer=Filter%20Co&person=${userId("sample.storekeeper")}`);
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    assert.deepEqual(listed.body.items.map((p) => p.number).sort(), [managed.number, member.number].sort());
+    assert.ok(!listed.body.items.some((p) => p.number === other.number));
+    assert.equal((await as("sample.operator")("GET", `${J}?person=nobody`)).status, 422, "a person is a user id");
+
+    const people = await as("sample.operator")("GET", `${J}/team-members`);
+    assert.equal(people.status, 200, JSON.stringify(people.body));
+    const names = people.body.items.map((x) => x.username);
+    assert.ok(names.includes("sample.storekeeper"), names.join(" "));
+    assert.ok(!names.includes("sample.receiving"), "only people who manage or are on a project");
+    assert.deepEqual(Object.keys(people.body.items[0]).sort(), ["name", "user_id", "username"]);
+  });
 });

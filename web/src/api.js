@@ -570,6 +570,8 @@ export const projects = {
   setMembers: (ref, userIds) => api(`${PRJ}/${seg(ref)}/members`, { method: "PUT", body: { user_ids: userIds } }),
   // the people a manager and team are chosen from (for those who may change a team)
   people: (q = "") => api(`${PRJ}/people${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  // the people on projects (managers and team members), for the list's filter
+  teamMembers: () => api(`${PRJ}/team-members`),
   move: (ref, to, reason) => api(`${PRJ}/${seg(ref)}/${to}`, { method: "POST", body: { reason } }),
   cost: (ref) => api(`${PRJ}/${seg(ref)}/cost`),
   costCsvPath: (ref) => `${PRJ}/${seg(ref)}/cost.csv`,

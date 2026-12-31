@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 vi.mock("../api.js", () => ({
   projects: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), setMembers: vi.fn(), move: vi.fn(), cost: vi.fn(), costCsvPath: (r) => `/api/projects/${r}/cost.csv`, costCsv: vi.fn(),
-    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(), people: vi.fn(),
+    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(), people: vi.fn(), teamMembers: vi.fn(),
   },
   auth: { me: vi.fn() },
 }));
@@ -40,6 +40,7 @@ beforeEach(() => {
   projects.alerts.mockResolvedValue({ items: [{ kind: "plan_alert", title: "Order late: SHF-100", cause: "Steelco is late.", href: "/events/7" }] });
   projects.expenses.mockResolvedValue({ items: [] });
   projects.products.mockResolvedValue({ owned: [], used: [] });
+  projects.teamMembers.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 6, name: "Bo Buyer", username: "bo" }] });
   projects.people.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 6, name: "Bo Buyer", username: "bo" }, { user_id: 7, name: "Sam Sales", username: "sam" }] });
 });
 
@@ -115,6 +116,35 @@ describe("projects", () => {
 });
 
 describe("the project list's team", () => {
+  it("filters by a team member, with the open projects view, and back to anyone", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    const who = await screen.findByLabelText("Team member");
+    await waitFor(() => expect(within(who).getByRole("option", { name: "Bo Buyer" })).toBeInTheDocument());
+    await user.selectOptions(who, "6");
+    await waitFor(() => expect(projects.list).toHaveBeenLastCalledWith("?status=ENQUIRY%2CQUOTED%2CWON%2CIN_PRODUCTION%2CDELIVERED&person=6"));
+    await user.selectOptions(who, "");
+    await waitFor(() => expect(projects.list).toHaveBeenLastCalledWith("?status=ENQUIRY%2CQUOTED%2CWON%2CIN_PRODUCTION%2CDELIVERED"));
+  });
+
+  it("says when the chosen person is on no project in this view", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    const who = await screen.findByLabelText("Team member");
+    await waitFor(() => expect(within(who).getByRole("option", { name: "Bo Buyer" })).toBeInTheDocument());
+    projects.list.mockResolvedValue({ items: [], total: 0 });
+    await user.selectOptions(who, "6");
+    expect(await screen.findByText("Bo Buyer is not on any project in this view.")).toBeInTheDocument();
+  });
+
+  it("leaves the filter out when the team members cannot be listed", async () => {
+    projects.teamMembers.mockRejectedValue(new Error("Forbidden"));
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    expect(await screen.findByText("PRJ-000003 · Riverside pumps")).toBeInTheDocument();
+    await waitFor(() => expect(projects.teamMembers).toHaveBeenCalled());
+    expect(screen.queryByLabelText("Team member")).toBeNull();
+  });
+
   it("shows each project's manager and team, the first three names and how many more", async () => {
     const many = [["Bo Buyer", 6], ["Sam Sales", 7], ["Ida Inspector", 8], ["Mo Maker", 9], ["Fay Finance", 10]].map(([name, user_id]) => ({ user_id, name }));
     projects.list.mockResolvedValue({ items: [
