@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 vi.mock("../api.js", () => ({
   projects: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), setMembers: vi.fn(), move: vi.fn(), cost: vi.fn(), costCsvPath: (r) => `/api/projects/${r}/cost.csv`, costCsv: vi.fn(),
-    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(),
+    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(), people: vi.fn(),
   },
   auth: { me: vi.fn() },
 }));
@@ -40,6 +40,7 @@ beforeEach(() => {
   projects.alerts.mockResolvedValue({ items: [{ kind: "plan_alert", title: "Order late: SHF-100", cause: "Steelco is late.", href: "/events/7" }] });
   projects.expenses.mockResolvedValue({ items: [] });
   projects.products.mockResolvedValue({ owned: [], used: [] });
+  projects.people.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 6, name: "Bo Buyer", username: "bo" }, { user_id: 7, name: "Sam Sales", username: "sam" }] });
 });
 
 const page = (path = "/projects/PRJ-000003") =>
@@ -110,5 +111,93 @@ describe("projects", () => {
     await user.type(await screen.findByLabelText("Reason"), "All delivered");
     await user.click(screen.getByRole("button", { name: "Close it" }));
     await waitFor(() => expect(projects.move).toHaveBeenCalledWith("PRJ-000003", "close", "All delivered"));
+  });
+});
+
+describe("the project team", () => {
+  it("changes the manager and the team, saves both and shows the new team", async () => {
+    projects.update.mockResolvedValue(project({ manager: { user_id: 7, name: "Sam Sales" } }));
+    projects.setMembers.mockResolvedValue(project({ manager: { user_id: 7, name: "Sam Sales" }, members: [{ user_id: 5, name: "Pat Planner" }] }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    const manager = await screen.findByLabelText("Project manager");
+    expect(manager).toHaveValue("5");
+    expect(screen.getByRole("checkbox", { name: "Bo Buyer" })).toBeChecked();
+    await user.selectOptions(manager, "7");
+    await user.click(screen.getByRole("checkbox", { name: "Bo Buyer" }));
+    await user.click(screen.getByRole("checkbox", { name: "Pat Planner" }));
+    await user.click(screen.getByRole("button", { name: "Save team" }));
+    await waitFor(() => expect(projects.setMembers).toHaveBeenCalledWith("PRJ-000003", [5]));
+    expect(projects.update).toHaveBeenCalledWith("PRJ-000003", { manager_user_id: 7 });
+    expect(success).toHaveBeenCalled();
+    await waitFor(() => expect(projects.get).toHaveBeenCalledTimes(2));
+  });
+
+  it("finds people by name in a long list", async () => {
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    await user.type(await screen.findByLabelText("Find a person"), "sam");
+    expect(screen.getByRole("checkbox", { name: "Sam Sales" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Pat Planner" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Bo Buyer" })).toBeChecked();
+  });
+
+  it("does not save when nothing changed, and a manager left unchanged is not sent", async () => {
+    projects.setMembers.mockResolvedValue(project({ members: [{ user_id: 6, name: "Bo Buyer" }, { user_id: 7, name: "Sam Sales" }] }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    const save = await screen.findByRole("button", { name: "Save team" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "Sam Sales" }));
+    await user.click(save);
+    await waitFor(() => expect(projects.setMembers).toHaveBeenCalledWith("PRJ-000003", [6, 7]));
+    expect(projects.update).not.toHaveBeenCalled();
+  });
+
+  it("is read-only for someone who may not change the team, and on a closed project", async () => {
+    projects.people.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    expect(await screen.findByText("Manager: Pat Planner")).toBeInTheDocument();
+    expect(screen.getByText("Team: Bo Buyer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save team" })).toBeNull();
+  });
+
+  it("keeps a manager or team member who is no longer active visible, so they can be taken off", async () => {
+    projects.people.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 7, name: "Sam Sales", username: "sam" }] });
+    projects.setMembers.mockResolvedValue(project({ members: [] }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    const gone = await screen.findByRole("checkbox", { name: "Bo Buyer (inactive)" });
+    expect(gone).toBeChecked();
+    await user.click(gone);
+    await user.click(screen.getByRole("button", { name: "Save team" }));
+    await waitFor(() => expect(projects.setMembers).toHaveBeenCalledWith("PRJ-000003", []));
+  });
+
+  it("shows a closed project's team without the editor", async () => {
+    projects.get.mockResolvedValue(project({ status: "CLOSED" }));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    expect(await screen.findByText("Manager: Pat Planner")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save team" })).toBeNull();
+    expect(projects.people).not.toHaveBeenCalled();
+  });
+
+  it("says what went wrong when the team cannot be saved, and keeps the choices", async () => {
+    projects.setMembers.mockRejectedValue(new Error("Team member 7 is not an active user of this customer"));
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("tab", { name: "Team" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Sam Sales" }));
+    await user.click(screen.getByRole("button", { name: "Save team" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not an active user");
+    expect(screen.getByRole("checkbox", { name: "Sam Sales" })).toBeChecked();
   });
 });

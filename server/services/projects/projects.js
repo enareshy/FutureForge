@@ -41,6 +41,23 @@ async function tenantUser(db, tenantId, userId, label) {
   return Number(row.id);
 }
 
+/**
+ * The people a project's manager and team are chosen from: the customer's active users, by the same rule a manager or member is checked with
+ * (tenantUser). Names only. `q` searches the name and the user name.
+ */
+export async function listPeople(db, tenantId, { q } = {}) {
+  const tenant = Number(tenantId);
+  const params = [tenant, tenant];
+  let search = "";
+  const term = String(q ?? "").trim().toLowerCase();
+  if (term) {
+    search = " AND (lower(coalesce(display_name, '')) LIKE ? OR lower(username) LIKE ?)";
+    params.push(`%${term}%`, `%${term}%`);
+  }
+  const rows = await queryAllAsync(db, `SELECT id, username, display_name FROM users WHERE (tenant_id = ? OR organization_id = ?) AND status = 'active'${search} ORDER BY lower(coalesce(display_name, username)), id LIMIT 500`, params);
+  return { items: rows.map((r) => ({ user_id: Number(r.id), name: r.display_name || r.username, username: r.username })) };
+}
+
 const SELECT = `SELECT p.*, u.display_name AS manager_name FROM projects p LEFT JOIN users u ON u.id = p.manager_user_id`;
 
 async function membersOf(db, ids) {

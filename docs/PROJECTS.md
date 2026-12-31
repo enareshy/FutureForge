@@ -66,8 +66,11 @@ Until the goods are used, the planned share (from planning's allocations, `proje
 `/projects/:ref` (Sales office; Sales in the classic menu): status, value, cost, margin and progress, and tabs: the
 **graph** (`/graph`: a column per stage, shared records dashed with the project's share, records a person may not open
 counted, not shown), cost and margin, progress (`/progress`), records (with Add for each kind), expenses, alerts
-(`/alerts`: open plan alerts on its orders, corrections to its products) and team. The digital thread starts from a
-project too (`project.owns`, `project.uses`).
+(`/alerts`: open plan alerts on its orders, corrections to its products) and team. On the team tab, those who may
+change a project (sales, the sales head, the planning head) choose its manager and team from the customer's active people
+(`GET /people?q=`, names only; then `PATCH` for the manager and `PUT /members` for the team); others, and everyone on a
+closed, lost or cancelled project, see the team read-only. The digital thread starts from a project too (`project.owns`,
+`project.uses`).
 
 ## Reporting, search, AI
 

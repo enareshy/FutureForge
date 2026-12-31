@@ -114,4 +114,16 @@ describe("projects", { timeout: 900000 }, () => {
     assert.equal(quote.status, 409);
     assert.match(quote.body.error, /is closed/);
   });
+
+  test("the team editor lists the customer's active people to those who keep projects, and searches them", async () => {
+    const all = await as("sample.sales")("GET", `${J}/people`);
+    assert.equal(all.status, 200, JSON.stringify(all.body));
+    const names = all.body.items.map((p) => p.username);
+    assert.ok(names.includes("sample.planner") && names.includes("sample.operator"), names.join(" "));
+    assert.ok(!names.includes("admin"), "the installation's own administrator is not one of the customer's people");
+    assert.deepEqual(Object.keys(all.body.items[0]).sort(), ["name", "user_id", "username"], "names only, nothing more about a person");
+    const found = await as("sample.sales")("GET", `${J}/people?q=planning`);
+    assert.deepEqual(found.body.items.map((p) => p.username), ["sample.planning-head"]);
+    assert.equal((await as("sample.operator")("GET", `${J}/people`)).status, 403, "only people who may change a project's team see the list");
+  });
 });

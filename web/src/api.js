@@ -568,6 +568,8 @@ export const projects = {
   create: (body) => api(PRJ, { method: "POST", body }),
   update: (ref, body) => api(`${PRJ}/${seg(ref)}`, { method: "PATCH", body }),
   setMembers: (ref, userIds) => api(`${PRJ}/${seg(ref)}/members`, { method: "PUT", body: { user_ids: userIds } }),
+  // the people a manager and team are chosen from (for those who may change a team)
+  people: (q = "") => api(`${PRJ}/people${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   move: (ref, to, reason) => api(`${PRJ}/${seg(ref)}/${to}`, { method: "POST", body: { reason } }),
   cost: (ref) => api(`${PRJ}/${seg(ref)}/cost`),
   costCsvPath: (ref) => `${PRJ}/${seg(ref)}/cost.csv`,

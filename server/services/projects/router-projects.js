@@ -4,7 +4,7 @@
 import { createScopedGuard } from "../access-control/guard.js";
 import { HttpError } from "../../validation.js";
 import { PROJECTS_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
-import { createProject, getProject, listProjects, moveProject, setMembers, updateProject } from "./projects.js";
+import { createProject, getProject, listPeople, listProjects, moveProject, setMembers, updateProject } from "./projects.js";
 import { addExpense, listExpenses, removeExpense } from "./expenses.js";
 import { costCsv, projectCost } from "./cost.js";
 import { copyProductForProject, projectProducts, useProduct } from "./products.js";
@@ -24,6 +24,8 @@ export function createProjectsRouter({ express, db, authAsync, wrap }) {
 
   router.get("/", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await listProjects(db, tenantOf(req), { status: req.query.status, q: req.query.q, customer: req.query.customer, mine: req.query.mine, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor))));
   router.post("/", ...gate(R.projects, "create"), wrap(async (req, res) => res.status(201).json(await createProject(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
+  // the people a team is chosen from, for those who may change a team (before /:ref, which would take "people" for a project number)
+  router.get("/people", ...gate(R.projects, "update"), wrap(async (req, res) => res.json(await listPeople(db, tenantOf(req), { q: req.query.q }))));
   router.get("/:ref", ...gate(R.projects, "read"), wrap(async (req, res) => res.json(await getProject(db, tenantOf(req), req.params.ref))));
   router.patch("/:ref", ...gate(R.projects, "update"), wrap(async (req, res) => res.json(await updateProject(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.put("/:ref/members", ...gate(R.projects, "update"), wrap(async (req, res) => res.json(await setMembers(db, tenantOf(req), req.params.ref, (req.body || {}).user_ids, req.actor, req.ip))));

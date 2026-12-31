@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { projects as projectsApi } from "../api.js";
+import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { Badge, Button, Card, Page, RecordHeader, Tabs, TabsContent, TabsList, TabsTrigger, WORDS } from "../ui/index.ts";
 import { ProjectGraph } from "./ProjectGraph.tsx";
 import { STATUS_LABEL, statusTone } from "./ProjectList.tsx";
@@ -131,6 +132,91 @@ function Expenses({ number, currency, onChanged }: { number: string; currency: s
   );
 }
 
+function TeamView({ p }: { p: any }) {
+  return (
+    <>
+      <p className="m-0">{`Manager: ${p.manager?.name ?? "none"}`}</p>
+      <p className="m-0">{`Team: ${p.members.map((m: any) => m.name).join(", ") || "none"}`}</p>
+      <p className="m-0 text-sm text-muted">The manager and team get the project's alerts.</p>
+    </>
+  );
+}
+
+/**
+ * The project's manager and team, chosen from the customer's people. Shown to those who may change a team (the people list answers them); others,
+ * and everyone on a closed project, see the team read-only.
+ */
+function Team({ p, onSaved }: { p: any; onSaved: () => void }) {
+  const open = OPEN.includes(p.status);
+  const people = useLoad(() => (open ? projectsApi.people() : Promise.resolve(null)), [p.number, open]);
+  const { success } = useFeedback();
+  const startManager = p.manager?.user_id == null ? "" : String(p.manager.user_id);
+  const startTeam = React.useMemo(() => p.members.map((m: any) => Number(m.user_id)), [p]);
+  const [manager, setManager] = React.useState(startManager);
+  const [team, setTeam] = React.useState<number[]>(startTeam);
+  const [find, setFind] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  React.useEffect(() => { setManager(startManager); setTeam(startTeam); }, [startManager, startTeam]);
+
+  const active: any[] = (people.data as any)?.items ?? [];
+  // the current manager and team stay in the choice even when no longer active, so they can be seen and taken off
+  const known = new Set(active.map((x) => Number(x.user_id)));
+  const gone = [p.manager, ...p.members].filter((m: any) => m && !known.has(Number(m.user_id))).map((m: any) => ({ user_id: Number(m.user_id), name: `${m.name} (inactive)`, username: "" }));
+  const list: any[] = [...active, ...gone.filter((g, i) => gone.findIndex((x) => x.user_id === g.user_id) === i)];
+  if (!open || people.error || !(people.data as any)) return <TeamView p={p} />;
+
+  const sameTeam = team.length === startTeam.length && team.every((id) => startTeam.includes(id));
+  const changed = manager !== startManager || !sameTeam;
+  const term = find.trim().toLowerCase();
+  const shown = list.filter((x) => team.includes(x.user_id) || !term || `${x.name} ${x.username}`.toLowerCase().includes(term));
+  const toggle = (id: number) => setTeam((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      if (manager !== startManager) await projectsApi.update(p.number, { manager_user_id: manager === "" ? null : Number(manager) });
+      if (!sameTeam) await projectsApi.setMembers(p.number, [...team].sort((a, b) => a - b));
+      success?.("Team saved");
+      onSaved();
+    } catch (err: any) {
+      setError(err?.message ?? "The team was not saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form aria-label="Project team" className="flex flex-col gap-3" onSubmit={save}>
+      <label className="field"><span>Project manager</span>
+        <select value={manager} onChange={(e) => setManager(e.target.value)}>
+          <option value="">No manager</option>
+          {list.map((x) => <option key={x.user_id} value={String(x.user_id)}>{x.name}</option>)}
+        </select>
+      </label>
+      <fieldset className="flex flex-col gap-1">
+        <legend>Team</legend>
+        <label className="field"><span>Find a person</span><input type="search" value={find} onChange={(e) => setFind(e.target.value)} /></label>
+        <ul aria-label="People" className="m-0 flex max-h-72 list-none flex-col gap-1 overflow-auto p-0">
+          {shown.map((x) => (
+            <li key={x.user_id}>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={team.includes(x.user_id)} onChange={() => toggle(x.user_id)} />{x.name}</label>
+            </li>
+          ))}
+          {!shown.length ? <li className="text-muted">No one matches.</li> : null}
+        </ul>
+      </fieldset>
+      <p className="m-0 text-sm text-muted">The manager and team get the project's alerts.</p>
+      <div className="flex items-center gap-2">
+        <Button type="submit" disabled={!changed || saving}>Save team</Button>
+        {error ? <span role="alert" className="text-sm text-danger">{error}</span> : null}
+      </div>
+    </form>
+  );
+}
+
 export function ProjectPage() {
   const { ref = "" } = useParams();
   const navigate = useNavigate();
@@ -210,11 +296,7 @@ export function ProjectPage() {
             <ul aria-label="Alerts">{(alerts.data as any).items.map((a: any, i: number) => <li key={i}><Link to={a.href}>{a.title}</Link>{a.cause ? ` — ${a.cause}` : ""}</li>)}</ul>
           ) : <p className="text-muted">No open alerts on this project.</p>}
         </TabsContent>
-        <TabsContent value="team">
-          <p className="m-0">{`Manager: ${p.manager?.name ?? "none"}`}</p>
-          <p className="m-0">{`Team: ${p.members.map((m: any) => m.name).join(", ") || "none"}`}</p>
-          <p className="m-0 text-sm text-muted">The manager and team get the project's alerts.</p>
-        </TabsContent>
+        <TabsContent value="team"><Team p={p} onSaved={() => project.reload()} /></TabsContent>
       </Tabs>
     </Page>
   );
