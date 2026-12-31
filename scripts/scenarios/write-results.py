@@ -149,6 +149,8 @@ def main():
                 continue
             ws.cell(row, 9).value = r["result"]
             ws.cell(row, 10).value = f"{r['run']}: {r['note']}"
+            # Known issue today (H) says what is still open, from this run: nothing where the step passed
+            ws.cell(row, 8).value = None if r["result"] == "Pass" else f"{r['result']} in the {r['run']}: {r['note']}"
             if str(ws.cell(7, 12).value or "").strip() == "Last run":
                 ws.cell(row, 12).value = r["result"]
     wb.save(BOOK)

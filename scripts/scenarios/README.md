@@ -37,7 +37,7 @@ python scripts/scenarios/write-results.py <copy of the workbook>.xlsx scripts/sc
 The workbook scripts need `openpyxl` (`pip install openpyxl`). Run them with plain `python`: `python -I` leaves out the
 user site-packages, where `pip install --user` puts `openpyxl`.
 
-It fills Result (column I) and Notes (column J) for S2 to S11, and replaces the
+It fills Result (column I), Notes (column J), Last run (L) and Known issue (H) for S1 to S11 (the browser run, `browser-results.json`, where the scripted run could not pass a step), and replaces the
 step texts (columns C, F, G) that the 29 Dec 2026 run showed were wrong for the
 product; those corrections are the `FIX` table at the top of the script.
 Write into a copy: the script saves over the file it is given.
@@ -57,3 +57,4 @@ line on the Read me sheet; running it again replaces them. It saves in place.
 | `ready.mjs` | Check a reset sample company is ready for a manual run |
 | `prepare-manual.py` | Make the workbook ready for testers from the latest run |
 | `add-s11.py` | Add the S11 project sheet to a workbook written before it |
+| `browser-results.json` | The browser run: the steps a script cannot check (screens, phone, keyboard); the workbook scripts use them where the scripted run did not pass a step |

@@ -55,14 +55,19 @@ await step(8, async () => {
   needs(S.event, "no event");
   const r = await post("sample.planning-head", `/api/game/events/${S.alert.id}/play`, {});
   if (!r.ok && /simulat/i.test(JSON.stringify(r.body))) return ["Blocked", `needs the simulator: ${err(r)}`];
-  must(r.ok, err(r)); let ev = r.body;
-  for (let i = 0; i < 60 && (ev.run?.state ?? ev.state) === "running"; i++) { await sleep(2000); ev = (await get("sample.planning-head", `/api/game/events/${S.alert.id}`)).body; }
-  S.best = (ev.moves ?? []).find((m) => m.best) ?? (ev.moves ?? [])[0];
-  return `played: ${(ev.moves ?? []).map((m) => `${m.name} ${m.on_time_share ?? m.share ?? "?"}`).join(", ")}; best ${S.best?.name}`;
+  must(r.ok, err(r));
+  // the play runs the simulation in the background: the event's moves then carry the simulated chance, and the helper's pick is the best one
+  let ev = (await get("sample.planning-head", `/api/game/events/${S.alert.id}`)).body;
+  for (let i = 0; i < 90 && !["done", "failed"].includes(ev.simulation?.state); i++) { await sleep(2000); ev = (await get("sample.planning-head", `/api/game/events/${S.alert.id}`)).body; }
+  const moves = ev.moves ?? [];
+  S.best = moves.find((m) => m.preview_id === ev.pick?.preview_id) ?? null;
+  const simulated = moves.filter((m) => m.chance_from === "simulation");
+  const ok = ev.simulation?.state === "done" && simulated.length > 0 && S.best;
+  return [ok ? "Pass" : "Fail", `simulation ${ev.simulation?.state ?? "?"}: ${moves.map((m) => `${m.name.slice(0, 40)} ${m.chance == null ? "?" : Math.round(m.chance * 100) + "%"}`).join("; ")}; best ${S.best?.name ?? "none"}`];
 });
 await step(9, async () => {
   needs(S.best, "no move");
-  const r = await post("sample.planning-head", `/api/game/events/${S.alert.id}/go`, { move: S.best.key ?? S.best.id }); must(r.ok, err(r)); S.goPreview = r.body.preview_id ?? r.body.preview?.id;
+  const r = await post("sample.planning-head", `/api/game/events/${S.alert.id}/go`, { preview_id: S.best.preview_id }); must(r.ok, err(r)); S.goPreview = r.body.preview_id ?? r.body.preview?.id ?? S.best.preview_id;
   return `preview ${S.goPreview} with "${S.best.name}"`;
 });
 await step(10, async () => {

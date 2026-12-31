@@ -73,7 +73,20 @@ await step(12, async () => {
   const good = await put(AD, `${M}/layouts/${lay.id}`, { version: bad.body?.version ?? lay.version, objects: objs, name: `${T} moved mill` });
   return [issues.length && !pub.ok && good.ok ? "Pass" : "Fail", `clash: ${issues.length} problem(s); publish ${pub.ok ? "allowed (should be refused)" : "refused"}; undone and saved as draft ${good.status}`];
 });
-await step(13, async () => { const r = await get(AD, `${PV}/simulation/status`); return ["Blocked", `the simulator is not running on the demo: ${JSON.stringify(r.body).slice(0, 100)}`]; });
+await step(13, async () => {
+  const st = (await get(AD, `${PV}/simulation/status`)).body;
+  if (!st?.configured || !st?.ready) return ["Blocked", `the simulator is not running on the demo: ${JSON.stringify(st).slice(0, 100)}`];
+  const opts = (await get(AD, `${PV}/simulation/options`)).body;
+  const layout = opts?.layouts?.draft ? "draft" : "published";
+  const start = async (name, lay) => { const r = await post(AD, `${PV}/simulation/runs`, { name, days: 30, layout: lay }); must(r.ok, `${name}: ${err(r)}`); return r.body; };
+  const wait = async (run) => { let r = run; for (let i = 0; i < 120 && !["Done", "Failed", "Cancelled"].includes(r.status); i++) { await sleep(2000); r = (await get(AD, `${PV}/simulation/runs/${run.id}`)).body; } return r; };
+  const base = await wait(await start("As it is", "published"));
+  const moved = await wait(await start(`${T} moved mill`, layout));
+  must(base.status === "Done" && moved.status === "Done", `runs: as it is ${base.status}${base.error ? " " + base.error : ""}, moved ${moved.status}${moved.error ? " " + moved.error : ""}`);
+  const log = await get(AD, `${PV}/simulation/runs/${moved.id}/log`);
+  const pv = await post(AD, `${PV}/simulation/runs/${moved.id}/plan-preview`, {});
+  return [log.ok && pv.ok ? "Pass" : "Fail", `both runs done (layout ${layout}); replay ${(log.body?.events ?? []).length} events; plan preview ${pv.ok ? (pv.body.number ?? pv.body.id ?? "made") : err(pv)}`];
+});
 await step(14, async () => {
   const site = (await get(AD, `${M}/factory/nodes/MAIN`)).body;
   const n = await post(AD, `${M}/factory/nodes`, { node_type: "CELL", code: "TST-NK3-CELL", name: `${T} cell`, parent_id: site.id });
