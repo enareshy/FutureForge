@@ -127,15 +127,23 @@ await step(14, async () => {
   return [c.ok && off.ok && on.ok && !S.madeOrg ? "Pass" : "Fail", `${S.madeOrg ? "an organization level had to be made first (the company had only the tenant); " : `under ${root.code} (${root.kind}); `}plant ${dep.code}; department under it ${c.ok ? "made" : err(c)}; deactivate ${off.status}; activate ${on.status}`];
 });
 await step(15, async () => notRun("settings by scope: a browser check of the settings screen"));
+// a property on items is a custom property (Configuration > Custom properties): that is what the item's Properties tab shows; a metadata attribute is not
 await step(16, async () => {
-  const lov = await post(AD, "/api/metadata/lovs", { code: "tst_nk3_colours", name: `${T} colours` }); must(lov.ok, `list: ${err(lov)}`);
-  const L = lov.body.lov ?? lov.body;
-  for (const v of ["red", "blue"]) { const x = await post(AD, `/api/metadata/lovs/${L.id}/values`, { code: v, value: v, label: v }); must(x.ok, `value ${v}: ${err(x)}`); }
-  const r = await post(AD, "/api/metadata/attributes", { code: "tst_nk3_colour", name: `${T} colour`, object_type: "pdm_item", data_type: "string", lov_id: L.id });
-  S.attr = r.body.attribute ?? r.body;
-  return [r.ok ? "Pass" : "Fail", r.ok ? `property ${S.attr.code}` : err(r)];
+  const r = await post(AD, "/api/v1/properties/definitions", { object_kind: "pdm_item", code: "tst_nk3_colour", label: `${T} colour`, data_type: "list", options: ["red", "blue"] });
+  S.prop = r.body.definition ?? r.body;
+  return [r.ok ? "Pass" : "Fail", r.ok ? `property ${S.prop.code}: list ${(S.prop.options ?? []).join(", ")}` : err(r)];
 });
-await step(17, async () => notRun("filling a custom property on an item: a browser check"));
+await step(17, async () => {
+  needs(S.prop?.code, "no property");
+  const PE = "sample.product-engineer", ITEM = `/api/v1/properties/pdm_item/PDM-ITEM-${T}-BRK-01`;
+  const shown = await get(PE, ITEM); must(shown.ok, err(shown));
+  const field = (shown.body.definitions ?? []).find((d) => d.code === S.prop.code);
+  must(field, "the property does not show on the item");
+  const blue = await put(PE, ITEM, { values: { [S.prop.code]: "blue" } }); must(blue.ok, `blue: ${err(blue)}`);
+  const green = await put(PE, ITEM, { values: { [S.prop.code]: "green" } });
+  const kept = (await get(PE, ITEM)).body.values?.[S.prop.code];
+  return [green.status === 400 && kept === "blue" ? "Pass" : "Fail", `shows on the item; blue saved; green ${green.status} ${String(green.body?.error ?? "").slice(0, 60)}; value ${kept}`];
+});
 for (const n of [18, 19, 20, 21, 22, 23, 25, 27]) await step(n, async () => notRun("configuration pages: a browser check that each page opens"));
 await step(24, async () => notRun("export and import dry run: a browser check"));
 await step(26, async () => {

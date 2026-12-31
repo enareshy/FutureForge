@@ -1,0 +1,54 @@
+{
+  "run": "Browser run 31 Dec 2026",
+  "about": "Steps the scripted run cannot check (screens, phones, keyboard), done in a browser on the demo after the scripted run. write-results.py and prepare-manual.py use these where the scripted run did not pass a step.",
+  "steps": {
+    "S8": [
+      { "step": "11", "result": "Pass", "note": "Without the AI service the AI dashboard says 'The AI service isn't available' and what to do; no raw error." },
+      { "step": "12", "result": "Blocked", "note": "Needs the AI service (the AI platform with its own database and pgvector); not part of the demo." },
+      { "step": "13", "result": "Blocked", "note": "Needs the AI service (knowledge sources); not part of the demo." },
+      { "step": "14", "result": "Blocked", "note": "Needs the AI service (agents); not part of the demo." },
+      { "step": "15", "result": "Blocked", "note": "Ask a helper shows the AI's suggestions; needs the AI service." },
+      { "step": "16", "result": "Blocked", "note": "The helper cards are AI suggestions; Quests says 'AI suggestions could not load' without the AI service." },
+      { "step": "17", "result": "Blocked", "note": "The AI admin pages open and say the AI service is not available; usage and audit need it." }
+    ],
+    "S9": [
+      { "step": "15", "result": "Pass", "note": "Organization 'Main plant': readiness pass threshold 85 applies there only (Production and Tenant keep 80); 'Use inherited' then Save takes it off again (fixed today: an emptied field used to be ignored, and the 'saved' message was wiped)." },
+      { "step": "16", "result": "Pass", "note": "Custom properties > Part / item > Add a property: TST-NK3 colour, list red, blue; saved (scripted too since today)." },
+      { "step": "17", "result": "Pass", "note": "Item TST-NK3-BRK-01 > Properties tab shows TST-NK3 colour (red/blue); blue saved; green is not offered and the server refuses it." },
+      { "step": "18", "result": "Pass", "note": "Sandbox opened, field 'TST-NK3 note' added to part, Validate: valid, Discard: the live version is unchanged." },
+      { "step": "19", "result": "Pass", "note": "Relationship types list loads; Lifecycles: Change Order Lifecycle with states Draft, In Review, Approved, Released and moves Submit, CCB approve, Release (fixed today: it was an empty draft on every installation)." },
+      { "step": "20", "result": "Pass", "note": "No template exists in the sample to copy, so: Create template 'TST-NK3 approval' (Start, Review, End) > Open designer > Validate: valid > Save draft: listed as a Draft." },
+      { "step": "21", "result": "Pass", "note": "Pages open; items are numbered by hand (no item scheme): preview for REQUIREMENT twice gives REQ-000004 both times, so nothing is used." },
+      { "step": "22", "result": "Pass", "note": "Pages open; glossary term TST_NK3_LOT 'TST-NK3 lot' saved as a draft." },
+      { "step": "23", "result": "Pass", "note": "Lifecycle & archival and Enterprise reference data open with their lists." },
+      { "step": "24", "result": "Fail", "note": "Import & export moves business objects (Business objects); PDM items are not offered and the sample company has no business objects, so items cannot be exported or imported there. Item CSV export/import is new work." },
+      { "step": "25", "result": "Pass", "note": "Migration & onboarding opens with its steps." },
+      { "step": "27", "result": "Pass", "note": "Integration hub, Event framework, Notification admin and Delivery services open without an error." },
+      { "step": "28", "result": "Pass", "note": "Data governance switched off in Deployment & editions: gone from the menu; typing /data-governance says it isn't available, turned off by the deployment administrator. Switched back on." },
+      { "step": "29", "result": "Pass", "note": "Every menu entry opened: 141 pages as sample.admin, 99 as admin; only the AI pages miss the AI service." },
+      { "step": "30", "result": "Pass", "note": "TST-NK3 Co created (takes a few seconds), entered, Save overrides ('Tenant overrides saved'); admin user tst.nk3.admin made on Users and given IAM Administrator." },
+      { "step": "31", "result": "Fail", "note": "With IAM Administrator for the new tenant only, Getting started does not open (the server checks the setting rights at installation level and refuses). Given at Global scope it works, but IAM Administrator then includes platform administrator (see the Read me). No points or levels show (as expected)." },
+      { "step": "32", "result": "Pass", "note": "In TST-NK3 Co the sample panel is not in the menu; its address says the panel is not available here." },
+      { "step": "33", "result": "Pass", "note": "Picking TST-NK3 Co reloads everything for it (its one item only); back in Sample Pumps all 36 items, none of the other customer's." },
+      { "step": "34", "result": "Pass", "note": "Item TST-NK3-CO-SECRET made in TST-NK3 Co; sample.planner and sample.buyer find nothing by name or number and its address gives not found." }
+    ],
+    "S10": [
+      { "step": "5", "result": "Pass", "note": "Classic light to dark, kept after a reload; Factory keeps its own look; back in Classic still dark." },
+      { "step": "8", "result": "Pass", "note": "Show the flat map: the places; Planning tower opens its card; Show in 3D brings the 3D view back." },
+      { "step": "10", "result": "Not run", "note": "The frame rate needs a laptop on mains power; not measurable in the test browser." },
+      { "step": "12", "result": "Pass", "note": "Factory view: three missions with real counts; Chase late deliveries (1 left) > PO-000005 > Vendor & receiving > confirmed date > Record acknowledgement: Done, points up by one." },
+      { "step": "15", "result": "Pass", "note": "At 1024 px the factory is on top and the quest log below; buttons 36-44 px high." },
+      { "step": "16", "result": "Fail", "note": "My machine 'None yet', Next job 'You have no jobs right now': an operator sees jobs booked to them or started by them, and no screen books an operator onto a job (Operators is read-only). After S1's jobs are done there are none." },
+      { "step": "17", "result": "Pass", "note": "On a phone the menu is at the top of the page (no bottom bar since the single shell); Classic view is in it and works." },
+      { "step": "18", "result": "Fail", "note": "There is no bottom bar on the phone since one shell serves both views: the whole menu stacks above every page. Whether the phone bar comes back is a design decision." },
+      { "step": "19", "result": "Pass", "note": "The Control room groups the set-up pages; Go to... (Ctrl K) 'vendors' opens Vendors (the Control room has no search of its own)." },
+      { "step": "21", "result": "Pass", "note": "Ctrl K, 'plan prev', Enter: Plan previews opens." },
+      { "step": "22", "result": "Pass", "note": "A crate received and put away at the dock: '+1 for the dock team', listed under Last rewards as (your team). A person's own points and level grow with their own decisions (purchasing approver: 4 decisions, 4 XP, 4 points)." },
+      { "step": "24", "result": "Pass", "note": "Game features off: Me says points and levels are hidden; Home shows none (Me still shows the missions' points today)." },
+      { "step": "26", "result": "Pass", "note": "/api/workspace called twice at sign-in; Home ready in 3.5 s on the development server (time it again on the built app)." },
+      { "step": "28", "result": "Not run", "note": "Only Chromium in this run; Edge and Firefox by hand." },
+      { "step": "31", "result": "Pass", "note": "Sign-in and the menu by keyboard only, with a visible focus; every field on the menu pages has a label (fixed today on Scoped config, Platform properties, Deployment & editions, Job types and the user page)." },
+      { "step": "32", "result": "Fail", "note": "The Control room is for administrators only now ('The Control room is for your administrators'); Home's places count quests and the tower counts queues (Planning: Home 'Needs action 12', tower 'Green, 425 orders'). The step needs a new comparison." }
+    ]
+  }
+}

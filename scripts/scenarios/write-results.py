@@ -1,7 +1,8 @@
-"""Write the scripted S2-S10 results into the results workbook and correct the step texts the run showed were wrong.
+"""Write the scripted S1-S11 results (and the browser run's, browser-results.json) into the results workbook and correct the step texts the runs showed were wrong.
 
 Usage: python write-results.py <workbook> <results folder>
-Result goes in column I, the note in column J (prefixed with the run date); corrected texts replace columns C (sign in as), F (what to do) and G (expected).
+Result goes in column I and Last run (L), the note in column J (prefixed with the run); corrected texts replace columns C (sign in as), F (what to do) and G (expected).
+A step the scripted run could not pass takes the browser run's result when there is one.
 """
 import json
 import sys
@@ -11,10 +12,23 @@ import openpyxl
 
 BOOK, FOLDER = Path(sys.argv[1]), Path(sys.argv[2])
 SHEETS = {
-    "S2": "S2 Repeat order", "S3": "S3 Late supplier", "S4": "S4 Quality", "S5": "S5 Engineering change", "S6": "S6 Breakdown",
+    "S1": "S1 New variant", "S2": "S2 Repeat order", "S3": "S3 Late supplier", "S4": "S4 Quality", "S5": "S5 Engineering change", "S6": "S6 Breakdown",
     "S7": "S7 Supplier to pay", "S8": "S8 Management review", "S9": "S9 Platform set-up", "S10": "S10 Factory view day", "S11": "S11 Project to margin",
 }
-RUN = "Scripted run 30 Dec 2026"
+RUN = "Scripted run 31 Dec 2026"
+BROWSER = json.loads(Path(__file__).with_name("browser-results.json").read_text(encoding="utf-8"))
+
+
+def merged(key, folder):
+    """The latest scripted results of a scenario, with the browser run's for the steps the scripted run did not pass: {step: {result, note, run}}."""
+    src = Path(folder) / f"results-{key}.json"
+    out = {str(r["step"]): {**r, "run": RUN} for r in json.loads(src.read_text(encoding="utf-8"))} if src.exists() else {}
+    for r in BROWSER["steps"].get(key, []):
+        step = str(r["step"])
+        if out.get(step, {}).get("result") != "Pass":
+            out[step] = {**r, "run": BROWSER["run"]}
+    return out
+
 
 # step -> {column letter: new text}. Only what the run showed was wrong in the step itself (not product bugs, which were fixed).
 FIX = {
@@ -89,6 +103,29 @@ FIX = {
               "F": "Read the policy. As the new user, open Your account (click your name in the menu) and change the password to 'abc', then to a valid one.",
               "G": "'abc' is refused with the policy's words; after the valid change the new password works and the old one does not."},
         "14": {"F": "New node 'TST-NK3 plant' under the company (Sample Pumps Ltd); Create child: 'TST-NK3 department' (a department is the lowest level and has no children); Deactivate the plant; Activate."},
+        # the browser run of 31 Dec 2026
+        "15": {"F": "Scope Organization, organization 'Main plant (plant)' (the sample has no site); set manufacturing_quality.readiness_pass_threshold to 85; Save; check Production (department) still shows 80; then Use inherited and Save.",
+               "G": "85 applies at Main plant only; after Use inherited the value from above (80) applies again."},
+        "16": {"E": "Configuration > Custom properties (/properties)",
+               "F": "Kind of record Part / item; Add a property: label 'TST-NK3 colour', code tst_nk3_colour, type list, options red, blue."},
+        "17": {"F": "Open item TST-NK3-BRK-01, tab Properties: set TST-NK3 colour = blue; Save properties. Look for 'green' in the choices.",
+               "G": "The field shows on the item's Properties tab; blue is saved; green is not offered (and is refused if sent)."},
+        "20": {"F": "Create template: code tst_nk3_approval, name 'TST-NK3 approval' (the sample has no template to copy); Open designer (Start, Review, End); Validate; Save draft.",
+               "G": "Valid; the template is listed as a Draft."},
+        "21": {"F": "Open each; on Numbering service > Generate, preview object type REQUIREMENT twice (items are numbered by hand, there is no item scheme).",
+               "G": "Each loads; both previews show the same next number (nothing is used)."},
+        "30": {"F": "New tenant 'TST-NK3 Co' (code tst-nk3-co); Create tenant; Enter; on its page Save overrides (e.g. controltower.amber_days 2); then Users > New user 'tst.nk3.admin' in TST-NK3 Co and give it IAM Administrator. If TST-NK3 Co is there from an earlier run, Enter it (a tenant cannot be deleted)."},
+    },
+    "S10": {
+        "12": {"E": "Home in the Factory view: Today's missions",
+               "F": "Press the 'Chase late deliveries' mission: open the late order, tab Vendor & receiving, enter a new confirmed date, Record acknowledgement; back to Home."},
+        "17": {"E": "Phone (390 px): the menu at the top",
+               "F": "On the phone the menu is at the top of the page (there is no bottom bar since one shell serves both views); press Classic view in it.",
+               "G": "Classic is offered and usable on the phone."},
+        "19": {"F": "Open the Control room; find a page by its name with Go to... (Ctrl K): 'vendors'.",
+               "G": "Set-up pages grouped; Go to opens Vendors."},
+        "22": {"F": "Receive a crate at the dock (count, lot, put away); open Me. Then, as sample.purchasing-approver, approve a purchase request and open Me.",
+               "G": "The dock's reward shows under Last rewards as a team reward; the approver's own points and level grow with the decision; nobody else sees a person's level."},
     },
 }
 
@@ -99,8 +136,7 @@ def main():
         if title not in wb.sheetnames:
             continue  # a workbook made before the scenario was added
         ws = wb[title]
-        src = FOLDER / f"results-{key}.json"
-        results = {str(r["step"]): r for r in json.loads(src.read_text(encoding="utf-8"))} if src.exists() else {}
+        results = merged(key, FOLDER)
         for row in range(8, ws.max_row + 1):
             step = ws.cell(row, 1).value
             if step is None:
@@ -112,7 +148,9 @@ def main():
             if not r:
                 continue
             ws.cell(row, 9).value = r["result"]
-            ws.cell(row, 10).value = f"{RUN}: {r['note']}"
+            ws.cell(row, 10).value = f"{r['run']}: {r['note']}"
+            if str(ws.cell(7, 12).value or "").strip() == "Last run":
+                ws.cell(row, 12).value = r["result"]
     wb.save(BOOK)
     print("written", ", ".join(SHEETS))
 

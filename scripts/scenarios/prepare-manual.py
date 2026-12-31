@@ -29,8 +29,8 @@ NONE = PatternFill(fill_type=None)
 
 
 def latest(key):
-    src = FOLDER / f"results-{key}.json"
-    return {str(r["step"]): r for r in json.loads(src.read_text(encoding="utf-8"))} if src.exists() else {}
+    # the scripted run, with the browser run's results for the steps it could not pass (write-results.py)
+    return writer.merged(key, FOLDER)
 
 
 def main():
@@ -60,7 +60,9 @@ def main():
                 if r["result"] == "Pass":
                     issue.value, issue.fill = None, NONE
                 else:
-                    issue.value, issue.fill = f"{r['result']} in the scripted run of {RUN}: {r['note']}", AMBER
+                    issue.value, issue.fill = f"{r['result']} in the {r['run']}: {r['note']}", AMBER
+                if str(ws.cell(7, 12).value or "").strip() == "Last run":
+                    ws.cell(row, 12).value = r["result"]
             ws.cell(row, 9).value = None
             ws.cell(row, 10).value = None
         summary.append(f"{key} {counts}")
@@ -68,11 +70,12 @@ def main():
     me = wb["Read me"]
     me["A2"] = f"Version 2, {RUN}. One sheet per scenario. Each sheet is complete on its own: follow it top to bottom, write Pass, Fail, Blocked or Skipped in the Result column and anything you saw in Notes."
     me["B4"] = "http://192.168.29.59:5174 from another computer on the same network, or http://127.0.0.1:5174 on the demo computer (branch fix/test-round-1, game-first UI and the two views)."
-    me["B8"] = f"Amber cells: what did not pass in the scripted run of {RUN} (the simulator, the AI service and checks only a browser can do). Do the step anyway and record what you see; if a step is blocked by an earlier failure, write Blocked."
+    me["B8"] = f"Amber cells: what did not pass in the scripted or browser run of {RUN} (the simulator, the AI service and checks only a browser can do). Do the step anyway and record what you see; if a step is blocked by an earlier failure, write Blocked."
     extra = [
         ("Before testing", "Reset the sample company (step 'Before any scenario'), then run: node scripts/scenarios/ready.mjs. It signs everyone in and checks the data each scenario starts from; every line must say OK."),
         ("Test files", "C:\\Users\\NARESH\\Documents\\Claude\\Projects\\FutureForge-test-files: TST-NK3-demand.csv (S2 steps 2-3), TST-NK3 seal change.pdf and TST-NK3 work instruction.pdf (S5), TST-NK3 vendor certificate.pdf (S7). For another suffix rename the files and the names inside the CSV."),
         ("Departments", "Sample Pumps Ltd > Main plant > Production and Service workshop. Everyone works in Production except sample.maintenance (Service workshop). The quality inspector works for Production only: the Service workshop's gasket lot WS-GASKET-1 is S4 step 20's."),
+        ("Open decisions", "Steps that fail on a product decision, not a bug: S9 24 (items are not in Import & export), S9 31 (an administrator for one tenant only cannot open Getting started; at Global scope IAM Administrator includes platform administrator, so a customer's administrator can manage every tenant), S10 16 (no screen books an operator onto a job), S10 18 (no phone bottom bar since the single shell), S10 32 (the Control room is for administrators now). The AI steps (S8 12-17) need the AI service, which is not on the demo."),
         ("Order", "Run S1 first: its steps 24-25 commit the plan S2, S3, S6 and S10 use. S9 step 9 changes the new user's password and S9 step 14 adds TST-NK3 organizations; reset before a second run."),
     ]
     labels = [label for label, _ in extra]
