@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 vi.mock("../api.js", () => ({
   projects: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), setMembers: vi.fn(), move: vi.fn(), cost: vi.fn(), costCsvPath: (r) => `/api/projects/${r}/cost.csv`, costCsv: vi.fn(),
-    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(), people: vi.fn(), teamMembers: vi.fn(),
+    graph: vi.fn(), progress: vi.fn(), alerts: vi.fn(), expenses: vi.fn(), addExpense: vi.fn(), removeExpense: vi.fn(), products: vi.fn(), people: vi.fn(), teamMembers: vi.fn(), customers: vi.fn(),
   },
   auth: { me: vi.fn() },
 }));
@@ -40,6 +40,7 @@ beforeEach(() => {
   projects.alerts.mockResolvedValue({ items: [{ kind: "plan_alert", title: "Order late: SHF-100", cause: "Steelco is late.", href: "/events/7" }] });
   projects.expenses.mockResolvedValue({ items: [] });
   projects.products.mockResolvedValue({ owned: [], used: [] });
+  projects.customers.mockResolvedValue({ items: [{ customer: "Riverside Water", projects: 1 }, { customer: "Valley Irrigation", projects: 2 }] });
   projects.teamMembers.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 6, name: "Bo Buyer", username: "bo" }] });
   projects.people.mockResolvedValue({ items: [{ user_id: 5, name: "Pat Planner", username: "pat" }, { user_id: 6, name: "Bo Buyer", username: "bo" }, { user_id: 7, name: "Sam Sales", username: "sam" }] });
 });
@@ -116,6 +117,40 @@ describe("projects", () => {
 });
 
 describe("the project list's team", () => {
+  it("filters by customer, together with a team member, and back to all customers", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    const customer = await screen.findByLabelText("Customer");
+    await waitFor(() => expect(within(customer).getByRole("option", { name: "Valley Irrigation (2)" })).toBeInTheDocument());
+    await user.selectOptions(customer, "Valley Irrigation");
+    await waitFor(() => expect(projects.list).toHaveBeenLastCalledWith("?status=ENQUIRY%2CQUOTED%2CWON%2CIN_PRODUCTION%2CDELIVERED&customer=Valley+Irrigation"));
+    const who = await screen.findByLabelText("Team member");
+    await waitFor(() => expect(within(who).getByRole("option", { name: "Bo Buyer" })).toBeInTheDocument());
+    await user.selectOptions(who, "6");
+    await waitFor(() => expect(projects.list).toHaveBeenLastCalledWith("?status=ENQUIRY%2CQUOTED%2CWON%2CIN_PRODUCTION%2CDELIVERED&customer=Valley+Irrigation&person=6"));
+    await user.selectOptions(customer, "");
+    await waitFor(() => expect(projects.list).toHaveBeenLastCalledWith("?status=ENQUIRY%2CQUOTED%2CWON%2CIN_PRODUCTION%2CDELIVERED&person=6"));
+  });
+
+  it("says when a customer has no project in this view", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    const customer = await screen.findByLabelText("Customer");
+    await waitFor(() => expect(within(customer).getByRole("option", { name: "Valley Irrigation (2)" })).toBeInTheDocument());
+    projects.list.mockResolvedValue({ items: [], total: 0 });
+    await user.selectOptions(customer, "Valley Irrigation");
+    expect(await screen.findByText("Valley Irrigation has no project in this view.")).toBeInTheDocument();
+  });
+
+  it("leaves the customer filter out when the customers cannot be listed", async () => {
+    projects.customers.mockRejectedValue(new Error("Forbidden"));
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    expect(await screen.findByText("PRJ-000003 · Riverside pumps")).toBeInTheDocument();
+    await waitFor(() => expect(projects.customers).toHaveBeenCalled());
+    expect(screen.queryByLabelText("Customer")).toBeNull();
+    expect(await screen.findByLabelText("Team member")).toBeInTheDocument();
+  });
+
   it("filters by a team member, with the open projects view, and back to anyone", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><ProjectList /></MemoryRouter>);

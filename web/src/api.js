@@ -572,6 +572,8 @@ export const projects = {
   people: (q = "") => api(`${PRJ}/people${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   // the people on projects (managers and team members), for the list's filter
   teamMembers: () => api(`${PRJ}/team-members`),
+  // the customers that have projects, for the list's filter
+  customers: () => api(`${PRJ}/customers`),
   move: (ref, to, reason) => api(`${PRJ}/${seg(ref)}/${to}`, { method: "POST", body: { reason } }),
   cost: (ref) => api(`${PRJ}/${seg(ref)}/cost`),
   costCsvPath: (ref) => `${PRJ}/${seg(ref)}/cost.csv`,

@@ -144,4 +144,23 @@ describe("projects", { timeout: 900000 }, () => {
     assert.ok(!names.includes("sample.receiving"), "only people who manage or are on a project");
     assert.deepEqual(Object.keys(people.body.items[0]).sort(), ["name", "user_id", "username"]);
   });
+
+  test("the list filters by customer, exactly and ignoring capitals, from the customers that have projects", async () => {
+    const a = (await as("sample.sales")("POST", J, { name: "Cust A1", customer: "Harbour Water" })).body;
+    const b = (await as("sample.sales")("POST", J, { name: "Cust A2", customer: "Harbour Water" })).body;
+    await as("sample.sales")("POST", J, { name: "Cust B", customer: "Harbour Water South" });
+    const numbers = async (customer) => (await as("sample.operator")("GET", `${J}?customer=${encodeURIComponent(customer)}&page_size=200`)).body.items.map((p) => p.number).sort();
+    assert.deepEqual(await numbers("Harbour Water"), [a.number, b.number].sort());
+    assert.deepEqual(await numbers("harbour water"), [a.number, b.number].sort(), "capitals do not matter");
+    assert.deepEqual(await numbers("Harbour"), [], "a part of the name is not the customer");
+    assert.deepEqual(await numbers("%"), [], "% is a character, not a wildcard");
+
+    const listed = await as("sample.operator")("GET", `${J}/customers`);
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    const harbour = listed.body.items.find((c) => c.customer === "Harbour Water");
+    assert.deepEqual(harbour, { customer: "Harbour Water", projects: 2 });
+    assert.ok(listed.body.items.some((c) => c.customer === "Harbour Water South"));
+    const names = listed.body.items.map((c) => c.customer);
+    assert.deepEqual(names, [...names].sort((x, y) => x.localeCompare(y)), "in name order");
+  });
 });

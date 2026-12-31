@@ -62,7 +62,8 @@ at the invoice price, plus what is still in stock and what was used without a pr
 Until the goods are used, the planned share (from planning's allocations, `project_allocations`) shows.
 
 ## The project list
-`/projects`: views by status and Mine, a search, and a team member filter (`?person=<user id>`: the projects that person
+`/projects`: views by status and Mine, a search, a customer filter (`?customer=`: that customer exactly, capitals
+ignored; the choice is `GET /customers`, the customers that have projects, with how many each), and a team member filter (`?person=<user id>`: the projects that person
 manages or is on; the choice is `GET /team-members`, the people on any project). Each row shows the manager and team.
 
 ## The project page

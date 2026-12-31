@@ -58,6 +58,14 @@ export async function listPeople(db, tenantId, { q } = {}) {
   return { items: rows.map((r) => ({ user_id: Number(r.id), name: r.display_name || r.username, username: r.username })) };
 }
 
+/** The customers that have projects, with how many each, in name order (for the list's customer filter). */
+export async function listCustomers(db, tenantId) {
+  const rows = await queryAllAsync(db, "SELECT customer, count(*) AS n FROM projects WHERE tenant_id = ? GROUP BY customer", [Number(tenantId)]);
+  const items = rows.map((r) => ({ customer: r.customer, projects: Number(r.n) }));
+  items.sort((a, b) => a.customer.localeCompare(b.customer));
+  return { items };
+}
+
 /** The people who manage or are on at least one of the customer's projects (for the list's team member filter; the list shows these names already). */
 export async function listTeamMembers(db, tenantId) {
   const rows = await queryAllAsync(db, `SELECT DISTINCT u.id, u.username, u.display_name FROM users u WHERE u.id IN (
@@ -213,8 +221,9 @@ export async function listProjects(db, tenantId, { status, q, customer, mine, pe
     const like = `%${String(q).trim()}%`;
     params.push(like, like, like, like);
   }
+  // one customer, by its exact name with capitals ignored (a % or _ in it is a character, not a wildcard)
   if (customer) {
-    clauses.push("p.customer ILIKE ?");
+    clauses.push("lower(p.customer) = lower(?)");
     params.push(String(customer).trim());
   }
   if (mine && ["1", "true", "yes"].includes(String(mine).toLowerCase()) && actor?.id) {

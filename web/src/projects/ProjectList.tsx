@@ -10,6 +10,14 @@ export const STATUS_LABEL: Record<string, string> = { ENQUIRY: "Enquiry", QUOTED
 export const statusTone = (s: string) => (s === "WON" || s === "DELIVERED" ? "good" : s === "LOST" || s === "CANCELLED" ? "alert" : s === "IN_PRODUCTION" || s === "QUOTED" ? "attention" : "neutral");
 const VIEWS = [{ key: "", label: "All projects" }, { key: "ENQUIRY,QUOTED,WON,IN_PRODUCTION,DELIVERED", label: "Open" }, { key: "mine", label: "Mine" }, ...Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label }))];
 
+/** What an empty list says, by the filters in use. */
+function emptyText({ customer, person }: { customer: string; person: string }) {
+  if (customer && person) return `${person} is not on any of ${customer}'s projects in this view.`;
+  if (customer) return `${customer} has no project in this view.`;
+  if (person) return `${person} is not on any project in this view.`;
+  return "No projects here. Open one with “New project”.";
+}
+
 /** "Manager: … · Team: a, b, c and 2 more" for a list row; "" when the project has neither. */
 export function teamLine(p: any, shown = 3) {
   const names: string[] = (p.members ?? []).map((m: any) => m.name);
@@ -72,9 +80,13 @@ export function ProjectList() {
   // the team member filter: a person who manages or is on a project; left out when the people on projects cannot be listed
   const [members, setMembers] = React.useState<Person[] | null>(null);
   const [person, setPerson] = React.useState("");
+  // the customer filter: the customers that have projects; left out when they cannot be listed
+  const [customers, setCustomers] = React.useState<{ customer: string; projects: number }[] | null>(null);
+  const [customer, setCustomer] = React.useState("");
   React.useEffect(() => {
     let live = true;
     projectsApi.teamMembers().then((r: any) => live && setMembers(r?.items ?? [])).catch(() => live && setMembers(null));
+    projectsApi.customers().then((r: any) => live && setCustomers(r?.items ?? [])).catch(() => live && setCustomers(null));
     return () => { live = false; };
   }, []);
 
@@ -84,12 +96,13 @@ export function ProjectList() {
     if (view === "mine") qs.set("mine", "1");
     else if (view) qs.set("status", view);
     if (q.trim()) qs.set("q", q.trim());
+    if (customer) qs.set("customer", customer);
     if (person) qs.set("person", person);
     const t = setTimeout(() => {
       projectsApi.list(qs.toString() ? `?${qs}` : "").then((r: any) => { if (live) { setRows(r.items ?? []); setError(""); } }).catch((e: any) => { if (live) setError(e?.message ?? WORDS.couldNotLoad); });
     }, q ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [view, q, person]);
+  }, [view, q, customer, person]);
 
   return (
     <Page title="Projects" subtitle="Every customer contract: what was made for it, what it cost and what it earned." actions={<Button onClick={() => setCreating(true)}>New project</Button>}>
@@ -99,6 +112,14 @@ export function ProjectList() {
       <SavedViews label="Projects" views={VIEWS} value={view} onChange={setView} />
       <div className="flex flex-wrap items-end gap-3">
         <Input type="search" aria-label="Search projects" placeholder="Search by number, name, customer or contract" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-md" />
+        {customers ? (
+          <label className="field"><span>Customer</span>
+            <select value={customer} onChange={(e) => setCustomer(e.target.value)}>
+              <option value="">All customers</option>
+              {customers.map((c) => <option key={c.customer} value={c.customer}>{`${c.customer} (${c.projects})`}</option>)}
+            </select>
+          </label>
+        ) : null}
         {members ? (
           <label className="field"><span>Team member</span>
             <select value={person} onChange={(e) => setPerson(e.target.value)}>
@@ -110,7 +131,7 @@ export function ProjectList() {
       </div>
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
-      {rows && rows.length === 0 ? <p className="text-muted">{person ? `${members?.find((m) => String(m.user_id) === person)?.name ?? "This person"} is not on any project in this view.` : "No projects here. Open one with “New project”."}</p> : null}
+      {rows && rows.length === 0 ? <p className="text-muted">{emptyText({ customer, person: person ? members?.find((m) => String(m.user_id) === person)?.name ?? "This person" : "" })}</p> : null}
       <div className="flex flex-col gap-3">
         {(rows ?? []).map((p) => (
           <Link key={p.number} to={`/projects/${p.number}`} className="no-underline" data-project={p.number}>
