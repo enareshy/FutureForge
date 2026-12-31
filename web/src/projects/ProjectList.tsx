@@ -10,6 +10,13 @@ export const STATUS_LABEL: Record<string, string> = { ENQUIRY: "Enquiry", QUOTED
 export const statusTone = (s: string) => (s === "WON" || s === "DELIVERED" ? "good" : s === "LOST" || s === "CANCELLED" ? "alert" : s === "IN_PRODUCTION" || s === "QUOTED" ? "attention" : "neutral");
 const VIEWS = [{ key: "", label: "All projects" }, { key: "ENQUIRY,QUOTED,WON,IN_PRODUCTION,DELIVERED", label: "Open" }, { key: "mine", label: "Mine" }, ...Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label }))];
 
+/** "Manager: … · Team: a, b, c and 2 more" for a list row; "" when the project has neither. */
+export function teamLine(p: any, shown = 3) {
+  const names: string[] = (p.members ?? []).map((m: any) => m.name);
+  const team = names.length > shown ? `${names.slice(0, shown).join(", ")} and ${names.length - shown} more` : names.join(", ");
+  return [p.manager ? `Manager: ${p.manager.name}` : "", team ? `Team: ${team}` : ""].filter(Boolean).join(" · ");
+}
+
 function NewProject({ onDone }: { onDone: (p: any) => void }) {
   const [form, setForm] = React.useState({ name: "", customer: "", contract_ref: "", start_date: "", due_date: "" });
   // the manager and team, from the customer's people; left out of the form when the people cannot be listed (the project opens without them)
@@ -91,7 +98,8 @@ export function ProjectList() {
             <Card className="flex flex-wrap items-center justify-between gap-3 hover:border-accent">
               <div>
                 <div className="text-lg font-semibold">{`${p.number} · ${p.name}`}</div>
-                <div className="text-sm text-muted">{p.customer}{p.contract_ref ? ` · ${p.contract_ref}` : ""}{p.due_date ? ` · due ${p.due_date}` : ""}{p.manager ? ` · ${p.manager.name}` : ""}</div>
+                <div className="text-sm text-muted">{p.customer}{p.contract_ref ? ` · ${p.contract_ref}` : ""}{p.due_date ? ` · due ${p.due_date}` : ""}</div>
+                {teamLine(p) ? <div className="text-sm text-muted">{teamLine(p)}</div> : null}
               </div>
               <Badge tone={statusTone(p.status) as any}>{STATUS_LABEL[p.status] ?? p.status}</Badge>
             </Card>

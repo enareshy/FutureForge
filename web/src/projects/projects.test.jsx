@@ -114,6 +114,24 @@ describe("projects", () => {
   });
 });
 
+describe("the project list's team", () => {
+  it("shows each project's manager and team, the first three names and how many more", async () => {
+    const many = [["Bo Buyer", 6], ["Sam Sales", 7], ["Ida Inspector", 8], ["Mo Maker", 9], ["Fay Finance", 10]].map(([name, user_id]) => ({ user_id, name }));
+    projects.list.mockResolvedValue({ items: [
+      project(),
+      project({ id: 4, number: "PRJ-000004", name: "Valley", members: many }),
+      project({ id: 5, number: "PRJ-000005", name: "Coast", manager: null, members: [] }),
+    ], total: 3 });
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    const row = async (number) => (await screen.findByText(new RegExp(`^${number} · `))).closest("[data-project]");
+    expect(within(await row("PRJ-000003")).getByText("Manager: Pat Planner · Team: Bo Buyer")).toBeInTheDocument();
+    expect(within(await row("PRJ-000004")).getByText("Manager: Pat Planner · Team: Bo Buyer, Sam Sales, Ida Inspector and 2 more")).toBeInTheDocument();
+    const coast = await row("PRJ-000005");
+    expect(within(coast).queryByText(/Manager:|Team:/)).toBeNull();
+    expect(within(await row("PRJ-000003")).getByText("Riverside Water · RW-1 · due 2027-03-14")).toBeInTheDocument();
+  });
+});
+
 describe("the new project form's team", () => {
   const openForm = async (user) => {
     render(<MemoryRouter><ProjectList /></MemoryRouter>);
