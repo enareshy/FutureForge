@@ -69,7 +69,7 @@ export default function ConfigurationPage() {
     const patch = {};
     for (const [key, value] of Object.entries(values)) {
       if (value === "" || value === undefined) continue;
-      patch[key] = value;
+      patch[key] = value; // null: take this scope's override off, so the value of the scope above applies again
     }
     if (!Object.keys(patch).length) {
       setError("No changes to save.");
@@ -89,8 +89,8 @@ export default function ConfigurationPage() {
         await iam.updateConfig({ scope, scopeId: Number(scopeId), values: patch });
       }
       setValues({});
+      await pickScope(scope, scopeId); // reloads the values (and clears messages), so the notice comes after
       setNotice("Configuration saved. Lower scopes override higher ones.");
-      await pickScope(scope, scopeId);
     } catch (err) {
       setError(err.message);
     }
@@ -142,10 +142,25 @@ export default function ConfigurationPage() {
                   <td><span className="badge">{current?.source || "default"}</span></td>
                   <td>
                     <input
+                      aria-label={`Set value for ${def.key}`}
                       placeholder={display(def.default)}
                       value={values[def.key] ?? ""}
                       onChange={(e) => setValues({ ...values, [def.key]: e.target.value })}
                     />
+                    {scope !== "system" && current?.source === scope ? (
+                      values[def.key] === null ? (
+                        <span className="sub"> Inherited after saving</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          aria-label={`Use inherited value for ${def.key}`}
+                          onClick={() => setValues({ ...values, [def.key]: null })}
+                        >
+                          Use inherited
+                        </button>
+                      )
+                    ) : null}
                   </td>
                 </tr>
               );

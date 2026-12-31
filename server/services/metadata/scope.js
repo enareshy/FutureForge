@@ -6,7 +6,12 @@ import * as tenants from "../tenants.js";
 // metadata is visible only inside its tenant. These helpers keep that rule in
 // one place so every metadata service behaves consistently.
 
+// The platform itself, setting up what it ships (at start, never on behalf of a request): it may write global metadata. Only server code
+// passes it; requests always carry the signed-in person.
+export const SYSTEM_ACTOR = Object.freeze({ id: null, username: "system", system: true });
+
 export function isPlatformAdmin(db, actor) {
+  if (actor?.system === true) return true;
   return tenants.isPlatformAdmin(db, actor?.id);
 }
 
@@ -92,6 +97,7 @@ export function isGlobal(row) {
 // Tenant-scope resolution for the migrated metadata read routes.
 
 export async function isPlatformAdminAsync(db, actor) {
+  if (actor?.system === true) return true;
   return tenants.isPlatformAdminAsync(db, actor?.id);
 }
 

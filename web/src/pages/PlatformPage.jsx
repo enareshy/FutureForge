@@ -97,12 +97,12 @@ export default function PlatformPage() {
           <tbody>
             {hierarchy.levels.map((level, i) => (
               <tr key={`${level.code}-${i}`}>
-                <td><input value={level.code} onChange={(e) => setLevel(i, { code: e.target.value })} /></td>
-                <td><input value={level.name} onChange={(e) => setLevel(i, { name: e.target.value })} /></td>
-                <td><input type="number" value={level.sort_order} onChange={(e) => setLevel(i, { sort_order: Number(e.target.value) })} /></td>
-                <td><input type="checkbox" checked={!!level.allow_root} onChange={(e) => setLevel(i, { allow_root: e.target.checked ? 1 : 0 })} /></td>
-                <td><input value={level.collection || ""} onChange={(e) => setLevel(i, { collection: e.target.value })} /></td>
-                <td><input type="checkbox" checked={!!level.active} onChange={(e) => setLevel(i, { active: e.target.checked ? 1 : 0 })} /></td>
+                <td><input aria-label={`Code of level ${i + 1}`} value={level.code} onChange={(e) => setLevel(i, { code: e.target.value })} /></td>
+                <td><input aria-label={`Label of level ${i + 1}`} value={level.name} onChange={(e) => setLevel(i, { name: e.target.value })} /></td>
+                <td><input aria-label={`Order of level ${i + 1}`} type="number" value={level.sort_order} onChange={(e) => setLevel(i, { sort_order: Number(e.target.value) })} /></td>
+                <td><input aria-label={`Level ${i + 1} may be a root`} type="checkbox" checked={!!level.allow_root} onChange={(e) => setLevel(i, { allow_root: e.target.checked ? 1 : 0 })} /></td>
+                <td><input aria-label={`API collection of level ${i + 1}`} value={level.collection || ""} onChange={(e) => setLevel(i, { collection: e.target.value })} /></td>
+                <td><input aria-label={`Level ${i + 1} is active`} type="checkbox" checked={!!level.active} onChange={(e) => setLevel(i, { active: e.target.checked ? 1 : 0 })} /></td>
               </tr>
             ))}
           </tbody>
@@ -132,6 +132,7 @@ export default function PlatformPage() {
                     <td>
                       <input
                         type="checkbox"
+                        aria-label={`${level.code || "new level"} may be at the top`}
                         checked={parents.includes(null)}
                         onChange={(e) => toggleParent(level.code, null, e.target.checked)}
                       />
@@ -140,6 +141,7 @@ export default function PlatformPage() {
                       <td key={`${level.code}-${c}`}>
                         <input
                           type="checkbox"
+                          aria-label={`${level.code || "new level"} may be under ${c}`}
                           checked={parents.includes(c)}
                           onChange={(e) => toggleParent(level.code, c, e.target.checked)}
                         />

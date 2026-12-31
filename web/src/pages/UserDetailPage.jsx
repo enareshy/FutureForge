@@ -116,7 +116,7 @@ export default function UserDetailPage() {
           <div className="panel">
             <h3>Sites &amp; organizations</h3>
             <div className="row">
-              <select className="grow" value={siteOrgId} onChange={(e) => setSiteOrgId(e.target.value)}>
+              <select className="grow" aria-label="Site or organization to add" value={siteOrgId} onChange={(e) => setSiteOrgId(e.target.value)}>
                 <option value="">Assign additional site</option>
                 {orgs.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.kind})</option>)}
               </select>
@@ -134,7 +134,7 @@ export default function UserDetailPage() {
           <div className="panel">
             <h3>Groups</h3>
             <div className="row">
-              <select className="grow" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+              <select className="grow" aria-label="Group to add" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
                 <option value="">Assign group</option>
                 {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
@@ -150,11 +150,11 @@ export default function UserDetailPage() {
           <div className="panel">
             <h3>Direct roles</h3>
             <div className="row">
-              <select className="grow" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+              <select className="grow" aria-label="Role to assign" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
                 <option value="">Assign role</option>
                 {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
-              <select value={orgScope} onChange={(e) => setOrgScope(e.target.value)}>
+              <select aria-label="Where the role applies" value={orgScope} onChange={(e) => setOrgScope(e.target.value)}>
                 <option value="0">Global</option>
                 {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>

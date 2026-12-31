@@ -1666,11 +1666,18 @@ export async function putValuesAsync(db, { scope, scopeId, values }, actor, ip) 
     throw new HttpError(400, "System settings use /api/platform/settings");
   }
   const ts = nowIso();
+  const cleared = [];
   for (const key of keys) {
     const def = await getDefinitionAsync(db, key);
     if (def.system_only) throw new HttpError(400, `${key} is system-only`);
     if (!def.scopes.includes(scope)) {
       throw new HttpError(400, `${key} cannot be set at ${scope} scope`);
+    }
+    // null takes the override off at this scope: the value of the scope above applies again
+    if (patch[key] === null) {
+      await runAsync(db, "DELETE FROM config_values WHERE key = ? AND scope = ? AND scope_id = ?", [key, scope, Number(scopeId) || 0]);
+      cleared.push(key);
+      continue;
     }
     const raw = validateRaw(def, patch[key]);
     await runAsync(
@@ -1686,7 +1693,7 @@ export async function putValuesAsync(db, { scope, scopeId, values }, actor, ip) 
     action: "config.update",
     resourceType: "config",
     resourceId: `${scope}:${scopeId || 0}`,
-    details: { scope, scopeId: Number(scopeId) || 0, keys },
+    details: { scope, scopeId: Number(scopeId) || 0, keys, ...(cleared.length ? { cleared } : {}) },
     ip,
   });
   return {
