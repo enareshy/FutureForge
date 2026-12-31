@@ -114,6 +114,51 @@ describe("projects", () => {
   });
 });
 
+describe("the new project form's team", () => {
+  const openForm = async (user) => {
+    render(<MemoryRouter><ProjectList /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "New project" }));
+    return screen.findByRole("form", { name: "New project" });
+  };
+
+  it("opens the project with the chosen manager and team", async () => {
+    projects.create.mockResolvedValue(project({ id: 5, number: "PRJ-000005", name: "Coast", status: "ENQUIRY" }));
+    const user = userEvent.setup();
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Name"), "Coast");
+    await user.type(within(form).getByLabelText("Customer"), "Coast Water");
+    await user.selectOptions(await within(form).findByLabelText("Project manager"), "5");
+    await user.type(within(form).getByLabelText("Find a person"), "sa");
+    await user.click(within(form).getByRole("checkbox", { name: "Sam Sales" }));
+    await user.click(within(form).getByRole("button", { name: "Open project" }));
+    await waitFor(() => expect(projects.create).toHaveBeenCalledWith({ name: "Coast", customer: "Coast Water", manager_user_id: 5, members: [7] }));
+  });
+
+  it("sends no manager or team when none is chosen", async () => {
+    projects.create.mockResolvedValue(project({ id: 5, number: "PRJ-000005" }));
+    const user = userEvent.setup();
+    const form = await openForm(user);
+    expect(await within(form).findByLabelText("Project manager")).toHaveValue("");
+    await user.type(within(form).getByLabelText("Name"), "Coast");
+    await user.type(within(form).getByLabelText("Customer"), "Coast Water");
+    await user.click(within(form).getByRole("button", { name: "Open project" }));
+    await waitFor(() => expect(projects.create).toHaveBeenCalledWith({ name: "Coast", customer: "Coast Water" }));
+  });
+
+  it("still opens a project when the people cannot be listed, without the team fields", async () => {
+    projects.people.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
+    projects.create.mockResolvedValue(project({ id: 5, number: "PRJ-000005" }));
+    const user = userEvent.setup();
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Name"), "Coast");
+    await user.type(within(form).getByLabelText("Customer"), "Coast Water");
+    await waitFor(() => expect(projects.people).toHaveBeenCalled());
+    expect(within(form).queryByLabelText("Project manager")).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Open project" }));
+    await waitFor(() => expect(projects.create).toHaveBeenCalledWith({ name: "Coast", customer: "Coast Water" }));
+  });
+});
+
 describe("the project team", () => {
   it("changes the manager and the team, saves both and shows the new team", async () => {
     projects.update.mockResolvedValue(project({ manager: { user_id: 7, name: "Sam Sales" } }));

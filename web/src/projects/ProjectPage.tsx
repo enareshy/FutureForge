@@ -6,6 +6,7 @@ import { projects as projectsApi } from "../api.js";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { Badge, Button, Card, Page, RecordHeader, Tabs, TabsContent, TabsList, TabsTrigger, WORDS } from "../ui/index.ts";
 import { ProjectGraph } from "./ProjectGraph.tsx";
+import { TeamFields } from "./TeamFields.tsx";
 import { STATUS_LABEL, statusTone } from "./ProjectList.tsx";
 import { marginTone, money } from "./model.ts";
 
@@ -154,7 +155,6 @@ function Team({ p, onSaved }: { p: any; onSaved: () => void }) {
   const startTeam = React.useMemo(() => p.members.map((m: any) => Number(m.user_id)), [p]);
   const [manager, setManager] = React.useState(startManager);
   const [team, setTeam] = React.useState<number[]>(startTeam);
-  const [find, setFind] = React.useState("");
   const [error, setError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   React.useEffect(() => { setManager(startManager); setTeam(startTeam); }, [startManager, startTeam]);
@@ -168,9 +168,6 @@ function Team({ p, onSaved }: { p: any; onSaved: () => void }) {
 
   const sameTeam = team.length === startTeam.length && team.every((id) => startTeam.includes(id));
   const changed = manager !== startManager || !sameTeam;
-  const term = find.trim().toLowerCase();
-  const shown = list.filter((x) => team.includes(x.user_id) || !term || `${x.name} ${x.username}`.toLowerCase().includes(term));
-  const toggle = (id: number) => setTeam((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -190,25 +187,7 @@ function Team({ p, onSaved }: { p: any; onSaved: () => void }) {
 
   return (
     <form aria-label="Project team" className="flex flex-col gap-3" onSubmit={save}>
-      <label className="field"><span>Project manager</span>
-        <select value={manager} onChange={(e) => setManager(e.target.value)}>
-          <option value="">No manager</option>
-          {list.map((x) => <option key={x.user_id} value={String(x.user_id)}>{x.name}</option>)}
-        </select>
-      </label>
-      <fieldset className="flex flex-col gap-1">
-        <legend>Team</legend>
-        <label className="field"><span>Find a person</span><input type="search" value={find} onChange={(e) => setFind(e.target.value)} /></label>
-        <ul aria-label="People" className="m-0 flex max-h-72 list-none flex-col gap-1 overflow-auto p-0">
-          {shown.map((x) => (
-            <li key={x.user_id}>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={team.includes(x.user_id)} onChange={() => toggle(x.user_id)} />{x.name}</label>
-            </li>
-          ))}
-          {!shown.length ? <li className="text-muted">No one matches.</li> : null}
-        </ul>
-      </fieldset>
-      <p className="m-0 text-sm text-muted">The manager and team get the project's alerts.</p>
+      <TeamFields people={list} manager={manager} team={team} onManager={setManager} onTeam={setTeam} />
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={!changed || saving}>Save team</Button>
         {error ? <span role="alert" className="text-sm text-danger">{error}</span> : null}

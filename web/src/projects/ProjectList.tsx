@@ -4,6 +4,7 @@ import * as React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { projects as projectsApi } from "../api.js";
 import { Badge, Button, Card, Drawer, Input, Page, SavedViews, WORDS } from "../ui/index.ts";
+import { TeamFields, type Person } from "./TeamFields.tsx";
 
 export const STATUS_LABEL: Record<string, string> = { ENQUIRY: "Enquiry", QUOTED: "Quoted", WON: "Won", IN_PRODUCTION: "In production", DELIVERED: "Delivered", CLOSED: "Closed", LOST: "Lost", CANCELLED: "Cancelled" };
 export const statusTone = (s: string) => (s === "WON" || s === "DELIVERED" ? "good" : s === "LOST" || s === "CANCELLED" ? "alert" : s === "IN_PRODUCTION" || s === "QUOTED" ? "attention" : "neutral");
@@ -11,6 +12,15 @@ const VIEWS = [{ key: "", label: "All projects" }, { key: "ENQUIRY,QUOTED,WON,IN
 
 function NewProject({ onDone }: { onDone: (p: any) => void }) {
   const [form, setForm] = React.useState({ name: "", customer: "", contract_ref: "", start_date: "", due_date: "" });
+  // the manager and team, from the customer's people; left out of the form when the people cannot be listed (the project opens without them)
+  const [people, setPeople] = React.useState<Person[] | null>(null);
+  const [manager, setManager] = React.useState("");
+  const [team, setTeam] = React.useState<number[]>([]);
+  React.useEffect(() => {
+    let live = true;
+    projectsApi.people().then((r: any) => live && setPeople(r?.items ?? [])).catch(() => live && setPeople(null));
+    return () => { live = false; };
+  }, []);
   const [problem, setProblem] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -22,6 +32,8 @@ function NewProject({ onDone }: { onDone: (p: any) => void }) {
     try {
       const body: Record<string, unknown> = { name: form.name.trim(), customer: form.customer.trim() };
       for (const k of ["contract_ref", "start_date", "due_date"] as const) if (form[k]) body[k] = form[k];
+      if (people && manager) body.manager_user_id = Number(manager);
+      if (people && team.length) body.members = [...team].sort((a, b) => a - b);
       onDone(await projectsApi.create(body));
     } catch (err: any) {
       setProblem(err?.message ?? "The project was not opened.");
@@ -36,6 +48,7 @@ function NewProject({ onDone }: { onDone: (p: any) => void }) {
       <label className="field"><span>Contract number</span><input value={form.contract_ref} onChange={set("contract_ref")} /></label>
       <label className="field"><span>Start</span><input type="date" value={form.start_date} onChange={set("start_date")} /></label>
       <label className="field"><span>Due</span><input type="date" value={form.due_date} onChange={set("due_date")} /></label>
+      {people ? <TeamFields people={people} manager={manager} team={team} onManager={setManager} onTeam={setTeam} /> : null}
       {problem ? <p role="alert" className="m-0 text-sm text-danger">{problem}</p> : null}
       <Button type="submit" disabled={busy} className="self-start">Open project</Button>
     </form>
