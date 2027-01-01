@@ -257,6 +257,14 @@ describe("the quote list", () => {
     expect(within(screen.getByText(/Q-00004 · Small Farm/).closest("a")).queryByText(/Rejected by/)).toBeNull();
   });
 
+  it("lists the quotes sent back to me", async () => {
+    sales.list.mockResolvedValue({ items: [] });
+    at("/quotes");
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent back to me" }));
+    await waitFor(() => expect(sales.list).toHaveBeenLastCalledWith(expect.objectContaining({ sent_back_to: "me", status: "" })));
+    expect(await screen.findByText(/Nothing is sent back to you/)).toBeInTheDocument();
+  });
+
   it("says so when there are none", async () => {
     sales.list.mockResolvedValue({ items: [] });
     at("/quotes");

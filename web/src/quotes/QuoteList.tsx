@@ -6,6 +6,8 @@ import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayo
 
 const tone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
 const STATUSES = ["Draft", "Sent", "Approved", "Rejected", "Won", "Lost"];
+// the rejected quotes the signed-in person made, waiting for them to change and send again
+const MINE = "sent-back-to-me";
 
 export function QuoteList() {
   const layout = useLayout();
@@ -19,7 +21,7 @@ export function QuoteList() {
     let live = true;
     const t = setTimeout(async () => {
       try {
-        const r = await salesApi.list({ status: status.toUpperCase(), q });
+        const r = await salesApi.list(status === MINE ? { status: "", sent_back_to: "me", q } : { status: status.toUpperCase(), q });
         if (live) { setRows(r.items); setError(""); }
       } catch (e: any) {
         if (live) setError(e?.message ?? WORDS.couldNotLoad);
@@ -30,11 +32,11 @@ export function QuoteList() {
 
   return (
     <Page title={WORDS.quotes} subtitle="Price a configured product for a customer, send it, and record whether it was won." actions={<Button asChild size={touch ? "large" : "default"}><Link to="/quotes/new">{WORDS.newQuote}</Link></Button>}>
-      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
+      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, { key: MINE, label: "Sent back to me" }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
       <Input type="search" aria-label="Search quotes" placeholder="Search by number or customer" value={q} onChange={(e) => setQ(e.target.value)} className={layout === "phone" ? "" : "max-w-md"} />
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
-      {rows && rows.length === 0 ? <p className="text-muted">No quotes yet. Start one with “{WORDS.newQuote}”.</p> : null}
+      {rows && rows.length === 0 ? <p className="text-muted">{status === MINE ? "Nothing is sent back to you." : <>No quotes yet. Start one with “{WORDS.newQuote}”.</>}</p> : null}
       <div className="flex flex-col gap-3">
         {(rows ?? []).map((r) => (
           <Link key={r.number} to={`/quotes/${r.number}`} className="no-underline" data-quote={r.number}>

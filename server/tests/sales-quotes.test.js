@@ -273,6 +273,11 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(listed?.sent_back?.by, "sample.sales-head");
     assert.equal(listed?.sent_back?.reason, "Price is below our margin, raise it");
     assert.equal((await api(sales, "GET", "/quotes?status=DRAFT")).body.items.every((x) => x.sent_back == null), true);
+    // "sent back to me": the rejected quotes the person asking made, and no one else's
+    const mine = (await api(sales, "GET", "/quotes?sent_back_to=me")).body.items;
+    assert.ok(mine.some((x) => x.number === q.number), JSON.stringify(mine.map((x) => x.number)));
+    assert.ok(mine.every((x) => x.status === "Rejected" && x.sent_back?.to === "sample.sales"));
+    assert.equal((await api(head, "GET", "/quotes?sent_back_to=me")).body.items.some((x) => x.number === q.number), false, "not the Sales head's");
     assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 409, "not approved until it is sent again");
     // the maker changes it and sends it again; the approver then decides afresh
     const fixed = await api(sales, "PATCH", `/quotes/${q.number}`, { lines: [{ model: "PX-100", options: {}, quantity: 1 }] });

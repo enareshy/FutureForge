@@ -120,9 +120,14 @@ export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: an
   return actor ? { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : shown;
 }
 
-export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, page = 1, pageSize = 50 }: any = {}) {
+export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, sentBackTo, page = 1, pageSize = 50 }: any = {}, actor: any = null) {
   const clauses = ["tenant_id = ?"];
   const params: unknown[] = [Number(tenantId)];
+  // "sent back to me": the rejected quotes the person asking made (nobody's without a signed-in person)
+  if (sentBackTo !== undefined && sentBackTo !== "") {
+    if (String(sentBackTo).toLowerCase() !== "me") throw bad("sent_back_to can only be me");
+    clauses.push("status = 'REJECTED'", "created_by = ?"); params.push(actor?.id ?? -1);
+  }
   if (status) { if (!STATUSES.includes(upper(status))) throw bad(`status must be one of ${STATUSES.map(label).join(", ")}`); clauses.push("status = ?"); params.push(upper(status)); }
   if (customer) { clauses.push("lower(customer) = lower(?)"); params.push(String(customer)); }
   if (q) { clauses.push("(lower(number) LIKE ? OR lower(customer) LIKE ?)"); params.push(`%${String(q).toLowerCase()}%`, `%${String(q).toLowerCase()}%`); }

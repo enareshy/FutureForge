@@ -34,7 +34,7 @@ export function createSalesRouter({ express, db, authAsync, wrap }) {
   router.get("/settings", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getSalesSettings(db, tenantOf(req)))));
 
   // Quotes
-  router.get("/quotes", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await listQuotes(db, tenantOf(req), { status: req.query.status, q: req.query.q, customer: req.query.customer, project: req.query.project, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.get("/quotes", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await listQuotes(db, tenantOf(req), { status: req.query.status, q: req.query.q, customer: req.query.customer, project: req.query.project, sentBackTo: req.query.sent_back_to, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor))));
   router.post("/quotes", ...gate(R.quotes, "create"), wrap(async (req, res) => res.status(201).json(await createQuote(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
   router.get("/quotes/:ref", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getQuote(db, tenantOf(req), req.params.ref, req.actor))));
   router.patch("/quotes/:ref", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await updateQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
