@@ -136,6 +136,8 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .nav-group-head:hover { background: var(--hover); color: var(--text); }
 .nav-group-body { display: flex; flex-direction: column; gap: 2px; }
+/* a count beside a menu entry, such as the quotes sent back to you */
+.nav-count { margin-left: auto; float: right; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .nav-group-body a, .nav-group.plain a { padding-left: 44px; }
 .nav-section.plain { margin-bottom: 2px; }
 .nav-section.plain a { padding-left: 12px; }

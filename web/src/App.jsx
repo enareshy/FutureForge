@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, sales as salesApi, setProcurementBase, setToken } from "./api.js";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -311,7 +311,7 @@ const NAV_SECTIONS = [
     label: "Sales",
     items: [
       { to: "/projects", label: "Projects", feature: "projects", resources: ["iam.projects"] },
-      { to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"] },
+      { to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"], count: "quotesSentBack" },
     ],
   },
   {
@@ -525,6 +525,31 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
   const isActive = (item) =>
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
 
+  // Counts beside menu entries: the quotes sent back to me (the quote list's "Sent back to me" tab), asked only when Quotes is in the menu,
+  // and again on every page change so a quote sent again drops out.
+  const askSentBack = NAV_SECTIONS.some((s) => [...(s.items || []), ...(s.groups || []).flatMap((g) => g.items)].some((i) => i.count === "quotesSentBack" && visible(i)));
+  const [navCounts, setNavCounts] = useState({});
+  useEffect(() => {
+    if (!askSentBack) { setNavCounts({}); return undefined; }
+    let live = true;
+    // a count that cannot be had (no answer, no right) shows nothing
+    Promise.resolve().then(() => salesApi.list({ sent_back_to: "me", page_size: 1 })).then((r) => live && setNavCounts({ quotesSentBack: Number(r?.total ?? 0) })).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askSentBack, location.pathname, me?.id]);
+  const COUNT_WORDS = { quotesSentBack: (n) => `${n} ${n === 1 ? "quote" : "quotes"} sent back to you` };
+  const countOf = (item) => (item.count ? navCounts[item.count] || 0 : 0);
+  const countLabel = (label, items) => {
+    const parts = items.filter((i) => countOf(i) > 0).map((i) => COUNT_WORDS[i.count](countOf(i)));
+    return parts.length ? `${label}, ${parts.join(", ")}` : undefined;
+  };
+  const navLink = (item) => (
+    <NavLink key={item.to} to={item.to} end={item.end} aria-label={countLabel(item.label, [item])}>
+      {item.label}
+      {countOf(item) > 0 ? <span className="nav-count" aria-hidden="true">{countOf(item)}</span> : null}
+    </NavLink>
+  );
+
   const [open, setOpen] = useState(() => new Set());
   const mainRef = useRef(null);
 
@@ -595,28 +620,21 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
             const expanded = open.has(section.key);
             return (
               <div className={`nav-section ${expanded ? "open" : ""}`} key={section.key}>
-                <button type="button" className="nav-section-head" aria-expanded={expanded} onClick={() => toggle(section.key)}>
+                <button type="button" className="nav-section-head" aria-expanded={expanded} onClick={() => toggle(section.key)} aria-label={countLabel(section.label, [...items, ...groups.flatMap((g) => g.items)])}>
                   {React.createElement(SECTION_ICONS[section.key] || Boxes, { className: "nav-icon", "aria-hidden": true })}
                   <span className="nav-label">{section.label}</span>
+                  {[...items, ...groups.flatMap((g) => g.items)].reduce((t, i) => t + countOf(i), 0) > 0 ? <span className="nav-count" aria-hidden="true">{[...items, ...groups.flatMap((g) => g.items)].reduce((t, i) => t + countOf(i), 0)}</span> : null}
                   <ChevronRight className="nav-chevron" aria-hidden />
                 </button>
                 {expanded ? (
                   <div className="nav-section-body">
                     {section.scope ? <p className="nav-scope">{section.scope}</p> : null}
-                    {items.map((item) => (
-                      <NavLink key={item.to} to={item.to} end={item.end}>
-                        {item.label}
-                      </NavLink>
-                    ))}
+                    {items.map(navLink)}
                     {groups.map((group) => {
                       if (!group.label) {
                         return (
                           <div className="nav-group plain" key={group.key}>
-                            {group.items.map((item) => (
-                              <NavLink key={item.to} to={item.to} end={item.end}>
-                                {item.label}
-                              </NavLink>
-                            ))}
+                            {group.items.map(navLink)}
                           </div>
                         );
                       }
@@ -629,11 +647,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
                           </button>
                           {groupExpanded ? (
                             <div className="nav-group-body">
-                              {group.items.map((item) => (
-                                <NavLink key={item.to} to={item.to} end={item.end}>
-                                  {item.label}
-                                </NavLink>
-                              ))}
+                              {group.items.map(navLink)}
                             </div>
                           ) : null}
                         </div>
