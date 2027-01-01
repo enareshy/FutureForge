@@ -24,10 +24,10 @@ ROW = [
     "As sample.sales-head open the quote, press Reject and give the reason 'Raise the price a little'. "
     "Then as sample.sales open Quotes > Sent back to me, then open the inbox message 'Quote Q-000xx for TST-NK3 Water Utility was sent back to you' and open the quote from it. "
     "Change Notes to 'Price checked' and press Send quote.",
-    "The quote is Rejected and goes back to sample.sales: it is listed under Sent back to me, its row saying 'Rejected by sample.sales-head: Raise the price a little'; "
+    "The quote is Rejected and goes back to sample.sales: the Sent back to me tab shows 1 and lists it, its row saying 'Rejected by sample.sales-head: Raise the price a little'; "
     "the inbox message gives the reason and opens the quote. The quote shows "
     "'sample.sales-head sent this quote back: Raise the price a little' and can be changed again; Approve is still not offered to sales. "
-    "After Send quote it is Sent again and the message on the quote is gone.",
+    "After Send quote it is Sent again, the message on the quote is gone and the tab shows no number.",
 ]
 
 

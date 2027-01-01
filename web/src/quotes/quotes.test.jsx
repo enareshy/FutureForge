@@ -265,6 +265,23 @@ describe("the quote list", () => {
     expect(await screen.findByText(/Nothing is sent back to you/)).toBeInTheDocument();
   });
 
+  it("counts the quotes sent back to me on their tab", async () => {
+    sales.list.mockImplementation(async (p) => (p.sent_back_to === "me" ? { items: [], total: 2 } : { items: [], total: 0 }));
+    at("/quotes");
+    const tab = await screen.findByRole("tab", { name: /Sent back to me/ });
+    await waitFor(() => expect(within(tab).getByText("2")).toBeInTheDocument());
+    expect(tab).toHaveAccessibleName("Sent back to me, 2 quotes");
+    expect(sales.list).toHaveBeenCalledWith(expect.objectContaining({ sent_back_to: "me", page_size: 1 }));
+  });
+
+  it("shows no count when nothing is sent back", async () => {
+    sales.list.mockResolvedValue({ items: [], total: 0 });
+    at("/quotes");
+    const tab = await screen.findByRole("tab", { name: "Sent back to me" });
+    await waitFor(() => expect(sales.list).toHaveBeenCalledWith(expect.objectContaining({ sent_back_to: "me", page_size: 1 })));
+    expect(tab).toHaveTextContent(/^Sent back to me$/);
+  });
+
   it("says so when there are none", async () => {
     sales.list.mockResolvedValue({ items: [] });
     at("/quotes");

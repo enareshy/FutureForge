@@ -16,6 +16,14 @@ export function QuoteList() {
   const [q, setQ] = React.useState("");
   const [rows, setRows] = React.useState<any[] | null>(null);
   const [error, setError] = React.useState("");
+  const [backCount, setBackCount] = React.useState(0);
+
+  // how many of my quotes are sent back, for the tab: asked again whenever the tab changes
+  React.useEffect(() => {
+    let live = true;
+    salesApi.list({ sent_back_to: "me", page_size: 1 }).then((r: any) => { if (live) setBackCount(Number(r?.total ?? 0)); }).catch(() => {});
+    return () => { live = false; };
+  }, [status]);
 
   React.useEffect(() => {
     let live = true;
@@ -32,7 +40,7 @@ export function QuoteList() {
 
   return (
     <Page title={WORDS.quotes} subtitle="Price a configured product for a customer, send it, and record whether it was won." actions={<Button asChild size={touch ? "large" : "default"}><Link to="/quotes/new">{WORDS.newQuote}</Link></Button>}>
-      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, { key: MINE, label: "Sent back to me" }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
+      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, { key: MINE, label: "Sent back to me", count: backCount, countLabel: count(backCount, "quote") }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
       <Input type="search" aria-label="Search quotes" placeholder="Search by number or customer" value={q} onChange={(e) => setQ(e.target.value)} className={layout === "phone" ? "" : "max-w-md"} />
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}

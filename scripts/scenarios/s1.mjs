@@ -54,11 +54,14 @@ await step("6a", async () => {
   must(told && /sent back/i.test(told.subject ?? told.title ?? ""), "the maker has no inbox message");
   const row = items((await get("sample.sales", `/api/sales/quotes?sent_back_to=me`)).body).find((x) => x.number === S.q.number);
   must(row?.sent_back?.by === "sample.sales-head", `the quote list does not say who rejected it: ${JSON.stringify(row?.sent_back)}`);
+  const waiting = async () => Number((await get("sample.sales", "/api/sales/quotes?sent_back_to=me&page_size=1")).body?.total ?? NaN);
+  const before = await waiting(); must(before === 1, `the Sent back to me tab counts ${before}`);
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
   const again = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(again.ok && again.body.status === "Sent" && again.body.sent_back == null, err(again));
-  return `rejected; sample.sales told ("${told.subject ?? told.title}"); changed and sent again`;
+  const after = await waiting(); must(after === 0, `after sending again the tab still counts ${after}`);
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me 1, then 0 once changed and sent again`;
 });
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for
