@@ -98,6 +98,7 @@ const AdvancedPlanningOrdersPage = React.lazy(() => import("./pages/AdvancedPlan
 const AdvancedPlanningSettingsPage = React.lazy(() => import("./pages/AdvancedPlanningSettingsPage.jsx"));
 const ProcurementSettingsPage = React.lazy(() => import("./pages/ProcurementSettingsPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
+const AssignJobsPage = React.lazy(() => import("./pages/AssignJobsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
 const SetupPage = React.lazy(() => import("./pages/SetupPage.jsx"));
 const SchedulePage = React.lazy(() => import("./pages/SchedulePage.jsx"));
@@ -263,6 +264,7 @@ const NAV_SECTIONS = [
       { to: "/dispatch", label: "Dispatch", feature: "mes_core", resources: ["iam.mes-core.dispatch"] },
       { to: "/service", label: "Service", feature: "mes_core", resources: ["iam.mes-core.service"] },
       { to: "/operators", label: "Operators", feature: "mes_core", resources: ["iam.mes-core.execution", "iam.mes-core.resources"] },
+      { to: "/assign-jobs", label: "Assign jobs", feature: "mes_core", resources: ["iam.mes-core.work-orders"] },
     ],
   },
   {
@@ -954,6 +956,7 @@ export default function App() {
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />
+        <Route path="/assign-jobs" element={<AssignJobsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />
         <Route path="/digital-thread" element={<DigitalThreadPage />} />

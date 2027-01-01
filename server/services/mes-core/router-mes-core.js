@@ -53,6 +53,7 @@ import { deleteChangeover, listChangeovers, saveChangeover } from "./planner/cha
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Bookings from "./bookings.js";
+import * as Assignments from "./assignments.js";
 import * as PlanProfiles from "./planner/profiles.js";
 import * as PlanRuns from "./planner/runs.js";
 import * as PlanOps from "./planner/operations.js";
@@ -246,6 +247,10 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/resources/:ref/capacity", ...resources("read"), wrap(async (req, res) => res.json(await Bookings.resourceCapacity(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
 
   router.post("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.scheduleOperation(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  // assigning jobs to operators (supervisors): the board, assign (again = move), take off
+  router.get("/assignments", ...workOrders("read"), wrap(async (req, res) => res.json(await Assignments.assignmentBoard(...A(req), { limit: req.query.limit }))));
+  router.post("/work-orders/:ref/operations/:op/operator", ...workOrders("update"), wrap(async (req, res) => res.json(await Assignments.assignOperator(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/work-orders/:ref/operations/:op/operator", ...workOrders("update"), wrap(async (req, res) => res.json(await Assignments.unassignOperator(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.delete("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.unscheduleOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
   router.get("/schedule/queue", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.unscheduledQueue(...A(req), { limit: req.query.limit }))));

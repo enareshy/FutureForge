@@ -590,6 +590,10 @@ export const projects = {
 };
 export const mes = {
   myWork: () => api(`${MES}/my-work`),
+  // supervisors assign jobs to operators: the board, assign (again = move), take off
+  assignments: () => api(`${MES}/assignments`),
+  assignOperator: (wo, op, operator) => api(`${MES}/work-orders/${encodeURIComponent(wo)}/operations/${encodeURIComponent(op)}/operator`, { method: "POST", body: { operator } }),
+  unassignOperator: (wo, op) => api(`${MES}/work-orders/${encodeURIComponent(wo)}/operations/${encodeURIComponent(op)}/operator`, { method: "DELETE" }),
   start: (workOrder, operation, body = {}) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions`, { method: "POST", body }),
   record: (workOrder, operation, body) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions/record`, { method: "POST", body }),
   end: (id, body) => api(`${MES}/executions/${seg(id)}/end`, { method: "POST", body }),

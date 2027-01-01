@@ -27,7 +27,7 @@ export const NAV_PLACES: NavPlace[] = [
   { key: "receiving", name: "Receiving dock", main: "/procurement/dock", owns: ["/procurement/dock", "/procurement/receiving"] },
   { key: "buying", name: "Buying gate", main: "/procurement/orders", owns: ["/procurement/*"] },
   { key: "stores", name: "Stores", main: "/stock", owns: ["/stock", "/trace"] },
-  { key: "shop_floor", name: "Shop floor", main: "/production", owns: ["/production", "/shop-floor", "/plans", "/operators", "/factory/structure", "/manufacturing"] },
+  { key: "shop_floor", name: "Shop floor", main: "/production", owns: ["/production", "/shop-floor", "/plans", "/operators", "/assign-jobs", "/factory/structure", "/manufacturing"] },
   { key: "quality", name: "Quality lab", main: "/manufacturing-quality", owns: ["/quality", "/manufacturing-quality", "/ai/manufacturing-quality"] },
   { key: "maintenance", name: "Maintenance bay", main: "/service", owns: ["/service", "/predictive-intelligence", "/ai/predictive"] },
   { key: "shipping", name: "Shipping yard", main: "/dispatch", owns: ["/dispatch"] },

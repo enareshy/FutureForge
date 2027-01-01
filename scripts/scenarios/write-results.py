@@ -117,6 +117,10 @@ FIX = {
         "30": {"F": "New tenant 'TST-NK3 Co' (code tst-nk3-co); Create tenant; Enter; on its page Save overrides (e.g. controltower.amber_days 2); then Users > New user 'tst.nk3.admin' in TST-NK3 Co and give it IAM Administrator. If TST-NK3 Co is there from an earlier run, Enter it (a tenant cannot be deleted)."},
     },
     "S10": {
+        "16": {"C": "sample.supervisor, then sample.operator",
+               "E": "Production > Assign jobs (/assign-jobs), then Home: My machine and Next job",
+               "F": "As the supervisor, Assign jobs: pick Anita Rao for a job not started (after S1 her first jobs are done). As the operator, read My machine and Next job; open it.",
+               "G": "The job is on the operator's list: My machine names the machine, Next job the job, with large buttons and its steps."},
         "12": {"E": "Home in the Factory view: Today's missions",
                "F": "Press the 'Chase late deliveries' mission: open the late order, tab Vendor & receiving, enter a new confirmed date, Record acknowledgement; back to Home."},
         "17": {"E": "Phone (390 px): the menu at the top",
