@@ -17,6 +17,16 @@ interface Preview {
 interface Line { key: number; model: string; options: Record<string, string>; quantity: string; unit_price: string; preview?: Preview; error?: string; busy?: boolean; note?: string }
 
 let nextKey = 1;
+/** A saved line as the price preview the page shows (its cost breakdown completed where an older quote did not keep it). */
+const savedPreview = (l: any, q: any): Preview => {
+  const b = l.breakdown && typeof l.breakdown === "object" ? l.breakdown : {};
+  const cost = b.cost && typeof b.cost === "object" ? b.cost : {};
+  return {
+    unit_cost: Number(l.unit_cost) || 0, list_price: Number(l.list_price) || 0, unit_price: Number(l.unit_price) || 0, margin_percent: Number(l.margin_percent) || 0,
+    promise_date: l.promise_date ?? null, promise_constraint: l.promise_constraint ?? "", currency: q.currency ?? "", needs_head_approval: q.needs_head_approval === true,
+    breakdown: { ...b, cost: { material: 0, labour: 0, overhead: 0, total_cost: 0, material_lines: [], labour_lines: [], ...cost }, bom: Array.isArray(b.bom) ? b.bom : [], routing: Array.isArray(b.routing) ? b.routing : [], warnings: Array.isArray(b.warnings) ? b.warnings : [] },
+  } as Preview;
+};
 const money = (n: number, currency = "") => `${currency ? `${currency} ` : ""}${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const defaultsOf = (m?: Model) => Object.fromEntries((m?.groups ?? []).map((g) => [g.code, g.options.find((o) => o.is_default && o.active)?.code ?? ""]).filter(([, v]) => v));
 const statusTone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
@@ -44,6 +54,7 @@ export function QuoteBuilder() {
   const price = React.useCallback((line: Line) => {
     const wait = timers.current.get(line.key);
     if (wait) clearTimeout(wait);
+    if (!line.model) return; // no product chosen yet: nothing to price
     timers.current.set(line.key, setTimeout(async () => {
       const stamp = (latest.current.get(line.key) ?? 0) + 1;
       latest.current.set(line.key, stamp);
@@ -62,21 +73,20 @@ export function QuoteBuilder() {
     let live = true;
     (async () => {
       try {
-        const list = (await salesApi.models()).items as Model[];
+        const opening = ref && ref !== "new";
+        const [models, q] = await Promise.all([salesApi.models(), opening ? salesApi.get(ref) : Promise.resolve(null)]);
+        const list = models.items as Model[];
         if (!live) return;
         setModels(list);
-        if (ref && ref !== "new") {
-          const q = await salesApi.get(ref);
-          if (!live) return;
+        if (opening) {
           setQuote(q); setCustomer(q.customer); setNotes(q.notes); setProjectId(q.project?.id ?? null);
-          const ls: Line[] = q.lines.map((l: any) => ({ key: nextKey++, model: l.model, options: l.options, quantity: String(l.quantity), unit_price: l.price_overridden ? String(l.unit_price) : "" }));
+          // each line shows what was saved at once (a sent or decided quote is not priced again; a draft is, in the background)
+          const ls: Line[] = q.lines.map((l: any) => ({ key: nextKey++, model: l.model, options: l.options, quantity: String(l.quantity), unit_price: l.price_overridden ? String(l.unit_price) : "", preview: savedPreview(l, q) }));
           setLines(ls);
           if (q.status === "Draft") ls.forEach(price);
         } else {
-          const first = list[0];
-          const l: Line = { key: nextKey++, model: first?.item ?? "", options: defaultsOf(first), quantity: "1", unit_price: "" };
-          setLines([l]);
-          if (first) price(l);
+          // a new quote starts with an empty line: the seller chooses the product
+          setLines([{ key: nextKey++, model: "", options: {}, quantity: "1", unit_price: "" }]);
         }
       } catch (e: any) {
         if (live) setMessage({ tone: "error", text: e?.message ?? WORDS.couldNotLoad });
@@ -124,6 +134,15 @@ export function QuoteBuilder() {
   const linesOk = lines.every((l) => !l.error && !l.busy);
   const canSave = editable && customer.trim() !== "" && lines.length > 0 && lines.every((l) => l.model && Number(l.quantity) > 0 && l.preview && !l.error);
 
+  // a saved quote is shown once it is loaded, never as an empty new quote first
+  if (ref && ref !== "new" && !quote) {
+    return (
+      <Page title="Quote">
+        {message ? <p role="alert" className="rounded-ui border border-danger px-4 py-3 text-danger">{message.text}</p> : <p className="text-muted">{`Opening quote ${ref}…`}</p>}
+      </Page>
+    );
+  }
+
   return (
     <Page
       title={quote ? `Quote ${quote.number}` : WORDS.newQuote}
@@ -146,11 +165,12 @@ export function QuoteBuilder() {
           <Card key={l.key} className="flex flex-col gap-4" data-line={i + 1}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">Line {i + 1}</h2>
-              {editable && lines.length > 1 ? <Button variant="ghost" size="small" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remove line</Button> : null}
+              {editable && lines.length > 1 ? <Button variant="secondary" size="small" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remove line</Button> : null}
             </div>
             <div className={cn("grid gap-4", layout === "phone" ? "grid-cols-1" : "grid-cols-2 xl:grid-cols-4")}>
               <Field label={WORDS.model}>
                 <Select value={l.model} disabled={!editable} onChange={(e) => setModel(l.key, e.target.value)}>
+                  {!l.model ? <option value="" disabled>Choose a product</option> : null}
                   {models.map((m) => <option key={m.item} value={m.item}>{m.name}</option>)}
                 </Select>
               </Field>
@@ -168,7 +188,7 @@ export function QuoteBuilder() {
             <div aria-live="polite" className="rounded-ui bg-surface-2 p-4">
               {l.error ? <p className="font-semibold text-danger" data-problem>{l.error}</p> : null}
               {l.note && !l.error ? <p className="text-sm text-muted" data-option-note>{l.note}</p> : null}
-              {!l.error && !l.preview ? <p className="text-muted">{WORDS.loading}</p> : null}
+              {!l.error && !l.preview ? <p className="text-muted">{l.model ? "Working out the price…" : "Choose a product to see its price and delivery date."}</p> : null}
               {l.preview && !l.error ? (
                 <div className={cn("grid gap-4", layout === "phone" ? "grid-cols-1" : "grid-cols-3")}>
                   <div><div className="text-sm text-muted">{WORDS.unitPrice}</div><div className="text-2xl font-bold">{money(l.preview.unit_price, l.preview.currency)}</div>
@@ -199,7 +219,7 @@ export function QuoteBuilder() {
       })}
 
       {editable ? (
-        <Button variant="secondary" className="self-start" size={touch ? "large" : "default"} onClick={() => { const m = models[0]; const l: Line = { key: nextKey++, model: m?.item ?? "", options: defaultsOf(m), quantity: "1", unit_price: "" }; setLines((ls) => [...ls, l]); if (m) price(l); }}>Add a line</Button>
+        <Button variant="secondary" className="self-start" size={touch ? "large" : "default"} onClick={() => { const l: Line = { key: nextKey++, model: "", options: {}, quantity: "1", unit_price: "" }; setLines((ls) => [...ls, l]); }}>Add a line</Button>
       ) : null}
 
       <Card className="flex flex-wrap items-center justify-between gap-4" data-totals>
@@ -214,7 +234,7 @@ export function QuoteBuilder() {
           {editable ? <Button size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={save}>{WORDS.save}</Button> : null}
           {editable ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={sendOut}>{WORDS.sendQuote}</Button> : null}
           {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
+          {quote && (quote.status === "Draft" || quote.status === "Sent") && quote.may_approve !== false ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
         </div>

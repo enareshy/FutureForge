@@ -58,6 +58,16 @@ describe("ProcurementApprovalSetupPage", () => {
     expect(await screen.findByLabelText("Matrix result")).toHaveTextContent("Approvers: buyer-lead (rules used: Small)");
   });
 
+  it("tries a purchase order value when the rules shown are for purchase orders", async () => {
+    procurement.testApprovalRules.mockResolvedValue({ stages: [{ role: "persona.purchasing_approver" }], used: [{ name: "Big orders" }] });
+    render(<ProcurementApprovalSetupPage />);
+    await userEvent.selectOptions(await screen.findByLabelText("Rules for"), "purchase_order");
+    expect(screen.getByRole("heading", { name: "Try a purchase order" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Purchase order value to try"), "12000");
+    await userEvent.click(screen.getByRole("button", { name: "Show who would approve" }));
+    await waitFor(() => expect(procurement.testApprovalRules).toHaveBeenCalledWith({ record_kind: "purchase_order", amount_minor: 1200000 }));
+  });
+
   it("adds a cost centre with a budget and an exchange rate", async () => {
     render(<ProcurementApprovalSetupPage />);
     await userEvent.type(await screen.findByLabelText("Cost centre code"), "CC-2");

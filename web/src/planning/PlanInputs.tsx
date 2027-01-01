@@ -56,7 +56,7 @@ function ItemRow({ row, onSaved, onError }: { row: any; onSaved: (p: any) => voi
     <Card className="flex flex-col gap-3" data-input-item={row.item}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><span className="text-lg font-semibold">{row.item}</span> <span className="text-muted">{row.name}</span></div>
-        <div className="flex items-center gap-2">{s.abc_class ? <Badge tone={s.abc_class === "A" ? "attention" : "neutral"}>Class {s.abc_class}</Badge> : null}<Badge tone="neutral">{row.supply === "MAKE" ? "Made here" : row.supply === "BUY" ? "Bought" : "From stock"}</Badge></div>
+        <div className="flex items-center gap-2">{row.configured === false ? <Badge tone="attention">No values yet</Badge> : null}{s.abc_class ? <Badge tone={s.abc_class === "A" ? "attention" : "neutral"}>Class {s.abc_class}</Badge> : null}<Badge tone="neutral">{row.supply === "MAKE" ? "Made here" : row.supply === "BUY" ? "Bought" : "From stock"}</Badge></div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {FIELDS.map((f) => {

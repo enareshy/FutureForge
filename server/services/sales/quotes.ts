@@ -93,9 +93,20 @@ async function requireQuote(db: Db, tenant: number, ref: unknown) {
   return row;
 }
 
-export async function getQuote(db: Db, tenantId: number, ref: unknown) {
+/** May this person approve this quote now? The Sales head (the approval right) may; others only within the limit and the lowest margin, and not
+ * the quote they made unless self-approval is switched on in the sales settings. */
+async function mayApproveQuote(db: Db, tenant: number, q: any, actor: any, settings?: any) {
+  if (!actor || !["DRAFT", "SENT"].includes(q.status)) return false;
+  if (await mayApprove(db, actor)) return true;
+  if (q.needs_head_approval === true) return false;
+  const s = settings ?? await getSalesSettings(db, tenant);
+  return s.self_approval || q.created_by == null || Number(q.created_by) !== Number(actor.id);
+}
+
+export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: any = null) {
   const q = await requireQuote(db, Number(tenantId), ref);
-  return quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
+  const out = quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
+  return actor ? { ...out, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : out;
 }
 
 export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, page = 1, pageSize = 50 }: any = {}) {
@@ -236,6 +247,7 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
   const q = await requireQuote(db, tenant, ref);
   if (!["DRAFT", "SENT"].includes(q.status)) throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} cannot be approved`);
   if (q.needs_head_approval === true && !(await mayApprove(db, actor))) throw new HttpError(403, `This quote needs the Sales head: ${q.approval_reason}`, { reason: "approval_required", resource: R.approval });
+  if (actor && !(await mayApproveQuote(db, tenant, q, actor))) throw new HttpError(403, "You made this quote: another person approves it (such as the Sales head), unless self-approval is switched on in the sales settings", { reason: "self_approval", resource: R.approval });
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   if (q.valid_until && day(q.valid_until)! < new Date().toISOString().slice(0, 10)) throw new HttpError(409, `The quote was valid until ${day(q.valid_until)}`);
   const orders: Array<{ line_no: number; demand_number: string; item: string; quantity: number; due_date: string }> = [];
@@ -264,7 +276,7 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
     for (const l of lines) {
       if (!l.promise_date) throw new HttpError(409, `Line ${l.line_no} has no promised date: send the quote again so one is worked out`);
       const due = day(l.promise_date)!;
-      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: `Quote ${q.number} line ${l.line_no}`, variant: variantOf.get(Number(l.id)) ?? "", project_id: projectId }, actor, ip, { source: "API" });
+      const made = await createDemand(db, tenant, { item: l.item_number, quantity: num(l.quantity), due_date: due, customer: q.customer, external_ref: q.number, line_ref: String(l.line_no), notes: String(q.notes ?? ""), variant: variantOf.get(Number(l.id)) ?? "", project_id: projectId }, actor, ip, { source: "API" });
       await runAsync(db, "UPDATE sales_quote_lines SET demand_number = ? WHERE id = ?", [made.number, Number(l.id)]);
       orders.push({ line_no: Number(l.line_no), demand_number: made.number, item: l.item_number, quantity: num(l.quantity), due_date: due });
     }

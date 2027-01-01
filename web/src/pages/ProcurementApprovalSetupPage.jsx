@@ -112,9 +112,9 @@ export default function ProcurementApprovalSetupPage() {
           setRule(EMPTY_RULE);
         })}>Add rule</button>
 
-        <h4>Try a requisition</h4>
+        <h4>Try a {ruleKind === "purchase_order" ? "purchase order" : "requisition"}</h4>
         <div className="grid">
-          <label className="field"><span>Requisition value to try</span><input type="number" value={probe.amount} onChange={(e) => setProbe({ ...probe, amount: e.target.value })} /></label>
+          <label className="field"><span>{ruleKind === "purchase_order" ? "Purchase order" : "Requisition"} value to try</span><input type="number" value={probe.amount} onChange={(e) => setProbe({ ...probe, amount: e.target.value })} /></label>
         </div>
         <button className="btn ghost" disabled={busy || probe.amount === ""} onClick={() => run(async () => setProbe({ ...probe, result: await procurement.testApprovalRules({ record_kind: ruleKind, amount_minor: minor(probe.amount) }) }))}>Show who would approve</button>
         {probe.result ? (

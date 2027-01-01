@@ -37,8 +37,18 @@ beforeEach(() => {
 });
 
 describe("the quote builder", () => {
-  it("shows the price and the delivery date as soon as a model is there, and what sets the date", async () => {
+  it("starts a new quote with an empty line: no product and no price until one is chosen", async () => {
     at();
+    const model = await screen.findByLabelText(WORDS.model);
+    expect(model).toHaveValue("");
+    expect(screen.getByText("Choose a product to see its price and delivery date.")).toBeInTheDocument();
+    expect(sales.preview).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: WORDS.save })).toBeDisabled();
+  });
+
+  it("shows the price and the delivery date as soon as a product is chosen, and what sets the date", async () => {
+    at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     expect(await screen.findByText("2027-02-01")).toBeInTheDocument();
     expect(screen.getAllByText("USD 1,066.67").length).toBeGreaterThan(0);
     expect(screen.getByText("Motor 11 kW from MotorX Drives, 30 days")).toBeInTheDocument();
@@ -47,6 +57,7 @@ describe("the quote builder", () => {
 
   it("asks again when an option is picked, and says which rule is broken in plain words", async () => {
     at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     sales.preview.mockRejectedValueOnce(new Error("These choices cannot be combined: Stainless needs a mechanical seal"));
     await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
@@ -59,6 +70,7 @@ describe("the quote builder", () => {
   it("saves the quote with its lines, and one main action", async () => {
     sales.create.mockResolvedValue({ number: "Q-00001", status: "Draft", customer: "Harbour", lines: [], total_price: 0, notes: "" });
     at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     await userEvent.type(screen.getByLabelText(WORDS.customer), "Harbour Water Works");
     await userEvent.selectOptions(screen.getByLabelText("Motor"), "M110");
@@ -77,12 +89,53 @@ describe("the quote builder", () => {
       { code: "casing", name: "Casing", required: true, options: [{ code: "CI", name: "Cast iron casing", is_default: true, active: true }, { code: "SS", name: "Stainless casing", is_default: false, active: true }] },
     ] }] });
     at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     await userEvent.selectOptions(screen.getByLabelText("Motor"), "M110");
     await userEvent.selectOptions(screen.getByLabelText("Casing"), "SS");
     await userEvent.selectOptions(screen.getByLabelText(WORDS.model), "PX-100");
     await waitFor(() => expect(sales.preview).toHaveBeenLastCalledWith(expect.objectContaining({ model: "PX-100", options: { motor: "M55", casing: "SS" } })));
     expect(screen.getByText("PX-100 pump does not offer the motor you chose: set to its default.")).toBeInTheDocument();
+  });
+
+  it("opens a saved quote without showing an empty new quote first, and says the price is being worked out", async () => {
+    let answer;
+    sales.get.mockReturnValue(new Promise((r) => { answer = r; }));
+    at("/quotes/Q-00009");
+    expect(await screen.findByText("Opening quote Q-00009…")).toBeInTheDocument();
+    expect(screen.queryByText(WORDS.newQuote)).toBeNull();
+    expect(screen.queryByLabelText(WORDS.customer)).toBeNull();
+    sales.preview.mockReturnValue(new Promise(() => {}));
+    answer({ number: "Q-00009", status: "Draft", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "",
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
+    expect(await screen.findByText("Quote Q-00009")).toBeInTheDocument();
+    // the saved price and date show at once, while the draft's price is worked out again
+    expect(screen.getAllByText("USD 1,066.67").length).toBeGreaterThan(0);
+    expect(screen.getByText("2027-02-01")).toBeInTheDocument();
+    expect(screen.queryByText("Working out the price…")).toBeNull();
+    expect(sales.models).toHaveBeenCalled();
+  });
+
+  it("a second line also starts empty, and each line has a Remove line button that looks like a button", async () => {
+    at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
+    await userEvent.click(screen.getByRole("button", { name: "Add a line" }));
+    const models = await screen.findAllByLabelText(WORDS.model);
+    expect(models[1]).toHaveValue("");
+    const remove = screen.getAllByRole("button", { name: "Remove line" });
+    expect(remove).toHaveLength(2);
+    expect(remove[0].className).not.toMatch(/bg-transparent/);
+    await userEvent.click(remove[1]);
+    expect(screen.getAllByLabelText(WORDS.model)).toHaveLength(1);
+  });
+
+  it("does not offer Approve to someone who may not approve this quote (the one who made it, without self-approval)", async () => {
+    sales.get.mockResolvedValue({ number: "Q-00010", status: "Sent", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", may_approve: false,
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
+    at("/quotes/Q-00010");
+    expect(await screen.findByText("Quote Q-00010")).toBeInTheDocument();
+    await screen.findByText("2027-02-01");
+    expect(screen.queryByRole("button", { name: WORDS.approve })).toBeNull();
   });
 
   it("does not offer Approve while a line breaks a rule", async () => {
@@ -100,6 +153,7 @@ describe("the quote builder", () => {
   it("a quote started from a project is made in it, for its customer", async () => {
     sales.create.mockResolvedValue({ number: "Q-00002", status: "Draft", customer: "Riverside Water", lines: [], total_price: 0, notes: "", project: { id: 3, number: "PRJ-000003" } });
     at("/quotes/new?project=PRJ-000003");
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     await waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("3"));
     expect(screen.getByLabelText(WORDS.customer)).toHaveValue("Riverside Water");
@@ -127,6 +181,7 @@ describe("the quote builder", () => {
   it("tells when the Sales head is needed", async () => {
     sales.preview.mockResolvedValue(preview({ needs_head_approval: true }));
     at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     expect(await screen.findByText(WORDS.needsSalesHead)).toBeInTheDocument();
   });
 
@@ -145,11 +200,13 @@ describe("the quote builder", () => {
   it("is usable by touch: large buttons on a tablet and one column on a phone", async () => {
     window.innerWidth = 768;
     const { container, unmount } = at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     expect(screen.getByRole("button", { name: WORDS.save }).className).toMatch(/h-14/);
     unmount();
     window.innerWidth = 375;
     const phone = at();
+    await userEvent.selectOptions(await screen.findByLabelText(WORDS.model), "PX-300");
     await screen.findByText("2027-02-01");
     expect(phone.container.querySelector("[data-line] .grid-cols-1")).not.toBeNull();
     expect(container).toBeTruthy();

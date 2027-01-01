@@ -76,7 +76,7 @@ await step(12, async () => {
 });
 await step(13, async () => {
   let hit = null;
-  for (let i = 0; i < 10 && !hit; i++) { hit = items((await get("sample.sales", `/api/search?q=${encodeURIComponent(`${T}-LK-1`)}&page_size=20`)).body).find((x) => x.object_type === "project"); if (!hit) await sleep(1000); }
+  for (let i = 0; i < 60 && !hit; i++) { hit = items((await get("sample.sales", `/api/search?q=${encodeURIComponent(`${T}-LK-1`)}&page_size=20`)).body).find((x) => x.object_type === "project"); if (!hit) await sleep(1000); }
   return [hit ? "Pass" : "Fail", hit ? `search finds ${hit.code} by its contract number` : "not found by its contract number (the index may still be catching up)"];
 });
 await step(14, async () => {

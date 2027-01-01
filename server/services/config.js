@@ -90,6 +90,15 @@ export const DEFAULT_DEFINITIONS = [
     description: "A quote line priced below this margin needs the Sales head",
   },
   {
+    key: "sales.self_approval",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "sales",
+    description: "Whoever made a quote may also approve it (within the limit and the lowest margin); off: another person approves it, such as the Sales head",
+  },
+  {
     key: "sales.approval_limit",
     value_type: "number",
     default_value: "50000",

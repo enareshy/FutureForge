@@ -403,13 +403,16 @@ export async function listInputs(db: Db, tenantId: number, { q, page, pageSize }
   const tenant = Number(tenantId);
   const size = Math.min(200, Math.max(1, Number(pageSize) || 50));
   const pg = Math.max(1, Number(page) || 1);
-  const like = q ? `%${String(q).trim()}%` : null;
-  const where = `p.tenant_id = ?${like ? " AND (i.item_number ILIKE ? OR i.name ILIKE ?)" : ""}`;
+  const like = q && String(q).trim() ? `%${String(q).trim()}%` : null;
+  // without a search: the items that have values; a search also finds items that have none yet, with the values saving would start from
+  const from = like
+    ? "pdm_items i LEFT JOIN ap_item_params p ON p.item_id = i.id AND p.tenant_id = i.tenant_id WHERE i.tenant_id = ? AND (i.item_number ILIKE ? OR i.name ILIKE ?)"
+    : "ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ?";
   const params: unknown[] = like ? [tenant, like, like] : [tenant];
-  const total = num((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE ${where}`, params)).c);
-  const rows = await queryAllAsync(db, `SELECT i.id AS item_id, i.item_number, i.name, p.supply, p.lead_time_days, p.min_lot, p.lot_multiple, p.safety_stock FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE ${where} ORDER BY i.item_number LIMIT ? OFFSET ?`, [...params, size, (pg - 1) * size]);
+  const total = num((await queryOneAsync(db, `SELECT COUNT(*) AS c FROM ${from}`, params)).c);
+  const rows = await queryAllAsync(db, `SELECT i.id AS item_id, i.item_number, i.name, p.item_id AS configured, COALESCE(p.supply, CASE WHEN EXISTS (SELECT 1 FROM mes_process_plans mp WHERE mp.tenant_id = i.tenant_id AND mp.item_id = i.id AND mp.status = 'RELEASED') THEN 'MAKE' ELSE 'STOCK' END) AS supply, COALESCE(p.lead_time_days, 0) AS lead_time_days, COALESCE(p.min_lot, 0) AS min_lot, COALESCE(p.lot_multiple, 0) AS lot_multiple, COALESCE(p.safety_stock, 0) AS safety_stock FROM ${from} ORDER BY i.item_number LIMIT ? OFFSET ?`, [...params, size, (pg - 1) * size]);
   const suggested = await suggestionsFor(db, tenant, rows.map((r: any) => ({ id: Number(r.item_id), lead_time_days: num(r.lead_time_days) })));
-  const items = rows.map((r: any) => ({ item: r.item_number, name: r.name, supply: r.supply, lead_time_days: num(r.lead_time_days), min_lot: num(r.min_lot), lot_multiple: num(r.lot_multiple), safety_stock: num(r.safety_stock), suggested: suggested.get(Number(r.item_id)) }));
+  const items = rows.map((r: any) => ({ item: r.item_number, name: r.name, configured: r.configured != null, supply: r.supply, lead_time_days: num(r.lead_time_days), min_lot: num(r.min_lot), lot_multiple: num(r.lot_multiple), safety_stock: num(r.safety_stock), suggested: suggested.get(Number(r.item_id)) }));
   return { items, total, page: pg, page_size: size, work_centres: await workCentres(db, tenant) };
 }
 

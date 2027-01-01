@@ -29,21 +29,28 @@ await step(4, async () => {
   return `7.5 kW ${a.body.unit_price}, 11 kW ${b.body.unit_price}`;
 });
 await step(5, async () => {
-  // on a copy, so the run's quote goes on unchanged (an approval cannot be undone)
-  const copy = await post("sample.sales", "/api/sales/quotes", { customer: `${T} Water Utility (step 5 check)`, lines: [{ ...L300(), unit_price: Math.round(S.q.lines[0].unit_price * 0.95 * 100) / 100 }] });
-  const a = await post("sample.sales", `/api/sales/quotes/${copy.body.number}/approve`, {});
-  if (a.status === 403) return `refused for sales: "${a.body.error}"`;
+  // on the step-1 quote itself (still a draft): 5% off the price each puts the margin below the lowest (22%); the discount is taken off again after
+  const list = S.q.lines[0].unit_price;
+  const low = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { lines: [{ ...L300(), unit_price: Math.round(list * 0.95 * 100) / 100 }] }); must(low.ok, err(low));
+  const a = await post("sample.sales", `/api/sales/quotes/${S.q.number}/approve`, {});
+  const back = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { lines: [L300()] }); must(back.ok, `the discount could not be taken off: ${err(back)}`); S.q = back.body;
+  if (a.status === 403 && low.body.needs_head_approval && /margin/.test(low.body.approval_reason)) return `margin ${low.body.lines[0].margin_percent}% needs the Sales head: "${a.body.error}"; discount taken off again`;
+  const copy = low;
   return ["Fail", `Test data: a 5% discount on 3 pumps is a ${copy.body.lines[0].margin_percent}% margin and USD ${copy.body.total_price} (limit 50,000), so no rule needs the Sales head and sales may approve (done on a copy, ${copy.body.number}). The step needs a quote over the limit, e.g. PX-300 x 30.`];
 });
 await step(6, async () => {
   const r = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(r.ok && r.body.status === "Sent", err(r));
   const c = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { lines: [L300({ motor: "M75" })] }); must(!c.ok, "a sent quote could be changed");
-  return `Sent; changes refused`;
+  const mine = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
+  must(mine.may_approve === false, "the quote's maker is offered Approve");
+  return `Sent; changes refused; Approve is not offered to the one who made it`;
 });
 await step(7, async () => {
-  const [a, b] = await Promise.all([post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, {}), post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, {})]);
+  // approved with "Open a project from this quote": the customer contract everything after is made for
+  const [a, b] = await Promise.all([post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true }), post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true })]);
   const ok = [a, b].filter((x) => x.ok); must(ok.length === 1 && ok[0].body.orders.length === 1, `${a.status}/${b.status}`);
-  return `approved once; order ${ok[0].body.orders[0].demand_number}`;
+  S.project = ok[0].body.project; must(S.project?.number, "no project was opened");
+  return `approved once; order ${ok[0].body.orders[0].demand_number}; project ${S.project.number}`;
 });
 await step(8, async () => {
   const r = await get("sample.sales-head", `${AP}/demand?customer=${encodeURIComponent(`${T} Water Utility`)}`);
@@ -52,7 +59,7 @@ await step(8, async () => {
   return `${S.demand.number}: PX-300 x 3 due ${S.demand.due_date}, variant ${S.demand.variant}`;
 });
 await step(9, async () => {
-  const r = await post(PE, "/api/v1/requirements/requirements", { title: `${T} PX-300 with stainless casing, mechanical seal, 11 kW, wall bracket`, requirement_type: "functional_requirement", priority: "HIGH", source: "CUSTOMER" });
+  const r = await post(PE, "/api/v1/requirements/requirements", { project_id: S.project?.id, title: `${T} PX-300 with stainless casing, mechanical seal, 11 kW, wall bracket`, requirement_type: "functional_requirement", priority: "HIGH", source: "CUSTOMER" });
   must(r.ok, err(r)); S.req = r.body;
   const rule = await post(PE, "/api/v1/requirements/validation-rules", { code: `${T}-FLOW`, name: "Flow at least 50 m3/h", rule_type: "REQUIRED", target_attribute: "description", severity: "ERROR", message: "State the flow (at least 50 m3/h)" });
   const run = await post(PE, "/api/v1/requirements/validation/run", { limit: 500 });
@@ -136,6 +143,8 @@ await step(20, async () => {
   return `${r.body.number} saved`;
 });
 await step(21, async () => {
+  const found = (await get("sample.planner", `${PV}/plan-inputs?q=${T}-BRK-01`)).body?.items ?? [];
+  must(found.some((x) => x.item === `${T}-BRK-01`), `the search does not find the bracket: ${JSON.stringify(found.map((x) => x.item))}`);
   const r = await put("sample.planner", `${PV}/plan-inputs/items/${T}-BRK-01`, { lead_time_days: 2, min_lot: 1, safety_stock: 0 }); must(r.ok, err(r));
   const p = (await get("sample.planner", `${AP}/item-params/${T}-BRK-01`)).body;
   must(p.supply === "MAKE", `supply ${p.supply}`);

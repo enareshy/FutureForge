@@ -173,7 +173,7 @@ describe("quotes", { timeout: 1500000 }, () => {
   test("a quote over the limit needs the Sales head; approving creates exactly one customer order per line, and quote.won", async (t) => {
     await setConfig("sales.approval_limit", 100);
     t.after(() => setConfig("sales.approval_limit", 50000));
-    const made = await api(sales, "POST", "/quotes", { customer: "Harbour Water Works", lines: [PX300, { model: "PX-100", options: { motor: "M75" }, quantity: 3 }] });
+    const made = await api(sales, "POST", "/quotes", { customer: "Harbour Water Works", notes: "Deliver to gate 3", lines: [PX300, { model: "PX-100", options: { motor: "M75" }, quantity: 3 }] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const q = made.body;
     assert.match(q.number, /^Q-\d{5}$/);
@@ -199,6 +199,8 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(orders.length, 2);
     assert.deepEqual(orders.map((o) => [o.line_ref, o.item_number, Number(o.quantity), o.status, o.customer]), [["1", "PX-300", 2, "OPEN", "Harbour Water Works"], ["2", "PX-100", 3, "OPEN", "Harbour Water Works"]]);
     assert.deepEqual(orders.map((o) => o.due_date), q.lines.map((l) => l.promise_date));
+    // the orders carry what the seller wrote on the quote, not text of the system (the quote and its line are in external_ref and line_ref)
+    assert.deepEqual(orders.map((o) => o.notes), ["Deliver to gate 3", "Deliver to gate 3"]);
     // the customer's choices reach planning: each order names the bill variants chosen (here its motor), so the chosen parts are planned
     assert.deepEqual(orders.map((o) => o.variant.split("+").includes(o.line_ref === "1" ? "M110" : "M75")), [true, true], JSON.stringify(orders.map((o) => o.variant)));
     // approving again cannot make more
@@ -218,9 +220,24 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(row.status, "OPEN");
   });
 
-  test("below the limit and the lowest margin the salesperson approves; a low margin needs the Sales head", async () => {
+  test("whoever made a quote does not approve it unless self-approval is switched on; the Sales head always may", async () => {
+    const mine = (await api(sales, "POST", "/quotes", { customer: "Own Approval Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    assert.equal(mine.needs_head_approval, false, mine.approval_reason);
+    assert.equal((await api(sales, "GET", `/quotes/${mine.number}`)).body.may_approve, false, "the maker is not offered Approve");
+    assert.equal((await api(head, "GET", `/quotes/${mine.number}`)).body.may_approve, true, "the Sales head is");
+    const refused = await api(sales, "POST", `/quotes/${mine.number}/approve`, {});
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal(refused.body.details?.reason, "self_approval");
+    assert.match(refused.body.error, /self-approval/);
+    assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM ap_demand WHERE tenant_id = ? AND external_ref = ?", [tenant, mine.number]).n, 0, "nothing was created");
+    assert.equal((await api(head, "POST", `/quotes/${mine.number}/approve`, {})).status, 200);
+  });
+
+  test("below the limit and the lowest margin the salesperson approves (self-approval on); a low margin needs the Sales head", async () => {
+    run(db, "INSERT INTO config_values (key, scope, scope_id, value, updated_at) VALUES ('sales.self_approval', 'tenant', ?, 'true', now()) ON CONFLICT (key, scope, scope_id) DO UPDATE SET value = 'true'", [tenant]);
     const small = (await api(sales, "POST", "/quotes", { customer: "Small Farm", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
     assert.equal(small.needs_head_approval, false, small.approval_reason);
+    assert.equal((await api(sales, "GET", `/quotes/${small.number}`)).body.may_approve, true);
     const ok = await api(sales, "POST", `/quotes/${small.number}/approve`, {});
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(ok.body.orders.length, 1);

@@ -224,6 +224,8 @@ describe("records carry their project", { timeout: 900000 }, () => {
 
   test("an approval that fails opens no project", async () => {
     const q = (await as("sample.sales")("POST", "/api/v1/sales/quotes", { customer: "Half-done Water", lines: [L300()] })).body;
+    // the maker approves here: self-approval on (off by default)
+    await run(db, "INSERT INTO config_values (key, scope, scope_id, value, updated_at) VALUES ('sales.self_approval', 'tenant', ?, 'true', now()) ON CONFLICT (key, scope, scope_id) DO UPDATE SET value = 'true'", [tenant]);
     // a line with no promised date stops the approval after the project would have been opened
     await run(db, "UPDATE sales_quote_lines SET promise_date = NULL WHERE quote_id = (SELECT id FROM sales_quotes WHERE number = ?)", [q.number]);
     const refused = await as("sample.sales")("POST", `/api/v1/sales/quotes/${q.number}/approve`, { create_project: true });

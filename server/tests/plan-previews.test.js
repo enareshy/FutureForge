@@ -204,6 +204,24 @@ describe("plan previews", { timeout: 1500000 }, () => {
     assert.equal((await api(planner, "POST", `/plan-previews/${id}/discard`)).status, 409);
   });
 
+  test("searching the planning inputs finds a new item that has no values yet; saving gives it its values", async () => {
+    const engineer = await login("sample.product-engineer");
+    const made = await request(port, "POST", "/api/v1/pdm/items", { token: engineer, body: { item_number: "TST-INPUT-1", name: "New bracket for inputs", item_type: "PART" } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const found = (await api(planner, "GET", "/plan-inputs?q=TST-INPUT")).body.items;
+    const row = found.find((x) => x.item === "TST-INPUT-1");
+    assert.ok(row, JSON.stringify(found));
+    assert.equal(row.configured, false, "no values saved yet");
+    assert.equal(row.supply, "STOCK", "no released plan makes it, so it comes from stock until told");
+    const saved = await api(planner, "PUT", "/plan-inputs/items/TST-INPUT-1", { lead_time_days: 2, min_lot: 1, safety_stock: 0 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const again = (await api(planner, "GET", "/plan-inputs?q=TST-INPUT-1")).body.items[0];
+    assert.equal(again.configured, true);
+    assert.equal(again.lead_time_days, 2);
+    // without a search the list stays the items that have values
+    assert.ok(!(await api(planner, "GET", "/plan-inputs?page_size=200")).body.items.some((x) => x.configured === false));
+  });
+
   test("shifts per work centre are a plain number; changing it plans again", async () => {
     // the sample company keeps its shifts on the site; give the first work centre two shifts of its own, as a customer would in the factory calendar
     const first = (await api(planningHead, "GET", "/plan-inputs")).body.work_centres[0];
