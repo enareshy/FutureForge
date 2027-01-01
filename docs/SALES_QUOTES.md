@@ -31,6 +31,8 @@ Module `sales` (licensed per customer), API `/api/v1/sales`, code in `server/ser
 
 Statuses: Draft, Sent, Approved, Rejected, Won, Lost. Draft -> Sent (prices and dates are worked out again) -> Approved (orders
 created) -> Won (the customer confirmed). Draft/Sent -> Rejected (Sales head) or Lost (with a reason).
+A rejected quote goes back to whoever made it: they get an inbox message with the reason, the quote shows who sent it back and
+why, and they can change it and send it again (the approver then decides afresh) or mark it Lost.
 
 ## Settings (all editable per customer in the settings screen)
 

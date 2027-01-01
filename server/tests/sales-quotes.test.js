@@ -253,6 +253,38 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal((await api(head, "POST", `/quotes/${cheap.number}/approve`, {})).status, 409, "a rejected quote cannot be approved");
   });
 
+  test("a rejected quote goes back to whoever made it: they are told why, change it and send it again, or mark it lost", async () => {
+    const maker = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'");
+    const q = (await api(sales, "POST", "/quotes", { customer: "Sent Back Co", lines: [{ model: "PX-100", options: {}, quantity: 1, unit_price: 100 }] })).body;
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/submit`)).status, 200);
+    const no = await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Price is below our margin, raise it" });
+    assert.equal(no.status, 200, JSON.stringify(no.body));
+    assert.equal(no.body.status, "Rejected");
+    assert.equal(no.body.sent_back?.by, "sample.sales-head");
+    assert.equal(no.body.sent_back?.to, "sample.sales");
+    assert.equal(no.body.sent_back?.reason, "Price is below our margin, raise it");
+    const note = queryOne(db, "SELECT subject, body, deep_link FROM notifications WHERE recipient_id = ? AND subject LIKE ? ORDER BY id DESC LIMIT 1", [maker.id, `%${q.number}%`]);
+    assert.ok(note, "the maker is told");
+    assert.match(note.subject, /sent back/i);
+    assert.match(note.body, /raise it/);
+    assert.equal(note.deep_link, `/quotes/${q.number}`);
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 409, "not approved until it is sent again");
+    // the maker changes it and sends it again; the approver then decides afresh
+    const fixed = await api(sales, "PATCH", `/quotes/${q.number}`, { lines: [{ model: "PX-100", options: {}, quantity: 1 }] });
+    assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
+    const again = await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.status, "Sent");
+    assert.equal(again.body.sent_back, null);
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 200);
+    // a rejected quote the customer will not take is marked lost
+    const other = (await api(sales, "POST", "/quotes", { customer: "Sent Back Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Customer went elsewhere" });
+    const lost = await api(sales, "POST", `/quotes/${other.number}/lost`, { note: "Customer went elsewhere" });
+    assert.equal(lost.status, 200, JSON.stringify(lost.body));
+    assert.equal(lost.body.status, "Lost");
+  });
+
   test("a draft can be changed and listed; a lost quote needs a reason", async () => {
     const q = (await api(sales, "POST", "/quotes", { customer: "Listed Co", lines: [{ model: "PX-200", options: {}, quantity: 1 }] })).body;
     const patched = await api(sales, "PATCH", `/quotes/${q.number}`, { notes: "Call back on Monday", lines: [{ model: "PX-200", options: { motor: "M75" }, quantity: 4 }] });

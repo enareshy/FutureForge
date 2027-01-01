@@ -1,6 +1,6 @@
 // Quotes (D3): a customer, one or more lines (a model with chosen options and a quantity), and what each line costs, sells for and when it can be delivered.
 //   Draft  -> Sent (to the customer, or to the Sales head when it needs them) -> Approved (customer orders are created, one per line) -> Won/Lost
-//   Draft or Sent -> Rejected
+//   Draft or Sent -> Rejected: the quote goes back to whoever made it (told in their inbox, with the reason); they change it and send it again, or mark it Lost
 // A quote needs the Sales head when its value is over the limit or a line sells below the lowest margin (both are the customer's settings); the person
 // approving must then hold the quote-approval permission. Approving creates one customer order (demand line) per quote line, with the quote number as its
 // external reference and the line number as its line reference, so approving twice can never make a second order.
@@ -106,7 +106,13 @@ async function mayApproveQuote(db: Db, tenant: number, q: any, actor: any, setti
 export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: any = null) {
   const q = await requireQuote(db, Number(tenantId), ref);
   const out = quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
-  return actor ? { ...out, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : out;
+  const sentBack = q.status === "REJECTED" ? {
+    by: (await queryOneAsync(db, "SELECT username FROM users WHERE id = ?", [q.decided_by ?? null]))?.username ?? null,
+    to: (await queryOneAsync(db, "SELECT username FROM users WHERE id = ?", [q.created_by ?? null]))?.username ?? null,
+    reason: q.decision_note ?? "", at: q.decided_at ?? null,
+  } : null;
+  const shown = { ...out, sent_back: sentBack };
+  return actor ? { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : shown;
 }
 
 export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, page = 1, pageSize = 50 }: any = {}) {
@@ -184,7 +190,7 @@ export async function createQuote(db: Db, tenantId: number, body: any = {}, acto
 export async function updateQuote(db: Db, tenantId: number, ref: unknown, body: any = {}, actor: any = null, ip: string | null = null, now = new Date()) {
   const tenant = Number(tenantId);
   const q = await requireQuote(db, tenant, ref);
-  if (q.status !== "DRAFT") throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} can no longer be changed`);
+  if (!["DRAFT", "REJECTED"].includes(q.status)) throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} can no longer be changed`);
   const s = await getSalesSettings(db, tenant);
   await transactionAsync(db, async () => {
     if (body.customer !== undefined) {
@@ -223,13 +229,13 @@ async function mayApprove(db: Db, actor: any) {
 export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor: any = null, ip: string | null = null, now = new Date()) {
   const tenant = Number(tenantId);
   const q = await requireQuote(db, tenant, ref);
-  if (q.status !== "DRAFT") throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} cannot be sent`);
+  if (!["DRAFT", "REJECTED"].includes(q.status)) throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} cannot be sent`);
   const s = await getSalesSettings(db, tenant);
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   await transactionAsync(db, async () => {
     await saveLines(db, tenant, Number(q.id), lines.map((l: any) => ({ model: l.item_number, options: json(l.options_json), quantity: num(l.quantity), unit_price: l.price_overridden === true ? num(l.unit_price) : null })), s, now);
     await totals(db, Number(q.id), s);
-    await runAsync(db, "UPDATE sales_quotes SET status = 'SENT', submitted_by = ?, submitted_at = now() WHERE id = ?", [actor?.id ?? null, Number(q.id)]);
+    await runAsync(db, "UPDATE sales_quotes SET status = 'SENT', submitted_by = ?, submitted_at = now(), decided_by = NULL, decided_at = NULL, decision_note = '' WHERE id = ?", [actor?.id ?? null, Number(q.id)]);
   });
   const out = await getQuote(db, tenant, Number(q.id));
   await writeAuditAsync(db, { actor, action: "sales.quote.submit", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number } });
@@ -297,14 +303,27 @@ export async function rejectQuote(db: Db, tenantId: number, ref: unknown, body: 
   await runAsync(db, "UPDATE sales_quotes SET status = 'REJECTED', decided_by = ?, decided_at = now(), decision_note = ?, updated_at = now() WHERE id = ?", [actor?.id ?? null, note.slice(0, 2000), Number(q.id)]);
   await writeAuditAsync(db, { actor, action: "sales.quote.reject", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, note } });
   await publishSalesEvent(db, { eventType: "QuoteRejected", id: Number(q.id), tenantId: tenant, payload: { event: "quote.rejected", number: q.number, note } }, actor);
+  await tellMaker(db, tenant, q, note, actor);
   return getQuote(db, tenant, Number(q.id));
+}
+
+/** The quote goes back to whoever made it: they find it in their inbox with the reason. The rejection stands even when the inbox cannot be written. */
+async function tellMaker(db: Db, tenant: number, q: any, note: string, actor: any) {
+  if (q.created_by == null || (actor && Number(actor.id) === Number(q.created_by))) return;
+  const maker = await queryOneAsync(db, "SELECT id, username, email, tenant_id FROM users WHERE id = ? AND status = 'active'", [Number(q.created_by)]);
+  if (!maker) return;
+  const by = actor?.username ?? "The approver";
+  try {
+    const { deliverDirectAsync } = await import("../notifications/delivery.js");
+    await deliverDirectAsync(db, { user: maker, tenantId: tenant, subject: `Quote ${q.number} for ${q.customer} was sent back to you`, body: `${by} rejected it: ${note}. Change the quote and send it again, or mark it lost.`, priority: "high", objectType: "sales_quote", objectId: String(q.id), objectName: `${q.number} ${q.customer}`, deepLink: `/quotes/${q.number}`, idempotencyKey: `quote-sent-back-${q.id}-${Date.now()}` });
+  } catch { /* the rejection stands */ }
 }
 
 /** Lost: the customer went elsewhere (a Sent quote), or the quote is withdrawn (a Draft). Won: an Approved quote the customer confirmed. */
 export async function closeQuote(db: Db, tenantId: number, ref: unknown, outcome: "WON" | "LOST", body: any = {}, actor: any = null, ip: string | null = null) {
   const tenant = Number(tenantId);
   const q = await requireQuote(db, tenant, ref);
-  const from = outcome === "WON" ? ["APPROVED"] : ["DRAFT", "SENT"];
+  const from = outcome === "WON" ? ["APPROVED"] : ["DRAFT", "SENT", "REJECTED"];
   if (!from.includes(q.status)) throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} cannot be marked ${label(outcome).toLowerCase()}`);
   const note = String(body.note ?? "").trim();
   if (outcome === "LOST" && !note) throw bad("Say why the quote was lost");

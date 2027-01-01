@@ -49,7 +49,8 @@ export function QuoteBuilder() {
   const [showDetails, setShowDetails] = React.useState<number | null>(null);
   const timers = React.useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const latest = React.useRef(new Map<number, number>());
-  const editable = !quote || quote.status === "Draft";
+  // a rejected quote is back with its maker: it can be changed and sent again
+  const editable = !quote || quote.status === "Draft" || quote.status === "Rejected";
 
   const price = React.useCallback((line: Line) => {
     const wait = timers.current.get(line.key);
@@ -83,7 +84,7 @@ export function QuoteBuilder() {
           // each line shows what was saved at once (a sent or decided quote is not priced again; a draft is, in the background)
           const ls: Line[] = q.lines.map((l: any) => ({ key: nextKey++, model: l.model, options: l.options, quantity: String(l.quantity), unit_price: l.price_overridden ? String(l.unit_price) : "", preview: savedPreview(l, q) }));
           setLines(ls);
-          if (q.status === "Draft") ls.forEach(price);
+          if (q.status === "Draft" || q.status === "Rejected") ls.forEach(price);
         } else {
           // a new quote starts with an empty line: the seller chooses the product
           setLines([{ key: nextKey++, model: "", options: {}, quantity: "1", unit_price: "" }]);
@@ -120,7 +121,7 @@ export function QuoteBuilder() {
   const save = () => run(() => (quote ? salesApi.update(quote.number, body()) : salesApi.create(body())), "Saved.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
   const sendOut = () => run(async () => { const saved = quote ? await salesApi.update(quote.number, body()) : await salesApi.create(body()); return salesApi.submit(saved.number); }, "The quote is sent.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
   const approve = () => run(() => salesApi.approve(quote.number, openProject && !quote.project ? { create_project: true } : {}), openProject && !quote.project ? "Approved. The project and its customer orders are created." : "Approved. The customer orders are created.");
-  const reject = () => { const note = window.prompt("Why is the quote rejected?"); if (note) run(() => salesApi.reject(quote.number, { note }), "The quote is rejected."); };
+  const reject = () => { const note = window.prompt("Why is the quote rejected? The reason goes back to whoever made it."); if (note) run(() => salesApi.reject(quote.number, { note }), "The quote is rejected and sent back to whoever made it."); };
   const lost = () => { const note = window.prompt("Why was the quote lost?"); if (note) run(() => salesApi.lost(quote.number, { note }), "The quote is marked as lost."); };
   const print = async () => {
     try { const { blob } = await salesApi.pdf(quote.number); window.open(URL.createObjectURL(blob), "_blank"); } catch (e: any) { setMessage({ tone: "error", text: e?.message ?? WORDS.couldNotLoad }); }
@@ -151,6 +152,7 @@ export function QuoteBuilder() {
         {quote ? <Button variant="secondary" size={touch ? "large" : "default"} onClick={print}>{WORDS.printQuote}</Button> : null}
       </>}
     >
+      {quote?.sent_back ? <p role="status" aria-label="Sent back" className="rounded-ui border border-danger px-4 py-3">{quote.sent_back.by} sent this quote back: {quote.sent_back.reason}. Change it and send it again, or mark it lost.</p> : null}
       {message ? <p role={message.tone === "error" ? "alert" : "status"} className={cn("rounded-ui border px-4 py-3", message.tone === "error" ? "border-danger text-danger" : "border-ok text-ok")}>{message.text}</p> : null}
 
       <Card className="grid gap-4 md:grid-cols-2">
@@ -236,7 +238,7 @@ export function QuoteBuilder() {
           {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") && quote.may_approve !== false ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
+          {quote && (quote.status === "Draft" || quote.status === "Sent" || quote.status === "Rejected") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
         </div>
       </Card>
 

@@ -138,6 +138,20 @@ describe("the quote builder", () => {
     expect(screen.queryByRole("button", { name: WORDS.approve })).toBeNull();
   });
 
+  it("shows a rejected quote to its maker as sent back, with the reason, ready to change and send again", async () => {
+    sales.get.mockResolvedValue({ number: "Q-00011", status: "Rejected", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", may_approve: false,
+      sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-01T10:00:00Z" },
+      lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
+    at("/quotes/Q-00011");
+    const banner = await screen.findByRole("status", { name: "Sent back" });
+    expect(banner).toHaveTextContent("sample.sales-head sent this quote back: Raise the price");
+    expect(screen.getByLabelText(WORDS.quantity)).toBeEnabled();
+    expect(screen.getByRole("button", { name: WORDS.sendQuote })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: WORDS.markLost })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: WORDS.approve })).toBeNull();
+    expect(screen.queryByRole("button", { name: WORDS.reject })).toBeNull();
+  });
+
   it("does not offer Approve while a line breaks a rule", async () => {
     sales.get.mockResolvedValue({ number: "Q-00009", status: "Draft", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "",
       lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
