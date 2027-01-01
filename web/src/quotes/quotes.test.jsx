@@ -245,6 +245,18 @@ describe("the quote list", () => {
     expect(screen.getByRole("link", { name: WORDS.newQuote })).toHaveAttribute("href", "/quotes/new");
   });
 
+  it("shows who rejected a quote, and why, in its row", async () => {
+    sales.list.mockResolvedValue({ items: [
+      { number: "Q-00003", customer: "Harbour Water Works", status: "Rejected", currency: "USD", total_price: 1200, needs_head_approval: false, promise_date: null, lines: [{}],
+        sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-01T10:00:00Z" } },
+      { number: "Q-00004", customer: "Small Farm", status: "Draft", currency: "USD", total_price: 900, needs_head_approval: false, promise_date: null, lines: [{}], sent_back: null },
+    ] });
+    at("/quotes");
+    const rejected = (await screen.findByText(/Q-00003 · Harbour Water Works/)).closest("a");
+    expect(within(rejected).getByText("Rejected by sample.sales-head: Raise the price")).toBeInTheDocument();
+    expect(within(screen.getByText(/Q-00004 · Small Farm/).closest("a")).queryByText(/Rejected by/)).toBeNull();
+  });
+
   it("says so when there are none", async () => {
     sales.list.mockResolvedValue({ items: [] });
     at("/quotes");

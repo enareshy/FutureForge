@@ -52,6 +52,8 @@ await step("6a", async () => {
   let told = null;
   for (let i = 0; i < 10 && !told; i++) { told = items((await get("sample.sales", "/api/notifications?page_size=20")).body).find((n) => String(n.subject ?? n.title ?? "").includes(S.q.number)); if (!told) await sleep(500); }
   must(told && /sent back/i.test(told.subject ?? told.title ?? ""), "the maker has no inbox message");
+  const row = items((await get("sample.sales", `/api/sales/quotes?status=REJECTED&q=${S.q.number}`)).body).find((x) => x.number === S.q.number);
+  must(row?.sent_back?.by === "sample.sales-head", `the quote list does not say who rejected it: ${JSON.stringify(row?.sent_back)}`);
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));

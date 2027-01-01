@@ -268,6 +268,11 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.match(note.subject, /sent back/i);
     assert.match(note.body, /raise it/);
     assert.equal(note.deep_link, `/quotes/${q.number}`);
+    // the quote list says who rejected it, and why
+    const listed = (await api(sales, "GET", `/quotes?status=REJECTED&q=${q.number}`)).body.items.find((x) => x.number === q.number);
+    assert.equal(listed?.sent_back?.by, "sample.sales-head");
+    assert.equal(listed?.sent_back?.reason, "Price is below our margin, raise it");
+    assert.equal((await api(sales, "GET", "/quotes?status=DRAFT")).body.items.every((x) => x.sent_back == null), true);
     assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 409, "not approved until it is sent again");
     // the maker changes it and sends it again; the approver then decides afresh
     const fixed = await api(sales, "PATCH", `/quotes/${q.number}`, { lines: [{ model: "PX-100", options: {}, quantity: 1 }] });

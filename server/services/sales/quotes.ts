@@ -103,15 +103,20 @@ async function mayApproveQuote(db: Db, tenant: number, q: any, actor: any, setti
   return s.self_approval || q.created_by == null || Number(q.created_by) !== Number(actor.id);
 }
 
+/** Who rejected a quote and sent it back to whom, and why; null unless it is rejected. */
+const sentBackOf = (q: any, names: Map<number, string>) => q.status === "REJECTED"
+  ? { by: names.get(Number(q.decided_by)) ?? null, to: names.get(Number(q.created_by)) ?? null, reason: q.decision_note ?? "", at: q.decided_at ?? null }
+  : null;
+async function usernames(db: Db, quotes: any[]) {
+  const ids = [...new Set(quotes.filter((q) => q.status === "REJECTED").flatMap((q) => [q.decided_by, q.created_by]).filter((x) => x != null).map(Number))];
+  const rows = ids.length ? await queryAllAsync(db, `SELECT id, username FROM users WHERE id IN (${ids.map(() => "?").join(",")})`, ids) : [];
+  return new Map<number, string>(rows.map((r: any) => [Number(r.id), r.username]));
+}
+
 export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: any = null) {
   const q = await requireQuote(db, Number(tenantId), ref);
   const out = quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
-  const sentBack = q.status === "REJECTED" ? {
-    by: (await queryOneAsync(db, "SELECT username FROM users WHERE id = ?", [q.decided_by ?? null]))?.username ?? null,
-    to: (await queryOneAsync(db, "SELECT username FROM users WHERE id = ?", [q.created_by ?? null]))?.username ?? null,
-    reason: q.decision_note ?? "", at: q.decided_at ?? null,
-  } : null;
-  const shown = { ...out, sent_back: sentBack };
+  const shown = { ...out, sent_back: sentBackOf(q, await usernames(db, [q])) };
   return actor ? { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : shown;
 }
 
@@ -129,7 +134,8 @@ export async function listQuotes(db: Db, tenantId: number, { status, q, customer
   const rows = await queryAllAsync(db, `SELECT * FROM sales_quotes WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [...params, size, offset]);
   const lines = rows.length ? await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id IN (${rows.map(() => "?").join(",")}) ORDER BY l.line_no`, rows.map((r: any) => Number(r.id))) : [];
   const projects = await projectRefs(db, rows.map((r: any) => r.project_id));
-  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)), r.project_id == null ? null : projects.get(Number(r.project_id)) ?? null)) };
+  const names = await usernames(db, rows);
+  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => ({ ...quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)), r.project_id == null ? null : projects.get(Number(r.project_id)) ?? null), sent_back: sentBackOf(r, names) })) };
 }
 
 /** Totals, margin and whether the Sales head must approve, from the saved lines. */
