@@ -46,6 +46,10 @@ S11 (a project from enquiry to margin) came after the workbook was written.
 `python scripts/scenarios/add-s11.py <scripts workbook>` adds its sheet and its
 line on the Read me sheet; running it again replaces them. It saves in place.
 
+S1 step 6a (the Sales head rejects, the quote goes back to sales, who change it and send it again) came later too:
+`python scripts/scenarios/add-s1-step.py <scripts workbook> <results workbook>` puts the row between 6 and 7 in both (steps 7 on keep
+their numbers) and counts S1's steps again on the Read me sheet; running it again only rewrites the row. It saves in place.
+
 ## Files
 
 | File | What it is |
@@ -57,4 +61,5 @@ line on the Read me sheet; running it again replaces them. It saves in place.
 | `ready.mjs` | Check a reset sample company is ready for a manual run |
 | `prepare-manual.py` | Make the workbook ready for testers from the latest run |
 | `add-s11.py` | Add the S11 project sheet to a workbook written before it |
+| `add-s1-step.py` | Add S1 step 6a (a rejected quote goes back to whoever made it) to workbooks written before it |
 | `browser-results.json` | The browser run: the steps a script cannot check (screens, phone, keyboard); the workbook scripts use them where the scripted run did not pass a step |

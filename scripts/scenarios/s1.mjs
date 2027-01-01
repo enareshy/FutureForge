@@ -45,6 +45,19 @@ await step(6, async () => {
   must(mine.may_approve === false, "the quote's maker is offered Approve");
   return `Sent; changes refused; Approve is not offered to the one who made it`;
 });
+await step("6a", async () => {
+  // the Sales head rejects: the quote goes back to its maker with the reason; they change it and send it again
+  const no = await post("sample.sales-head", `/api/sales/quotes/${S.q.number}/reject`, { note: "Raise the price a little" }); must(no.ok && no.body.status === "Rejected", err(no));
+  must(no.body.sent_back?.to === "sample.sales" && no.body.sent_back?.reason === "Raise the price a little", `sent back ${JSON.stringify(no.body.sent_back)}`);
+  let told = null;
+  for (let i = 0; i < 10 && !told; i++) { told = items((await get("sample.sales", "/api/notifications?page_size=20")).body).find((n) => String(n.subject ?? n.title ?? "").includes(S.q.number)); if (!told) await sleep(500); }
+  must(told && /sent back/i.test(told.subject ?? told.title ?? ""), "the maker has no inbox message");
+  const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
+  must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
+  const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
+  const again = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(again.ok && again.body.status === "Sent" && again.body.sent_back == null, err(again));
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); changed and sent again`;
+});
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for
   const [a, b] = await Promise.all([post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true }), post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true })]);
