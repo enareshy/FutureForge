@@ -49,6 +49,10 @@ function compatibilityTone(status) {
   return undefined;
 }
 
+// What the target types are called on screen (the codes stay in the data)
+const TARGET_TYPE_NAME = { pdm_item: "Item", pdm_revision: "Item revision", pdm_dataset: "Document or CAD file", bom_revision: "BOM revision" };
+const typeName = (code) => TARGET_TYPE_NAME[code] || code;
+
 function targetLabel(targetType, entry) {
   if (!entry) return "-";
   if (targetType === "pdm_item") return `${entry.item_number || entry.code || entry.id} — ${entry.name || ""}`;
@@ -121,6 +125,11 @@ export default function RequirementPdmPage() {
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // the impact form lists the targets of its type to choose from
+  useEffect(() => {
+    if (impactForm.target_type) loadTargets(impactForm.target_type);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [impactForm.target_type]);
 
   function bind(setter, state) {
     return (event) => setter({ ...state, [event.target.name]: event.target.value });
@@ -439,7 +448,7 @@ export default function RequirementPdmPage() {
               <label className="field"><span>Target type</span>
                 <select name="target_type" value={form.target_type} onChange={(event) => { setForm({ ...form, target_type: event.target.value, target_id: "" }); loadTargets(event.target.value); }}>
                   <option value="">Select…</option>
-                  {targetTypesFor(form.relationship_type).map((code) => <option key={code} value={code}>{code}</option>)}
+                  {targetTypesFor(form.relationship_type).map((code) => <option key={code} value={code}>{typeName(code)}</option>)}
                 </select>
               </label>
               <label className="field grow"><span>Target</span>
@@ -542,13 +551,16 @@ export default function RequirementPdmPage() {
             <h3>Change impact analysis</h3>
             <p className="subtle">Find the requirements allocated to a PDM/BOM artifact and re-evaluate their compatibility.</p>
             <div className="grid">
-              <label className="field"><span>Target type</span>
-                <select name="target_type" value={impactForm.target_type} onChange={bind(setImpactForm, impactForm)}>
-                  {(meta?.target_types || []).map((entry) => <option key={entry.code} value={entry.code}>{entry.code}</option>)}
+              <label className="field"><span>What changed</span>
+                <select name="target_type" value={impactForm.target_type} onChange={(event) => { setImpactForm({ target_type: event.target.value, target_id: "" }); loadTargets(event.target.value); }}>
+                  {(meta?.target_types || []).map((entry) => <option key={entry.code} value={entry.code}>{typeName(entry.code)}</option>)}
                 </select>
               </label>
-              <label className="field grow"><span>Target id</span>
-                <input name="target_id" value={impactForm.target_id} onChange={bind(setImpactForm, impactForm)} placeholder="artifact id" />
+              <label className="field grow"><span>Which one</span>
+                <select name="target_id" value={impactForm.target_id} onChange={bind(setImpactForm, impactForm)}>
+                  <option value="">Choose…</option>
+                  {(targets[impactForm.target_type] || []).map((entry) => <option key={entry.id} value={entry.id}>{targetLabel(impactForm.target_type, entry)}</option>)}
+                </select>
               </label>
             </div>
             <div className="stack-row">

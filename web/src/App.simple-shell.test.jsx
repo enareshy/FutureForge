@@ -32,7 +32,7 @@ vi.mock("./aiApi.js", () => ({
 }));
 vi.mock("./pages/PdmPage.jsx", () => ({ default: () => <h1>Product data page</h1> }));
 
-import { iam, personas } from "./api.js";
+import { getToken, iam, personas } from "./api.js";
 import App from "./App.jsx";
 
 const me = (roles) => ({
@@ -232,6 +232,25 @@ describe("the simple shell in the app", () => {
       expect(iam.readable).toHaveBeenCalledTimes(1);
     } finally {
       delete iam.readable;
+    }
+  });
+
+  it("someone else than the last person signed in on this browser starts on the home page, not on the page left open", async () => {
+    window.localStorage.setItem("ff.lastUser", "2");
+    getToken.mockReturnValue(null);
+    try {
+      iam.me.mockResolvedValue(me([{ code: "buyer" }]));
+      personas.shell.mockResolvedValue({ ...shell, view_mode: "classic" });
+      iam.login.mockResolvedValue({ token: "t2", user: { id: 1, username: "u", display_name: "Una User" } });
+      renderAt("/pdm");
+      await userEvent.type(await screen.findByLabelText("Username"), "u");
+      await userEvent.type(screen.getByLabelText("Password"), "pw");
+      await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(await screen.findByText("Open purchase orders", {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.queryByText("Product data page")).toBeNull();
+      expect(window.localStorage.getItem("ff.lastUser")).toBe("1");
+    } finally {
+      getToken.mockReturnValue("token");
     }
   });
 

@@ -189,8 +189,9 @@ export default function OrderForm({ mode, editRef, vendors, onMode, onSaved, onC
 
   const findVendor = useMemo(() => vendorSearch(vendors), [vendors]);
   const findRequisition = useCallback(async (text) => {
-    const res = await procurement.requisitions(`?q=${encodeURIComponent(text)}&pageSize=20`);
-    return (res.items || []).filter((r) => !r.is_template).sort((a, b) => Number(Boolean(b.approved_at)) - Number(Boolean(a.approved_at))).map((r) => ({ value: r.number, label: `${r.number} ${r.title || ""}`.trim(), hint: r.approved_at ? "approved" : String(r.status || "").toLowerCase().replace(/_/g, " ") }));
+    // only what may be ordered: an approved requisition (a draft or one in approval cannot become an order)
+    const res = await procurement.requisitions(`?status=APPROVED&q=${encodeURIComponent(text)}&pageSize=20`);
+    return (res.items || []).filter((r) => !r.is_template && r.status === "APPROVED").map((r) => ({ value: r.number, label: `${r.number} ${r.title || ""}`.trim(), hint: r.need_by ? `needed by ${r.need_by}` : "approved" }));
   }, []);
   // Awards and contracts are both purchase agreements; this list has every kind, licensed procurement or not.
   const findAgreement = useCallback(async (text) => {

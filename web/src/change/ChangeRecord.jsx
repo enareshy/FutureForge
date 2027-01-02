@@ -226,7 +226,7 @@ export default function ChangeRecord({ kind, entry, stepper, busy, onStep, onBac
                 { label: "Category", value: words(entry.category) },
               ] : []),
               ...(kind === "order" ? [
-                { label: "Takes effect", value: words(entry.effective_strategy) || "Not set" },
+                { label: "Takes effect", value: [words(entry.effective_strategy) || "Not set", entry.effective_context?.date].filter(Boolean).join(" on ") },
                 { label: "Baseline", value: entry.baseline_id ? `#${entry.baseline_id}` : "Made on release" },
               ] : []),
               ...(entry.created_at ? [{ label: "Raised", value: when(entry.created_at) }] : []),

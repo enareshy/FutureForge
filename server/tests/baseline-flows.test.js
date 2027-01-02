@@ -190,23 +190,24 @@ describe("Baseline: the five flows the data-model rebuild must not break", () =>
       fingerprint.bom_revise = { successor_status: next.revision.status, copied: next.copied };
     });
 
-    // SURPRISE 2: the revision HEADER is locked once released, but the LINES are not. assertRevisionOpenForLines
-    // blocks only SUPERSEDED and OBSOLETE, so lines can still be added to, changed in and removed from a RELEASED
-    // BOM revision. A later step that closes this must flip this test on purpose.
-    test("SURPRISE: lines of a RELEASED BOM revision can still be edited", () => {
+    // SURPRISE 2 (closed, flipped on purpose): the revision HEADER was locked once released but the LINES were not:
+    // assertRevisionOpenForLines blocked only SUPERSEDED and OBSOLETE. It now blocks RELEASED too, so a released bill is
+    // changed only through a new revision (revise, edit the draft, release: the old one is then superseded).
+    test("a RELEASED BOM revision's lines cannot be added, changed or removed (surprise 2 closed)", () => {
       const released = Definitions.createBom(db, tenant, { bom_number: "BASE-BOM-003", name: "Released lines", bom_type: "EBOM" });
       const revision = BomRevisions.createRevision(db, tenant, released.id, { revision_number: "A1" });
       const first = Lines.addLine(db, tenant, revision.id, { child_object_id: "BASE-R1", quantity: 1, uom: "EA", find_number: "10" });
       BomRevisions.setRevisionStatus(db, tenant, revision.id, "IN_REVIEW");
       BomRevisions.setRevisionStatus(db, tenant, revision.id, "RELEASED");
 
-      Lines.addLine(db, tenant, revision.id, { child_object_id: "BASE-R2", quantity: 1, uom: "EA", find_number: "20" });
-      assert.equal(Number(Lines.updateLine(db, tenant, revision.id, first.id, { quantity: 9 }).quantity), 9);
-      Lines.removeLine(db, tenant, revision.id, first.id);
+      const locked = (err) => err.code === "BOM_LINE_IMMUTABLE";
+      assert.throws(() => Lines.addLine(db, tenant, revision.id, { child_object_id: "BASE-R2", quantity: 1, uom: "EA", find_number: "20" }), locked);
+      assert.throws(() => Lines.updateLine(db, tenant, revision.id, first.id, { quantity: 9 }), locked);
+      assert.throws(() => Lines.removeLine(db, tenant, revision.id, first.id), locked);
       const left = Lines.listLines(db, { tenantId: tenant, revisionId: revision.id }).items.map((line) => line.child_object_id);
-      assert.deepEqual(left, ["BASE-R2"]);
+      assert.deepEqual(left, ["BASE-R1"]);
       assert.equal(BomRevisions.getRevision(db, tenant, revision.id).status, "RELEASED");
-      fingerprint.bom_released_lines_editable = { status: "RELEASED", lines_after_edits: left };
+      fingerprint.bom_released_lines_locked = { status: "RELEASED", lines_after_edits: left };
     });
 
     test("a draft BOM revision cannot jump straight to RELEASED", () => {

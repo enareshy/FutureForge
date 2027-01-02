@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { pdm } from "../api.js";
+import { pdm, projects as projectsApi } from "../api.js";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 import CustomPropertiesPanel from "../components/CustomPropertiesPanel.jsx";
 import RecordSharingPanel from "../components/RecordSharingPanel.jsx";
 import { Badge, Banner, Breadcrumbs, Button, Field, Input, KeyValues, MenuButton, RecordHeader, Section, Steps, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/index.ts";
@@ -8,7 +9,33 @@ import { ITEM_PATH, toneOf, when, words } from "./pdmModel.js";
 // One item: its life-cycle status in the header (the next statuses are the buttons), then its revisions with their own steps,
 // the resolved structure, where it is used, and the customer's own properties and sharing.
 
+// "Copy for a project": a project that needs this product changed gets its own copy (item, bill and process plan); the original stays as it is.
+function CopyForProject({ item, notify, onClose }) {
+  const [projectId, setProjectId] = useState(null);
+  const [project, setProject] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form aria-label="Copy for a project" className="flex max-w-xl flex-wrap items-end gap-2 rounded-ui border border-solid border-border bg-surface-2 p-3" onSubmit={async (e) => {
+      e.preventDefault();
+      if (!project) return setError("Choose the project.");
+      setBusy(true);
+      try {
+        const r = await projectsApi.copyProduct(project.number, item.item_number);
+        notify?.(`Copied as ${r.item.item_number} for ${project.number}${r.plan ? `, with plan ${r.plan.code}` : ""}. The original is unchanged.`);
+        onClose();
+      } catch (err) { setError(err?.message ?? "Not copied."); } finally { setBusy(false); }
+    }}>
+      <div className="w-72"><ProjectPicker value={projectId} onChange={setProjectId} onPicked={setProject} /></div>
+      <Button type="submit" size="small" disabled={busy}>Copy it</Button>
+      <Button type="button" size="small" variant="secondary" onClick={onClose}>Cancel</Button>
+      {error ? <span role="alert" className="text-sm text-danger">{error}</span> : null}
+    </form>
+  );
+}
+
 export default function PdmItemRecord({ item, onBack, onChanged, notify, onPropertiesSaved }) {
+  const [copying, setCopying] = useState(false);
   const [tab, setTab] = useState("revisions");
   const [revisions, setRevisions] = useState(null);
   const [structure, setStructure] = useState(null);
@@ -69,9 +96,11 @@ export default function PdmItemRecord({ item, onBack, onChanged, notify, onPrope
             {primary ? <Button size="small" disabled={busy} onClick={() => setStatus(primary)}>Release</Button> : null}
             <Button size="small" variant="secondary" disabled={busy} onClick={() => setNewRevision(newRevision === null ? nextRevision(latest) : null)}>New revision</Button>
             <MenuButton label="Set status" items={next.filter((s) => s !== primary).map((s) => ({ label: words(s), onSelect: () => setStatus(s) }))} />
+            <Button size="small" variant="ghost" onClick={() => setCopying((c) => !c)}>Copy for a project</Button>
           </div>
         }
       >
+        {copying ? <CopyForProject item={item} notify={notify} onClose={() => setCopying(false)} /> : null}
         {at >= 0 ? <Steps label="Life cycle" steps={ITEM_PATH.map((s, i) => ({ label: words(s), state: i < at || (i === at && s === "OBSOLETE") ? "done" : i === at ? "current" : "todo" }))} /> : null}
         {newRevision !== null ? (
           <form className="flex max-w-md flex-wrap items-end gap-2 rounded-ui border border-solid border-border bg-surface-2 p-3" onSubmit={(e) => { e.preventDefault(); run(() => pdm.createRevision(item.item_ref, { revision_number: newRevision }), `Revision ${newRevision} created.`, async () => { setNewRevision(null); await load(); onChanged(); }); }}>

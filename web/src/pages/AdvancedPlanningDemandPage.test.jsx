@@ -3,8 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api.js", () => ({ advancedPlanning: { demandList: vi.fn(), createDemand: vi.fn(), updateDemand: vi.fn(), cancelDemand: vi.fn(), importDemand: vi.fn() } }));
-import { advancedPlanning } from "../api.js";
+vi.mock("../api.js", () => ({ advancedPlanning: { demandList: vi.fn(), createDemand: vi.fn(), updateDemand: vi.fn(), cancelDemand: vi.fn(), importDemand: vi.fn() }, projects: { list: vi.fn() } }));
+import { advancedPlanning, projects } from "../api.js";
 import AdvancedPlanningDemandPage from "./AdvancedPlanningDemandPage.jsx";
 
 const row = (over = {}) => ({ id: 1, number: "DM-000001", item: "SHAFT", item_name: "Shaft", customer: "Acme", quantity: 10, uom: "EA", due_date: "2027-04-01", priority: 3, status: "OPEN", source: "MANUAL", external_ref: "SO-1", line_ref: "1", notes: "", ...over });
@@ -15,9 +15,24 @@ beforeEach(() => {
   advancedPlanning.createDemand.mockResolvedValue(row({ id: 2, number: "DM-000002" }));
   advancedPlanning.updateDemand.mockResolvedValue(row({ quantity: 25 }));
   advancedPlanning.cancelDemand.mockResolvedValue(row({ status: "CANCELLED" }));
+  projects.list.mockResolvedValue({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] });
 });
 
 describe("AdvancedPlanningDemandPage", () => {
+  it("adds a customer order in its project, and the list shows each order's project", async () => {
+    advancedPlanning.demandList.mockResolvedValue({ items: [row({ project: { id: 3, number: "PRJ-000003", name: "Riverside pumps" } })], total: 1, page: 1, page_size: 50 });
+    render(<AdvancedPlanningDemandPage />);
+    expect(await screen.findByText("PRJ-000003")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add demand" }));
+    await userEvent.type(await screen.findByLabelText("Item"), "SHAFT");
+    await userEvent.type(screen.getByLabelText("Quantity"), "5");
+    await userEvent.type(screen.getByLabelText("Due date"), "2027-05-01");
+    await screen.findByRole("option", { name: /PRJ-000003/ });
+    await userEvent.selectOptions(screen.getByLabelText("Project"), "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save demand" }));
+    await waitFor(() => expect(advancedPlanning.createDemand).toHaveBeenCalledWith(expect.objectContaining({ item: "SHAFT", project_id: 3 })));
+  });
+
   it("lists demand and filters by customer through the server", async () => {
     render(<AdvancedPlanningDemandPage />);
     expect(await screen.findByText("DM-000001")).toBeInTheDocument();
@@ -50,8 +65,17 @@ describe("AdvancedPlanningDemandPage", () => {
     await userEvent.type(screen.getByLabelText("Quantity"), "25");
     await userEvent.click(screen.getByRole("button", { name: "Save demand" }));
     await waitFor(() => expect(advancedPlanning.updateDemand).toHaveBeenCalledWith("DM-000001", expect.objectContaining({ quantity: 25, item: "SHAFT" })));
-    await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
-    await waitFor(() => expect(advancedPlanning.cancelDemand).toHaveBeenCalledWith("DM-000001"));
+    // it asks first: a "no" cancels nothing, a "yes" cancels
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
+      expect(advancedPlanning.cancelDemand).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel DM-000001" }));
+      await waitFor(() => expect(advancedPlanning.cancelDemand).toHaveBeenCalledWith("DM-000001"));
+      expect(ask).toHaveBeenCalledTimes(2);
+    } finally {
+      ask.mockRestore();
+    }
   });
 
   it("imports a file: a dry run shows what would happen, Import saves, and refused rows are listed with their reason", async () => {

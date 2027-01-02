@@ -8,7 +8,16 @@ import { plan } from "./planning.js";
 
 const EPS = 1e-9;
 const sameVariant = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
-const variantOk = (k, variant) => !k.variant || sameVariant(k.variant, variant); // a line with no variant applies to all
+// An order's variant may name several bill variants joined with "+" (a configured pump: its motor, seal and casing). A line with no variant applies to all;
+// a line with one applies when the order names it.
+const variantsOf = (v) => String(v || "").split("+").map((x) => x.trim().toLowerCase()).filter(Boolean);
+const variantOk = (k, variant) => !k.variant || variantsOf(variant).includes(String(k.variant).trim().toLowerCase());
+// The lines an order of `variant` asks for: those its variant allows, less the lines a chosen option replaces (stainless casing instead of cast iron).
+const chosenKids = (kids, variant) => {
+  const ok = kids.filter((k) => variantOk(k, variant));
+  const replaced = new Set(ok.filter((k) => k.variant && (k.replaces || []).length).flatMap((k) => k.replaces.map((r) => String(r).trim().toLowerCase())));
+  return replaced.size ? ok.filter((k) => !replaced.has(String(k.child).trim().toLowerCase())) : ok;
+};
 const activeOn = (k, date) => (!k.from || !date || k.from <= date) && (!k.to || !date || date <= k.to); // a component's effectivity window
 const DAY = 86400000;
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -29,7 +38,7 @@ export function forecastDemand({ today, bucket = "week", fenceDays = 14, forecas
     const end = addDays(f.period_start, bucket === "week" ? 7 : 1);
     if (end <= today) continue; // a period that is over; the current one still counts
     let remaining = quantity;
-    if (f.period_start < fenceEnd) remaining -= actual.filter((a) => a.item === f.item && (!f.variant || sameVariant(a.variant, f.variant)) && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
+    if (f.period_start < fenceEnd) remaining -= actual.filter((a) => a.item === f.item && (!f.variant || variantsOf(a.variant).includes(String(f.variant).trim().toLowerCase())) && a.due_date >= f.period_start && a.due_date < end).reduce((t, a) => t + num(a.quantity), 0);
     remaining = round4(Math.max(0, remaining));
     if (remaining > EPS) out.push({ forecastId: f.id, item: f.item, variant: f.variant || "", quantity: remaining, due_date: f.period_start < today ? today : f.period_start, period_start: f.period_start });
   }
@@ -70,7 +79,7 @@ export function mrp(problem) {
     expanding.add(item);
     kidsMemo.set(item, []);
     const merged = new Map();
-    const add = (child, q, from, to, variant) => { const k = `${child}|${from || ""}|${to || ""}|${String(variant || "").toLowerCase()}`; merged.set(k, { child, quantity: (merged.get(k)?.quantity || 0) + q, from: from || null, to: to || null, variant: variant || "" }); };
+    const add = (child, q, from, to, variant, replaces = []) => { const k = `${child}|${from || ""}|${to || ""}|${String(variant || "").toLowerCase()}`; merged.set(k, { child, quantity: (merged.get(k)?.quantity || 0) + q, from: from || null, to: to || null, variant: variant || "", replaces: [...new Set([...(merged.get(k)?.replaces || []), ...replaces])] }); };
     for (const c of bom[item] || []) {
       const q = num(c.quantity);
       if (q <= EPS) continue;
@@ -81,9 +90,9 @@ export function mrp(problem) {
           const to = [c.to, k.to].filter(Boolean).sort()[0] || null;
           if (from && to && from > to) continue;
           if (c.variant && k.variant && !sameVariant(c.variant, k.variant)) continue; // the phantom's line and its part's line name different variants
-          add(k.child, q * k.quantity, from, to, c.variant || k.variant);
+          add(k.child, q * k.quantity, from, to, c.variant || k.variant, k.replaces || []);
         }
-      } else add(c.child, q, c.from, c.to, c.variant);
+      } else add(c.child, q, c.from, c.to, c.variant, c.replaces || []);
     }
     const list = [...merged.values()];
     expanding.delete(item);
@@ -122,7 +131,7 @@ export function mrp(problem) {
     const root = { demandId: d.forecastId != null ? null : d.id, forecastId: d.forecastId ?? null, number: d.number, quantity, kind: d.kind || (d.forecastId != null ? "FORECAST" : "DEMAND") };
     if (isPhantom(d.item)) {
       if (!childrenOf(d.item).length) warnings.add(`phantom assembly ${d.item} has no bill of materials: its demand is not planned`);
-      for (const k of childrenOf(d.item).filter((x) => activeOn(x, d.due_date) && variantOk(x, d.variant))) { addLine(k.child, { variant: d.variant || "", number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
+      for (const k of chosenKids(childrenOf(d.item).filter((x) => activeOn(x, d.due_date)), d.variant)) { addLine(k.child, { variant: d.variant || "", number: d.number, quantity: quantity * k.quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [{ ...root, quantity: quantity * k.quantity }], parentKey: null, skip: d.plan === false }); roots.push(k.child); }
     } else { addLine(d.item, { variant: d.variant || "", number: d.number, quantity, due_date: d.due_date, priority: d.priority ?? 3, root: [root], parentKey: null, skip: d.plan === false }); roots.push(d.item); }
   }
 
@@ -153,7 +162,7 @@ export function mrp(problem) {
   for (const f of firm) {
     if (!isMake(f.item) || isPhantom(f.item) || num(f.quantity) <= EPS) continue;
     const net = (f.roots || []).reduce((t, r) => t + num(r.quantity), 0);
-    for (const k of kids(f.item).filter((x) => activeOn(x, f.start_date) && variantOk(x, f.variant))) {
+    for (const k of chosenKids(kids(f.item).filter((x) => activeOn(x, f.start_date)), f.variant)) {
       const quantity = f.quantity * k.quantity;
       addLine(k.child, { variant: f.variant || "", number: f.key, quantity, due_date: f.start_date, priority: f.priority ?? 3, root: net > EPS ? f.roots.map((r) => ({ ...r, quantity: r.quantity * quantity / net })) : [], parentKey: `#${f.key}`, skip: f.plan === false });
     }
@@ -201,7 +210,7 @@ export function mrp(problem) {
       if (order.kind === "MAKE") for (const c of coKids(order.item)) supplyOf(c.child).workOrders.push({ ref: key, source: "CO_PRODUCT", quantity: order.quantity * c.quantity, date: order.due_date, risks: [] }); // what the order yields besides its own item
       if (order.kind === "MAKE") {
         const net = exact.reduce((t, r) => t + r.quantity, 0);
-        for (const k of kids(order.item).filter((x) => activeOn(x, order.start_date) && variantOk(x, order.variant))) {
+        for (const k of chosenKids(kids(order.item).filter((x) => activeOn(x, order.start_date)), order.variant)) {
           const quantity = order.quantity * k.quantity;
           addLine(k.child, { variant: order.variant || "", number: key, quantity, due_date: order.start_date, priority: order.priority, root: net > EPS ? exact.map((r) => ({ ...r, quantity: r.quantity * quantity / net })) : [], parentKey: key });
         }

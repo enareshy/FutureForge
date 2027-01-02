@@ -18,6 +18,8 @@ import { findSerialByNumber, lotNumber } from "./identities.js";
 import { fromStore, toIso } from "./time.js";
 import { requireItem } from "./tracking.js";
 import { getWorkOrderRow } from "./work-orders.js";
+import { advanceProject, deliveredInFull, findProject } from "../projects/projects.js";
+import { HttpError as ProjectError } from "../../validation.js";
 import * as v from "./validation.js";
 
 const bad = (message, details) => invalidDispatch(message, details);
@@ -206,6 +208,9 @@ export async function createList(db, tenantId, body = {}, actor = null, ip = nul
   };
   const owner = defaultOwnerOrg(null);
   await guardCreate(db, { tenantId: tenant, resource: R.dispatch, ownerOrg: owner });
+  const projectGiven = body.project_id ?? body.project;
+  const given = projectGiven != null && String(projectGiven).trim() !== "" ? await findProject(db, tenant, projectGiven) : null;
+  if (projectGiven != null && String(projectGiven).trim() !== "" && !given) throw new ProjectError(422, `Unknown project ${projectGiven}`);
   const ts = nowIso();
   let id = null;
   for (let attempt = 0; attempt < 6 && id == null; attempt += 1) {
@@ -222,6 +227,10 @@ export async function createList(db, tenantId, body = {}, actor = null, ip = nul
         const listId = Number(created.lastInsertId);
         const list = await queryOneAsync(db, "SELECT * FROM mes_dispatch_lists WHERE id = ?", [listId]);
         for (const spec of specs) await addLineTx(db, tenant, list, spec || {}, actor);
+        // the project shipped: the one asked for, else the one project of every work order whose goods are on the list
+        const projects = await queryAllAsync(db, "SELECT DISTINCT w.project_id FROM mes_dispatch_lines l JOIN mes_work_orders w ON w.id = l.work_order_id WHERE l.dispatch_list_id = ?", [listId]);
+        const projectId = given ? Number(given.id) : projects.length === 1 && projects[0].project_id != null ? Number(projects[0].project_id) : null;
+        if (projectId != null) await runAsync(db, "UPDATE mes_dispatch_lists SET project_id = ? WHERE id = ?", [projectId, listId]);
         return listId;
       });
     } catch (error) {
@@ -422,6 +431,7 @@ export async function deliverList(db, tenantId, ref, actor = null, ip = null) {
   const row = await requireRow(db, tenant, ref, "update");
   const changed = await runAsync(db, "UPDATE mes_dispatch_lists SET status = 'DELIVERED', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'DISPATCHED'", [nowIso(), nowIso(), row.id]);
   if (!changed.changes) throw dispatchConflict(`Only a dispatched list can be marked delivered; ${row.number} is ${row.status.toLowerCase()}`, { status: row.status });
+  if (row.project_id != null && (await deliveredInFull(db, tenant, row.project_id))) await advanceProject(db, tenant, row.project_id, "DELIVERED", actor);
   return touch(db, tenant, row, "deliver", {}, actor, ip);
 }
 

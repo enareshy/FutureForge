@@ -112,7 +112,8 @@ export default function AdvancedPlanningWorkbenchPage() {
 
       <h3>Machine capacity</h3>
       {capacity && (
-        <table aria-label="Capacity">
+        // many weeks make a wide table: it scrolls on its own, so the page (and the menu beside it) stays put
+        <div className="dt-scroll"><table aria-label="Capacity">
           <thead><tr><th>Work centre</th>{capacity.buckets.map((b) => <th key={b.start}>{b.label}</th>)}</tr></thead>
           <tbody>
             {capacity.centres.map((c) => (
@@ -126,7 +127,7 @@ export default function AdvancedPlanningWorkbenchPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
 
       <div className="panel">

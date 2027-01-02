@@ -116,7 +116,8 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
   // A table's rows of this customer, as a WHERE clause (null: the table holds none).
   const scope = (table: string, seen: string[] = []): string | null => {
     if (seen.includes(table)) return null;
-    if (hasTenant.has(table)) return `tenant_id = ${tenant}`;
+    // tenant_id of any of the customer's organizations: a few modules register their set-up per organization rather than per tenant
+    if (hasTenant.has(table)) return `tenant_id IN (${orgIds.join(",")})`;
     if (table === "organizations") return `id IN (${orgIds.join(",")})`;
     const parts: string[] = [];
     for (const f of fks.filter((x: any) => x.child === table && x.parent !== table)) {
@@ -153,6 +154,11 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
     // Published registry versions are history the application never deletes. Removing the whole customer is the one case that must, so the guard is
     // lifted for this transaction only (it is put back below, and rolls back with the transaction if anything fails).
     await runAsync(db, "ALTER TABLE registry_versions DISABLE TRIGGER registry_versions_guard");
+    // So is append-only history that holds a key to the customer (quality status history): kept, it would stop the customer itself being removed.
+    // Its no-delete guard is lifted the same way; a trail with no key to the customer (the audit log) keeps what it recorded.
+    const guards = (await queryAllAsync(db, `SELECT t.tgname, c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE NOT t.tgisinternal AND t.tgname LIKE '%\_no\_delete' AND EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confrelid = 'organizations'::regclass)`)) as any[];
+    for (const g of guards) await runAsync(db, `ALTER TABLE ${g.relname} DISABLE TRIGGER ${g.tgname}`);
     let pending = todo;
     for (let pass = 0; pass < 12 && pending.length; pass += 1) {
       const next: typeof pending = [];
@@ -176,6 +182,7 @@ export async function removeCustomer(db: Db, code: string, log: (s: string) => v
     }
     await runAsync(db, `DELETE FROM organizations WHERE id IN (${orgIds.join(",")})`);
     await runAsync(db, "ALTER TABLE registry_versions ENABLE TRIGGER registry_versions_guard");
+    for (const g of guards) await runAsync(db, `ALTER TABLE ${g.relname} ENABLE TRIGGER ${g.tgname}`);
   });
   }
 }
@@ -233,6 +240,12 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // D21: points, levels and the team board are on for the sample company (they are off for a new customer until its administrator turns them on);
     // kept if the customer changed it since
     await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('game.enabled', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    // a small make-to-order shop with no planner at the machines: a released work order is scheduled at once, so the floor can start it
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.schedule_on_release', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('production.lot_track_made_items', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('dispatch.require_form', 'tenant', $1, '1') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
+    // quotes sell at a 25% margin; one below 22% (a 5% discount, scenario S1 step 5) needs the sales head
+    await runAsync(db, "INSERT INTO config_values (key, scope, scope_id, value) VALUES ('sales.min_margin_percent', 'tenant', $1, '22') ON CONFLICT (key, scope, scope_id) DO NOTHING", [tenantId]);
     // A person who may build all of it: a customer administrator of the sample company with the modules' permissions.
     const adminLogin = await call("POST", "/api/auth/login", { username: opts.adminUser ?? process.env.SAMPLE_ADMIN_USER ?? "admin", password: opts.adminPassword ?? process.env.SAMPLE_ADMIN_PASSWORD ?? "" });
     if (!adminLogin.body?.token) throw new Error(`could not sign in to build the sample company: ${JSON.stringify(adminLogin.body)}`);
@@ -242,6 +255,22 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       if (res.status >= 300) throw new ApiError(res.status, res.body, `${method} ${path}`);
       return res.body;
     };
+    // the customer's own tree: company, plant and its departments (a department cannot sit right under the tenant), made first so the people can work in them
+    const orgIds: Record<string, number> = {};
+    if (data.organization) {
+      const orgNode = async (n: any, kind: string, parentId: number) => {
+        const have = await queryOneAsync(db, "SELECT id FROM organizations WHERE code = $1", [n.code]);
+        // made like the customer itself (createTenantAsync above): the platform administrator works in another customer, so the API would not let it
+        const made = have ?? (await (await import("../../server/services/orgs.js")).createOrganizationAsync(db, { code: n.code, name: n.name, kind, parent_id: parentId }, null, null));
+        orgIds[n.code] = Number(made.id ?? made.organization?.id);
+        return orgIds[n.code];
+      };
+      const company = await orgNode(data.organization.company, "company", tenantId);
+      const plant = await orgNode(data.organization.plant, "plant", company);
+      for (const d of data.organization.departments ?? []) await orgNode(d, "department", plant);
+      lap("organization tree");
+    }
+    const homeOf = (username: string) => orgIds[data.organization?.homes?.[username] ?? data.organization?.home] ?? tenantId;
     const builderRole = (await queryOneAsync(db, "SELECT id FROM roles WHERE code = $1", [data.builder.role])) ?? (await asPlatform("POST", "/api/roles", { code: data.builder.role, name: "Sample company builder" }));
     // The role's permissions in one statement (485 single grants through the API would take over a minute, each with its own audit
     // entry); the role and this grant are recorded once.
@@ -266,6 +295,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       builder = await createUserAsync(db, { username: data.builder.username, email: `${data.builder.username}@sample.example`, employee_id: "SAMPLE-ADMIN", display_name: "Sample company administrator", password: opts.password, organization_id: tenantId, contextTenantId: tenantId }, null, null);
       for (const roleId of [builderRole.id, adminRole.id]) await asPlatform("POST", `/api/roles/${roleId}/users`, { userId: Number(builder.id), organizationId: 0 });
     }
+    // the builder works in Production: what it makes below is Production's (its rights stay company-wide)
+    await runAsync(db, "UPDATE users SET organization_id = $2 WHERE id = $1 AND organization_id = $3", [builder.id, homeOf(data.builder.username), tenantId]);
     const login = await call("POST", "/api/auth/login", { username: data.builder.username, password: opts.password });
     if (!login.body?.token) throw new Error(`the sample administrator cannot sign in: ${JSON.stringify(login.body)}`);
     const token: string = login.body.token;
@@ -337,7 +368,7 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       }
       bump("boms");
       const planCode = planCodeOf(parent);
-      const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id }));
+      const plan = (await find(`/api/mes-core/process-plans/${planCode}`)) ?? (await api("POST", "/api/mes-core/process-plans", { code: planCode, name: `Route of ${parent}`, mbom_revision_id: rev.id, item: parent })); // the part it makes
       if (plan.status === "DRAFT") {
         for (const op of data.routings[parent] ?? []) {
           const made = await api("POST", `/api/mes-core/process-plans/${plan.id}/operations`, { name: op.name, node_id: cells[op.work_centre].id, setup_minutes: op.setup_minutes, run_minutes_per_unit: op.run_minutes_per_unit });
@@ -354,6 +385,16 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     });
 
     lap("bills and routings done");
+
+    // the product structure in product data: each bill's parent has its parts (PRODUCT_HAS_PART), so PDM shows the structure the bills define
+    const idOf = new Map((await queryAllAsync(db, "SELECT id, item_number FROM pdm_items WHERE tenant_id = $1", [tenantId])).map((r: any) => [r.item_number, String(r.id)]));
+    for (const [parent, lines] of Object.entries(data.boms as Record<string, any[]>)) {
+      for (const l of lines) {
+        if (!idOf.has(parent) || !idOf.has(l.child)) continue;
+        await api("POST", "/api/pdm/relationships", { relationship_type: "PRODUCT_HAS_PART", source_id: idOf.get(parent), target_id: idOf.get(l.child), attributes: { quantity: l.quantity, ...(l.variant ? { variant: l.variant } : {}) } }, [200, 201, 409]);
+      }
+    }
+    lap("product structure done");
     // planning parameters
     await inParallel(data.items, async (i: any) => {
       await api("PUT", `/api/advanced-planning/item-params/${i.code}`, { supply: i.supply, make_plan_code: i.make_plan || undefined, preferred_vendor: i.vendor || undefined, lead_time_days: i.lead_days, min_lot: i.min_lot, safety_stock: i.safety_stock });
@@ -374,13 +415,19 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
     // stock: half the materials are on the shelf
     await ensure(`/api/mes-core/stock/locations/${data.stock_location.code}`, () => api("POST", "/api/mes-core/stock/locations", data.stock_location));
     const onHand = new Map<string, number>(((await find("/api/mes-core/stock?page_size=500"))?.items ?? []).map((r: any) => [`${r.item_number}`, Number(r.quantity)]));
+    // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held; the opening stock of a bought part is a lot
+    // too (OPENING-<part>), so it can be issued like any other lot
+    for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     for (const i of data.items.filter((x: any) => x.stock > 0)) {
-      if (!onHand.has(i.code)) await api("POST", "/api/mes-core/stock/receipts", { item: i.code, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+      if (!onHand.has(i.code)) {
+        if (i.supply === "BUY") {
+          const lot = `OPENING-${i.code}`;
+          await api("POST", "/api/mes-core/lots", { item: i.code, lot_number: lot, quantity: i.stock, supplier_ref: "Opening stock" }, [200, 201, 409]);
+          await api("POST", "/api/mes-core/stock/receipts", { item: i.code, lot_number: lot, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+        } else await api("POST", "/api/mes-core/stock/receipts", { item: i.code, location: data.stock_location.code, quantity: i.stock, reason: "Opening stock" });
+      }
       bump("stocked_items");
     }
-
-    // bought parts arrive in lots, so a delivery is received lot by lot and a lot under inspection can be held (after the opening stock, which has no lot)
-    for (const i of data.items.filter((x: any) => x.supply === "BUY")) await api("PUT", `/api/mes-core/items/${i.code}/tracking`, { mode: "LOT" });
     lap("stock done");
     // the factory layout (D8): drawn from the parts library, linked to the work centres and the stores, published once (a site that has one keeps it)
     if (data.layout && !(await find(`/api/mes-core/layouts/site/${site.id}/published`))?.layout) {
@@ -402,6 +449,9 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       counts.layout_objects = objects.length;
       lap("layout published");
     }
+    // buying is in the same currency as selling (the quotes are in USD), and an order line is priced at the part's standard cost
+    await api("PATCH", "/api/procurement/settings", { default_currency: "USD" });
+    const standardCost = new Map<string, number>((data.sales?.costs ?? []).map((c: any) => [c.item, Number(c.standard_cost)]));
     // purchase orders: open, some shipped (in transit), one late
     const haveOrders = new Set(((await find("/api/procurement/orders?page_size=200"))?.items ?? []).map((o: any) => `${o.vendor_code}|${o.reference ?? o.notes ?? ""}`));
     let n = 0;
@@ -411,7 +461,8 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       if (haveOrders.has(`${po.vendor}|${tag}`)) { bump("purchase_orders"); continue; }
       const order = await api("POST", "/api/procurement/orders", {
         vendor: po.vendor, reference: tag, notes: tag,
-        lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
+        currency: "USD",
+        lines: po.lines.map((l: any) => ({ item: l.item, quantity: l.quantity, ...(standardCost.has(l.item) ? { unit_price: standardCost.get(l.item) } : {}), schedules: [{ due_date: day(l.due_in_days), quantity: l.quantity }] })),
       });
       // The sample company's orders are already with the vendors (the planning engine counts only sent orders), so they are marked sent here; approval of a new order is not what the sample shows.
       await runAsync(db, "UPDATE proc_orders SET status = 'SENT', submitted_at = COALESCE(submitted_at, $3), approved_at = COALESCE(approved_at, $3), sent_at = COALESCE(sent_at, $3) WHERE id = $1 AND tenant_id = $2", [order.id, tenantId, new Date().toISOString()]);
@@ -419,7 +470,36 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       bump("purchase_orders");
     }
 
+    // the Service workshop's own order (its spare gaskets), booked in and waiting for inspection: a lot outside Production
+    const ws = data.organization?.workshop_order;
+    if (ws && orgIds[ws.department]) {
+      const tag = "SAMPLE-PO-WORKSHOP";
+      if (!haveOrders.has(`${ws.vendor}|${tag}`)) {
+        const order = await api("POST", "/api/procurement/orders", {
+          vendor: ws.vendor, reference: tag, notes: tag, currency: "USD", organization_id: orgIds[ws.department],
+          lines: [{ item: ws.item, quantity: ws.quantity, ...(standardCost.has(ws.item) ? { unit_price: standardCost.get(ws.item) } : {}), schedules: [{ due_date: day(ws.due_in_days), quantity: ws.quantity }] }],
+        });
+        await runAsync(db, "UPDATE proc_orders SET status = 'SENT', submitted_at = COALESCE(submitted_at, $3), approved_at = COALESCE(approved_at, $3), sent_at = COALESCE(sent_at, $3) WHERE id = $1 AND tenant_id = $2", [order.id, tenantId, new Date().toISOString()]);
+        // booked in like a delivery at the dock; the gasket has a full incoming inspection, so the lot waits for a decision
+        const Inspection: any = await import("../../server/services/procurement/inspection.js");
+        const Orders: any = await import("../../server/services/procurement/orders.js");
+        const hasPlan = await queryOneAsync(db, "SELECT p.id FROM proc_inspection_plans p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = $1 AND i.item_number = $2", [tenantId, ws.item]);
+        if (!hasPlan) await Inspection.savePlan(db, tenantId, { item: ws.item, name: `Incoming ${ws.item}`, sample_percent: 100 }, null, null);
+        const place = await queryOneAsync(db, "SELECT code FROM mes_stock_locations WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY (CASE WHEN lower(code) LIKE '%goods%' OR lower(code) LIKE '%dock%' OR lower(code) LIKE '%store%' THEN 0 ELSE 1 END), code LIMIT 1", [tenantId]);
+        const got = await Orders.receive(db, tenantId, order.number, { line: 1, quantity: ws.quantity, lot_number: "WS-GASKET-1", location: place?.code }, { id: Number(builder.id), username: data.builder.username }, null);
+        if (!got?.inspection_id) throw new Error(`the workshop delivery of ${ws.item} was not held for inspection`);
+      }
+      bump("workshop_orders");
+    }
     lap("purchase orders done");
+
+    // approval: a requisition and a new purchase order go to the purchasing approver, so the buying flow can be walked end to end
+    for (const kind of ["requisition", "purchase_order"]) {
+      const rules = (await find(`/api/procurement/approval-rules?kind=${kind}`))?.items ?? [];
+      if (rules.length) continue;
+      await api("POST", "/api/procurement/approval-rules", { record_kind: kind, name: kind === "requisition" ? "Requisitions: purchasing approver" : "Purchase orders: purchasing approver", priority: 100, stages: [{ role: "persona.purchasing_approver", label: "Purchasing approver" }] });
+    }
+    lap("approval rules done");
     // customer orders (demand the planner works from)
     const haveDemand = new Set(((await find("/api/advanced-planning/demand?page_size=200"))?.items ?? []).map((d: any) => d.external_ref));
     let c = 0;
@@ -450,7 +530,45 @@ export async function seedSampleCompany(db: Db, opts: SampleOptions): Promise<Sa
       }
       users.push({ persona: p.code, username, home_path: p.home_path });
       bump("users");
+      // where the person works (their own records are that department's); a home an administrator changed since is kept
+      await runAsync(db, "UPDATE users SET organization_id = $2 WHERE id = $1 AND organization_id = $3", [user.id, homeOf(username), tenantId]);
     }
+    // the quality inspector works for Production only: nothing of the Service workshop (its order, lot and inspection) may be seen or decided
+    const only = data.organization?.production_only;
+    const inspector = only ? await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [only.user]) : null;
+    if (inspector && orgIds[only.outside]) {
+      for (const resource of only.rights) for (const action of only.actions) {
+        await api("POST", "/api/access/user-grants", { user_id: Number(inspector.id), resource, action, effect: "deny", organization_id: orgIds[only.outside], reason: "Works for Production only (sample company)" }, [201, 409]);
+      }
+      lap("inspector limited to Production");
+    }
+
+    // projects (customer contracts): opened by the administrator, their customers' orders and their products attached; statuses as the contracts stand
+    for (const pr of data.projects ?? []) {
+      let row = await queryOneAsync(db, "SELECT id FROM projects WHERE tenant_id = $1 AND name = $2", [tenantId, pr.name]);
+      if (!row) {
+        const userOf = async (u: string) => Number((await queryOneAsync(db, "SELECT id FROM users WHERE username = $1", [u]))?.id ?? 0) || null;
+        row = await api("POST", "/api/projects", { name: pr.name, customer: pr.customer, contract_ref: pr.contract_ref, start_date: day(0), due_date: day(pr.due_in_days), manager_user_id: await userOf(pr.manager), members: (await Promise.all((pr.team ?? []).map(userOf))).filter(Boolean) });
+        await runAsync(db, "UPDATE projects SET status = $2 WHERE id = $1", [row.id, pr.status]);
+        await runAsync(db, "UPDATE ap_demand SET project_id = $2 WHERE tenant_id = $1 AND customer = $3 AND project_id IS NULL", [tenantId, row.id, pr.customer]);
+        for (const it of pr.owns ?? []) await runAsync(db, "UPDATE pdm_items SET project_id = $2 WHERE tenant_id = $1 AND item_number = $3 AND project_id IS NULL", [tenantId, row.id, it]);
+        for (const it of pr.uses ?? []) await runAsync(db, "INSERT INTO project_products (project_id, item_id) SELECT $1, id FROM pdm_items WHERE tenant_id = $2 AND item_number = $3 ON CONFLICT DO NOTHING", [row.id, tenantId, it]);
+      }
+      bump("projects");
+    }
+    lap("projects done");
+    // what search finds: the index is built once here (an installation without a job worker never drains the queue of changes)
+    // The modules set up each customer when the application starts, which was before this customer existed: the requirement types and settings now.
+    try { await (await import("../../server/services/requirements/foundation.js")).ensureRequirementsFoundationAsync(db); lap("requirement types done"); } catch (e: any) { lap(`requirement types not made: ${e?.message ?? e}`); }
+    // The modules register what search covers for every customer when the application starts, which was before this customer existed: register again, then build.
+    try {
+      const ensure: Array<[string, string]> = [["pdm/search.js", "ensurePdmSearchAsync"], ["bom/search.js", "ensureBomSearchAsync"], ["mes-core/search.js", "ensureMesCoreSearchAsync"], ["requirements/search.js", "ensureRequirementsSearchAsync"], ["classification/search.js", "ensureClassificationSearchAsync"], ["thread/search.js", "ensureThreadSearchAsync"], ["reporting/search.js", "ensureReportingSearchAsync"], ["projects/search.js", "ensureProjectsSearchAsync"]];
+      for (const [file, fn] of ensure) { const m: any = await import(`../../server/services/${file}`); if (typeof m[fn] === "function") await m[fn](db); }
+      const registry: any = await import("../../server/services/search/registry.js");
+      if (typeof registry.refreshStateAsync === "function") await registry.refreshStateAsync(db);
+      const built = await (await import("../../server/services/search/indexing.js")).reindexTenantAsync(db, { tenantId }, null, null);
+      lap(`search index built: ${built?.indexed ?? 0} records`);
+    } catch (e: any) { lap(`search index not built: ${e?.message ?? e}`); }
 
     // the numbers the control panel compares against: "the start"
     await (await import("../../server/services/sample/panel.ts")).recordBaseline(db, tenantId, data.tenant.code);

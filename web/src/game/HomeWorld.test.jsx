@@ -59,6 +59,8 @@ describe("the factory home", () => {
 
   it("selecting a place opens its card with the helper's sentence and the event as the main action", async () => {
     renderHome();
+    // the places are listed until the floor is drawn; choose one on the drawn floor (a list entry goes when its place is drawn)
+    await screen.findByRole("group", { name: "Your factory, seen from above" });
     await userEvent.click(await screen.findByRole("button", { name: /Buying gate: Needs action, 2 quests/ }));
     const card = document.querySelector('[data-place-card="buying"]');
     expect(card).toHaveTextContent("Nova says");
@@ -70,6 +72,7 @@ describe("the factory home", () => {
 
   it("places can be chosen with the keyboard", async () => {
     renderHome();
+    await screen.findByRole("group", { name: "Your factory, seen from above" });
     const stores = await screen.findByRole("button", { name: /Stores: All good/ });
     stores.focus();
     await userEvent.keyboard("{Enter}");

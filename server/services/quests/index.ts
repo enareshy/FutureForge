@@ -127,7 +127,7 @@ async function fromMyWork(db: Db, tenant: number, actor: any, home: string): Pro
       title: i.title,
       impact: [i.description, ref?.label].filter(Boolean).join(" · "),
       due_at: i.due_at ?? null,
-      severity: i.overdue ? "act" : i.due_soon ? "look" : "ok",
+      severity: i.overdue ? "act" : i.due_soon || i.attention ? "look" : "ok",
       reward: PER_ITEM,
       progress: null,
       // exactly what My work offers (the same ids, methods and paths); the history view is not a quest action
@@ -265,6 +265,9 @@ export async function questsFor(db: Db, tenantId: number, actor: { id: number; [
     async () => run("helper", true, () => helperSuggestions(db, tenant, actor) as Promise<Quest[]>),
   ];
   for (const step of steps) await step();
+  // a quote sent back is one quest (My work's): the unread message about the same quote is not a second one
+  const waitingQuotes = new Set(all.filter((q) => q.source.module !== "notifications" && q.thread_ref?.type === "sales_quote").map((q) => String(q.thread_ref!.id)));
+  for (let i = all.length - 1; i >= 0; i--) { const q = all[i]; if (q.source.module === "notifications" && q.thread_ref?.type === "sales_quote" && waitingQuotes.has(String(q.thread_ref.id))) all.splice(i, 1); }
   const hidden = await snoozed(db, tenant, Number(actor.id), day);
   const byKey = new Map<string, Quest>();
   for (const q of all) if (!byKey.has(q.key) && !hidden.has(q.key)) byKey.set(q.key, q);

@@ -819,6 +819,15 @@ def test_service_mapping_names_the_unit_and_the_parts() -> None:
     assert "MesServiceRequestChanged" in PROJECTED_EVENTS
 
 
+def test_a_maintenance_request_for_a_machine_names_the_machine_and_no_unit() -> None:
+    machine = {"id": 7, "code": "PAINT-1", "name": "Paint booth"}
+    mapped = mes_service_fields(_service(serial=None, machine=machine))
+    assert mapped["serial"] is None
+    assert mapped["entity"]["properties"]["machine"] == machine
+    assert mapped["entity"]["properties"]["serial"] is None
+    assert mes_service_fields(_service())["entity"]["properties"]["machine"] is None
+
+
 async def test_a_service_request_links_the_unit_and_its_parts_and_waits_for_them(stack) -> None:
     projector, inbox, repository = stack
     await _put(inbox, "X1", "MesServiceRequestChanged", _service(), "mes_service_request")

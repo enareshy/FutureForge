@@ -5,7 +5,7 @@ import { createScopedGuard } from "../access-control/guard.js";
 import { HttpError } from "../../validation.js";
 import { SALES_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
 import { configure, getModel, listCosts, listModels, saveCosts, saveModel } from "./configurator.ts";
-import { approveQuote, closeQuote, createQuote, getQuote, listQuotes, previewLine, rejectQuote, submitQuote, updateQuote } from "./quotes.ts";
+import { approveQuote, closeQuote, createQuote, getQuote, listQuotes, previewLine, rejectQuote, remindQuote, sentBackCounts, submitQuote, updateQuote } from "./quotes.ts";
 import { getSalesSettings } from "./settings.ts";
 import { renderQuotePdf } from "./pdf.ts";
 import { brandOf } from "../personas/shell.ts";
@@ -34,12 +34,16 @@ export function createSalesRouter({ express, db, authAsync, wrap }) {
   router.get("/settings", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getSalesSettings(db, tenantOf(req)))));
 
   // Quotes
-  router.get("/quotes", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await listQuotes(db, tenantOf(req), { status: req.query.status, q: req.query.q, customer: req.query.customer, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }))));
+  router.get("/quotes", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await listQuotes(db, tenantOf(req), { status: req.query.status, q: req.query.q, customer: req.query.customer, project: req.query.project, sentBackTo: req.query.sent_back_to, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor))));
   router.post("/quotes", ...gate(R.quotes, "create"), wrap(async (req, res) => res.status(201).json(await createQuote(db, tenantOf(req), req.body || {}, req.actor, req.ip))));
-  router.get("/quotes/:ref", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getQuote(db, tenantOf(req), req.params.ref))));
+  // how many quotes are sent back (to me; for the Sales head, all still waiting): the Sales menu, the quote list's tabs and the Sales office
+  router.get("/quotes/sent-back/counts", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await sentBackCounts(db, tenantOf(req), req.actor))));
+  router.get("/quotes/:ref", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getQuote(db, tenantOf(req), req.params.ref, req.actor))));
   router.patch("/quotes/:ref", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await updateQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
-  router.post("/quotes/:ref/submit", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await submitQuote(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
+  router.post("/quotes/:ref/submit", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await submitQuote(db, tenantOf(req), req.params.ref, req.actor, req.ip, undefined, req.body || {}))));
   router.post("/quotes/:ref/approve", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await approveQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  // the Sales head reminds the maker of a quote sent back (the same right as rejecting)
+  router.post("/quotes/:ref/remind", ...gate(R.approval, "execute"), wrap(async (req, res) => res.json(await remindQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/reject", ...gate(R.approval, "execute"), wrap(async (req, res) => res.json(await rejectQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/won", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await closeQuote(db, tenantOf(req), req.params.ref, "WON", req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/lost", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await closeQuote(db, tenantOf(req), req.params.ref, "LOST", req.body || {}, req.actor, req.ip))));

@@ -171,8 +171,23 @@ describe("plan previews", { timeout: 1500000 }, () => {
     const made = await api(planner, "POST", "/plan-previews", { name: "Next month" });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     third = made.body;
+    await settled(planner, third.id);
+    // the earlier plan's drafts, as the first commit released them
+    const earlier = (kind) => queryAll(db, "SELECT released_ref AS ref FROM ap_planned_orders WHERE tenant_id = ? AND run_id = ? AND status = 'RELEASED' AND kind = ?", [tenant, first.run_id, kind]).map((x) => x.ref);
+    const oldReqs = earlier("BUY"), oldWos = earlier("MAKE");
+    assert.ok(oldReqs.length > 0 && oldWos.length > 0);
+    // the reason is kept with the plan, so it is asked for
+    const silent = await api(planningHead, "POST", `/plan-previews/${third.id}/commit`, { reason: " " });
+    assert.equal(silent.status, 422, JSON.stringify(silent.body));
     const r = await api(planningHead, "POST", `/plan-previews/${third.id}/commit`, { reason: "Next month" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    // it replaces the plan committed before: that plan's untouched drafts are cancelled, so nothing is ordered twice
+    assert.deepEqual([...r.body.replaced.requisitions].sort(), [...oldReqs].sort(), JSON.stringify(r.body.replaced.kept));
+    assert.deepEqual([...r.body.replaced.work_orders].sort(), [...oldWos].sort());
+    const statusOf = (table, ref) => queryOne(db, `SELECT status FROM ${table} WHERE tenant_id = ? AND number = ?`, [tenant, ref]).status;
+    assert.ok(oldReqs.every((ref) => statusOf("proc_requisitions", ref) === "CANCELLED"));
+    assert.ok(oldWos.every((ref) => statusOf("mes_work_orders", ref) === "CANCELLED"));
+    assert.equal(count("SELECT count(*)::int AS n FROM proc_requisitions WHERE tenant_id = ? AND source_kind = 'PLANNING' AND status = 'DRAFT'"), r.body.requisitions.length, "only the new plan's drafts are open");
     const list = (await api(planner, "GET", "/plan-previews")).body.items;
     assert.equal(list.find((p) => p.id === first.id).status, "Superseded");
     assert.equal(list.find((p) => p.id === third.id).status, "Committed");
@@ -187,6 +202,24 @@ describe("plan previews", { timeout: 1500000 }, () => {
     assert.equal(r.body.status, "Discarded");
     assert.equal(count(`SELECT count(*)::int AS n FROM ap_planned_orders WHERE tenant_id = ? AND run_id = ${made.body.run_id} AND status = 'PROPOSED'`), 0);
     assert.equal((await api(planner, "POST", `/plan-previews/${id}/discard`)).status, 409);
+  });
+
+  test("searching the planning inputs finds a new item that has no values yet; saving gives it its values", async () => {
+    const engineer = await login("sample.product-engineer");
+    const made = await request(port, "POST", "/api/v1/pdm/items", { token: engineer, body: { item_number: "TST-INPUT-1", name: "New bracket for inputs", item_type: "PART" } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const found = (await api(planner, "GET", "/plan-inputs?q=TST-INPUT")).body.items;
+    const row = found.find((x) => x.item === "TST-INPUT-1");
+    assert.ok(row, JSON.stringify(found));
+    assert.equal(row.configured, false, "no values saved yet");
+    assert.equal(row.supply, "STOCK", "no released plan makes it, so it comes from stock until told");
+    const saved = await api(planner, "PUT", "/plan-inputs/items/TST-INPUT-1", { lead_time_days: 2, min_lot: 1, safety_stock: 0 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const again = (await api(planner, "GET", "/plan-inputs?q=TST-INPUT-1")).body.items[0];
+    assert.equal(again.configured, true);
+    assert.equal(again.lead_time_days, 2);
+    // without a search the list stays the items that have values
+    assert.ok(!(await api(planner, "GET", "/plan-inputs?page_size=200")).body.items.some((x) => x.configured === false));
   });
 
   test("shifts per work centre are a plain number; changing it plans again", async () => {

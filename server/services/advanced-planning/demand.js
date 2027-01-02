@@ -8,6 +8,9 @@ import { HttpError } from "../../validation.js";
 import { ADVANCED_PLANNING_RESOURCES as R } from "./constants.js";
 import { publishApEvent } from "./events.js";
 import { getSettings } from "./settings.js";
+import { projectForCreate } from "../projects/projects.js";
+import { projectFilter } from "../projects/refs.js";
+import { linkUsedProducts } from "../projects/products.js";
 
 export const DEMAND_OBJECT = "ap_demand";
 const bad = (message) => new HttpError(422, message);
@@ -15,10 +18,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 import { validDate } from "./dates.js";
 const num = (x) => Number(x);
 
-const SELECT = "SELECT d.*, i.item_number, i.name AS item_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id";
+const SELECT = "SELECT d.*, i.item_number, i.name AS item_name, pr.number AS project_number, pr.name AS project_name FROM ap_demand d JOIN pdm_items i ON i.id = d.item_id LEFT JOIN projects pr ON pr.id = d.project_id";
 const out = (r, warnings = []) => ({
   id: Number(r.id), number: r.number, source: r.source, external_ref: r.external_ref, line_ref: r.line_ref, customer: r.customer, item: r.item_number, item_name: r.item_name,
   quantity: num(r.quantity), uom: r.uom, due_date: r.due_date, priority: Number(r.priority), status: r.status, notes: r.notes, variant: r.variant || "", created_at: r.created_at, updated_at: r.updated_at,
+  project: r.project_id == null ? null : { id: Number(r.project_id), number: r.project_number, name: r.project_name },
   ...(warnings.length ? { warnings } : {}),
 });
 
@@ -66,14 +70,16 @@ async function requireRow(db, tenant, ref, action = "read") {
 export async function createDemand(db, tenantId, body = {}, actor = null, ip = null, { source = "MANUAL" } = {}) {
   const tenant = Number(tenantId);
   const { values, warnings } = await checkDemandBody(db, tenant, body);
+  const projectId = await projectForCreate(db, tenant, body, { kind: "customer order" }); // the contract the order is for
   const owner = defaultOwnerOrg(null);
   await guardCreate(db, { tenantId: tenant, resource: R.demand, ownerOrg: owner });
   const id = await transactionAsync(db, async () => {
     const number = await takeNumber(db, tenant);
-    const made = await runAsync(db, "INSERT INTO ap_demand (tenant_id, organization_id, number, source, external_ref, line_ref, customer, item_id, quantity, uom, due_date, priority, notes, variant, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [tenant, owner, number, source, values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, values.variant, actor?.id ?? null]);
+    const made = await runAsync(db, "INSERT INTO ap_demand (tenant_id, organization_id, number, source, external_ref, line_ref, customer, item_id, quantity, uom, due_date, priority, notes, variant, created_by, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [tenant, owner, number, source, values.external_ref, values.line_ref, values.customer, values.item_id, values.quantity, values.uom, values.due_date, values.priority, values.notes, values.variant, actor?.id ?? null, projectId]);
     return Number(made.lastInsertId);
   });
+  await linkUsedProducts(db, tenant, projectId, [values.item_id], actor); // an order for another project's product: this project uses it
   const row = await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [id]);
   await writeAuditAsync(db, { actor, action: "advanced_planning.demand.create", resourceType: DEMAND_OBJECT, resourceId: id, ip, details: { number: row.number, item: row.item_number, quantity: num(row.quantity), source } });
   await publishApEvent(db, { eventType: "ApDemandChanged", objectType: DEMAND_OBJECT, objectId: id, tenantId: tenant, organizationId: owner, payload: { number: row.number, change: "created" } }, actor);
@@ -107,7 +113,7 @@ export async function cancelDemand(db, tenantId, ref, actor = null, ip = null) {
   return out(await queryOneAsync(db, `${SELECT} WHERE d.id = ?`, [row.id]));
 }
 
-export async function listDemand(db, tenantId, { status, item, customer, from, to, q, page, pageSize } = {}) {
+export async function listDemand(db, tenantId, { status, item, customer, from, to, q, project, page, pageSize } = {}) {
   const tenant = Number(tenantId);
   const clauses = ["d.tenant_id = ?"];
   const params = [tenant];
@@ -117,6 +123,8 @@ export async function listDemand(db, tenantId, { status, item, customer, from, t
   if (from) { clauses.push("d.due_date >= ?"); params.push(String(from)); }
   if (to) { clauses.push("d.due_date <= ?"); params.push(String(to)); }
   if (q) { clauses.push("(d.number ILIKE ? OR d.external_ref ILIKE ? OR d.customer ILIKE ? OR i.item_number ILIKE ? OR i.name ILIKE ?)"); const like = `%${String(q).trim()}%`; params.push(like, like, like, like, like); }
+  const byProject = await projectFilter(db, tenant, project, "d.project_id");
+  if (byProject) { clauses.push(byProject.sql); params.push(...byProject.params); }
   const access = await listFilter(db, { tenantId: tenant, resource: R.demand, objectType: DEMAND_OBJECT, orgColumn: "d.organization_id", idColumn: "d.id" });
   if (access) { clauses.push(access.sql); params.push(...access.params); }
   const size = Math.min(500, Math.max(1, Number(pageSize) || 50));

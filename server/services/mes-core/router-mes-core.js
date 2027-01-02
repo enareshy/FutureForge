@@ -27,7 +27,8 @@
 //   GET    /work-orders/:ref                 id or number; with the plan revision, operations and planned minutes
 //   PATCH  /work-orders/:ref  DELETE         change (a draft fully, a released one: priority, due date, description); delete a draft
 //   GET/POST /dispatch-lists  ... /lines /release /reopen /dispatch /deliver /cancel, GET /dispatch-forms, GET /dispatch-lists/:ref/form[?customer=], PUT /dispatch-lists/:ref/form-values (the customer's own form, D7), GET /work-orders/:ref/finished-goods (finished goods and their dispatch lists, FR-026)
-//   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance)
+//   GET/POST /service/requests  ... /plan /start /actions /complete /cancel, GET /service/report, GET /serials/:ref/as-maintained (service and maintenance;
+//   a request is for a finished unit, serial_id or item + serial_number, or for a machine, resource_id or machine code)
 //   POST   /work-orders/:ref/release         draft -> released
 //   POST   /work-orders/:ref/cancel          draft or released -> cancelled (reason required)
 //   GET/POST /factory/nodes/:ref/shifts      shift calendar of a node (weekdays, start_time, end_time, break_minutes); PATCH/DELETE .../shifts/:shift
@@ -52,6 +53,7 @@ import { deleteChangeover, listChangeovers, saveChangeover } from "./planner/cha
 import { createScopedGuard } from "../access-control/guard.js";
 import { MES_CORE_RESOURCES as R, OBJECT_TYPES, SOURCE_MODULE } from "./constants.js";
 import * as Bookings from "./bookings.js";
+import * as Assignments from "./assignments.js";
 import * as PlanProfiles from "./planner/profiles.js";
 import * as PlanRuns from "./planner/runs.js";
 import * as PlanOps from "./planner/operations.js";
@@ -79,6 +81,8 @@ import * as Service from "./service.js";
 import { mountCoreProcurementRoutes } from "../procurement/routes-core.js";
 import * as Dispatch from "./dispatch-lists.js";
 import * as DispatchForms from "./dispatch-forms.ts";
+import { HttpError } from "../../validation.js";
+import { resolveConfigAsync } from "../config.js";
 import * as World from "./world.ts";
 import * as Living from "./living.ts";
 import * as FloorPlan from "./floor-plan.ts";
@@ -213,6 +217,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
           priority: req.query.priority,
           dueBefore: req.query.due_before,
           dueAfter: req.query.due_after,
+          project: req.query.project,
           page: req.query.page,
           pageSize: req.query.pageSize ?? req.query.page_size,
         })
@@ -223,7 +228,7 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/work-orders/:ref", ...workOrders("read"), wrap(async (req, res) => res.json(await WorkOrders.getWorkOrder(...A(req), req.params.ref))));
   router.patch("/work-orders/:ref", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.updateWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.delete("/work-orders/:ref", ...workOrders("delete"), wrap(async (req, res) => res.json(await WorkOrders.deleteWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
-  router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip))));
+  router.post("/work-orders/:ref/release", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.releaseWorkOrder(...A(req), req.params.ref, req.actor, req.ip, { schedule: req.body?.schedule !== false }))));
   router.post("/work-orders/:ref/cancel", ...workOrders("update"), wrap(async (req, res) => res.json(await WorkOrders.cancelWorkOrder(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));
 
   // ── Calendars, bookings, scheduling, dispatch ──────────────────────────────
@@ -242,6 +247,10 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.get("/resources/:ref/capacity", ...resources("read"), wrap(async (req, res) => res.json(await Bookings.resourceCapacity(...A(req), req.params.ref, { from: req.query.from, to: req.query.to }))));
 
   router.post("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.scheduleOperation(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  // assigning jobs to operators (supervisors): the board, assign (again = move), take off
+  router.get("/assignments", ...workOrders("read"), wrap(async (req, res) => res.json(await Assignments.assignmentBoard(...A(req), { limit: req.query.limit }))));
+  router.post("/work-orders/:ref/operations/:op/operator", ...workOrders("update"), wrap(async (req, res) => res.json(await Assignments.assignOperator(...A(req), req.params.ref, req.params.op, req.body || {}, req.actor, req.ip))));
+  router.delete("/work-orders/:ref/operations/:op/operator", ...workOrders("update"), wrap(async (req, res) => res.json(await Assignments.unassignOperator(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.delete("/work-orders/:ref/operations/:op/schedule", ...workOrders("update"), wrap(async (req, res) => res.json(await Scheduling.unscheduleOperation(...A(req), req.params.ref, req.params.op, req.actor, req.ip))));
   router.get("/work-orders/:ref/operations/:op/readiness", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.operationReadiness(...A(req), req.params.ref, req.params.op))));
   router.get("/schedule/queue", ...workOrders("read"), wrap(async (req, res) => res.json(await Scheduling.unscheduledQueue(...A(req), { limit: req.query.limit }))));
@@ -417,14 +426,22 @@ export function createMesCoreRouter({ express, db, authAsync, wrap }) {
   router.put("/dispatch-lists/:ref/form-values", ...dsp("update"), wrap(async (req, res) => res.json(await Dispatch.setFormValues(...A(req), req.params.ref, req.body?.values || {}, req.actor, req.ip))));
   post("/dispatch-lists/:ref/release", dsp("update"), (req) => Dispatch.releaseList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/reopen", dsp("update"), (req) => Dispatch.reopenList(...A(req), req.params.ref, req.actor, req.ip));
-  post("/dispatch-lists/:ref/dispatch", dsp("update"), (req) => Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
+  // dispatch.require_form: the customer's dispatch form must be complete before the goods go out (off: a missing field is a warning on the screen)
+  post("/dispatch-lists/:ref/dispatch", dsp("update"), async (req) => {
+    const required = await resolveConfigAsync(db, "dispatch.require_form", { tenantId: Number(req.tenantId) }).then((c) => c.value === true || c.value === "1" || c.value === "true").catch(() => false);
+    if (required) {
+      const form = await DispatchForms.renderDispatchForm(...A(req), req.params.ref);
+      if (form.missing.length) throw new HttpError(409, `Fill in the dispatch form first: ${form.missing.join(", ")}`, { missing: form.missing });
+    }
+    return Dispatch.dispatchList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip);
+  });
   post("/dispatch-lists/:ref/deliver", dsp("update"), (req) => Dispatch.deliverList(...A(req), req.params.ref, req.actor, req.ip));
   post("/dispatch-lists/:ref/cancel", dsp("update"), (req) => Dispatch.cancelList(...A(req), req.params.ref, req.body || {}, req.actor, req.ip));
   router.get("/work-orders/:ref/finished-goods", ...workOrders("read"), wrap(async (req, res) => res.json(await Dispatch.workOrderGoods(...A(req), req.params.ref))));
 
   // ── Service and maintenance (FR-037) ─────────────────────────────────────────
   const service = (action) => [authAsync, scoped(R.service, OBJECT_TYPES.serviceRequest, action)];
-  router.get("/service/requests", ...service("read"), wrap(async (req, res) => res.json(await Service.listRequests(...A(req), { status: req.query.status, serial: req.query.serial, q: req.query.q, assigned: req.query.assigned, ...page(req) }, req.actor))));
+  router.get("/service/requests", ...service("read"), wrap(async (req, res) => res.json(await Service.listRequests(...A(req), { status: req.query.status, serial: req.query.serial, machine: req.query.machine, kind: req.query.kind, q: req.query.q, assigned: req.query.assigned, ...page(req) }, req.actor))));
   router.post("/service/requests", ...service("create"), wrap(async (req, res) => res.status(201).json(await Service.createRequest(...A(req), req.body || {}, req.actor, req.ip))));
   router.get("/service/requests/:ref", ...service("read"), wrap(async (req, res) => res.json(await Service.getRequest(...A(req), req.params.ref))));
   router.post("/service/requests/:ref/plan", ...service("update"), wrap(async (req, res) => res.json(await Service.planRequest(...A(req), req.params.ref, req.body || {}, req.actor, req.ip))));

@@ -111,6 +111,17 @@ describe("planning inputs", () => {
     expect(planPreviews.saveItem).not.toHaveBeenCalled();
   });
 
+  it("marks an item found by the search that has no values yet", async () => {
+    const found = inputs();
+    found.items.push({ item: "TST-NEW", name: "New bracket", configured: false, supply: "STOCK", lead_time_days: 0, min_lot: 0, lot_multiple: 0, safety_stock: 0, suggested: {} });
+    found.items[0].configured = true;
+    planPreviews.inputs.mockResolvedValue(found);
+    inPage(<PlanInputs />);
+    const fresh = await waitFor(() => { const c = document.querySelector('[data-input-item="TST-NEW"]'); expect(c).toBeTruthy(); return c; });
+    expect(within(fresh).getByText("No values yet")).toBeInTheDocument();
+    expect(within(document.querySelector('[data-input-item="CAS-SS"]')).queryByText("No values yet")).toBeNull();
+  });
+
   it("saves only what changed, then shows the new scorecard when the background plan is ready", async () => {
     planPreviews.inputs.mockResolvedValue(inputs());
     planPreviews.saveItem.mockResolvedValue({ params: {}, preview: preview(9, "After change: lead time of CAS-SS 14 → 30", { build_state: "running", scorecard: {} }) });

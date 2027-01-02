@@ -1135,10 +1135,12 @@ def mes_execution_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def mes_service_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """The entity of a service request, the unit it is for and the parts it put in and took out."""
+    """The entity of a service request, the unit (or the factory's machine) it is for and the parts
+    it put in and took out."""
 
     number = _text(snapshot, "number")
     serial = snapshot.get("serial") if isinstance(snapshot.get("serial"), dict) else {}
+    machine = snapshot.get("machine") if isinstance(snapshot.get("machine"), dict) else {}
     serial_key = None
     if _text(serial, "item_number") and serial.get("id") is not None:
         serial_key = mes_serial_key(_text(serial, "item_number"), serial["id"])
@@ -1173,6 +1175,7 @@ def mes_service_fields(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "title": _text(snapshot, "title") or None,
                 "priority": snapshot.get("priority"),
                 "serial": serial or None,
+                "machine": machine or None,
                 "started_at": snapshot.get("started_at"),
                 "completed_at": snapshot.get("completed_at"),
                 "actions": actions,

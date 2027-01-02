@@ -9,9 +9,10 @@ vi.mock("../api.js", () => ({
     addOperationResource: vi.fn(), removeOperationResource: vi.fn(), addOperationMaterial: vi.fn(), characteristics: vi.fn(), addCharacteristic: vi.fn(), deleteCharacteristic: vi.fn(),
     planSteps: vi.fn(), addPlanStep: vi.fn(), deletePlanStep: vi.fn(), factoryTree: vi.fn(),
   },
+  bom: { boms: vi.fn() },
 }));
 
-import { mes } from "../api.js";
+import { bom, mes } from "../api.js";
 import { MemoryRouter } from "react-router-dom";
 import PlansPage from "./PlansPage.jsx";
 
@@ -21,6 +22,10 @@ const op = (over = {}) => ({ id: 11, code: "OP10", name: "Turn", setup_minutes: 
 beforeEach(() => {
   vi.clearAllMocks();
   mes.plans.mockResolvedValue({ items: [plan()], total: 1 });
+  bom.boms.mockResolvedValue({ items: [
+    { id: 70, bom_number: "MBOM-PX-300", name: "Manufacturing BOM of PX-300", bom_type: "MBOM", status: "RELEASED", current_revision_id: 691 },
+    { id: 71, bom_number: "MBOM-TST-NK3-BRK-01", name: "TST-NK3 bracket", bom_type: "MBOM", status: "RELEASED", current_revision_id: 705 },
+  ] });
   mes.plan.mockResolvedValue(plan());
   mes.planOperations.mockResolvedValue({ items: [op()], total: 1 });
   mes.planCoverage.mockResolvedValue({ total: 0, assigned: 0, unassigned: [] });
@@ -37,6 +42,25 @@ const openPlan = async (user) => {
 };
 
 describe("PlansPage", () => {
+  it("starts a plan for an item with its manufacturing bill picked from a list, not typed as a number", async () => {
+    mes.createPlan.mockResolvedValue({ id: 2 });
+    const user = userEvent.setup();
+    render(<MemoryRouter><PlansPage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
+    const form = screen.getByRole("region", { name: "New plan" });
+    const bill = await within(form).findByLabelText("Manufacturing bill (BOM)");
+    expect(within(bill).getByRole("option", { name: "MBOM-PX-300 · Manufacturing BOM of PX-300" })).toBeInTheDocument();
+    expect(within(form).queryByLabelText(/MBOM revision/)).toBeNull();
+    await user.type(within(form).getByLabelText("Code"), "MP-TST-NK3-BRK-01");
+    await user.type(within(form).getByLabelText("Name"), "TST-NK3 bracket");
+    await user.type(within(form).getByLabelText("Item it makes (item number)"), "TST-NK3-BRK-01");
+    await waitFor(() => expect(bill).toHaveValue("705"), { timeout: 2000 });
+    await user.click(within(form).getByRole("button", { name: "Start plan" }));
+    await waitFor(() => expect(mes.createPlan).toHaveBeenCalledWith({ code: "MP-TST-NK3-BRK-01", name: "TST-NK3 bracket", description: "", item: "TST-NK3-BRK-01", mbom_revision_id: 705 }));
+    expect(bom.boms).toHaveBeenCalledWith(expect.stringContaining("bom_type=MBOM"));
+  });
+
+
   it("lists plans through the server and starts one after checking the form", async () => {
     mes.createPlan.mockResolvedValue({ id: 2 });
     const user = userEvent.setup();

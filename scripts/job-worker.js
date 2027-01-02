@@ -373,9 +373,12 @@ pdmMaintenance.unref?.();
 // Periodic search housekeeping: converge the index queue and prune expired
 // search history / exports.
 const searchMaintenanceMs = positive(process.env.SEARCH_MAINTENANCE_MS, 30000);
-const searchMaintenance = setInterval(() => {
+let searchSweeping = false; // the sweep is asynchronous: a slow one is not started again on top of itself
+const searchMaintenance = setInterval(async () => {
+  if (searchSweeping) return;
+  searchSweeping = true;
   try {
-    const summary = runSearchMaintenance(db);
+    const summary = await runSearchMaintenance(db);
     if (summary.drained.succeeded || summary.drained.failed || summary.history_pruned || summary.exports_expired) {
       log("info", "Search housekeeping", {
         indexed: summary.drained.succeeded,
@@ -387,6 +390,8 @@ const searchMaintenance = setInterval(() => {
     }
   } catch (error) {
     log("warn", "Search housekeeping failed", { error: error.message });
+  } finally {
+    searchSweeping = false;
   }
 }, searchMaintenanceMs);
 searchMaintenance.unref?.();

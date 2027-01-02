@@ -6,6 +6,9 @@
 // order receiving it). Hard refusals are for integrity (unknown item, no exchange rate to convert, a cancelled source) and the approval rules:
 // the requester never decides their order or its amendment, nobody decides two stages of one approval, reject and return need a reason, and
 // an order the ERP owns is changed in the ERP.
+import { delegatorsOf } from "./cost-centres.js";
+import { orderProjects } from "../projects/cost.js";
+import { runWithRequestContext } from "../../request-context.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { announceStockReceived } from "./stock-events.ts";
@@ -71,10 +74,10 @@ async function findRow(db, tenant, ref) {
     : queryOneAsync(db, "SELECT o.*, vd.code AS vendor_code, vd.name AS vendor_name FROM proc_orders o JOIN mes_vendors vd ON vd.id = o.vendor_id WHERE o.number = ? AND o.tenant_id = ?", [key.toUpperCase(), Number(tenant)]);
 }
 
-export async function requireRow(db, tenant, ref, { action = "read", resource = PR.orders } = {}) {
+export async function requireRow(db, tenant, ref, { action = "read", resource = PR.orders, deputy = false } = {}) {
   const row = await findRow(db, tenant, ref);
   if (!row) throw procurementNotFound("Purchase order", ref);
-  await guardRecord(db, { tenantId: tenant, resource, action, objectType: ORDER_OBJECT, row });
+  if (!deputy) await guardRecord(db, { tenantId: tenant, resource, action, objectType: ORDER_OBJECT, row }); // a deputy's decision is checked by its stage role
   return row;
 }
 
@@ -140,6 +143,7 @@ export async function getOrder(db, tenantId, ref, actor = null) {
     events: (await queryAllAsync(db, "SELECT * FROM proc_order_events WHERE order_id = ? ORDER BY id", [row.id])).map(eventOut),
     revisions: (await listRevisions(db, tenant, row.id)).items,
     payment_terms: row.payment_terms_id ? (await queryOneAsync(db, "SELECT code, name, net_days FROM proc_payment_terms WHERE id = ?", [row.payment_terms_id])) : null,
+    projects: await orderProjects(db, row.id), // the projects the shared purchase served: planned for and used
   };
   if (actor) {
     view.steps = (await availableStepsAsync(db, spec, tenant, row, actor)).steps;
@@ -486,6 +490,7 @@ const spec = {
     const { db, step, fromKind, toKind, row } = ctx;
     if (fromKind === "decision" && ["approve", "reject", "return"].includes(step.verb) && !ctx.extra.viaStage) throw conflict("A purchase order is approved, rejected or returned through its approval stages, not by taking the step directly");
     if (row.mode === "ERP" && ["submit", "send"].includes(step.verb)) throw conflict("This purchase order is issued by the ERP; it is not submitted or sent from here");
+    if (["submit", "send"].includes(step.verb)) assertOrderable(await queryOneAsync(db, "SELECT code, status, status_reason FROM mes_vendors WHERE id = ?", [row.vendor_id]));
     let prepared = { columns: {}, details: {}, payload: {} };
     if (toKind === "decision" && fromKind !== "decision") prepared = { ...(await submitChecks(ctx)), payload: {} };
     if (fromKind === "decision" && !ctx.extra.viaStage) await closeStages(db, row.id, 0, row.submit_round, "returned");
@@ -523,6 +528,15 @@ async function vendorOf(db, tenant, ref) {
   return row;
 }
 
+// A disqualified or suspended vendor is not ordered from: no new order, and an order already drafted is neither submitted nor sent.
+// A candidate can be (a first order often goes to one): the order then carries a warning.
+const BARRED_VENDOR = new Set(["DISQUALIFIED", "SUSPENDED"]);
+function assertOrderable(vendor) {
+  if (vendor && BARRED_VENDOR.has(String(vendor.status).toUpperCase())) {
+    throw conflict(`Vendor ${vendor.code} is ${String(vendor.status).toLowerCase()} and cannot be ordered from${vendor.status_reason ? `: ${vendor.status_reason}` : ""}`, { vendor: vendor.code, status: vendor.status });
+  }
+}
+
 async function header(db, tenant, body, vendor, settings, current = null) {
   const pick = (key, fallback) => (body[key] === undefined ? fallback : body[key]);
   const currency = String(pick("currency", current?.currency) || vendor.currency || settings.default_currency).trim().toUpperCase();
@@ -543,6 +557,7 @@ export async function createOrder(db, tenantId, body = {}, actor = null, ip = nu
   const tenant = Number(tenantId);
   if (!actor?.id) throw bad("A user must be signed in");
   const vendor = await vendorOf(db, tenant, body.vendor);
+  assertOrderable(vendor);
   const settings = await getSettings(db, tenant);
   const h = await header(db, tenant, body, vendor, settings);
   const lines = await cleanLines(db, tenant, body.lines, h.currency);
@@ -683,7 +698,11 @@ export async function decideStage(db, tenantId, ref, body = {}, actor = null, ip
   if (!STAGE_DECISIONS[verb]) throw bad("decision must be approve, reject or return", { allowed: Object.keys(STAGE_DECISIONS) });
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (verb !== "approve" && !isMeaningfulReason(reason)) throw bad(`A reason is needed to ${verb} a purchase order`);
-  const row = await requireRow(db, tenant, ref, { action: "execute", resource: PR.orderApproval });
+  // a deputy decides with the rights of whoever named them: the record is loaded for them, and the stage below takes only the roles they stand in for
+  const row = await requireRow(db, tenant, ref, { action: "execute", resource: PR.orderApproval }).catch(async (error) => {
+    if (!(await delegatorsOf(db, tenant, actor.id)).length) throw error;
+    return requireRow(db, tenant, ref, { action: "execute", resource: PR.orderApproval, deputy: true });
+  });
   const wf = await workflowForRowAsync(db, tenant, KIND, row);
   if (statusKind(wf, row.status) !== "decision") throw conflict(`Purchase order ${row.number} is not waiting for approval`, { status: row.status });
   const stage = await currentStage(db, row, 0, row.submit_round);
@@ -704,10 +723,14 @@ export async function decideStage(db, tenantId, ref, body = {}, actor = null, ip
     if (verb === "approve" && (await currentStage(db, row, 0, row.submit_round))) return;
     if (verb !== "approve") await closeStages(db, row.id, 0, row.submit_round, STAGE_DECISIONS[verb], stage.id);
     if (!step) throw conflict(`This order's workflow has no "${verb}" step from ${row.status}; ask the workflow's owner to add one`);
-    await runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason, actor, ip, extra: { viaStage: true } });
+    // a deputy has no access of their own to the record: the stage was checked against the roles they stand in for, so the step runs as the system
+    const move = () => runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason, actor, ip, extra: { viaStage: true } });
+    await (behalf ? asSystem(move) : move());
   });
-  return getOrder(db, tenant, row.id, actor);
+  return behalf ? asSystem(() => getOrder(db, tenant, row.id, actor)) : getOrder(db, tenant, row.id, actor);
 }
+
+const asSystem = (fn) => new Promise((resolve, reject) => runWithRequestContext(() => { fn().then(resolve, reject); }));
 
 export async function approvalInbox(db, tenantId, actor) {
   const tenant = Number(tenantId);
@@ -719,7 +742,9 @@ export async function approvalInbox(db, tenantId, actor) {
     `s.role_code IN (${[...roles.keys()].map(() => "?").join(",")})`,
   ];
   const params = [tenant, ...roles.keys()];
-  const access = await listFilter(db, { tenantId: tenant, resource: PR.orderApproval, objectType: ORDER_OBJECT, action: "execute", orgColumn: "o.organization_id", idColumn: "o.id" });
+  // standing in for someone: their stages show whatever the deputy's own access (the roles they hold for the time are the approver's)
+  const deputy = [...roles.values()].some((from) => from != null);
+  const access = deputy ? null : await listFilter(db, { tenantId: tenant, resource: PR.orderApproval, objectType: ORDER_OBJECT, action: "execute", orgColumn: "o.organization_id", idColumn: "o.id" });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);
@@ -818,8 +843,8 @@ export async function receive(db, tenantId, ref, body = {}, actor = null, ip = n
   const approver = await queryOneAsync(db, "SELECT id FROM proc_order_stages WHERE order_id = ? AND state = 'approved' AND (decided_by = ? OR on_behalf_of = ?) LIMIT 1", [row.id, actor?.id ?? 0, actor?.id ?? 0]);
   if (approver) warnings.push("Received by a person who approved this order");
   await transactionAsync(db, async () => {
-    const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip);
-    if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip);
+    const lot = await receiveLot(db, tenant, { item: line.item_number, lot_number: body.lot_number, quantity, uom: line.uom, expires_on: body.expires_on, supplier_ref: `${row.vendor_code} ${row.number}`, notes: body.note, organization_id: row.organization_id }, actor, ip, { itemFromRecord: true }); // the part comes from the order line being received
+    if (location) await receiveStock(db, tenant, { item: line.item_number, lot_number: lot.lot_number, quantity, location: location.code, reason: `Received on ${row.number}` }, actor, ip, { itemFromRecord: true });
     const receiptMade = await runAsync(db, "INSERT INTO mes_purchase_receipts (tenant_id, agreement_id, order_id, order_line_id, item_id, lot_id, quantity, uom, note, received_by, received_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [tenant, row.id, line.id, line.item_id, lot.id, quantity, line.uom, v.text(body.note, { max: 500, label: "note", fail: bad }), actor?.id ?? null, nowIso()]);
     lotNumber = lot.lot_number;
     checks = await afterReceipt(db, tenant, { order: row, line, receiptId: Number(receiptMade.lastInsertId), lot, quantity, body, actor });

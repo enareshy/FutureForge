@@ -6,6 +6,7 @@ import ErrorNotice from "../components/ErrorNotice.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
 import { listQuery, nodeLabel, parseLabel, statusLabel, summarizeBackward, summarizeForward } from "../trace/model.js";
 import { Badge, Banner, Breadcrumbs, Button, Field, Input, KeyValues, MenuButton, Page, RecordHeader, SavedViews, Section, Select } from "../ui/index.ts";
+import { localStamp } from "../ui/time.ts";
 
 // Trace: where did this lot or serial number go (the recall question), and what is in it. The server builds both directions and shows
 // only the records the user may open; this page finds one (scan a label, or type item and number), browses the lots and serial
@@ -22,7 +23,7 @@ function ForwardTree({ uses }) {
     <ul className={tree}>
       {uses.map((u, i) => (
         <li key={`${u.execution_id}-${i}`} className="text-sm">
-          Used {u.quantity} {u.uom} in <strong>{u.work_order}</strong> <span className="text-muted">{String(u.at).slice(0, 16).replace("T", " ")}</span>
+          Used {u.quantity} {u.uom} in <strong>{u.work_order}</strong> <span className="text-muted">{localStamp(u.at)}</span>
           {u.produced?.length ? (
             <ul className={`${tree} mt-2`}>
               {u.produced.map((n) => <NodeItem key={`${n.type}-${n.id}`} node={n} />)}

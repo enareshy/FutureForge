@@ -1,3 +1,4 @@
+import { localStamp } from "../ui/time.ts";
 // Words, views and colours for the product data screens.
 
 export const VIEWS = [
@@ -20,4 +21,4 @@ export const toneOf = (s) => TONE[s] || "neutral";
 
 /** "IN_WORK" -> "In work". */
 export const words = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1).toLowerCase().replace(/_/g, " ") : "");
-export const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+export const when = (v) => (v ? localStamp(v) : "");

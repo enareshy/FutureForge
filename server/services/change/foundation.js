@@ -29,6 +29,7 @@ import {
   createAssignmentAsync as createLifecycleAssignmentAsync,
 } from "../lifecycle/definitions.js";
 import { createRule as createApprovalRule, createRuleAsync as createApprovalRuleAsync } from "../lifecycle/approvals.js";
+import { SYSTEM_ACTOR } from "../metadata/scope.js";
 import { ensureChangeEventTypes, ensureChangeEventTypesAsync } from "./events.js";
 import { ensureChangeConfig, ensureChangeConfigAsync } from "./configuration.js";
 import { SOURCE_MODULE, NUMBERING_OBJECT_TYPES, CHANGE_ORDER_OBJECT_TYPE } from "./constants.js";
@@ -207,27 +208,39 @@ async function ensureNumberingFoundationAsync(db) {
   return { object_types: objectTypes, schemes };
 }
 
+// Set up as the platform itself (SYSTEM_ACTOR: global metadata). It resumes where an earlier start stopped: the old set-up ran with no actor and
+// was refused after the definition was made, leaving an empty draft that every later start skipped.
 async function registerGenericLifecycleAsync(db) {
+  const actor = SYSTEM_ACTOR;
   try {
-    if (await findMetadataTypeAsync(db, CHANGE_ORDER_OBJECT_TYPE, null)) return { registered: false, reason: "already registered" };
-  } catch {
-    // Not found is expected on first boot; continue registering.
-  }
-  try {
-    const type = await createMetadataTypeAsync(db, { code: CHANGE_ORDER_OBJECT_TYPE, name: "Change Order", status: "active" }, null, null, null);
+    let type = null;
+    try { type = await findMetadataTypeAsync(db, CHANGE_ORDER_OBJECT_TYPE, null); } catch { /* not found on first boot */ }
+    const existing = await queryOneAsync(db, "SELECT id FROM lifecycle_definitions WHERE code = 'change-order-lifecycle' AND tenant_id IS NULL");
+    const latest = existing ? await queryOneAsync(db, "SELECT * FROM lifecycle_versions WHERE definition_id = ? ORDER BY version DESC LIMIT 1", [existing.id]) : null;
+    const filled = latest ? Number((await queryOneAsync(db, "SELECT count(*) AS n FROM lifecycle_states WHERE lifecycle_version_id = ?", [latest.id])).n) > 0 : false;
+    if (type && filled) return { registered: false, reason: "already registered" };
+    if (!type) type = await createMetadataTypeAsync(db, { code: CHANGE_ORDER_OBJECT_TYPE, name: "Change Order", status: "active" }, actor, null, null);
 
-    const { definition, version } = await createLifecycleDefinitionAsync(db, { code: "change-order-lifecycle", name: "Change Order Lifecycle", module: "change" }, null, null, null);
-    const draft = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "draft", name: "Draft", is_initial: true, category: "draft" }, null, null, null);
-    const inReview = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "in_review", name: "In Review", category: "in_review" }, null, null, null);
-    const approved = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "approved", name: "Approved", category: "approved" }, null, null, null);
-    const released = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "released", name: "Released", is_terminal: true, category: "released" }, null, null, null);
+    let definition, version;
+    if (existing && latest && !filled && latest.status === "draft") {
+      definition = existing;
+      version = latest;
+    } else {
+      ({ definition, version } = await createLifecycleDefinitionAsync(db, { code: "change-order-lifecycle", name: "Change Order Lifecycle", module: "change" }, actor, null, null));
+    }
+    const draft = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "draft", name: "Draft", is_initial: true, category: "draft" }, actor, null, null);
+    const inReview = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "in_review", name: "In Review", category: "in_review" }, actor, null, null);
+    const approved = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "approved", name: "Approved", category: "approved" }, actor, null, null);
+    const released = await createLifecycleStateAsync(db, { lifecycle_version_id: version.id, code: "released", name: "Released", is_terminal: true, category: "released" }, actor, null, null);
 
-    await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "submit", name: "Submit for review", from_state: draft.code, to_state: inReview.code }, null, null, null);
-    const approveTransition = await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "approve", name: "CCB approve", from_state: inReview.code, to_state: approved.code, requires_approval: true }, null, null, null);
-    await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "release", name: "Release", from_state: approved.code, to_state: released.code }, null, null, null);
+    await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "submit", name: "Submit for review", from_state: draft.code, to_state: inReview.code }, actor, null, null);
+    const approveTransition = await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "approve", name: "CCB approve", from_state: inReview.code, to_state: approved.code, requires_approval: true }, actor, null, null);
+    await createLifecycleTransitionAsync(db, { lifecycle_version_id: version.id, code: "release", name: "Release", from_state: approved.code, to_state: released.code }, actor, null, null);
 
-    await publishLifecycleDefinitionAsync(db, definition.id, {}, null, null, null);
-    await createLifecycleAssignmentAsync(db, { type: CHANGE_ORDER_OBJECT_TYPE, lifecycle: "change-order-lifecycle" }, null, null, null);
+    await publishLifecycleDefinitionAsync(db, definition.id, {}, actor, null, null);
+    await createLifecycleAssignmentAsync(db, { type: CHANGE_ORDER_OBJECT_TYPE, lifecycle: "change-order-lifecycle" }, actor, null, null);
+    // the change board approves (the administrators where the persona roles are not there yet)
+    const approver = (await queryOneAsync(db, "SELECT code FROM roles WHERE code IN ('persona.change-board', 'iam.admin') ORDER BY (code = 'persona.change-board') DESC LIMIT 1"))?.code ?? null;
 
     const approvalRule = await createApprovalRuleAsync(
       db,
@@ -238,9 +251,9 @@ async function registerGenericLifecycleAsync(db) {
         module: "change",
         transition_id: approveTransition.id,
         min_approvals: 1,
-        steps: [{ code: "ccb", name: "CCB", sequence: 1, approver_type: "role", approval_mode: "min", min_approvals: 1 }],
+        steps: [{ code: "ccb", name: "CCB", sequence: 1, approver_type: "role", approver_id: approver, approval_mode: "min", min_approvals: 1 }],
       },
-      null,
+      actor,
       null,
       null
     );
@@ -251,6 +264,9 @@ async function registerGenericLifecycleAsync(db) {
     return { registered: false, error: err?.message || String(err) };
   }
 }
+
+/** The change order lifecycle on its own, as the platform (start-up runs it after the synchronous foundation, which cannot write global metadata). */
+export const ensureGenericLifecycleAsync = (db) => registerGenericLifecycleAsync(db);
 
 export async function ensureChangeFoundationAsync(db) {
   const eventTypes = await ensureChangeEventTypesAsync(db);

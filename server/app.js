@@ -116,11 +116,14 @@ import { createPortalRouter } from "./services/procurement/router-portal.js";
 import { createEdiRouter } from "./services/procurement/router-edi.js";
 import { ensureAdvancedPlanningEventTypes } from "./services/advanced-planning/events.js";
 import { ensureSalesEventTypes } from "./services/sales/events.ts";
+import { ensureProjectsEventTypes } from "./services/projects/events.js";
+import { ensureProjectsSearchAsync, registerProjectSources } from "./services/projects/search.js";
 import { ensureGameEventTypes } from "./services/game/events.ts";
 import { liveHandler, startLive } from "./services/advanced-planning/live.ts";
 import { startPlanWatcher } from "./services/advanced-planning/alerts.ts";
 import { createAdvancedPlanningRouter } from "./services/advanced-planning/router-advanced-planning.js";
 import { createSalesRouter } from "./services/sales/router-sales.js";
+import { createProjectsRouter } from "./services/projects/router-projects.js";
 // scaffold:import
 import * as thread from "./services/thread/index.js";
 import { createThreadRouter } from "./services/thread/router-thread.js";
@@ -462,6 +465,9 @@ export function createApp(db) {
   } catch {
     /* Change Management foundation is idempotent and must never block application boot */
   }
+  // the change order lifecycle is global metadata, written as the platform itself (asynchronous, best-effort; it finishes an empty draft). It starts
+  // once the synchronous start-up is done: run beside it, its locks and the blocking synchronous calls wait on each other for minutes.
+  setTimeout(() => { if (!db.__closed) change.ensureGenericLifecycleAsync(db).catch(() => undefined); }, 0);
   try {
     requirements.ensureRequirementsFoundation(db);
   } catch {
@@ -537,6 +543,14 @@ export function createApp(db) {
     startPlanWatcher(db);
   } catch {
     /* Event type and thread type registration is idempotent and must never block application boot */
+  }
+  try {
+    // projects in a block of their own: a fault here must not stop the live updates and the plan watcher above
+    ensureProjectsEventTypes(db);
+    registerProjectSources();
+    setTimeout(() => { if (!db.__closed) ensureProjectsSearchAsync(db).catch(() => undefined); }, 0); // the project search type for every customer (asynchronous, best-effort, after the synchronous start-up)
+  } catch {
+    /* Projects event types and search registration are idempotent and must never block application boot */
   }
   // Audit & History Framework: propagate a request/correlation id on every
   // request and capture failed access attempts automatically.
@@ -685,6 +699,15 @@ export function createApp(db) {
     wrap(async (req, res) => {
       await authentication.requestPasswordResetAsync(db, req.body || {}, requestMeta(req));
       res.json({ ok: true });
+    })
+  );
+
+  // A signed-in person changes their own password (no right needed beyond being signed in: it is their own account).
+  app.post(
+    "/api/authentication/password",
+    authAsync,
+    wrap(async (req, res) => {
+      res.json(await authentication.changeOwnPasswordAsync(db, req.actor, req.body || {}, { ...requestMeta(req), sessionToken: req.sessionToken }));
     })
   );
 
@@ -5000,7 +5023,7 @@ export function createApp(db) {
     authAsync,
     canAsync("iam.notifications.inbox", "read"),
     wrap(async (req, res) => {
-      res.json(await notifications.unreadCountAsync(db, req.actor.id, notificationSelfTenant(req)));
+      res.json(await notifications.unreadCountAsync(db, req.actor.id, notificationSelfTenant(req), { excludeObjectType: req.query.exclude_object_type ? String(req.query.exclude_object_type) : null }));
     })
   );
 
@@ -6497,7 +6520,21 @@ export function createApp(db) {
 
   // Files are protected records: the door asks "any scope or share?" and the file services decide per file.
   const fileScopedGuard = createScopedGuard(db);
-  const fileScoped = (resource, action) => fileScopedGuard(resource, "file", action);
+  // A file shared with someone (a file or folder grant) can be read even without a files right of their own: the service then decides each
+  // file by its grants. Without either, and for every change, the route refuses as before.
+  const fileScoped = (resource, action) => {
+    const scoped = fileScopedGuard(resource, "file", action);
+    if (action !== "read") return scoped;
+    return (req, res, next) => scoped(req, res, async (error) => {
+      if (!error || error.status !== 403 || !req.actor) return next(error);
+      try {
+        if (await files.hasAnyFileGrantAsync(db, req.actor, fileTenant(req))) return next();
+      } catch (e) {
+        return next(e);
+      }
+      return next(error);
+    });
+  };
 
   // ── Uploads (single, multipart/chunked, resumable) ──
   app.get(
@@ -10849,6 +10886,9 @@ export function createApp(db) {
   const salesRouter = createSalesRouter({ express, db, authAsync, wrap });
   app.use("/api/sales", ...entitled("sales"), salesRouter);
   app.use("/api/v1/sales", ...entitled("sales"), salesRouter);
+  const projectsRouter = createProjectsRouter({ express, db, authAsync, wrap });
+  app.use("/api/projects", ...entitled("projects"), projectsRouter);
+  app.use("/api/v1/projects", ...entitled("projects"), projectsRouter);
   // scaffold:mount (new modules are mounted here by scripts/new-module.js)
 
   // ── Access management (user grants, record sharing, explain) ───────────────

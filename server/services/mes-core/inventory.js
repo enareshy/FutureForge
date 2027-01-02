@@ -202,9 +202,9 @@ async function movementOut(db, id) {
 }
 
 /** Put material into a location (a delivery, or a produced lot moved to stores). A lot or serial cannot be placed more than it exists. */
-export async function receiveStock(db, tenantId, body = {}, actor = null, ip = null) {
+export async function receiveStock(db, tenantId, body = {}, actor = null, ip = null, { itemFromRecord = false } = {}) {
   const tenant = Number(tenantId);
-  const item = await requireItem(db, tenant, body.item);
+  const item = await requireItem(db, tenant, body.item, { fromRecord: itemFromRecord });
   const location = await requireLocation(db, tenant, body.location, "update");
   if (location.status !== "ACTIVE") throw bad(`Location ${location.code} is inactive`);
   const quantity = quantityOf(body.quantity);

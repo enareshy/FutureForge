@@ -111,4 +111,24 @@ describe("async layered configuration", () => {
     const effective = catalog.body.effective.find((e) => e.key === "org.allow_multi_site");
     assert.equal(effective.source, "organization");
   });
+
+  test("an override is taken off with null: the higher scope's value applies again", async () => {
+    const KEY = "manufacturing_quality.readiness_pass_threshold";
+    const set = await request(port, "PUT", "/api/config", { token, body: { scope: "organization", scopeId: orgId, values: { [KEY]: 85 } } });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    const read = async () => (await request(port, "GET", `/api/config?organizationId=${orgId}`, { token })).body.effective.find((e) => e.key === KEY);
+    assert.equal((await read()).source, "organization");
+    assert.equal(Number((await read()).value), 85);
+
+    const cleared = await request(port, "PUT", "/api/config", { token, body: { scope: "organization", scopeId: orgId, values: { [KEY]: null } } });
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+    const back = await read();
+    assert.notEqual(back.source, "organization", "no override left at this organization");
+    assert.equal(Number(back.value), 80);
+    assert.equal(queryOne(database, "SELECT count(*) AS n FROM config_values WHERE key = ? AND scope = 'organization' AND scope_id = ?", [KEY, orgId]).n, 0);
+    const audit = queryOne(database, "SELECT details FROM audit_logs WHERE action = 'config.update' AND resource_id = ? ORDER BY id DESC LIMIT 1", [`organization:${orgId}`]);
+    assert.match(String(audit.details), /cleared/, "the audit says the override was taken off");
+    // taking off an override that is not there is fine
+    assert.equal((await request(port, "PUT", "/api/config", { token, body: { scope: "organization", scopeId: orgId, values: { [KEY]: null } } })).status, 200);
+  });
 });

@@ -7,6 +7,14 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
+/* Inside the shell's page area a button that carries its own classes starts from nothing (the page's text colour, no grey box), as the new screens expect;
+   it has no weight at all (:where) and sits in the lowest layer, so every older page's own button style still wins. Without it the browser's black text
+   showed on the dark themes (quest titles, the dock's trucks). */
+@layer legacy {
+  :where(.main) :where(button[class]:not(.btn)) { color: inherit; background-color: transparent; border: 0 solid; }
+  :where(.main) :where(ul[class], ol[class]) { list-style: none; }
+}
+
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root,
@@ -260,6 +268,10 @@
 .nav-user { display: flex; align-items: center; gap: 8px; padding: 2px 4px; }
 .nav-avatar { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--ui-accent); color: var(--ui-accent-fg); font-weight: 700; font-size: 13px; }
 .nav-name { flex: 1; min-width: 0; font-size: 13px; color: var(--ui-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the name links to Your account: plain text, not a menu entry */
+.nav a.nav-name { display: block; padding: 0; color: var(--ui-text); font-weight: 400; background: none; }
+.nav a.nav-name::before { content: none; }
+.nav a.nav-name:hover { text-decoration: underline; background: none; }
 .nav-iconbtn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ui-muted); cursor: pointer; }
 .nav-iconbtn:hover { background: var(--ui-surface-2); color: var(--ui-text); }
 .nav-iconbtn:focus-visible, .nav :is(a, button):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
-  mes: { serviceRequests: vi.fn(), serviceRequest: vi.fn(), createServiceRequest: vi.fn(), serviceStep: vi.fn(), serviceReport: vi.fn(), asMaintained: vi.fn() },
+  mes: { serviceRequests: vi.fn(), serviceRequest: vi.fn(), createServiceRequest: vi.fn(), serviceStep: vi.fn(), serviceReport: vi.fn(), asMaintained: vi.fn(), resources: vi.fn() },
 }));
 
 import { mes } from "../api.js";
@@ -49,6 +49,31 @@ describe("ServicePage: requests", () => {
     await user.click(within(form).getByRole("button", { name: "Log request" }));
     await waitFor(() => expect(mes.createServiceRequest).toHaveBeenCalledWith({ item: "PUMP", serial_number: "PUMP-002", title: "Noise", description: "", customer_ref: "", priority: 3 }));
     await waitFor(() => expect(mes.serviceRequest).toHaveBeenCalledWith("SVC-000002"));
+  });
+
+  it("logs a maintenance request for a machine, chosen from the factory's machines (not its operators)", async () => {
+    mes.resources.mockResolvedValue({ items: [
+      { id: 1, code: "PAINT-1", name: "Paint booth", resource_type: "MACHINE", status: "OUT_OF_SERVICE" },
+      { id: 2, code: "OP-ANNA", name: "Anna", resource_type: "OPERATOR", status: "ACTIVE" },
+      { id: 3, code: "OLD-1", name: "Old lathe", resource_type: "MACHINE", status: "RETIRED" },
+    ] });
+    mes.createServiceRequest.mockResolvedValue(request({ number: "SVC-000003", serial: null, machine: { id: 1, code: "PAINT-1", name: "Paint booth" } }));
+    const user = userEvent.setup();
+    render(<MemoryRouter><ServicePage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Log a request" }));
+    const form = await screen.findByRole("region", { name: "New service request" });
+    await user.selectOptions(within(form).getByLabelText("For"), "machine");
+    expect(within(form).queryByLabelText("Serial number")).not.toBeInTheDocument();
+    const machine = within(form).getByLabelText("Machine");
+    await waitFor(() => expect(within(machine).getByRole("option", { name: "PAINT-1 Paint booth (out of service)" })).toBeInTheDocument());
+    expect(within(machine).queryByRole("option", { name: /Anna/ })).not.toBeInTheDocument();
+    expect(within(machine).queryByRole("option", { name: /Old lathe/ })).not.toBeInTheDocument();
+    await user.type(within(form).getByLabelText("Title"), "Booth fan");
+    await user.click(within(form).getByRole("button", { name: "Log request" }));
+    expect(await screen.findByText("Choose the machine.")).toBeInTheDocument();
+    await user.selectOptions(machine, "PAINT-1");
+    await user.click(within(form).getByRole("button", { name: "Log request" }));
+    await waitFor(() => expect(mes.createServiceRequest).toHaveBeenCalledWith({ machine: "PAINT-1", title: "Booth fan", description: "", customer_ref: "", priority: 3 }));
   });
 
   it("plans an open request, then starts it", async () => {

@@ -70,6 +70,15 @@ export const DEFAULT_DEFINITIONS = [
     description: "Margin a quote line is priced for, in percent of the price",
   },
   {
+    key: "projects.required",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "projects",
+    description: "Projects: a new quote, customer order, work order or requirement must name the project (customer contract) it is for; off: a record may have none until someone attaches it",
+  },
+  {
     key: "sales.min_margin_percent",
     value_type: "number",
     default_value: "10",
@@ -79,6 +88,26 @@ export const DEFAULT_DEFINITIONS = [
     system_only: 0,
     feature: "sales",
     description: "A quote line priced below this margin needs the Sales head",
+  },
+  {
+    key: "sales.self_approval",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "sales",
+    description: "Whoever made a quote may also approve it (within the limit and the lowest margin); off: another person approves it, such as the Sales head",
+  },
+  {
+    key: "sales.reminder_gap_hours",
+    value_type: "number",
+    default_value: "4",
+    min_value: "0",
+    max_value: "168",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "sales",
+    description: "The Sales head may remind the person who made a quote sent back at most once in this many hours (0: no limit)",
   },
   {
     key: "sales.approval_limit",
@@ -198,6 +227,33 @@ export const DEFAULT_DEFINITIONS = [
     system_only: 0,
     feature: "advanced_planning",
     description: "How long the plan watcher waits for more changes before it checks (milliseconds)",
+  },
+  {
+    key: "production.schedule_on_release",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "mes_core",
+    description: "Production: releasing a work order schedules its operations one after the other from now and books a machine of each operation's work centre, so the shop floor can start it at once (a small shop without a planner); off: the planner schedules",
+  },
+  {
+    key: "production.lot_track_made_items",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "mes_core",
+    description: "Production: a part whose tracking was never set becomes tracked by lot when a process plan that makes it is released, so each work order makes one lot that can be traced and shipped",
+  },
+  {
+    key: "dispatch.require_form",
+    value_type: "boolean",
+    default_value: "0",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "mes_core",
+    description: "Dispatch: goods go out only when the customer's dispatch form has every required field (off: an empty required field is a warning on the screen)",
   },
   {
     key: "living.lookahead_minutes",
@@ -1630,11 +1686,18 @@ export async function putValuesAsync(db, { scope, scopeId, values }, actor, ip) 
     throw new HttpError(400, "System settings use /api/platform/settings");
   }
   const ts = nowIso();
+  const cleared = [];
   for (const key of keys) {
     const def = await getDefinitionAsync(db, key);
     if (def.system_only) throw new HttpError(400, `${key} is system-only`);
     if (!def.scopes.includes(scope)) {
       throw new HttpError(400, `${key} cannot be set at ${scope} scope`);
+    }
+    // null takes the override off at this scope: the value of the scope above applies again
+    if (patch[key] === null) {
+      await runAsync(db, "DELETE FROM config_values WHERE key = ? AND scope = ? AND scope_id = ?", [key, scope, Number(scopeId) || 0]);
+      cleared.push(key);
+      continue;
     }
     const raw = validateRaw(def, patch[key]);
     await runAsync(
@@ -1650,7 +1713,7 @@ export async function putValuesAsync(db, { scope, scopeId, values }, actor, ip) 
     action: "config.update",
     resourceType: "config",
     resourceId: `${scope}:${scopeId || 0}`,
-    details: { scope, scopeId: Number(scopeId) || 0, keys },
+    details: { scope, scopeId: Number(scopeId) || 0, keys, ...(cleared.length ? { cleared } : {}) },
     ip,
   });
   return {

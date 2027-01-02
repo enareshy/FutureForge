@@ -1,9 +1,10 @@
+import { localStamp } from "../ui/time.ts";
 // Pure helpers for the production board. The server decides what is overdue, what progress is and what the as-built record says; these helpers
 // only turn the answers into wording, grouping and the ranges the dispatch list asks for.
 
 /** `2031-03-15 05:00` from an instant. */
 export function whenLabel(iso) {
-  return iso ? String(iso).slice(0, 16).replace("T", " ") : "";
+  return iso ? localStamp(iso) : "";
 }
 
 /** `2h 05m` from minutes. */
@@ -113,6 +114,7 @@ export function buildWorkOrderBody(form) {
   const body = { plan: form.plan.trim(), quantity };
   for (const key of ["name", "customer", "reference", "due_date", "start_date", "end_date"]) if (String(form[key] || "").trim()) body[key] = form[key].trim();
   if (priority !== undefined) body.priority = priority;
+  if (form.project_id != null && form.project_id !== "") body.project_id = Number(form.project_id);
   return { body };
 }
 

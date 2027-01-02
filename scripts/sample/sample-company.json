@@ -4,6 +4,21 @@
   "name": "Sample Pumps",
   "description": "A sample pump manufacturer for development, tests and presentations. Everything here is made up."
  },
+ "organization": {
+  "note": "The customer's own tree under the tenant: a department cannot sit right under the tenant, so the company and its plant come first.",
+  "company": { "code": "sample-pumps-ltd", "name": "Sample Pumps Ltd" },
+  "plant": { "code": "sample-pumps-main", "name": "Main plant" },
+  "departments": [
+   { "code": "sample-pumps-production", "name": "Production" },
+   { "code": "sample-pumps-service", "name": "Service workshop" }
+  ],
+  "homes_note": "Where each sample person works: a new record is owned by its maker's department unless it takes one from its parent (a lot from its order). The builder of the sample company works in Production, so the sample records are Production's.",
+  "home": "sample-pumps-production",
+  "homes": { "sample.maintenance": "sample-pumps-service" },
+  "workshop_order_note": "The Service workshop buys its own spare gaskets; the delivery is booked in and waits for inspection (the quality inspector, who works for Production only, may not decide it: S4 step 20).",
+  "workshop_order": { "department": "sample-pumps-service", "vendor": "SEALTEC", "item": "GASKET", "quantity": 20, "due_in_days": 10 },
+  "production_only": { "user": "sample.quality-inspector", "outside": "sample-pumps-service", "rights": ["iam.procurement", "iam.mes-core", "iam.manufacturing-quality"], "actions": ["read", "create", "update", "delete", "execute"] }
+ },
  "site": {
   "code": "MAIN",
   "name": "Main plant",
@@ -1404,6 +1419,12 @@
   "code": "STORES",
   "name": "Main stores"
  },
+ "projects_note": "Customer contracts (docs/PROJECTS.md). The pump family was designed for the Northern Water Board contract; Hillside Farms uses PX-100 unchanged; Valley Irrigation is an enquiry. The other customers' orders came before projects and have none.",
+ "projects": [
+  { "name": "Northern Water Board pumps", "customer": "Northern Water Board", "contract_ref": "NWB-2027-01", "status": "WON", "due_in_days": 30, "manager": "sample.planning-head", "team": ["sample.planner", "sample.buyer"], "owns": ["PX-100", "PX-200", "PX-300"] },
+  { "name": "Hillside Farms pumps", "customer": "Hillside Farms", "contract_ref": "HF-2027-03", "status": "WON", "due_in_days": 45, "manager": "sample.sales", "team": ["sample.planner"], "uses": ["PX-100"] },
+  { "name": "Valley Irrigation enquiry", "customer": "Valley Irrigation", "contract_ref": "", "status": "ENQUIRY", "due_in_days": 90, "manager": "sample.sales", "team": [] }
+ ],
  "purchase_orders": [
   {
    "vendor": "CASTWELL",
@@ -1535,7 +1556,9 @@
    "iam.bom",
    "iam.advanced-planning",
    "iam.versioning",
-   "iam.sales"
+   "iam.sales",
+   "iam.projects",
+   "iam.requirements"
   ]
  },
  "sales": {
@@ -1966,6 +1989,67 @@
         "label": "Test certificate",
         "type": "text",
         "required": true
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "form",
+   "key": "default_dispatch_form",
+   "name": "Dispatch form (every other customer)",
+   "body": {
+    "target": "dispatch",
+    "title": "Delivery form",
+    "customers": [],
+    "default": true,
+    "sections": [
+     {
+      "title": "Order",
+      "fields": [
+       {
+        "key": "po_number",
+        "label": "PO number",
+        "source": "list.customer_ref",
+        "required": true
+       },
+       {
+        "key": "list_number",
+        "label": "Dispatch list",
+        "source": "list.number"
+       }
+      ]
+     },
+     {
+      "title": "Packing",
+      "fields": [
+       {
+        "key": "pallet_labels",
+        "label": "Pallet labels",
+        "type": "list",
+        "required": true
+       },
+       {
+        "key": "net_weight",
+        "label": "Net weight (kg)",
+        "type": "number",
+        "required": true
+       }
+      ]
+     },
+     {
+      "title": "Shipment",
+      "fields": [
+       {
+        "key": "ship_to",
+        "label": "Ship to",
+        "source": "list.ship_to"
+       },
+       {
+        "key": "carrier",
+        "label": "Carrier",
+        "source": "list.carrier"
        }
       ]
      }

@@ -4,7 +4,7 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { queryAll, queryOne, run } from "../db.js";
 import { startAccessHarness } from "./access-harness.js";
-import { agedLight } from "../services/controltower/tower.ts";
+import { agedLight, DEPARTMENTS } from "../services/controltower/tower.ts";
 
 // D11: the control tower and the engineering view. A tile's number is the number the department's own screen lists (each test asks that screen's own endpoint),
 // the light is how long something has waited by the customer's limits, a late order carries the cause (a supplier's later date), and an engineering change finds the
@@ -109,6 +109,12 @@ describe("D11: control tower and engineering view", { timeout: 300000 }, () => {
     assert.equal(agedLight(4, 1, s), "amber");
     assert.equal(agedLight(4, 2.9, s), "amber");
     assert.equal(agedLight(4, 3, s), "red");
+  });
+
+  test("with no quote in progress the Sales line says so, not that nothing waits (a quote sent back waits for changes)", async () => {
+    const sales = DEPARTMENTS.find((d) => d.key === "sales");
+    const none = await sales.light({ db: h.db, tenant: 999999, now: new Date(), s: { amber_days: 1, red_days: 3 } }, 0);
+    assert.deepEqual(none, { light: "green", why: "No quote is in progress." });
   });
 
   test("every department tile shows the number its own screen lists", async () => {

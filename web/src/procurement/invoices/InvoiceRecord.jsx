@@ -3,11 +3,12 @@ import { procurement } from "../../api.js";
 import { Badge, Banner, Breadcrumbs, Button, Field, Input, KeyValues, MenuButton, RecordHeader, Section, Steps, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 import { money } from "../orderModel.js";
 import { MATCH, SITE, STATUS, tone, word, words } from "./invoiceModel.js";
+import { localStamp } from "../../ui/time.ts";
 
 // One vendor invoice. Finance sees the actions that fit its state in the header (hand off, match again, hold, waive, cancel); the receiving
 // plant sees confirm, comment or dispute. Actions that need a reason open a reason box first. The server decides what is allowed.
 
-const when = (v) => (v ? String(v).replace("T", " ").slice(0, 16) : "");
+const when = (v) => (v ? localStamp(v) : "");
 
 export default function InvoiceRecord({ number, plant, onBack, onChanged, notify }) {
   const [inv, setInv] = useState(null);
@@ -124,6 +125,7 @@ export default function InvoiceRecord({ number, plant, onBack, onChanged, notify
             <TabsList aria-label="Invoice sections">
               <TabsTrigger value="lines">Lines ({inv.lines.length})</TabsTrigger>
               <TabsTrigger value="history">History ({inv.history.length})</TabsTrigger>
+              {inv.projects ? <TabsTrigger value="projects">Projects ({new Set(inv.projects.lines.flatMap((l) => l.shares.map((s) => s.project.number))).size})</TabsTrigger> : null}
             </TabsList>
             <TabsContent value="lines">
               <Section title="Lines">
@@ -154,6 +156,31 @@ export default function InvoiceRecord({ number, plant, onBack, onChanged, notify
                 ) : null}
               </Section>
             </TabsContent>
+            {inv.projects ? (
+              <TabsContent value="projects">
+                <Section title="What each project used of it">
+                  <table aria-label="Project shares">
+                    <thead><tr><th>Line</th><th>Project</th><th className="text-right">Used</th><th className="text-right">Amount</th><th className="text-right">Planned</th></tr></thead>
+                    <tbody>
+                      {inv.projects.lines.flatMap((l) => [
+                        ...l.shares.map((s) => (
+                          <tr key={`${l.line_no}-${s.project.number}`}>
+                            <td>{l.line_no}</td>
+                            <td><a href={`/projects/${s.project.number}`}>{s.project.number}</a> {s.project.name}{s.after_close ? " (after close)" : ""}</td>
+                            <td className="text-right">{s.actual.quantity}</td>
+                            <td className="text-right">{Number(s.actual.amount).toFixed(2)}</td>
+                            <td className="text-right">{s.planned.quantity ? Number(s.planned.amount).toFixed(2) : "–"}</td>
+                          </tr>
+                        )),
+                        <tr key={`${l.line_no}-stock`}><td>{l.line_no}</td><td>Still in stock</td><td className="text-right">{l.in_stock.quantity}</td><td className="text-right">{Number(l.in_stock.amount).toFixed(2)}</td><td /></tr>,
+                        ...(l.without_project.quantity ? [<tr key={`${l.line_no}-none`}><td>{l.line_no}</td><td>Used without a project</td><td className="text-right">{l.without_project.quantity}</td><td className="text-right">{Number(l.without_project.amount).toFixed(2)}</td><td /></tr>] : []),
+                      ])}
+                    </tbody>
+                  </table>
+                  <p className="m-0 text-sm text-muted">A project's share is what its work orders used, at this invoice's price; until the goods are used, the planned share shows.</p>
+                </Section>
+              </TabsContent>
+            ) : null}
             <TabsContent value="history">
               <Section title="History">
                 {inv.history.length ? (

@@ -173,7 +173,7 @@ describe("quotes", { timeout: 1500000 }, () => {
   test("a quote over the limit needs the Sales head; approving creates exactly one customer order per line, and quote.won", async (t) => {
     await setConfig("sales.approval_limit", 100);
     t.after(() => setConfig("sales.approval_limit", 50000));
-    const made = await api(sales, "POST", "/quotes", { customer: "Harbour Water Works", lines: [PX300, { model: "PX-100", options: { motor: "M75" }, quantity: 3 }] });
+    const made = await api(sales, "POST", "/quotes", { customer: "Harbour Water Works", notes: "Deliver to gate 3", lines: [PX300, { model: "PX-100", options: { motor: "M75" }, quantity: 3 }] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const q = made.body;
     assert.match(q.number, /^Q-\d{5}$/);
@@ -199,6 +199,10 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(orders.length, 2);
     assert.deepEqual(orders.map((o) => [o.line_ref, o.item_number, Number(o.quantity), o.status, o.customer]), [["1", "PX-300", 2, "OPEN", "Harbour Water Works"], ["2", "PX-100", 3, "OPEN", "Harbour Water Works"]]);
     assert.deepEqual(orders.map((o) => o.due_date), q.lines.map((l) => l.promise_date));
+    // the orders carry what the seller wrote on the quote, not text of the system (the quote and its line are in external_ref and line_ref)
+    assert.deepEqual(orders.map((o) => o.notes), ["Deliver to gate 3", "Deliver to gate 3"]);
+    // the customer's choices reach planning: each order names the bill variants chosen (here its motor), so the chosen parts are planned
+    assert.deepEqual(orders.map((o) => o.variant.split("+").includes(o.line_ref === "1" ? "M110" : "M75")), [true, true], JSON.stringify(orders.map((o) => o.variant)));
     // approving again cannot make more
     const twice = await api(head, "POST", `/quotes/${q.number}/approve`, {});
     assert.equal(twice.status, 409);
@@ -216,9 +220,24 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(row.status, "OPEN");
   });
 
-  test("below the limit and the lowest margin the salesperson approves; a low margin needs the Sales head", async () => {
+  test("whoever made a quote does not approve it unless self-approval is switched on; the Sales head always may", async () => {
+    const mine = (await api(sales, "POST", "/quotes", { customer: "Own Approval Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    assert.equal(mine.needs_head_approval, false, mine.approval_reason);
+    assert.equal((await api(sales, "GET", `/quotes/${mine.number}`)).body.may_approve, false, "the maker is not offered Approve");
+    assert.equal((await api(head, "GET", `/quotes/${mine.number}`)).body.may_approve, true, "the Sales head is");
+    const refused = await api(sales, "POST", `/quotes/${mine.number}/approve`, {});
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal(refused.body.details?.reason, "self_approval");
+    assert.match(refused.body.error, /self-approval/);
+    assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM ap_demand WHERE tenant_id = ? AND external_ref = ?", [tenant, mine.number]).n, 0, "nothing was created");
+    assert.equal((await api(head, "POST", `/quotes/${mine.number}/approve`, {})).status, 200);
+  });
+
+  test("below the limit and the lowest margin the salesperson approves (self-approval on); a low margin needs the Sales head", async () => {
+    run(db, "INSERT INTO config_values (key, scope, scope_id, value, updated_at) VALUES ('sales.self_approval', 'tenant', ?, 'true', now()) ON CONFLICT (key, scope, scope_id) DO UPDATE SET value = 'true'", [tenant]);
     const small = (await api(sales, "POST", "/quotes", { customer: "Small Farm", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
     assert.equal(small.needs_head_approval, false, small.approval_reason);
+    assert.equal((await api(sales, "GET", `/quotes/${small.number}`)).body.may_approve, true);
     const ok = await api(sales, "POST", `/quotes/${small.number}/approve`, {});
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(ok.body.orders.length, 1);
@@ -232,6 +251,200 @@ describe("quotes", { timeout: 1500000 }, () => {
     const no = await api(head, "POST", `/quotes/${cheap.number}/reject`, { note: "Too cheap" });
     assert.equal(no.body.status, "Rejected");
     assert.equal((await api(head, "POST", `/quotes/${cheap.number}/approve`, {})).status, 409, "a rejected quote cannot be approved");
+  });
+
+  test("a rejected quote goes back to whoever made it: they are told why, change it and send it again, or mark it lost", async () => {
+    const maker = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'");
+    const q = (await api(sales, "POST", "/quotes", { customer: "Sent Back Co", lines: [{ model: "PX-100", options: {}, quantity: 1, unit_price: 100 }] })).body;
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/submit`)).status, 200);
+    const no = await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Price is below our margin, raise it" });
+    assert.equal(no.status, 200, JSON.stringify(no.body));
+    assert.equal(no.body.status, "Rejected");
+    assert.equal(no.body.sent_back?.by, "sample.sales-head");
+    assert.equal(no.body.sent_back?.to, "sample.sales");
+    assert.equal(no.body.sent_back?.reason, "Price is below our margin, raise it");
+    const note = queryOne(db, "SELECT subject, body, deep_link FROM notifications WHERE recipient_id = ? AND subject LIKE ? ORDER BY id DESC LIMIT 1", [maker.id, `%${q.number}%`]);
+    assert.ok(note, "the maker is told");
+    assert.match(note.subject, /sent back/i);
+    assert.match(note.body, /raise it/);
+    assert.equal(note.deep_link, `/quotes/${q.number}`);
+    // the quote list says who rejected it, and why
+    const listed = (await api(sales, "GET", `/quotes?status=REJECTED&q=${q.number}`)).body.items.find((x) => x.number === q.number);
+    assert.equal(listed?.sent_back?.by, "sample.sales-head");
+    assert.equal(listed?.sent_back?.reason, "Price is below our margin, raise it");
+    assert.equal((await api(sales, "GET", "/quotes?status=DRAFT")).body.items.every((x) => x.sent_back == null), true);
+    // "sent back to me": the rejected quotes the person asking made, and no one else's
+    const mine = (await api(sales, "GET", "/quotes?sent_back_to=me")).body.items;
+    assert.ok(mine.some((x) => x.number === q.number), JSON.stringify(mine.map((x) => x.number)));
+    assert.ok(mine.every((x) => x.status === "Rejected" && x.sent_back?.to === "sample.sales"));
+    assert.equal((await api(head, "GET", "/quotes?sent_back_to=me")).body.items.some((x) => x.number === q.number), false, "not the Sales head's");
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 409, "not approved until it is sent again");
+    // the maker changes it and sends it again; the approver then decides afresh
+    const fixed = await api(sales, "PATCH", `/quotes/${q.number}`, { lines: [{ model: "PX-100", options: {}, quantity: 1 }] });
+    assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
+    const again = await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.status, "Sent");
+    assert.equal(again.body.sent_back, null);
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 200);
+    // a rejected quote the customer will not take is marked lost
+    const other = (await api(sales, "POST", "/quotes", { customer: "Sent Back Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Customer went elsewhere" });
+    const lost = await api(sales, "POST", `/quotes/${other.number}/lost`, { note: "Customer went elsewhere" });
+    assert.equal(lost.status, 200, JSON.stringify(lost.body));
+    assert.equal(lost.body.status, "Lost");
+  });
+
+  test("a sent-back quote waits in My work and at the Sales office for its maker until it is sent again or lost", async () => {
+    const at = (token, path) => request(port, "GET", path, { token });
+    const q = (await api(sales, "POST", "/quotes", { customer: "Waiting Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the delivery date" })).status, 200);
+    const mine = (r) => (r.body.items ?? []).filter((i) => i.source === "sales_quote_sent_back" && i.title.includes(q.number));
+    // My work: one item for the maker, linking to the quote, with the reason; none for the Sales head
+    const work = await at(sales, "/api/my-work?pageSize=100");
+    assert.equal(work.status, 200, JSON.stringify(work.body));
+    assert.equal(mine(work).length, 1, JSON.stringify(work.body.items?.map((i) => i.title)));
+    assert.equal(mine(work)[0].link, `/quotes/${q.number}`);
+    assert.match(mine(work)[0].description, /Check the delivery date/);
+    assert.equal(work.body.sources.sales_quote_sent_back?.status, "ok");
+    assert.equal(mine(await at(head, "/api/my-work?pageSize=100")).length, 0, "not the Sales head's work");
+    // a quest at the Sales office, once (the unread message about the same quote is not a second quest)
+    const quests = (await at(sales, "/api/quests")).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id));
+    assert.equal(quests.length, 1, JSON.stringify(quests.map((x) => x.key)));
+    assert.equal(quests[0].place, "sales");
+    assert.equal(quests[0].severity, "look");
+    // the counts: the maker has one sent back to them; the Sales head (the approval right) sees every quote sent back and waiting, the maker no team count
+    const counts = async (token) => (await api(token, "GET", "/quotes/sent-back/counts")).body;
+    const waitingNow = queryOne(db, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status = 'REJECTED'", [tenant]).n;
+    assert.deepEqual(await counts(sales), { to_me: Number(queryOne(db, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status = 'REJECTED' AND created_by = ?", [tenant, queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id]).n), waiting: null });
+    const headCounts = await counts(head);
+    assert.equal(headCounts.waiting, Number(waitingNow));
+    assert.ok(headCounts.waiting >= 1);
+    const headOffice = (await at(head, "/api/places")).body.places.find((p) => p.key === "sales");
+    assert.equal(headOffice.sent_back_waiting, Number(waitingNow), "the Sales head's Sales office counts what waits");
+    assert.equal(headOffice.sent_back, 0, "nothing is sent back to the Sales head");
+    // the Sales office counts it and needs a look
+    const office = (await at(sales, "/api/places")).body.places.find((p) => p.key === "sales");
+    assert.ok(office.sent_back >= 1, JSON.stringify(office));
+    assert.ok(office.quest_count >= 1);
+    assert.notEqual(office.light, "ok");
+    // sent again: gone from My work, the quests and the count, and the message about it is read
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal((await counts(head)).waiting, Number(waitingNow) - 1, "sent again: one fewer waits");
+    assert.equal(mine(await at(sales, "/api/my-work?pageSize=100")).length, 0);
+    assert.equal((await at(sales, "/api/quests")).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id)).length, 0);
+    const makerId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id;
+    const unread = () => queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(q.id)]);
+    assert.equal(unread().length, 0, "the sent-back message is read once the quote is sent again");
+    // marked lost after a rejection: the message is read too
+    const other = (await api(sales, "POST", "/quotes", { customer: "Waiting Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Too late" });
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(other.id)]).length, 1);
+    await api(sales, "POST", `/quotes/${other.number}/lost`, { note: "Too late" });
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(other.id)]).length, 0);
+  });
+
+  test("the Sales head reminds the maker of a quote sent back; not too often, not by sales, and never once it is sent again", async () => {
+    const makerId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id;
+    const q = (await api(sales, "POST", "/quotes", { customer: "Remind Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    // nothing to remind about until it is sent back
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/remind`, {})).status, 409);
+    await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the seal" });
+    assert.equal((await api(head, "GET", `/quotes/${q.number}`)).body.may_remind, true);
+    assert.equal((await api(sales, "GET", `/quotes/${q.number}`)).body.may_remind, false);
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/remind`, {})).status, 403, "reminding is the Sales head's");
+    const sent = await api(head, "POST", `/quotes/${q.number}/remind`, { note: "The customer called again" });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.equal(sent.body.sent_back.reminded.count, 1);
+    assert.equal(sent.body.sent_back.reminded.by, "sample.sales-head");
+    assert.ok(Math.abs(new Date(sent.body.sent_back.reminded.at).getTime() - Date.now()) < 120000, `a time in UTC: ${sent.body.sent_back.reminded.at}`);
+    assert.equal(sent.body.may_remind, false, "not again straight away");
+    assert.ok(sent.body.remind_after, "says when it may be sent again");
+    const note = queryOne(db, "SELECT subject, body, deep_link, priority FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND subject LIKE 'Reminder%' ORDER BY id DESC LIMIT 1", [makerId, String(q.id)]);
+    assert.ok(note, "the maker has the reminder");
+    assert.match(note.subject, new RegExp(`Reminder: quote ${q.number} for Remind Co is waiting for your changes`));
+    assert.match(note.body, /The customer called again/);
+    assert.match(note.body, /Check the seal/);
+    assert.equal(note.deep_link, `/quotes/${q.number}`);
+    assert.equal(note.priority, "high");
+    // too soon: refused, with when it may be sent again
+    const again = await api(head, "POST", `/quotes/${q.number}/remind`, {});
+    assert.equal(again.status, 429, JSON.stringify(again.body));
+    assert.match(again.body.error, /again after/);
+    // the gap is the customer's setting: with none, a second one goes
+    assert.equal((await setConfig("sales.reminder_gap_hours", 0)).status, 200);
+    const second = await api(head, "POST", `/quotes/${q.number}/remind`, {});
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.equal(second.body.sent_back.reminded.count, 2);
+    // My work says it was reminded; still one quest (reminders are messages about the same quote)
+    const item = (await request(port, "GET", "/api/my-work?pageSize=100", { token: sales })).body.items.find((i) => i.source === "sales_quote_sent_back" && i.title.includes(q.number));
+    assert.match(item.description, /reminded 2 times/i);
+    assert.equal((await request(port, "GET", "/api/quests", { token: sales })).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id)).length, 1);
+    // sent again: the reminders are read, the count starts over, and there is nothing to remind about
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(q.id)]).length, 0);
+    const resent = (await api(head, "GET", `/quotes/${q.number}`)).body;
+    assert.equal(resent.sent_back, null);
+    assert.equal(resent.may_remind, false);
+    assert.equal(queryOne(db, "SELECT reminder_count FROM sales_quotes WHERE id = ?", [q.id]).reminder_count, 0);
+    // a maker who has left cannot be reminded
+    const gone = (await api(sales, "POST", "/quotes", { customer: "Remind Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${gone.number}/reject`, { note: "Check" });
+    run(db, "UPDATE users SET status = 'inactive' WHERE id = ?", [makerId]);
+    try {
+      const away = await api(head, "POST", `/quotes/${gone.number}/remind`, {});
+      assert.equal(away.status, 409, JSON.stringify(away.body));
+      assert.match(away.body.error, /can no longer be reached/);
+    } finally { run(db, "UPDATE users SET status = 'active' WHERE id = ?", [makerId]); }
+    await setConfig("sales.reminder_gap_hours", 4);
+  });
+
+  test("sending a quote back after changes can carry a note to the Sales head, who is told and sees it with the reason it was rejected", async () => {
+    const headId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales-head'").id;
+    const toHead = (quoteId) => queryAll(db, "SELECT id, subject, body, deep_link, read_at FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND subject LIKE '%back with changes%' ORDER BY id", [headId, String(quoteId)]);
+    const q = (await api(sales, "POST", "/quotes", { customer: "Resend Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    // a first send carries no note
+    const first = await api(sales, "POST", `/quotes/${q.number}/submit`, { note: "Please be quick" });
+    assert.equal(first.status, 422, JSON.stringify(first.body));
+    assert.match(first.body.error, /only when sending it again/);
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/submit`, {})).status, 200);
+    await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the seal" });
+    const again = await api(sales, "POST", `/quotes/${q.number}/submit`, { note: "Customer confirmed the seal: no change" });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.status, "Sent");
+    assert.deepEqual(
+      { note: again.body.resent?.note, by: again.body.resent?.by, rejected_for: again.body.resent?.rejected_for, rejected_by: again.body.resent?.rejected_by },
+      { note: "Customer confirmed the seal: no change", by: "sample.sales", rejected_for: "Check the seal", rejected_by: "sample.sales-head" });
+    assert.ok(again.body.resent.at);
+    assert.equal((await api(head, "GET", `/quotes/${q.number}`)).body.resent?.note, "Customer confirmed the seal: no change", "the Sales head sees it on the quote");
+    const listed = (await api(head, "GET", `/quotes?q=${q.number}`)).body.items.find((x) => x.number === q.number);
+    assert.equal(listed.resent?.note, "Customer confirmed the seal: no change", "and in the list");
+    // the Sales head is told, with the note, linking to the quote
+    const told = toHead(q.id);
+    assert.equal(told.length, 1);
+    assert.match(told[0].subject, new RegExp(`Quote ${q.number} for Resend Co is back with changes`));
+    assert.match(told[0].body, /Customer confirmed the seal: no change/);
+    assert.match(told[0].body, /Check the seal/);
+    assert.equal(told[0].deep_link, `/quotes/${q.number}`);
+    // deciding reads it
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 200);
+    assert.ok(toHead(q.id).every((n) => n.read_at), "the Sales head's message is read once they decide");
+    // without a note the Sales head is still told it is back; too long a note is refused
+    const other = (await api(sales, "POST", "/quotes", { customer: "Resend Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Check the motor" });
+    assert.equal((await api(sales, "POST", `/quotes/${other.number}/submit`, { note: "x".repeat(1001) })).status, 422);
+    const plain = await api(sales, "POST", `/quotes/${other.number}/submit`, {});
+    assert.equal(plain.status, 200, JSON.stringify(plain.body));
+    assert.equal(plain.body.resent?.note, "");
+    assert.equal(toHead(other.id).length, 1);
+    assert.doesNotMatch(toHead(other.id)[0].body, /says:/);
+    // rejected again: the new reason is what it waits on; the note of the earlier round stays with its round
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Still the motor" });
+    const rejectedAgain = (await api(sales, "GET", `/quotes/${other.number}`)).body;
+    assert.equal(rejectedAgain.sent_back.reason, "Still the motor");
+    assert.equal(rejectedAgain.resent, null, "a quote sent back shows no resend note");
   });
 
   test("a draft can be changed and listed; a lost quote needs a reason", async () => {

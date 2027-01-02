@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { notifications, planPreviews } from "../api.js";
 import { Badge, Button, Card, Page, WORDS, count, useLayout } from "../ui/index.ts";
 import { useLive } from "./useLive.ts";
+import { localStamp } from "../ui/time.ts";
 
 export function AlertCentre() {
   const touch = useLayout() !== "laptop";
@@ -47,7 +48,7 @@ export function AlertCentre() {
       <div className="flex flex-col gap-3">
         {(rows ?? []).map((a) => (
           <Card key={a.id} className="flex flex-col gap-3" data-alert={a.id}>
-            <div className="flex flex-wrap items-center gap-2"><Badge tone={a.severity === "critical" ? "alert" : "attention"}>{a.severity === "critical" ? "Needs action" : "Heads up"}</Badge><span className="text-sm text-muted">{String(a.created_at ?? "").slice(0, 16).replace("T", " ")}</span></div>
+            <div className="flex flex-wrap items-center gap-2"><Badge tone={a.severity === "critical" ? "alert" : "attention"}>{a.severity === "critical" ? "Needs action" : "Heads up"}</Badge><span className="text-sm text-muted">{localStamp(a.created_at ?? "")}</span></div>
             <h2 className="text-lg font-semibold">{a.title}</h2>
             {a.cause ? <p className="text-muted">{a.cause}</p> : null}
             {a.impacted?.work_orders?.length ? (
@@ -70,7 +71,7 @@ export function AlertCentre() {
             <Card className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-semibold">{n.subject || "Notification"}</div>
-                <div className="text-sm text-muted">{[n.object_name ? `${n.object_type ?? ""} ${n.object_name}`.trim() : "", String(n.created_at ?? "").slice(0, 16).replace("T", " ")].filter(Boolean).join(" · ")}</div>
+                <div className="text-sm text-muted">{[n.object_name ? `${n.object_type ?? ""} ${n.object_name}`.trim() : "", localStamp(n.created_at ?? "")].filter(Boolean).join(" · ")}</div>
               </div>
               <div className="flex gap-2">
                 <Button variant="ghost" size={touch ? "large" : "default"} onClick={() => markRead(n.id)}>Mark as read</Button>

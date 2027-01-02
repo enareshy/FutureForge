@@ -202,6 +202,22 @@ describe("Advanced Planning: multi-level planning engine", () => {
     assert.ok(of(r, "A").find((o) => o.variant === "").warnings.includes("variant lines of A are not used: the demand names no variant"));
   });
 
+  test("an order from a configured quote names several variants with +: each of its variant lines is asked for, no other", () => {
+    const params = { A: { supply: "MAKE", lead_time_days: 0 }, M55: { supply: "BUY", lead_time_days: 0 }, M110: { supply: "BUY", lead_time_days: 0 }, PACKED: { supply: "BUY", lead_time_days: 0 }, CORE: { supply: "BUY", lead_time_days: 0 } };
+    const bom = { A: [{ child: "M55", quantity: 1, variant: "M55" }, { child: "M110", quantity: 1, variant: "M110" }, { child: "PACKED", quantity: 1, variant: "PACKED" }, { child: "CORE", quantity: 1 }] };
+    const r = go({ demand: [D(1, "A", 4, "2027-05-20", { variant: "M110+PACKED" })], params, bom });
+    assert.deepEqual(["M110", "PACKED", "CORE"].map((c) => of(r, c)[0]?.quantity), [4, 4, 4]);
+    assert.equal(of(r, "M55").length, 0, "the motor not chosen is not planned");
+  });
+
+  test("a chosen option replaces the line it names: a stainless order plans the stainless casing, not the cast iron one; a plain order keeps cast iron", () => {
+    const params = { P: { supply: "MAKE", lead_time_days: 0 }, CI: { supply: "BUY", lead_time_days: 0 }, SS: { supply: "BUY", lead_time_days: 0 } };
+    const bom = { P: [{ child: "CI", quantity: 1 }, { child: "SS", quantity: 1, variant: "STAINLESS", replaces: ["CI"] }] };
+    const r = go({ demand: [D(1, "P", 3, "2027-05-20", { variant: "M110+STAINLESS" }), D(2, "P", 2, "2027-05-20")], params, bom });
+    assert.equal(of(r, "SS").reduce((t, o) => t + o.quantity, 0), 3, "stainless for the stainless order");
+    assert.equal(of(r, "CI").reduce((t, o) => t + o.quantity, 0), 2, "cast iron only for the plain order");
+  });
+
   test("a variant is carried down through assemblies whose own bills have no variant lines", () => {
     const params = { TOP: MK(), A: MK(), C: P(), D: P() };
     const bom = { TOP: [{ child: "A", quantity: 1 }], A: [{ child: "C", quantity: 1, variant: "EU" }, { child: "D", quantity: 1, variant: "US" }] };

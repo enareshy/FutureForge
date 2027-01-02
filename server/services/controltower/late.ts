@@ -65,7 +65,11 @@ export async function lateOrders(db: Db, tenant: number, today: string): Promise
           const sp = supply[0];
           const moved = sp.first_promised && day(sp.arrives) !== day(sp.first_promised) ? ` (first promised ${day(sp.first_promised)})` : "";
           causes.push({ text: `${s.item} is delivered by ${sp.vendor_name ?? "the supplier"} on order ${sp.order_number}, now due ${day(sp.arrives)}${moved}.`, route: "/procurement/orders" });
-        } else causes.push({ text: `${s.item} is short and no delivery is on order.`, route: "/procurement/buying-list" });
+        } else {
+          // a part made here is short because nothing is making it, not because nothing was bought
+          const made = await queryAllAsync(db, "SELECT 1 FROM ap_item_params p JOIN pdm_items i ON i.id = p.item_id WHERE p.tenant_id = ? AND i.item_number = ? AND p.supply = 'MAKE' LIMIT 1", [tenant, String(s.item)]);
+          causes.push(made.length ? { text: `${s.item} is short and no work order is making it.`, route: "/production" } : { text: `${s.item} is short and no delivery is on order.`, route: "/procurement/buying-list" });
+        }
       }
       for (const w of lateWo) causes.push({ text: `Work order ${w.number} will finish ${w.days_late ? `${w.days_late} day${w.days_late === 1 ? "" : "s"} late` : "late"}.`, route: "/production" });
       const days = lateWo.reduce((m: number, w: any) => Math.max(m, num(w.days_late)), 0);

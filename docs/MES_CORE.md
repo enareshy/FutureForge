@@ -293,6 +293,11 @@ service the technician records **actions**: replace a part (what came off, what 
 (find number). A part put in from stock is drawn down like any consumption: a lot by quantity under a row lock (not quarantined, not expired, enough left), a serial whole (it must be a
 finished unit and becomes consumed); the unit being serviced cannot be a part of itself. Completing needs at least one action.
 
+A request can instead be a **maintenance request for one of the factory's own machines** (migration 0038): give `machine` (its code) or `resource_id` instead of the unit. Any
+machine, tool, fixture or gauge that is not retired can have one (an operator cannot); a request names a unit or a machine, never both. It belongs to the machine's department, has
+the same life and actions, and has no as-maintained record. The list filters by `kind=unit|machine` and `machine=<code>`, search finds it by the machine's code, the report counts
+`machines`, the thread links it to the machine (`mes.service.maintains`) and the AI sync carries the machine's code and name.
+
 The unit's **as-maintained record** (`GET /serials/:ref/as-maintained`) is what its work order consumed (the as-built) changed by the service actions since, oldest first: parts fitted
 appear as `service`, parts taken off are listed with the request that did it, and actions of a request still in service are marked pending. `GET /service/report` adds up a period
 (default 90 days): requests by status, average wait before work starts and time in service, work minutes, parts fitted most and items serviced most. Requests belong to the

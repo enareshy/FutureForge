@@ -22,6 +22,7 @@ export const SOURCE_FILTERS = [
   { id: "change_queue", label: "Change board" },
   { id: "reference_queue", label: "Reference data approvals" },
   { id: "quality_action", label: "Corrective actions" },
+  { id: "sales_quote_sent_back", label: "Quotes sent back" },
 ];
 
 export const PRIORITIES = ["urgent", "high", "normal", "low"];

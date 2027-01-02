@@ -10,6 +10,7 @@ vi.mock("../api.js", () => {
     properties: { columns: vi.fn(async () => ({ definitions: [], defaults: [], values: {} })), get: vi.fn(async () => ({ definitions: [], values: {} })), set: vi.fn() },
     access: { shares: vi.fn(async () => ({ items: [] })) },
     iam: { users: fn(), groups: fn(), roles: fn(), orgs: fn() },
+    projects: { list: async () => ({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] }), copyProduct: vi.fn() },
     pdm: {
       meta: vi.fn(async () => ({})), health: vi.fn(async () => ({ checks: [{ name: "pdm_items", status: "ok" }, { name: "pdm_baselines", status: "ok" }] })),
       metrics: vi.fn(async () => ({ totals: { items: 2, revisions: 1, baselines: 0 } })), configuration: vi.fn(async () => ({})),
@@ -58,6 +59,22 @@ describe("product data: items list and record", () => {
     expect(await screen.findByText("HSG-100 is now released.")).toBeInTheDocument();
   });
 
+  it("copies a product into a project to change it there, leaving the original", async () => {
+    const { projects } = await import("../api.js");
+    pdm.items.mockResolvedValue({ items: [HOUSING, SEAL] });
+    pdm.item.mockResolvedValue(HOUSING);
+    pdm.itemRevisions.mockResolvedValue({ items: [] });
+    projects.copyProduct.mockResolvedValue({ item: { id: 7, item_number: "HSG-100-PRJ-000003", project: { number: "PRJ-000003" } }, bom: null, plan: { code: "MP-HSG-100-PRJ-000003" } });
+    const user = userEvent.setup();
+    show("/pdm?item=PDM-1");
+    await user.click(await screen.findByRole("button", { name: "Copy for a project" }));
+    const form = await screen.findByRole("form", { name: "Copy for a project" });
+    await within(form).findByRole("option", { name: /PRJ-000003/ });
+    await user.selectOptions(within(form).getByLabelText("Project"), "3");
+    await user.click(within(form).getByRole("button", { name: "Copy it" }));
+    await waitFor(() => expect(projects.copyProduct).toHaveBeenCalledWith("PRJ-000003", "HSG-100"));
+  });
+
   it("starts a new revision with the next number filled in", async () => {
     const user = userEvent.setup();
     show("/pdm?item=PDM-1");
@@ -74,6 +91,20 @@ describe("product data: items list and record", () => {
     const revisions = await screen.findByRole("table", { name: "Revisions" });
     await user.click(within(revisions).getByRole("button", { name: "Release" }));
     await waitFor(() => expect(pdm.setRevisionStatus).toHaveBeenCalledWith("REV-5", "RELEASED"));
+  });
+
+  it("a product designed for a contract is created in its project", async () => {
+    pdm.createItem.mockResolvedValue({ id: 3, item_ref: "PDM-3" });
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "New item" }));
+    const form = await screen.findByRole("form", { name: "New item" });
+    await user.type(within(form).getByLabelText("Item number"), "BRK-9");
+    await user.type(within(form).getByLabelText("Name"), "Wall bracket");
+    await within(form).findByRole("option", { name: /PRJ-000003/ });
+    await user.selectOptions(within(form).getByLabelText("Project"), "3");
+    await user.click(within(form).getByRole("button", { name: "Create item" }));
+    await waitFor(() => expect(pdm.createItem).toHaveBeenCalledWith(expect.objectContaining({ item_number: "BRK-9", project_id: 3 })));
   });
 
   it("creates an item in a side panel and opens it", async () => {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Breadcrumbs, Button, Drawer, Page, RecordHeader } from "../ui/index.ts";
-import { mes } from "../api.js";
+import { bom, mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
@@ -397,6 +397,17 @@ export default function PlansPage() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ code: "", name: "", item: "", mbom_revision_id: "", description: "" });
   const [problems, setProblems] = useState([]);
+  // the manufacturing bills a plan can use, by their number and name (the plan stores the bill's current revision)
+  const [bills, setBills] = useState(null);
+  useEffect(() => {
+    if (!creating || bills) return;
+    bom.boms("?bom_type=MBOM&page_size=200").then((r) => setBills(r?.items ?? [])).catch(() => setBills([]));
+  }, [creating, bills]);
+  const setItem = (item) => {
+    // the bill named after the item (MBOM-<item>) is picked for it, unless one is chosen already
+    const match = (bills ?? []).find((b) => b.bom_number?.toUpperCase() === `MBOM-${item.trim().toUpperCase()}` && b.current_revision_id);
+    setForm((f) => ({ ...f, item, mbom_revision_id: f.mbom_revision_id || !match ? f.mbom_revision_id : String(match.current_revision_id) }));
+  };
   const w = useWrite((created) => {
     list.reload();
     if (created?.id) {
@@ -427,10 +438,13 @@ export default function PlansPage() {
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
           <Field label="Item it makes (item number)">
-            <input value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
+            <input value={form.item} onChange={(e) => setItem(e.target.value)} />
           </Field>
-          <Field label="MBOM revision (number)">
-            <input inputMode="numeric" value={form.mbom_revision_id} onChange={(e) => setForm({ ...form, mbom_revision_id: e.target.value })} />
+          <Field label="Manufacturing bill (BOM)">
+            <select value={form.mbom_revision_id} onChange={(e) => setForm({ ...form, mbom_revision_id: e.target.value })}>
+              <option value="">{bills === null ? "Loading the bills…" : "None yet (add it later)"}</option>
+              {(bills ?? []).filter((b) => b.current_revision_id).map((b) => <option key={b.id} value={String(b.current_revision_id)}>{`${b.bom_number} · ${b.name}`}</option>)}
+            </select>
           </Field>
           <button
             type="button"

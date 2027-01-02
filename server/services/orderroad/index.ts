@@ -145,7 +145,7 @@ export async function roadOf(db: Db, tenantId: number, actor: any, ref: string, 
 
   const openAlert = alerts.find((a: any) => a.status === "open") ?? null;
   return {
-    order: { number, external_ref: order.external_ref || null, customer: order.customer, item: order.item_number, item_name: order.item_name, quantity: needed, promised: due, state, state_word: state === "late" ? "Late" : state === "at_risk" ? "At risk" : "On time", days_late: late?.days_late ?? null },
+    order: { number, external_ref: order.external_ref || null, customer: order.customer, item: order.item_number, item_name: order.item_name, quantity: needed, promised: due, state, state_word: state === "late" ? "Late" : state === "at_risk" ? "Will be late" : "On time", days_late: late?.days_late ?? null },
     stops, here: here.key,
     parts,
     story,
@@ -163,7 +163,7 @@ export async function orderList(db: Db, tenantId: number, actor: any, { q = "", 
   const late = new Map((await lateOrders(db, tenant, today)).map((o) => [o.number, o]));
   const risk = (n: string) => { const o = late.get(n); return o ? (o.state === "late" ? 0 : 1) : 2; };
   return {
-    items: rows.map((r: any) => { const o = late.get(r.number); const state = o ? (o.state === "late" ? "late" : "at_risk") : "on_time"; return { number: r.number, external_ref: r.external_ref || null, customer: r.customer, item: r.item_number, quantity: num(r.quantity), due: day(r.due_date), state, state_word: state === "late" ? "Late" : state === "at_risk" ? "At risk" : "On time" }; })
+    items: rows.map((r: any) => { const o = late.get(r.number); const state = o ? (o.state === "late" ? "late" : "at_risk") : "on_time"; return { number: r.number, external_ref: r.external_ref || null, customer: r.customer, item: r.item_number, quantity: num(r.quantity), due: day(r.due_date), state, state_word: state === "late" ? "Late" : state === "at_risk" ? "Will be late" : "On time" }; })
       .sort((a: any, b: any) => risk(a.number) - risk(b.number) || String(a.due ?? "").localeCompare(String(b.due ?? ""))),
   };
 }

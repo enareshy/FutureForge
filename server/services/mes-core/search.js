@@ -187,8 +187,8 @@ const TYPES = {
   },
   mes_service_request: {
     table: "mes_service_requests",
-    select: `SELECT q.*, s.serial_number, i.item_number, w.number AS wo_number FROM mes_service_requests q JOIN mes_serials s ON s.id = q.serial_id
-             JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_work_orders w ON w.id = s.work_order_id WHERE q.id = ?`,
+    select: `SELECT q.*, s.serial_number, i.item_number, w.number AS wo_number, r.code AS machine FROM mes_service_requests q LEFT JOIN mes_serials s ON s.id = q.serial_id
+             LEFT JOIN pdm_items i ON i.id = s.item_id LEFT JOIN mes_work_orders w ON w.id = s.work_order_id LEFT JOIN mes_resources r ON r.id = q.resource_id WHERE q.id = ?`,
     resource: MES_CORE_RESOURCES.service,
     registration: {
       title_attribute: "title",
@@ -202,13 +202,13 @@ const TYPES = {
     document: (row) => ({
       code: row.number,
       title: row.title,
-      subtitle: `${row.item_number} ${row.serial_number}`,
+      subtitle: row.machine ? row.machine : `${row.item_number} ${row.serial_number}`,
       summary: row.customer_ref || "",
-      searchableText: text([row.number, row.title, row.description, row.customer_ref, row.serial_number, row.item_number, row.wo_number, row.status]),
+      searchableText: text([row.number, row.title, row.description, row.customer_ref, row.serial_number, row.item_number, row.wo_number, row.machine, row.status]),
       status: row.status,
       ownerId: row.requested_by ?? null,
       tags: [row.status, `P${row.priority}`],
-      attributes: { number: row.number, status: row.status, priority: Number(row.priority), organization_id: row.organization_id ?? null, item_number: row.item_number, serial_number: row.serial_number },
+      attributes: { number: row.number, status: row.status, priority: Number(row.priority), organization_id: row.organization_id ?? null, item_number: row.item_number ?? null, serial_number: row.serial_number ?? null, machine: row.machine ?? null },
     }),
   },
   mes_vendor: {

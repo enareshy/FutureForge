@@ -21,6 +21,7 @@ import * as v from "../mes-core/validation.js";
 import { PROCUREMENT_RESOURCES as PR, REQUISITION_OBJECT, SOURCE_MODULE } from "./constants.js";
 import { resolveStages } from "./approval.js";
 import { committedMinor, delegatorsOf } from "./cost-centres.js";
+import { runWithRequestContext } from "../../request-context.js";
 import { vendorHolds } from "./eligibility.js";
 import { publishProcurementEvent } from "./events.js";
 import { getSettings } from "./master.js";
@@ -64,10 +65,10 @@ async function findRow(db, tenant, ref) {
     : queryOneAsync(db, "SELECT * FROM proc_requisitions WHERE number = ? AND tenant_id = ?", [key.toUpperCase(), Number(tenant)]);
 }
 
-export async function requireRow(db, tenant, ref, { action = "read", resource = PR.requisitions } = {}) {
+export async function requireRow(db, tenant, ref, { action = "read", resource = PR.requisitions, deputy = false } = {}) {
   const row = await findRow(db, tenant, ref);
   if (!row) throw procurementNotFound("Requisition", ref);
-  await guardRecord(db, { tenantId: tenant, resource, action, objectType: REQUISITION_OBJECT, row });
+  if (!deputy) await guardRecord(db, { tenantId: tenant, resource, action, objectType: REQUISITION_OBJECT, row }); // a deputy's decision is checked by its stage role
   return row;
 }
 
@@ -508,7 +509,11 @@ export async function decideStage(db, tenantId, ref, body = {}, actor = null, ip
   if (!STAGE_DECISIONS[verb]) throw bad("decision must be approve, reject or return", { allowed: Object.keys(STAGE_DECISIONS) });
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (verb !== "approve" && !isMeaningfulReason(reason)) throw bad(`A reason is needed to ${verb} a requisition`);
-  const row = await requireRow(db, tenant, ref, { action: "execute", resource: PR.requisitionApproval });
+  // a deputy decides with the rights of whoever named them: the record is loaded for them, and the stage below takes only the roles they stand in for
+  const row = await requireRow(db, tenant, ref, { action: "execute", resource: PR.requisitionApproval }).catch(async (error) => {
+    if (!(await delegatorsOf(db, tenant, actor.id)).length) throw error;
+    return requireRow(db, tenant, ref, { action: "execute", resource: PR.requisitionApproval, deputy: true });
+  });
   const wf = await workflowForRowAsync(db, tenant, "requisition", row);
   if (statusKind(wf, row.status) !== "decision") throw conflict(`Requisition ${row.number} is not waiting for approval`, { status: row.status });
   const stage = await currentStage(db, row);
@@ -529,10 +534,14 @@ export async function decideStage(db, tenantId, ref, body = {}, actor = null, ip
     if (verb === "approve" && (await currentStage(db, row))) return;
     if (verb !== "approve") await closeStages(db, row.id, row.submit_round, STAGE_DECISIONS[verb], stage.id);
     if (!step) throw conflict(`This requisition's workflow has no "${verb}" step from ${row.status}; ask the workflow's owner to add one`);
-    await runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason, actor, ip, extra: { viaStage: true } });
+    // a deputy has no access of their own to the record: the stage was checked against the roles they stand in for, so the step runs as the system
+    const move = () => runStepAsync(db, spec, { tenantId: tenant, ref: row.id, code: step.code, reason, actor, ip, extra: { viaStage: true } });
+    await (behalf ? asSystem(move) : move());
   });
-  return getRequisition(db, tenant, row.id, actor);
+  return behalf ? asSystem(() => getRequisition(db, tenant, row.id, actor)) : getRequisition(db, tenant, row.id, actor);
 }
+
+const asSystem = (fn) => new Promise((resolve, reject) => runWithRequestContext(() => { fn().then(resolve, reject); }));
 
 /** Requisitions whose current approval stage this person could decide (their roles, or those of someone they stand in for). */
 export async function approvalInbox(db, tenantId, actor) {
@@ -545,7 +554,9 @@ export async function approvalInbox(db, tenantId, actor) {
     `s.role_code IN (${[...roles.keys()].map(() => "?").join(",")})`,
   ];
   const params = [tenant, ...roles.keys()];
-  const access = await listFilter(db, { tenantId: tenant, resource: PR.requisitionApproval, objectType: REQUISITION_OBJECT, action: "execute", orgColumn: "r.organization_id", idColumn: "r.id" });
+  // standing in for someone: their stages show whatever the deputy's own access (the roles they hold for the time are the approver's)
+  const deputy = [...roles.values()].some((from) => from != null);
+  const access = deputy ? null : await listFilter(db, { tenantId: tenant, resource: PR.requisitionApproval, objectType: REQUISITION_OBJECT, action: "execute", orgColumn: "r.organization_id", idColumn: "r.id" });
   if (access) {
     clauses.push(access.sql);
     params.push(...access.params);

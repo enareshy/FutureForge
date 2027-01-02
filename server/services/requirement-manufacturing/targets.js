@@ -40,10 +40,32 @@ function manufacturingObjectRow(db, tenantId, targetType, ref, { async: isAsync 
 async function manufacturingObjectRowAsync(db, tenantId, targetType, ref) {
   try {
     const object = await getObjectAsync(db, ref, tenantId);
-    return object && String(object.type?.code || "").toLowerCase() === targetType ? object : null;
+    if (object && String(object.type?.code || "").toLowerCase() === targetType) return object;
   } catch {
-    return null;
+    /* not a generic object: the shop's own records below */
   }
+  return shopRecordAsync(db, tenantId, targetType, ref);
+}
+
+// The operations of the shop's process plans and its work centres (mes-core), by id or code. A released plan's operation is released.
+async function shopRecordAsync(db, tenantId, targetType, ref) {
+  const key = String(ref ?? "").trim();
+  if (!key) return null;
+  const byId = /^\d+$/.test(key);
+  if (targetType === OPERATION_OBJECT_TYPE) {
+    const row = await queryOneAsync(
+      db,
+      `SELECT o.id, o.code, o.name, p.status FROM mes_operations o JOIN mes_process_plans p ON p.id = o.plan_id
+        WHERE o.tenant_id = ? AND ${byId ? "o.id = ?" : "o.code = ?"} ORDER BY p.revision DESC LIMIT 1`,
+      [Number(tenantId), byId ? Number(key) : key]
+    );
+    return row ?? null;
+  }
+  if (targetType === WORK_CENTER_OBJECT_TYPE) {
+    const row = await queryOneAsync(db, `SELECT id, code, name, CASE WHEN status = 'ACTIVE' THEN 'RELEASED' ELSE status END AS status FROM mes_factory_nodes WHERE tenant_id = ? AND ${byId ? "id = ?" : "code = ?"}`, [Number(tenantId), byId ? Number(key) : key]);
+    return row ?? null;
+  }
+  return null;
 }
 
 function bomHeader(db, tenantId, row, { async: isAsync = false } = {}) {

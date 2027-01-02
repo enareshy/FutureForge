@@ -45,9 +45,11 @@ function bootstrap(db) {
 }
 
 // Relationship references are random, so parity comparisons ignore them.
+// the two twins are made a moment apart, so their times may fall in different seconds: compare everything else (as stripTimestamps does
+// for requirements), and check each has its time separately
 function comparableRelationship(row) {
   const { relationship_ref, ...rest } = row;
-  return rest;
+  return stripTimestamps(rest);
 }
 
 describe("async requirements read twins mirror the synchronous service", () => {
@@ -213,6 +215,7 @@ describe("async requirements write twins mirror the synchronous service", () => 
     const asyncRel = await Relationships.createRelationshipAsync(asyncDb, TENANT, { relationship_type: "DERIVED_FROM", source_type: "requirement", source_id: asyncSource.id, target_type: "requirement", target_id: asyncTarget.id }, null, null);
     const syncRel = Relationships.createRelationship(syncDb, TENANT, { relationship_type: "DERIVED_FROM", source_type: "requirement", source_id: syncSource.id, target_type: "requirement", target_id: syncTarget.id }, null, null);
     assert.deepEqual(comparableRelationship(asyncRel), comparableRelationship(syncRel));
+    assert.ok(asyncRel.created_at && syncRel.created_at, "both relationships carry their creation time");
 
     await assert.rejects(
       () => Relationships.createRelationshipAsync(asyncDb, TENANT, { relationship_type: "DERIVED_FROM", source_type: "requirement", source_id: asyncSource.id, target_type: "requirement", target_id: asyncTarget.id }, null, null),

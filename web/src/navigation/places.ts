@@ -7,7 +7,7 @@ export interface NavPlace { key: Owner; name: string; main: string; owns: string
 
 /** In order: the first rule whose path matches owns the route. A rule ending in "/*" owns the path and everything under it. */
 export const NAV_PLACES: NavPlace[] = [
-  { key: "top_bar", name: "Everywhere", main: "/", owns: ["/", "/quests", "/orders", "/orders/:ref", "/me", "/team", "/events/:alertId", "/my-work", "/workflows", "/notifications", "/search", "/search/foundation", "/ai/chat", "/apps", "/edition"] },
+  { key: "top_bar", name: "Everywhere", main: "/", owns: ["/", "/quests", "/orders", "/orders/:ref", "/me", "/account", "/team", "/events/:alertId", "/my-work", "/workflows", "/notifications", "/search", "/search/foundation", "/ai/chat", "/apps", "/edition"] },
   {
     key: "control_room", name: "Control room", main: "/control-room",
     owns: [
@@ -21,13 +21,13 @@ export const NAV_PLACES: NavPlace[] = [
       "/procurement/approval-setup", "/procurement/settings",
     ],
   },
-  { key: "sales", name: "Sales office", main: "/quotes", owns: ["/quotes/*", "/planning/demand"] },
+  { key: "sales", name: "Sales office", main: "/quotes", owns: ["/projects/*", "/quotes/*", "/planning/demand"] },
   { key: "engineering", name: "Engineering lab", main: "/pdm", owns: ["/pdm", "/bom", "/change", "/requirements", "/requirement-pdm", "/requirement-manufacturing", "/verification-validation", "/classification", "/standards-exchange", "/control-tower/engineering", "/files/*", "/content"] },
   { key: "planning", name: "Planning tower", main: "/planning/workbench", owns: ["/planning/*", "/schedule", "/factory", "/simulation", "/world", "/control-tower", "/analytics", "/reporting"] },
   { key: "receiving", name: "Receiving dock", main: "/procurement/dock", owns: ["/procurement/dock", "/procurement/receiving"] },
   { key: "buying", name: "Buying gate", main: "/procurement/orders", owns: ["/procurement/*"] },
   { key: "stores", name: "Stores", main: "/stock", owns: ["/stock", "/trace"] },
-  { key: "shop_floor", name: "Shop floor", main: "/production", owns: ["/production", "/shop-floor", "/plans", "/operators", "/factory/structure", "/manufacturing"] },
+  { key: "shop_floor", name: "Shop floor", main: "/production", owns: ["/production", "/shop-floor", "/plans", "/operators", "/assign-jobs", "/factory/structure", "/manufacturing"] },
   { key: "quality", name: "Quality lab", main: "/manufacturing-quality", owns: ["/quality", "/manufacturing-quality", "/ai/manufacturing-quality"] },
   { key: "maintenance", name: "Maintenance bay", main: "/service", owns: ["/service", "/predictive-intelligence", "/ai/predictive"] },
   { key: "shipping", name: "Shipping yard", main: "/dispatch", owns: ["/dispatch"] },

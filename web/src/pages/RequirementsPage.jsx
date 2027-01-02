@@ -5,6 +5,7 @@ import DataTable from "../components/DataTable.jsx";
 import RequirementRecord from "../requirements/RequirementRecord.jsx";
 import { CLOSED, EMPTY_REQUIREMENT, EMPTY_RULE, VIEWS, listOf, toPayload, toneOf, words } from "../requirements/reqModel.js";
 import { Badge, Banner, Button, Drawer, Page, SavedViews, Section } from "../ui/index.ts";
+import { ProjectPicker } from "../projects/ProjectPicker.tsx";
 
 // Requirements manager: the list of requirements first; each requirement on its own page with its life cycle, trace links,
 // rule checks and history. Baselines, rules and settings are views of their own. The server holds every rule.
@@ -132,6 +133,7 @@ export default function RequirementsPage() {
       ),
     },
     { key: "requirement_type", header: "Type", sortable: true, render: (r) => words(r.requirement_type) },
+    { key: "project", header: "Project", render: (r) => r.project?.number ?? "" },
     { key: "priority", header: "Priority", sortable: true, render: (r) => words(r.priority) },
     { key: "revision", header: "Revision", align: "right" },
     { key: "status", header: "Status", sortable: true, render: (r) => <Badge size="small" tone={toneOf(r.status)}>{words(r.status)}</Badge> },
@@ -303,6 +305,7 @@ export default function RequirementsPage() {
       <Drawer open={creating === "requirement"} onClose={close} title="New requirement" className="legacy-surface">
         <section aria-label="New requirement" className="flex flex-col">
           <label className="field"><span>Title</span><input name="title" value={form.title} onChange={bind(setForm, form)} /></label>
+          <ProjectPicker value={form.project_id ?? null} initialNumber={params.get("project")} onChange={(id) => setForm((f) => ({ ...f, project_id: id }))} />
           <label className="field"><span>Description</span><textarea name="description" rows={3} value={form.description} onChange={bind(setForm, form)} /></label>
           <Choice label="Type" name="requirement_type" value={form.requirement_type} onChange={bind(setForm, form)} options={types.length ? types.map((t) => ({ value: t.code, label: t.name })) : [form.requirement_type]} />
           <div className="grid grid-cols-2 gap-x-3">

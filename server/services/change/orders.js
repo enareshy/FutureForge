@@ -16,6 +16,7 @@
 // its own async counterpart (bindings.js triggerEventAsync).
 import { queryAll, queryOne, run, nowIso } from "../../db.js";
 import { queryAllAsync, queryOneAsync, runAsync } from "../../db-async.js";
+import { notifyCorrection } from "../projects/products.js";
 import { nextNumber, nextNumberAsync } from "../numbering.js";
 import { createDefinition as createEffectivityDefinition, createAssignment as createEffectivityAssignment, createDefinitionAsync as createEffectivityDefinitionAsync, createAssignmentAsync as createEffectivityAssignmentAsync } from "../versioning/effectivities.js";
 import { createBaseline, freezeBaseline, createBaselineAsync, freezeBaselineAsync } from "../versioning/baselines.js";
@@ -546,7 +547,26 @@ export async function releaseOrderAsync(db, tenantId, ref, actor = null, ip = nu
   if (!stepByVerb(wf, "release", row.status)) throw invalidOrder(`Change order ${row.order_number} must be ${codesOfKind(wf, "approved").join(" or ")} before it can be released`, { status: row.status });
   const result = await runStepAsync(db, orderSpec, { tenantId, ref, verb: "release", actor, ip });
   if (result.pending_approval) return { order: publicOrder(result.row), pending_approval: result.pending_approval, effectivity: [], baseline_id: null, warnings: [] };
+  await tellProjects(db, tenant, result.row, actor);
   return { order: publicOrder(result.row), effectivity: result.out.effectivity, baseline_id: result.out.baseline_id, warnings: result.out.warnings };
+}
+
+/** A released correction reaches every project that owns or uses its items (an alert to its manager and team; nothing else changes). */
+async function tellProjects(db, tenant, row, actor) {
+  try {
+    const affected = await getAffectedItemRowsAsync(db, row.id);
+    const ids = [];
+    for (const a of affected) {
+      const key = String(a.object_id ?? "").trim();
+      const hit = /^[0-9]+$/.test(key) && ["pdm_item", "item"].includes(String(a.object_type))
+        ? await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND id = ?", [tenant, Number(key)])
+        : await queryOneAsync(db, "SELECT id FROM pdm_items WHERE tenant_id = ? AND (lower(item_number) = lower(?) OR object_id::text = ?)", [tenant, key, key]);
+      if (hit) ids.push(Number(hit.id));
+    }
+    let context = {};
+    try { context = typeof row.effective_context_json === "string" ? JSON.parse(row.effective_context_json || "{}") : row.effective_context_json || {}; } catch { context = {}; }
+    await notifyCorrection(db, tenant, { changeOrder: { order_number: row.order_number, effective_from: context.date ?? nowIso().slice(0, 10) }, items: ids }, actor);
+  } catch { /* the release stands even when the projects cannot be told */ }
 }
 
 export function listOrderHistory(db, tenantId, ref) {

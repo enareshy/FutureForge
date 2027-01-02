@@ -1,6 +1,7 @@
 // Procurement API. Mounted by app.js behind the standard chain: authentication, usage metering, the customer's module
 // licence and the installation entitlement. Inside the router, use the scoped guard so department users reach their own
 // records, and follow the record recipe in docs/ACCESS_MANAGEMENT.md for every record type you add.
+import { delegatorsOf } from "./cost-centres.js";
 import { createScopedGuard } from "../access-control/guard.js";
 import { OBJECT_TYPES } from "../mes-core/constants.js";
 import { listAgreements } from "../mes-core/procurement.js";
@@ -95,6 +96,10 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   // Master data of the customer: anyone in the module can read it, the administrators change it.
   const read = [authAsync, scoped(R.overview, undefined, "read")];
   const admin = (action) => [authAsync, scoped(R.admin, undefined, action)];
+  // Inspection plans (how much of a delivery is checked) are kept by quality as well as by procurement's administrators.
+  const inspectionOrAdmin = (req, res, next) => scoped(R.admin, undefined, "update")(req, res, (e) => (e ? scoped(R.inspection, undefined, "update")(req, res, next) : next()));
+  // Reorder points are kept by stores as well as by procurement's administrators: either right is enough.
+  const stockOrAdmin = (req, res, next) => scoped(R.admin, undefined, "update")(req, res, (e) => (e ? scoped("iam.mes-core.inventory", undefined, "update")(req, res, next) : next()));
   router.get("/categories", ...read, send((_req, t) => Master.listCategories(db, t)));
   router.post("/categories", ...admin("create"), send((req, t) => Master.saveCategory(db, t, req.body || {}, req.actor, req.ip), 201));
   router.patch("/categories/:id", ...admin("update"), send((req, t) => Master.saveCategory(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
@@ -144,13 +149,24 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
 
   // ── Requisitions ──
   const reqs = (action) => [authAsync, scoped(R.requisitions, REQUISITION_OBJECT, action)];
-  const approving = [authAsync, scoped(R.requisitionApproval, REQUISITION_OBJECT, "execute")];
+  // A deputy (someone an approver named for a time) reaches the approval routes with no approval right of their own: the service decides
+  // with the roles of whoever named them, and the history says on whose behalf. Anyone else is refused here as before.
+  const orDeputy = (guard) => (req, res, next) => guard(req, res, async (error) => {
+    if (!error || error.status !== 403 || !req.actor?.id) return next(error);
+    try {
+      if ((await delegatorsOf(db, req.tenantId, req.actor.id)).length) return next();
+    } catch (e) {
+      return next(e);
+    }
+    return next(error);
+  });
+  const approving = [authAsync, orDeputy(scoped(R.requisitionApproval, REQUISITION_OBJECT, "execute"))];
   // The reserved requisition sources: reorder points and released changes. Proposals are read on request; a person turns the ones they pick into a requisition.
   const sourcing = (action) => [authAsync, scoped(R.requisitions, undefined, action)];
   router.get("/reorder-points", ...sourcing("read"), send((_req, t) => Sources.listReorderPoints(db, t)));
-  router.put("/reorder-points", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.saveReorderPoint(db, t, req.body || {}, req.actor, req.ip)));
-  router.delete("/reorder-points/:item", ...[authAsync, scoped(R.admin, undefined, "update")], send((req, t) => Sources.deleteReorderPoint(db, t, req.params.item, req.actor, req.ip)));
-  router.get("/reorder-proposals", ...sourcing("read"), send((_req, t) => Sources.reorderProposals(db, t)));
+  router.put("/reorder-points", authAsync, stockOrAdmin, send((req, t) => Sources.saveReorderPoint(db, t, req.body || {}, req.actor, req.ip)));
+  router.delete("/reorder-points/:item", authAsync, stockOrAdmin, send((req, t) => Sources.deleteReorderPoint(db, t, req.params.item, req.actor, req.ip)));
+  router.get("/reorder-proposals", authAsync, (req, res, next) => sourcing("read")[1](req, res, (e) => (e ? scoped("iam.mes-core.inventory", undefined, "read")(req, res, next) : next())), send((_req, t) => Sources.reorderProposals(db, t)));
   router.post("/reorder-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createReorderRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
   router.get("/change-proposals", ...sourcing("read"), send((req, t) => Sources.changeProposals(db, t, { days: req.query.days })));
   router.post("/change-proposals/requisition", ...reqs("create"), send((req, t) => Sources.createChangeRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
@@ -196,7 +212,7 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
 
   // ── Purchase orders (phase 4) ──
   const ord = (action) => [authAsync, scoped(R.orders, ORDER_OBJECT, action)];
-  const orderApproving = [authAsync, scoped(R.orderApproval, ORDER_OBJECT, "execute")];
+  const orderApproving = [authAsync, orDeputy(scoped(R.orderApproval, ORDER_OBJECT, "execute"))];
   router.get("/orders", ...ord("read"), send((req, t) => Orders.listOrders(db, t, { status: req.query.status, q: req.query.q, mine: req.query.mine === "1", vendor: req.query.vendor, view: req.query.view, page: req.query.page, pageSize: req.query.pageSize ?? req.query.page_size }, req.actor)));
   router.post("/orders", ...ord("create"), send((req, t) => Orders.createOrder(db, t, req.body || {}, req.actor, req.ip), 201));
   router.post("/orders/from-requisition", ...ord("create"), send((req, t) => Orders.createFromRequisition(db, t, req.body || {}, req.actor, req.ip), 201));
@@ -224,10 +240,10 @@ export function createProcurementRouter({ express, db, authAsync, wrap }) {
   const insp = (action) => [authAsync, scoped(R.inspection, ORDER_OBJECT, action)];
   const rec = (action) => [authAsync, scoped(R.receipts, ORDER_OBJECT, action)];
   const retn = (action) => [authAsync, scoped(R.returns, ORDER_OBJECT, action)];
-  router.get("/inspection-plans", ...read, send((_req, t) => Inspection.listPlans(db, t)));
-  router.post("/inspection-plans", ...admin("create"), send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip), 201));
-  router.patch("/inspection-plans/:id", ...admin("update"), send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
-  router.delete("/inspection-plans/:id", ...admin("delete"), send((req, t) => Inspection.deletePlan(db, t, req.params.id, req.actor, req.ip)));
+  router.get("/inspection-plans", authAsync, (req, res, next) => read[1](req, res, (e) => (e ? scoped(R.inspection, undefined, "read")(req, res, next) : next())), send((_req, t) => Inspection.listPlans(db, t)));
+  router.post("/inspection-plans", authAsync, inspectionOrAdmin, send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip), 201));
+  router.patch("/inspection-plans/:id", authAsync, inspectionOrAdmin, send((req, t) => Inspection.savePlan(db, t, req.body || {}, req.actor, req.ip, req.params.id)));
+  router.delete("/inspection-plans/:id", authAsync, inspectionOrAdmin, send((req, t) => Inspection.deletePlan(db, t, req.params.id, req.actor, req.ip)));
   router.get("/tolerances", ...read, send((_req, t) => Inspection.listTolerances(db, t)));
   router.post("/tolerances", ...admin("create"), send((req, t) => Inspection.saveTolerance(db, t, req.body || {}, req.actor, req.ip), 201));
   router.delete("/tolerances/:id", ...admin("delete"), send((req, t) => Inspection.deleteTolerance(db, t, req.params.id, req.actor, req.ip)));

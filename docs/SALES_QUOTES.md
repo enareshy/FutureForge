@@ -31,6 +31,25 @@ Module `sales` (licensed per customer), API `/api/v1/sales`, code in `server/ser
 
 Statuses: Draft, Sent, Approved, Rejected, Won, Lost. Draft -> Sent (prices and dates are worked out again) -> Approved (orders
 created) -> Won (the customer confirmed). Draft/Sent -> Rejected (Sales head) or Lost (with a reason).
+A rejected quote goes back to whoever made it: they get an inbox message with the reason, the quote shows who sent it back and
+why, and they can change it and send it again (the approver then decides afresh) or mark it Lost.
+Until they do, it waits for them everywhere by one rule (rejected, made by me): the quote list's "Sent back to me" tab (also
+`/quotes?view=sent-back-to-me`) and the Sales menu show how many; My work lists it ("Quotes sent back"); in the Factory view it is a
+quest at the Sales office, whose card says "N quotes sent back to you" and whose light needs a look. Sending it again or marking it
+lost takes it off all of them and marks the sent-back message read.
+The Sales head (the quote-approval right) sees the team's side: how many quotes are sent back and still waiting for changes, on the
+Sales menu, the quote list's Rejected tab (each row says who it waits with) and the Sales office card. It is not their quest: the
+Sales office light does not change for it. `GET /api/sales/quotes/sent-back/counts` gives both numbers: `{ to_me, waiting }`, with
+`waiting` null for anyone without the approval right.
+The Sales head can remind the maker of a quote sent back (Send a reminder on the quote, `POST /api/sales/quotes/:ref/remind` with an
+optional `note`): a high-priority inbox message with the note and the reason, opening the quote. At most one every
+`sales.reminder_gap_hours` (default 4; 0 for no limit; too soon is refused with the time it may go again). The quote, its list row and the
+maker's My work say how many reminders went and who sent the last; sending the quote again starts the count over and marks them read.
+A maker whose account is no longer active cannot be reminded: change the quote yourself or mark it lost.
+Sending a quote again after it was sent back may carry a note to whoever sent it back (Note for … on the quote; `POST
+/api/sales/quotes/:ref/submit` with `note`, up to 1000 characters, refused on a first send). They get "Quote … is back with changes"
+in their inbox, with the note if there is one, and the quote and its list row show the note with what it was sent back for
+(`resent`: note, at, by, rejected_for, rejected_by). Approving or sending it back again reads their messages about it.
 
 ## Settings (all editable per customer in the settings screen)
 

@@ -20,6 +20,7 @@ import {
   statusLabel,
   summarize,
 } from "../mywork/model.js";
+import { localStamp } from "../ui/time.ts";
 
 // One place for the work waiting on the signed-in user. The server lists work from the
 // workflow, lifecycle, change, reference-data and quality modules; AI agent approvals
@@ -55,7 +56,7 @@ function useLoad(loader, key, enabled = true) {
 }
 
 const PRIORITY_TONE = { urgent: "alert", high: "attention", normal: "neutral", low: "neutral" };
-const when = (v) => String(v).slice(0, 16).replace("T", " ");
+const when = (v) => localStamp(v);
 const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : "");
 
 // One piece of work: what it is and where it comes from on the left, the decisions the server offers on the right.

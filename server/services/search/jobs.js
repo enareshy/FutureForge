@@ -3,7 +3,8 @@
 // worker's periodic sweep so event-driven indexing converges without operator
 // intervention.
 import { registerHandler } from "../job-execution/handlers.js";
-import { drainIndexQueue, reindexObject, reindexOrganization, reindexTenant, reindexType } from "./indexing.js";
+// The jobs use the asynchronous indexer, like the API: every source resolver has it, and some (projects) have only it.
+import { drainIndexQueueAsync, reindexObjectAsync, reindexOrganizationAsync, reindexTenantAsync, reindexTypeAsync } from "./indexing.js";
 import { initializeSearch } from "./registry.js";
 import { runExport } from "./exports.js";
 import { pruneSearchHistory } from "./history.js";
@@ -18,7 +19,7 @@ export function registerSearchHandlers() {
       const tenantId = context.input.tenant_id ?? context.tenant_id ?? null;
       const limit = Number(context.input.limit) || 200;
       context.checkCancelled();
-      const summary = drainIndexQueue(context.db, { limit, tenantId });
+      const summary = await drainIndexQueueAsync(context.db, { limit, tenantId });
       context.reportProgress({ progress: 100, message: `Indexed ${summary.succeeded}` }, { force: true });
       return {
         message: `Indexed ${summary.succeeded} document(s)`,
@@ -43,13 +44,13 @@ export function registerSearchHandlers() {
       context.checkCancelled();
       let summary;
       if (objectType && objectId) {
-        summary = reindexObject(context.db, { tenantId, objectType, objectId }, null, null);
+        summary = await reindexObjectAsync(context.db, { tenantId, objectType, objectId }, null, null);
       } else if (scope === "organization" || organizationId) {
-        summary = reindexOrganization(context.db, { tenantId, organizationId, limit }, null, null);
+        summary = await reindexOrganizationAsync(context.db, { tenantId, organizationId, limit }, null, null);
       } else if (objectType) {
-        summary = reindexType(context.db, { tenantId, objectType, limit }, null, null);
+        summary = await reindexTypeAsync(context.db, { tenantId, objectType, limit }, null, null);
       } else {
-        summary = reindexTenant(context.db, { tenantId, limit }, null, null);
+        summary = await reindexTenantAsync(context.db, { tenantId, limit }, null, null);
       }
       const indexed = summary.indexed ?? 1;
       context.reportProgress({ progress: 100, message: `Indexed ${indexed}` }, { force: true });
@@ -76,8 +77,8 @@ export function registerSearchHandlers() {
 
 // Periodic housekeeping: drain due index changes, prune expired history and
 // expire stale exports. Returns a summary for logging.
-export function runSearchMaintenance(db, { drainLimit = 100 } = {}) {
-  const drained = drainIndexQueue(db, { limit: drainLimit });
+export async function runSearchMaintenance(db, { drainLimit = 100 } = {}) {
+  const drained = await drainIndexQueueAsync(db, { limit: drainLimit });
   const tenants = new Set();
   const rows = db.prepare("SELECT DISTINCT tenant_id FROM search_configuration").all();
   for (const row of rows) tenants.add(Number(row.tenant_id));

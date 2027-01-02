@@ -15,6 +15,7 @@ import { recordChange, recordChangeAsync } from "./history.js";
 import { publishPdmEvent, publishPdmEventAsync, pdmEventCode } from "./events.js";
 import { getConfig, getConfigAsync } from "./configuration.js";
 import { requireItemRow, requireItemRowAsync } from "./items.js";
+import { resolveStructureAsync } from "./structure.js";
 import { normalizeBaselineInput, normalizeText, normalizeUpper, assertBaselineStatus, paginate } from "./validation.js";
 import { baselineNotFound, baselineConflict, baselineImmutable, invalidBaseline } from "./errors.js";
 import { SOURCE_MODULE, IMMUTABLE_BASELINE_STATUSES } from "./constants.js";
@@ -386,7 +387,8 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
   const tenant = Number(tenantId);
   const normalized = normalizeBaselineInput(body, {});
   if (await queryOneAsync(db, "SELECT id FROM pdm_baselines WHERE tenant_id = ? AND baseline_number = ?", [tenant, normalized.baseline_number])) throw baselineConflict(normalized.baseline_number);
-  if (normalized.item_id != null) normalized.item_id = (await requireItemRowAsync(db, tenant, normalized.item_id)).id;
+  const itemRef = normalized.item_id ?? (typeof body.item === "string" && body.item.trim() ? body.item.trim() : null); // an id, or the item number a person types
+  if (itemRef != null) normalized.item_id = (await requireItemRowAsync(db, tenant, itemRef)).id;
   const ownerOrganization = body.organization_id ?? body.organizationId ?? defaultOwnerOrg(null);
   await guardCreate(db, { tenantId: tenant, resource: RESOURCE, ownerOrg: ownerOrganization });
   const ts = nowIso();
@@ -420,6 +422,12 @@ export async function createBaselineAsync(db, tenantId, body = {}, actor = null,
   if (members.length) await addMembersInternalAsync(db, tenant, row.id, members);
   if (normalized.source_revision_id && !members.length) {
     await addMembersInternalAsync(db, tenant, row.id, [{ member_type: "REVISION", member_id: normalized.source_revision_id, revision_id: normalized.source_revision_id, level: 0, path: "0" }]);
+  } else if (normalized.item_id != null && !members.length) {
+    // a baseline of an item, nothing listed: it takes the item and its parts as they are now (each at the revision the rule picks)
+    const tree = await resolveStructureAsync(db, tenant, { itemId: normalized.item_id, revisionRuleId: normalized.revision_rule_id ?? null });
+    await addMembersInternalAsync(db, tenant, row.id, tree.nodes.map((n) => n.revision_id
+      ? { member_type: "REVISION", member_id: n.revision_id, member_ref: n.revision_ref || n.item_number, item_id: n.item_id, revision_id: n.revision_id, level: n.level, path: n.path }
+      : { member_type: "ITEM", member_id: n.item_id, member_ref: n.item_number, item_id: n.item_id, level: n.level, path: n.path }));
   }
   const finalRow = await queryOneAsync(db, "SELECT * FROM pdm_baselines WHERE id = ?", [row.id]);
   bumpEpoch(tenant);

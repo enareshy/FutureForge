@@ -418,6 +418,15 @@ export async function completePasswordResetAsync(db, body, meta = {}) {
   return { ok: true };
 }
 
+/** A signed-in person changes their own password; their other sessions are signed out, the one they are using stays. */
+export async function changeOwnPasswordAsync(db, actor, body = {}, meta = {}) {
+  if (!actor?.id) throw new HttpError(401, "Sign in first");
+  await assertRateLimitAsync(db, { ip: meta.ip, action: "password-change", principal: String(actor.id) });
+  await users.changeOwnPasswordAsync(db, actor.id, body.current_password, body.new_password, meta.ip);
+  await sessions.revokeAllSessionsAsync(db, actor.id, actor, meta.ip, { exceptToken: meta.sessionToken });
+  return { ok: true, other_sessions_signed_out: true };
+}
+
 export async function authSettingsAsync(db) {
   return {
     mfaRequired: Boolean(await getSettingAsync(db, "auth.mfa_required", false)),

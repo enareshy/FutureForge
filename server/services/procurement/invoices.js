@@ -7,6 +7,7 @@
 // Business differences only warn and are recorded; what the three-way match finds puts the invoice on HOLD, which keeps it out of payment proposals and
 // is said to the finance system, but never stops it being captured or handed off. A vendor invoice number is booked once per vendor (integrity).
 import { toMajor, toMinor } from "./currency.js";
+import { invoiceShares } from "../projects/cost.js";
 import { queryAllAsync, queryOneAsync, runAsync, transactionAsync } from "../../db-async.js";
 import { nowIso } from "../../db.js";
 import { writeAuditAsync } from "../audit.js";
@@ -81,7 +82,9 @@ async function invoiceOut(db, row, { site = false } = {}) {
 
 export async function getInvoice(db, tenantId, ref, { site = false } = {}) {
   const row = await requireInvoice(db, tenantId, ref, { resource: site ? PR.invoiceSite : PR.invoices });
-  return invoiceOut(db, row, { site });
+  const out = await invoiceOut(db, row, { site });
+  // each project's share of the invoice (what its work orders used of what was bought), and what is still in stock
+  return site ? out : { ...out, projects: await invoiceShares(db, tenantId, row) };
 }
 
 export async function listInvoices(db, tenantId, { status, view, q, vendor, site = false, page, pageSize } = {}) {

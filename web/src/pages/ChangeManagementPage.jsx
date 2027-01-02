@@ -299,10 +299,16 @@ function OrderForm({ vocab, busy, onCancel, onCreate }) {
   const [form, setForm] = useState(EMPTY_ORDER);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   return (
-    <form aria-label="New change order" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); onCreate({ ...form, title: form.title.trim() }); }}>
+    <form aria-label="New change order" className="flex flex-col gap-4" onSubmit={(e) => {
+      e.preventDefault();
+      const { date = "", ...rest } = form;
+      // planning reads the date from the order's effective context: parts change for orders due on or after it
+      onCreate({ ...rest, title: form.title.trim(), ...(form.effective_strategy === "DATE" && date ? { effective_context: { date } } : {}) });
+    }}>
       <p className="m-0 text-sm text-muted">Orders usually come from an approved request. Start one here for a change that needs no request.</p>
       <Field label="Title"><Input value={form.title} onChange={set("title")} autoFocus /></Field>
       <Field label="Takes effect"><Select value={form.effective_strategy} onChange={set("effective_strategy")}>{vocab.effective_strategies.map((v) => <option key={v} value={v}>{words(v)}</option>)}</Select></Field>
+      {form.effective_strategy === "DATE" ? <Field label="Takes effect on" hint="Leave empty to take effect the day it is released."><Input type="date" value={form.date ?? ""} onChange={set("date")} /></Field> : null}
       <Field label="Description"><Textarea value={form.description} onChange={set("description")} rows={3} /></Field>
       <Actions busy={busy} disabled={!form.title.trim()} label="Create order" onCancel={onCancel} />
     </form>

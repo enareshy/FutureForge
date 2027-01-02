@@ -73,10 +73,12 @@ describe("sample company", { timeout: 900000 }, () => {
     assert.equal(queryOne(db, "SELECT count(DISTINCT node_id)::int AS n FROM mes_operations WHERE tenant_id = ?", [tenantId]).n, 8, "routings over 8 work centres");
     assert.equal(r.shifts, 2);
     assert.equal(r.vendors, 4);
-    assert.equal(r.orders, 7);
+    assert.equal(r.orders, 8, "seven orders of the plant and the Service workshop's own (its spare gaskets)");
     assert.equal(r.asns, 2, "two orders are shipped (in transit)");
     assert.equal(r.demand, 5);
     assert.equal(r.personas, 17);
+    assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM projects WHERE tenant_id = ?", [tenantId]).n, 3, "two won contracts and an enquiry");
+    assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM ap_demand WHERE tenant_id = ? AND project_id IS NOT NULL", [tenantId]).n, 2, "the Northern Water Board and Hillside Farms orders are their projects'");
     assert.equal(queryOne(db, "SELECT count(*)::int AS n FROM proc_order_schedules s WHERE s.tenant_id = ? AND s.due_date < to_char(now(), 'YYYY-MM-DD')", [tenantId]).n, 1, "one delivery is late");
     const onShelf = queryOne(db, "SELECT count(DISTINCT item_id)::int AS n FROM mes_stock_movements WHERE tenant_id = ?", [tenantId]).n;
     assert.ok(onShelf >= 5, `${onShelf} items in stock`);

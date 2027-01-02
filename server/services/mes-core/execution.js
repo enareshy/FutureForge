@@ -224,9 +224,12 @@ export async function startExecution(db, tenantId, woRef, opRef, body = {}, acto
      WHERE b.work_order_operation_id = ? AND b.kind = 'JOB' AND r.resource_type = 'OPERATOR' AND r.user_id = ? AND r.status = 'ACTIVE' LIMIT 1`,
     [op.id, actor.id]
   );
+  // An operation nobody is booked for may be taken by any active operator (a small shop does not assign every job); one booked for someone else may not.
+  const anyoneBooked = assigned ? null : await queryOneAsync(db, "SELECT 1 FROM mes_resource_bookings b JOIN mes_resources r ON r.id = b.resource_id WHERE b.work_order_operation_id = ? AND b.kind = 'JOB' AND r.resource_type = 'OPERATOR' LIMIT 1", [op.id]);
+  const isOperator = assigned || anyoneBooked ? null : await queryOneAsync(db, "SELECT id FROM mes_resources WHERE tenant_id = ? AND resource_type = 'OPERATOR' AND user_id = ? AND status = 'ACTIVE' LIMIT 1", [tenant, actor.id]);
   const readiness = await readinessOf(db, tenant, wo, op);
   const blockers = [...readiness.blockers];
-  if (!assigned) blockers.unshift("you are not assigned to this operation");
+  if (!assigned && !isOperator) blockers.unshift("you are not assigned to this operation");
 
   let override = "";
   if (blockers.length) {

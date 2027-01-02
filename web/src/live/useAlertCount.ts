@@ -16,7 +16,8 @@ export function useAlertCount(): AlertCount & { reload: () => void } {
     try { plan = Number((await planPreviews.alerts("open"))?.total ?? 0); } catch { planAllowed = false; }
     let unread = 0;
     let unreadAllowed = true;
-    try { unread = Number((await notifications.unreadCount())?.unread ?? 0); } catch { unreadAllowed = false; }
+    // the messages that only announce a plan alert are left out: the alert is counted itself
+    try { unread = Number((await notifications.unreadCount("?exclude_object_type=plan_alert"))?.unread ?? 0); } catch { unreadAllowed = false; }
     setState({ plan, unread, total: plan + unread, planAllowed, unreadAllowed });
   }, []);
   React.useEffect(() => {

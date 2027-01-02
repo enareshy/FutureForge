@@ -5,10 +5,10 @@ import { mes } from "../api.js";
 import ErrorNotice from "../components/ErrorNotice.jsx";
 import { DataState } from "../components/states/States.jsx";
 import { useFeedback } from "../feedback/FeedbackProvider.jsx";
-import { KINDS, KIND_LABEL, STATUS_LABEL, STATUS_TONE, allowed, buildActionBody, buildPlanBody, buildRequestBody, listQuery, partText, reportRows } from "../service/model.js";
+import { KINDS, KIND_LABEL, STATUS_LABEL, STATUS_TONE, allowed, buildActionBody, buildPlanBody, buildRequestBody, listQuery, partText, reportRows, subjectText } from "../service/model.js";
 
-// Service: requests for work on units that are already in the field, the work done on them, and each unit's as-maintained record (what was built into it,
-// changed by what service did since). The server holds every rule; this page checks the obvious mistakes first and shows the server's answer plainly.
+// Service: requests for work on units that are already in the field or on the factory's own machines (maintenance), the work done on them, and each unit's
+// as-maintained record (what was built into it, changed by what service did since). The server holds every rule; this page checks the obvious mistakes first and shows the server's answer plainly.
 
 function useAsync(loader, key) {
   const [state, setState] = useState({ status: "loading", data: null, error: null });
@@ -69,20 +69,50 @@ function Field({ label, children }) {
 }
 
 function NewRequest({ onCreated }) {
-  const [form, setForm] = useState({ item: "", serial_number: "", title: "", description: "", customer_ref: "", priority: "3" });
+  const [form, setForm] = useState({ for: "unit", item: "", serial_number: "", machine: "", title: "", description: "", customer_ref: "", priority: "3" });
   const [problems, setProblems] = useState([]);
+  const [machines, setMachines] = useState(null);
   const w = useWrite(onCreated);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  useEffect(() => {
+    if (form.for !== "machine" || machines) return;
+    mes
+      .resources("?page_size=200")
+      .then((res) => setMachines((res?.items ?? []).filter((m) => m.resource_type !== "OPERATOR" && m.status !== "RETIRED")))
+      .catch(() => setMachines([]));
+  }, [form.for, machines]);
   return (
     <section className="flex flex-col gap-1" aria-label="New service request">
       <ErrorNotice error={w.error} ctx={{ method: "POST" }} onDismiss={w.clear} />
       <div className="flex flex-col">
-        <Field label="Item">
-          <input value={form.item} onChange={(e) => set({ item: e.target.value })} />
+        <Field label="For">
+          <select value={form.for} onChange={(e) => set({ for: e.target.value })}>
+            <option value="unit">A unit in the field</option>
+            <option value="machine">A machine in the factory</option>
+          </select>
         </Field>
-        <Field label="Serial number">
-          <input value={form.serial_number} onChange={(e) => set({ serial_number: e.target.value })} />
-        </Field>
+        {form.for === "machine" ? (
+          <Field label="Machine">
+            <select value={form.machine} onChange={(e) => set({ machine: e.target.value })}>
+              <option value="">{machines ? "Choose a machine" : "Loading machines…"}</option>
+              {(machines ?? []).map((m) => (
+                <option key={m.id} value={m.code}>
+                  {m.code} {m.name}
+                  {m.status !== "ACTIVE" ? ` (${m.status.toLowerCase().replace(/_/g, " ")})` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <>
+            <Field label="Item">
+              <input value={form.item} onChange={(e) => set({ item: e.target.value })} />
+            </Field>
+            <Field label="Serial number">
+              <input value={form.serial_number} onChange={(e) => set({ serial_number: e.target.value })} />
+            </Field>
+          </>
+        )}
         <Field label="Title">
           <input value={form.title} onChange={(e) => set({ title: e.target.value })} />
         </Field>
@@ -222,7 +252,7 @@ function Detail({ number, onChanged }) {
         status={<Badge tone={{ ok: "good", warn: "attention", info: "info" }[STATUS_TONE[r.status]] || "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
         meta={
           <span>
-            {r.number} · {r.serial.item_number} serial {r.serial.serial_number}
+            {r.number} · {subjectText(r)}
             {r.customer_ref ? ` · ${r.customer_ref}` : ""} · Priority {r.priority}
             {r.planned_start ? ` · planned ${new Date(r.planned_start).toLocaleString()}` : ""}
             {r.assigned_to ? ` · ${r.assigned_to.name}` : ""}
@@ -457,10 +487,10 @@ export default function ServicePage() {
               Assigned to me
             </label>
           </div>
-          <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="service requests" emptyTitle="No service requests" emptyMessage="Use Log a request when a unit in the field needs work.">
+          <DataState loading={list.status === "loading"} error={list.error} hasData={items.length > 0} isFiltered={Boolean(query)} noun="service requests" emptyTitle="No service requests" emptyMessage="Use Log a request when a unit in the field or a machine needs work.">
             <table aria-label="Service requests">
               <thead>
-                <tr><th>Request</th><th>Unit</th><th>Title</th><th>Priority</th><th>Status</th><th>Planned</th></tr>
+                <tr><th>Request</th><th>For</th><th>Title</th><th>Priority</th><th>Status</th><th>Planned</th></tr>
               </thead>
               <tbody>
                 {items.map((r) => (
@@ -470,9 +500,7 @@ export default function ServicePage() {
                         {r.number}
                       </button>
                     </td>
-                    <td>
-                      {r.serial.item_number} {r.serial.serial_number}
-                    </td>
+                    <td>{subjectText(r)}</td>
                     <td>{r.title}</td>
                     <td>{r.priority}</td>
                     <td>{STATUS_LABEL[r.status]}</td>

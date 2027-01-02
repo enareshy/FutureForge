@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
+import { menuCount, sentBackCounts } from "./quotes/sentBack.ts";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -91,11 +92,14 @@ const PlanPreviews = React.lazy(() => import("./planning/PlanPreviews.tsx").then
 const PlanInputs = React.lazy(() => import("./planning/PlanInputs.tsx").then((m) => ({ default: m.PlanInputs })));
 const QuoteList = React.lazy(() => import("./quotes/QuoteList.tsx").then((m) => ({ default: m.QuoteList })));
 const QuoteBuilder = React.lazy(() => import("./quotes/QuoteBuilder.tsx").then((m) => ({ default: m.QuoteBuilder })));
+const ProjectList = React.lazy(() => import("./projects/ProjectList.tsx").then((m) => ({ default: m.ProjectList })));
+const ProjectPage = React.lazy(() => import("./projects/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
 const AdvancedPlanningForecastPage = React.lazy(() => import("./pages/AdvancedPlanningForecastPage.jsx"));
 const AdvancedPlanningOrdersPage = React.lazy(() => import("./pages/AdvancedPlanningOrdersPage.jsx"));
 const AdvancedPlanningSettingsPage = React.lazy(() => import("./pages/AdvancedPlanningSettingsPage.jsx"));
 const ProcurementSettingsPage = React.lazy(() => import("./pages/ProcurementSettingsPage.jsx"));
 const OperatorsPage = React.lazy(() => import("./pages/OperatorsPage.jsx"));
+const AssignJobsPage = React.lazy(() => import("./pages/AssignJobsPage.jsx"));
 const PlansPage = React.lazy(() => import("./pages/PlansPage.jsx"));
 const SetupPage = React.lazy(() => import("./pages/SetupPage.jsx"));
 const SchedulePage = React.lazy(() => import("./pages/SchedulePage.jsx"));
@@ -135,6 +139,7 @@ const JobDeadLetterPage = React.lazy(() => import("./pages/JobDeadLetterPage.jsx
 const AuthenticationPage = React.lazy(() => import("./pages/AuthenticationPage.jsx"));
 const SessionsPage = React.lazy(() => import("./pages/SessionsPage.jsx"));
 const MfaPage = React.lazy(() => import("./pages/MfaPage.jsx"));
+const AccountPage = React.lazy(() => import("./pages/AccountPage.jsx"));
 const FilesPage = React.lazy(() => import("./pages/FilesPage.jsx"));
 const FileDetailPage = React.lazy(() => import("./pages/FileDetailPage.jsx"));
 const FileAdminPage = React.lazy(() => import("./pages/FileAdminPage.jsx"));
@@ -260,6 +265,7 @@ const NAV_SECTIONS = [
       { to: "/dispatch", label: "Dispatch", feature: "mes_core", resources: ["iam.mes-core.dispatch"] },
       { to: "/service", label: "Service", feature: "mes_core", resources: ["iam.mes-core.service"] },
       { to: "/operators", label: "Operators", feature: "mes_core", resources: ["iam.mes-core.execution", "iam.mes-core.resources"] },
+      { to: "/assign-jobs", label: "Assign jobs", feature: "mes_core", resources: ["iam.mes-core.work-orders"] },
     ],
   },
   {
@@ -304,7 +310,10 @@ const NAV_SECTIONS = [
   {
     key: "sales",
     label: "Sales",
-    items: [{ to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"] }],
+    items: [
+      { to: "/projects", label: "Projects", feature: "projects", resources: ["iam.projects"] },
+      { to: "/quotes", label: "Quotes", feature: "sales", resources: ["iam.sales"], count: "quotesSentBack" },
+    ],
   },
   {
     key: "analytics",
@@ -517,6 +526,32 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
   const isActive = (item) =>
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
 
+  // Counts beside menu entries: the quotes sent back to me (the quote list's "Sent back to me" tab), asked only when Quotes is in the menu,
+  // and again on every page visit so a quote sent again drops out.
+  const askSentBack = NAV_SECTIONS.some((s) => [...(s.items || []), ...(s.groups || []).flatMap((g) => g.items)].some((i) => i.count === "quotesSentBack" && visible(i)));
+  const [navCounts, setNavCounts] = useState({});
+  useEffect(() => {
+    if (!askSentBack) { setNavCounts({}); return undefined; }
+    let live = true;
+    // a count that cannot be had (no answer, no right) shows nothing
+    // one request per page visit, shared with the quote list's tab (quotes/sentBack.ts)
+    sentBackCounts(location.key).then((c) => live && setNavCounts({ quotesSentBack: menuCount(c) })).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askSentBack, location.key, me?.id]);
+  // each count says itself (menuCount: the Sales head sees what waits for changes, others what is sent back to them)
+  const countOf = (item) => (item.count ? navCounts[item.count]?.n || 0 : 0);
+  const countLabel = (label, items) => {
+    const parts = items.filter((i) => countOf(i) > 0).map((i) => navCounts[i.count].words);
+    return parts.length ? `${label}, ${parts.join(", ")}` : undefined;
+  };
+  const navLink = (item) => (
+    <NavLink key={item.to} to={item.to} end={item.end} aria-label={countLabel(item.label, [item])}>
+      {item.label}
+      {countOf(item) > 0 ? <span className="nav-count" aria-hidden="true">{countOf(item)}</span> : null}
+    </NavLink>
+  );
+
   const [open, setOpen] = useState(() => new Set());
   const mainRef = useRef(null);
 
@@ -587,28 +622,21 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
             const expanded = open.has(section.key);
             return (
               <div className={`nav-section ${expanded ? "open" : ""}`} key={section.key}>
-                <button type="button" className="nav-section-head" aria-expanded={expanded} onClick={() => toggle(section.key)}>
+                <button type="button" className="nav-section-head" aria-expanded={expanded} onClick={() => toggle(section.key)} aria-label={countLabel(section.label, [...items, ...groups.flatMap((g) => g.items)])}>
                   {React.createElement(SECTION_ICONS[section.key] || Boxes, { className: "nav-icon", "aria-hidden": true })}
                   <span className="nav-label">{section.label}</span>
+                  {[...items, ...groups.flatMap((g) => g.items)].reduce((t, i) => t + countOf(i), 0) > 0 ? <span className="nav-count" aria-hidden="true">{[...items, ...groups.flatMap((g) => g.items)].reduce((t, i) => t + countOf(i), 0)}</span> : null}
                   <ChevronRight className="nav-chevron" aria-hidden />
                 </button>
                 {expanded ? (
                   <div className="nav-section-body">
                     {section.scope ? <p className="nav-scope">{section.scope}</p> : null}
-                    {items.map((item) => (
-                      <NavLink key={item.to} to={item.to} end={item.end}>
-                        {item.label}
-                      </NavLink>
-                    ))}
+                    {items.map(navLink)}
                     {groups.map((group) => {
                       if (!group.label) {
                         return (
                           <div className="nav-group plain" key={group.key}>
-                            {group.items.map((item) => (
-                              <NavLink key={item.to} to={item.to} end={item.end}>
-                                {item.label}
-                              </NavLink>
-                            ))}
+                            {group.items.map(navLink)}
                           </div>
                         );
                       }
@@ -621,11 +649,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
                           </button>
                           {groupExpanded ? (
                             <div className="nav-group-body">
-                              {group.items.map((item) => (
-                                <NavLink key={item.to} to={item.to} end={item.end}>
-                                  {item.label}
-                                </NavLink>
-                              ))}
+                              {group.items.map(navLink)}
                             </div>
                           ) : null}
                         </div>
@@ -641,7 +665,7 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
           <NotificationBell />
           <div className="nav-user">
             <span className="nav-avatar" aria-hidden>{(me.display_name || "?").trim().charAt(0).toUpperCase()}</span>
-            <span className="nav-name">{me.display_name}</span>
+            <NavLink className="nav-name" to="/account" title="Your account: change your password">{me.display_name}</NavLink>
             <button className="nav-iconbtn" onClick={toggleTheme} aria-label={theme !== "light" ? "Light theme" : "Dark theme"} title={theme !== "light" ? "Light theme" : "Dark theme"}>
               {theme !== "light" ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
             </button>
@@ -820,6 +844,11 @@ export default function App() {
     return (
       <LoginForm
         onLogin={(user) => {
+          // Someone else than the person last signed in on this browser starts on the home page, never on the page the other person had open (it may not be
+          // theirs). The first sign-in on a browser keeps the address it was opened with, so a shared link still opens.
+          let last = null;
+          try { last = window.localStorage.getItem("ff.lastUser"); window.localStorage.setItem("ff.lastUser", String(user?.id ?? "")); } catch { /* storage may be blocked */ }
+          if (last != null && last !== String(user?.id ?? "") && location.pathname !== "/") navigate("/", { replace: true });
           // Wait for the full sign-in details (customer, roles) before drawing anything, so the shell is drawn once.
           iam.me().then(applyMe).catch(() => setMe(user));
         }}
@@ -926,6 +955,8 @@ export default function App() {
         <Route path="/procurement/settings" element={<ProcurementSettingsPage />} />
         <Route path="/planning/workbench" element={<AdvancedPlanningWorkbenchPage />} />
         <Route path="/planning/demand" element={<AdvancedPlanningDemandPage />} />
+        <Route path="/projects" element={<ProjectList />} />
+        <Route path="/projects/:ref" element={<ProjectPage />} />
         <Route path="/quotes" element={<QuoteList />} />
         <Route path="/quotes/:ref" element={<QuoteBuilder />} />
         <Route path="/planning/forecast" element={<AdvancedPlanningForecastPage />} />
@@ -941,6 +972,7 @@ export default function App() {
         <Route path="/planning/orders" element={<AdvancedPlanningOrdersPage />} />
         <Route path="/planning/settings" element={<AdvancedPlanningSettingsPage />} />
         <Route path="/operators" element={<OperatorsPage />} />
+        <Route path="/assign-jobs" element={<AssignJobsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/predictive-intelligence" element={<PredictiveIntelligencePage />} />
         <Route path="/digital-thread" element={<DigitalThreadPage />} />
@@ -952,6 +984,7 @@ export default function App() {
         <Route path="/authentication" element={<AuthenticationPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/mfa" element={<MfaPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/tenants" element={<TenantsPage />} />
         <Route path="/configuration" element={<ConfigurationPage />} />
         <Route path="/metadata" element={<MetadataPage />} />

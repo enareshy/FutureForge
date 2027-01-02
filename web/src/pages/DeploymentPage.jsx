@@ -246,7 +246,7 @@ export default function DeploymentPage() {
                       </span>
                     </td>
                     <td>
-                      <input type="checkbox" checked={feature.enabled} onChange={() => toggleFeature(feature)} />
+                      <input type="checkbox" aria-label={`${feature.name} enabled`} checked={feature.enabled} onChange={() => toggleFeature(feature)} />
                     </td>
                     <td>
                       <FeatureNotes feature={feature} onSave={saveFeatureNotes} />
@@ -289,7 +289,7 @@ function FeatureNotes({ feature, onSave }) {
   const dirty = value !== (feature.notes || "");
   return (
     <div className="row">
-      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="optional" />
+      <input aria-label={`Notes on ${feature.name}`} value={value} onChange={(e) => setValue(e.target.value)} placeholder="optional" />
       {dirty ? <button className="btn ghost" onClick={() => onSave(feature, value)}>Save</button> : null}
     </div>
   );

@@ -36,6 +36,7 @@ const SOURCES = {
   change_queue: { label: "Change board", link: "/change" },
   reference_queue: { label: "Reference data approvals", link: "/reference-data" },
   quality_action: { label: "Corrective actions", link: "/manufacturing-quality" },
+  sales_quote_sent_back: { label: "Quotes sent back", link: "/quotes?view=sent-back-to-me" },
 };
 
 const lower = (v) => String(v ?? "").toLowerCase();
@@ -391,6 +392,35 @@ async function loadQualityActions(ctx) {
   return { items, total: rows.length, truncated };
 }
 
+// A quote the Sales head sent back to the person who made it: theirs to change and send again (or mark lost). It needs a look (attention), though
+// nothing says when it is due.
+async function loadSentBackQuotes(ctx) {
+  const { db, tenantId, actor } = ctx;
+  const { quotesSentBackTo } = await import("./sales/quotes.ts");
+  const rows = await quotesSentBackTo(db, tenantId, actor, SOURCE_LIMIT + 1);
+  const truncated = rows.length > SOURCE_LIMIT;
+  const items = rows.slice(0, SOURCE_LIMIT).map((q) => ({
+    source: "sales_quote_sent_back",
+    source_id: q.id,
+    kind: "task",
+    title: `Change and send again: quote ${q.number} for ${q.customer}`,
+    description: `${q.sent_back?.by ?? "The approver"} sent it back: ${q.sent_back?.reason ?? ""}${q.sent_back?.reminded ? ` · reminded ${q.sent_back.reminded.count} ${q.sent_back.reminded.count === 1 ? "time" : "times"}, last by ${q.sent_back.reminded.by ?? "the Sales head"}` : ""}`,
+    status: "rejected",
+    priority: null,
+    due_at: null,
+    overdue: false,
+    due_soon: false,
+    attention: true,
+    initiated_by: q.sent_back?.by ?? null,
+    initiated_at: q.decided_at,
+    reference: { type: "sales_quote", id: q.id, label: q.number, link: `/quotes/${q.number}` },
+    process: null,
+    link: `/quotes/${q.number}`,
+    actions: [],
+  }));
+  return { items, total: rows.length, truncated };
+}
+
 // ── Recently completed (work the user finished or decided) ───────────────────────
 async function loadCompleted(ctx, sourceStatus) {
   const { db, tenantId, actor, caps } = ctx;
@@ -555,6 +585,7 @@ export async function getMyWork(db, { tenantId, actor, query = {}, requestId = n
     run("change_queue", caps.change && caps.change_ccb, () => loadChangeQueue(ctx)),
     run("reference_queue", caps.reference_approvals, () => loadReferenceQueue(ctx)),
     run("quality_action", caps.mfq_actions, () => loadQualityActions(ctx)),
+    run("sales_quote_sent_back", caps.sales_quotes, () => loadSentBackQuotes(ctx)),
   ]);
 
   // One entry per (source, source id): the same record never appears twice.

@@ -69,7 +69,25 @@ describe("personas", () => {
     assert.equal(list.length, 17);
     assert.deepEqual(list.map((p) => p.code).sort(), personas.standardPersonas().map((p) => p.code).sort());
     for (const p of list) {
-      const extra = p.code === "receiving" ? ["persona.receiving.returns"] : [];
+      const extra = {
+        receiving: ["persona.receiving.returns", "persona.receiving.lots"],
+        planner: ["persona.planning.requisitions"],
+        planning_head: ["persona.planning.requisitions", "persona.planning-head.reports"],
+        supervisor: ["persona.supervisor.routes", "persona.supervisor.actions", "persona.supervisor.roster"],
+        maintenance: ["persona.maintenance.units", "persona.maintenance.predictions"],
+        dispatcher: ["persona.dispatcher.work-orders", "persona.storekeeper.items", "persona.dispatcher.lots"],
+        buyer: ["persona.buyer.requisitions", "persona.buyer.work-orders", "persona.buyer.vendors", "persona.buyer.vendor-portal"],
+        operator: ["persona.operator.materials", "persona.operator.non-conformance"],
+        quality_inspector: ["persona.quality-inspector.receiving", "persona.quality-inspector.returns", "persona.quality-inspector.issues"],
+        quality_manager: ["persona.quality-manager.receiving", "persona.quality-manager.verification", "persona.change-board", "persona.quality-manager.requirements"],
+        executive: ["persona.change-board"],
+        product_engineer: ["persona.product-engineer.definition", "persona.product-engineer.production", "persona.product-engineer.change", "persona.product-engineer.change-items"],
+        storekeeper: ["persona.storekeeper.items", "persona.storekeeper.work-orders"],
+      }[p.code] ?? [];
+      extra.push("persona.inbox", "persona.saved-searches", "persona.projects.read"); // everyone keeps their own inbox and saved searches, and sees every project
+      if (["sales", "sales_head", "planning_head"].includes(p.code)) extra.push("persona.projects.sales");
+      if (["sales_head", "executive"].includes(p.code)) extra.push("persona.projects.close");
+      if (["finance", "planning_head"].includes(p.code)) extra.push("persona.projects.expenses");
       assert.deepEqual(p.roles.map((r) => r.code).sort(), [`persona.${p.code}`, ...extra].sort(), `${p.code} has its role${extra.length ? " and its extra role" : ""}`);
       assert.ok(personas.homes().some((h) => h.key === p.home_key), `${p.code} has a real home`);
     }
@@ -98,7 +116,7 @@ describe("personas", () => {
     const u = people.find((x) => x.username === "p.user1");
     assert.equal(people.length, before.length + 1);
     // what a buyer does
-    for (const [res, act] of [["iam.procurement.orders", "create"], ["iam.procurement.sourcing", "execute"], ["iam.procurement.requisitions", "update"], ["iam.workflow.tasks", "read"], ["iam.notifications.inbox", "read"]]) {
+    for (const [res, act] of [["iam.procurement.orders", "create"], ["iam.procurement.sourcing", "execute"], ["iam.procurement.requisitions", "update"], ["iam.workflow.tasks", "read"], ["iam.notifications.inbox", "read"], ["iam.procurement.vendor-portal", "update"]]) {
       assert.equal(await can(db, u.id, res, act), true, `${res} ${act}`);
     }
     // what a buyer does not do
@@ -209,7 +227,7 @@ describe("personas", () => {
     const kept = all.receiving.roles.filter((r) => r.code !== "persona.receiving.returns").map((r) => r.id);
     const removed = await api("PUT", `/${all.receiving.id}/roles`, { role_ids: kept });
     assert.equal(removed.status, 200, JSON.stringify(removed.body));
-    assert.deepEqual(removed.body.roles.map((r) => r.code), ["persona.receiving"]);
+    assert.deepEqual(removed.body.roles.map((r) => r.code), ["persona.inbox", "persona.projects.read", "persona.receiving", "persona.receiving.lots", "persona.saved-searches"], "its other extra roles (the inbox, lots at the dock, saved searches) stay");
     for (const [res, act] of rights) assert.equal(await can(db, clerk.id, res, act), false, `after the removal receiving may not ${act} ${res}`);
     assert.equal(await can(db, clerk.id, "iam.procurement.receipts", "create"), true, "the rest of receiving's access is untouched");
     assert.ok((await byCode(acme)).receiving.roles.some((r) => r.code === "persona.receiving.returns"), "another customer is not affected");

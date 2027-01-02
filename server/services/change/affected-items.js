@@ -137,9 +137,14 @@ export function listImpact(db, tenantId, { objectType, objectId, maxDepth = 5 } 
   }
 }
 
+// A change names a part by its PDM item (pdm_item); a bill names the same part by its own kinds (part, assembly, material): an item is looked up
+// in every bill line that uses that number, whatever kind the line gives it.
+const ITEM_TYPES = new Set(["pdm_item", "item"]);
+
 export async function listImpactAsync(db, tenantId, { objectType, objectId, maxDepth = 5 } = {}) {
   try {
-    return await multiLevelWhereUsedAsync(db, Number(tenantId), objectId, { objectType, maxDepth });
+    const type = objectType && ITEM_TYPES.has(String(objectType).toLowerCase()) ? null : objectType;
+    return await multiLevelWhereUsedAsync(db, Number(tenantId), objectId, { objectType: type, maxDepth });
   } catch {
     return { items: [], total: 0, note: "Impact analysis unavailable for this object type" };
   }

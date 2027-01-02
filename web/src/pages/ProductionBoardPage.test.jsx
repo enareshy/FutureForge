@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
   mes: { planningMaterial: vi.fn(), wip: vi.fn(), dispatch: vi.fn(), workOrder: vi.fn(), executions: vi.fn(), identities: vi.fn(), asBuilt: vi.fn(), nonConformances: vi.fn(), configurationCheck: vi.fn(), raiseConfigurationNc: vi.fn(), updateWorkOrder: vi.fn(), createWorkOrder: vi.fn(), workOrderStep: vi.fn(), plans: vi.fn(), workOrderDocuments: vi.fn(), addWorkOrderDocument: vi.fn(), removeWorkOrderDocument: vi.fn() },
+  projects: { list: () => Promise.resolve({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] }) },
 }));
 
 vi.mock("../live/useLive.ts", () => ({ useLive: vi.fn(), useFloorLive: vi.fn() }));
@@ -175,6 +176,24 @@ describe("ProductionBoardPage: making and releasing work orders", () => {
     await waitFor(() => expect(mes.createWorkOrder).toHaveBeenCalledWith({ plan: "PP-1@2", quantity: 5, customer: "Acme", priority: 3 }));
     await waitFor(() => expect(mes.workOrder).toHaveBeenCalledWith("WO-000009"));
     expect(await screen.findByRole("heading", { name: "Pump" })).toBeInTheDocument();
+  });
+
+  it("a new work order is made for its project", async () => {
+    board([order()]);
+    mes.plans.mockResolvedValue({ items: [{ id: 1, code: "PP-1", revision: 2, name: "Pump" }] });
+    mes.createWorkOrder.mockResolvedValue({ number: "WO-000010" });
+    mes.workOrder.mockResolvedValue({ number: "WO-000010", name: "Pump", quantity: 2, uom: "EA", status: "DRAFT", operations: [], plan: { code: "PP-1", revision: 2 } });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "New work order" }));
+    const form = await screen.findByRole("form", { name: "New work order" });
+    await within(form).findByRole("option", { name: /PP-1 rev 2/ });
+    await user.selectOptions(within(form).getByLabelText("Process plan"), "PP-1@2");
+    await user.type(within(form).getByLabelText("Quantity"), "2");
+    await within(form).findByRole("option", { name: /PRJ-000003/ });
+    await user.selectOptions(within(form).getByLabelText("Project"), "3");
+    await user.click(within(form).getByRole("button", { name: "Create work order" }));
+    await waitFor(() => expect(mes.createWorkOrder).toHaveBeenCalledWith(expect.objectContaining({ plan: "PP-1@2", quantity: 2, project_id: 3 })));
   });
 
   it("lists drafts, and a draft can be released, or cancelled only with a reason", async () => {

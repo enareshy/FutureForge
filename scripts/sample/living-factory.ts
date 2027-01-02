@@ -90,7 +90,7 @@ if (!orders.length) {
     try {
       const forOrder = demand.length ? demand[i % demand.length] : null;
       const wo = await call("POST", `${MES}/work-orders`, { plan: plan.code, quantity: 5, priority: 3, name: `${NAME}${plan.name}`, reference: forOrder?.number ?? "Living factory sample", ...(forOrder?.due_date ? { due_date: String(forOrder.due_date).slice(0, 10) } : {}) });
-      await call("POST", `${MES}/work-orders/${wo.number}/release`, {});
+      await call("POST", `${MES}/work-orders/${wo.number}/release`, { schedule: false }); // each operation is booked below, with its machine and operator
       orders.push(wo);
     } catch (e) { console.log(`Plan ${plan.code}: ${(e as Error).message}`); }
   }
@@ -107,10 +107,9 @@ for (const wo of orders) {
       at += 30 * 60_000;
     } catch (e) { if (!/already/i.test((e as Error).message)) console.log(`  ${wo.number} ${ref}: ${(e as Error).message}`); }
   }
-  if (n === 0 && full.operations?.length) {
-    const first = full.operations[0];
-    try { await call("POST", `${MES}/work-orders/${wo.number}/operations/OP${first.sequence ?? first.id}/executions`, {}); console.log(`${wo.number}: first operation started.`); } catch (e) { console.log(`  start: ${(e as Error).message}`); }
-  }
+  // No job is started here: a running job holds its machine until someone ends it, and the sample company is there to be tested (a tester's own job on the
+  // same machine could not start). The jobs are booked with their machine and operator and wait on the operators' screens.
+
   n += 1;
 }
 console.log(`${n} work orders scheduled.`);

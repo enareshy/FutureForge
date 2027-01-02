@@ -2,7 +2,7 @@
 // default, and wherever WebGL is missing or too slow. With no layout the places are a plain list.
 import * as React from "react";
 import { corners } from "../../../shared/layout/geometry.ts";
-import { LIGHT_COLOR, type PlaceView } from "./placesModel.ts";
+import { LIGHT_COLOR, placeLabel, type PlaceView } from "./placesModel.ts";
 
 const pts = (o: any) => corners(o).map((p) => `${Math.round(p.x * 100) / 100},${Math.round(p.y * 100) / 100}`).join(" ");
 
@@ -22,7 +22,7 @@ export function PlaceMap({ floor, objects = [], places, selected, onSelect }: { 
             const font = Math.max(0.9, Math.min(2.2, w / 9));
             return (
               <g key={p.key} role="button" tabIndex={0} aria-pressed={selected === p.key} data-place={p.key} data-light={p.light}
-                aria-label={`${p.name}: ${p.light_word}${p.quest_count ? `, ${p.quest_count} quest${p.quest_count === 1 ? "" : "s"}` : ""}`}
+                aria-label={placeLabel(p)}
                 onClick={() => onSelect(p.key)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(p.key); } }} className="cursor-pointer">
                 <rect x={o.x0} y={o.y0} width={w} height={d} rx={0.6} fill={p.helper.color} fillOpacity={selected === p.key ? 0.3 : 0.16} stroke={LIGHT_COLOR[p.light]} strokeWidth={selected === p.key ? 0.4 : 0.25} />
                 <text x={o.x0 + w / 2} y={o.y0 + d / 2} textAnchor="middle" dominantBaseline="middle" fontSize={font} fontWeight={600} fill="#F1F5F9">{p.name}</text>
@@ -42,7 +42,7 @@ export function PlaceMap({ floor, objects = [], places, selected, onSelect }: { 
         <ul className="grid gap-2 sm:grid-cols-2" aria-label={floor && drawn.length ? "Other places" : "Places"}>
           {(floor && drawn.length ? off : places).map((p) => (
             <li key={p.key}>
-              <button type="button" onClick={() => onSelect(p.key)} aria-pressed={selected === p.key} data-place={p.key} data-light={p.light}
+              <button type="button" onClick={() => onSelect(p.key)} aria-pressed={selected === p.key} aria-label={placeLabel(p)} data-place={p.key} data-light={p.light}
                 className="flex min-h-14 w-full items-center gap-3 rounded-ui border border-border bg-surface px-3 text-left hover:border-accent">
                 <span aria-hidden className="h-3 w-3 shrink-0 rounded-full" style={{ background: LIGHT_COLOR[p.light] }} />
                 <span className="flex-1"><span className="block font-semibold">{p.name}</span><span className="block text-sm text-muted">{p.light_word}</span></span>

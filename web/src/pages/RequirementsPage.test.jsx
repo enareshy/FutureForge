@@ -11,15 +11,17 @@ vi.mock("../api.js", () => ({
     createRelationship: vi.fn(), hierarchy: vi.fn(), create: vi.fn(), createBaseline: vi.fn(), releaseBaseline: vi.fn(), compareBaseline: vi.fn(),
     createValidationRule: vi.fn(), deleteValidationRule: vi.fn(), runValidation: vi.fn(), setConfiguration: vi.fn(), seed: vi.fn(),
   },
+  projects: { list: vi.fn().mockResolvedValue({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] }) },
 }));
 vi.mock("../components/RecordSharingPanel.jsx", () => ({ default: () => null }));
 
-import { requirements } from "../api.js";
+import { projects, requirements } from "../api.js";
 import RequirementsPage from "./RequirementsPage.jsx";
 
 const req = (over = {}) => ({ id: 1, requirement_ref: "r-1", requirement_number: "REQ-1", title: "Pump delivers 40 l/min", requirement_type: "functional_requirement", priority: "HIGH", criticality: "MEDIUM", revision: "A", status: "DRAFT", description: "At 2 bar", ...over });
 
 beforeEach(() => {
+  projects.list.mockResolvedValue({ items: [{ id: 3, number: "PRJ-000003", name: "Riverside pumps", customer: "Riverside Water", status: "WON" }] });
   vi.clearAllMocks();
   requirements.meta.mockResolvedValue({ vocabulary: { status_transitions: { DRAFT: ["IN_REVIEW"] } } });
   requirements.health.mockResolvedValue({ counts: { requirements: 2, baselines: 1, relationships: 0, validation_rules: 1 } });
@@ -61,6 +63,19 @@ describe("RequirementsPage", () => {
     await user.click(within(within(page).getByRole("group", { name: "Requirement status" })).getByRole("button", { name: "In review" }));
     await waitFor(() => expect(requirements.transition).toHaveBeenCalledWith("r-1", "IN_REVIEW"));
     expect(await screen.findByText("REQ-1 is now in review.")).toBeInTheDocument();
+  });
+
+  it("a new requirement is written in its project", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("table", { name: "Requirements" });
+    await user.click(screen.getByRole("button", { name: "New requirement" }));
+    const form = screen.getByRole("region", { name: "New requirement" });
+    await user.type(within(form).getByLabelText("Title"), "No leak at 10 bar");
+    await within(form).findByRole("option", { name: /PRJ-000003/ });
+    await user.selectOptions(within(form).getByLabelText("Project"), "3");
+    await user.click(within(form).getByRole("button", { name: "Create requirement" }));
+    await waitFor(() => expect(requirements.create).toHaveBeenCalledWith(expect.objectContaining({ title: "No leak at 10 bar", project_id: 3 })));
   });
 
   it("writes a new requirement in the side panel and opens it", async () => {

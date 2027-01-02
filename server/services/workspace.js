@@ -54,6 +54,7 @@ export const CAPABILITIES = {
   mfq_issues: ["iam.manufacturing-quality.issues", "read", "manufacturing_quality"],
   mfq_inspections: ["iam.manufacturing-quality.inspections", "read", "manufacturing_quality"],
   mfq_actions: ["iam.manufacturing-quality.corrective-actions", "read", "manufacturing_quality"],
+  sales_quotes: ["iam.sales.quotes", "read", "sales"],
   predictive: ["iam.predictive-intelligence", "read", "predictive_intelligence"],
   reporting: ["iam.reporting", "read", "reporting"],
   // Administration

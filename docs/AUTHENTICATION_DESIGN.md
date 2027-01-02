@@ -55,6 +55,9 @@ POST /api/authentication/password-reset/request { username | email }
   if user exists: store sha256(token), expiry from auth.reset_token_minutes
 POST /api/authentication/password-reset/complete { token, password }
   policy + history; consume token; revoke other sessions optional via setting
+POST /api/authentication/password { current_password, new_password }   (signed in; "Your account" in the web app)
+  rate limited; current password checked (a wrong one is audited); policy + history; must differ;
+  the person's other sessions are revoked, the one used stays; SSO-only accounts are refused (409)
 ```
 
 ## Provider architecture

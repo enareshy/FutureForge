@@ -9,6 +9,16 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+// A bare "Forbidden" says nothing; the server sends which right was missing, so the message names it and who can give it.
+const VERBS = { read: "see", create: "create", update: "change", delete: "delete", execute: "do this for" };
+export function refusalText(status, data) {
+  if (status !== 403 || !data || typeof data !== "object" || data.error !== "Forbidden") return null;
+  const d = data.details || {};
+  if (!d.resource) return "You do not have the right to do this. Ask your administrator.";
+  const what = String(d.resource).replace(/^iam\./, "").split(".").map((p) => p.replace(/-/g, " ")).join(" ");
+  return `You do not have the right to ${VERBS[d.action] || d.action || "use"} ${what}. Ask your administrator to give your role this right.`;
+}
+
 export async function api(path, { method = "GET", body, headers: extraHeaders } = {}) {
   const headers = { Accept: "application/json" };
   const token = getToken();
@@ -40,7 +50,7 @@ export async function api(path, { method = "GET", body, headers: extraHeaders } 
     data = text;
   }
   if (!res.ok) {
-    const err = new Error((data && typeof data === "object" && data.error) || `Request failed (${res.status})`);
+    const err = new Error(refusalText(res.status, data) || (data && typeof data === "object" && data.error) || `Request failed (${res.status})`);
     err.status = res.status;
     err.details = data?.details;
     // Additive: existing callers keep reading message/status/details.
@@ -126,6 +136,7 @@ export const iam = {
   updateAuthSettings: (body) => api("/api/authentication/settings", { method: "PUT", body }),
   requestPasswordReset: (body) => api("/api/authentication/password-reset/request", { method: "POST", body }),
   completePasswordReset: (body) => api("/api/authentication/password-reset/complete", { method: "POST", body }),
+  changeMyPassword: (body) => api("/api/authentication/password", { method: "POST", body }),
   mySessions: () => api("/api/sessions"),
   revokeSession: (id) => api(`/api/sessions/${id}`, { method: "DELETE" }),
   revokeAllSessions: () => api("/api/sessions/revoke-all", { method: "POST" }),
@@ -332,12 +343,17 @@ export const sales = {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
     return api(`/api/sales/quotes${q.toString() ? `?${q}` : ""}`);
   },
+  // { to_me, waiting }: quotes sent back to me, and for the Sales head all still waiting for changes (null for others)
+  sentBackCounts: () => api("/api/sales/quotes/sent-back/counts"),
   get: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`),
   create: (body) => api("/api/sales/quotes", { method: "POST", body }),
   update: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
-  submit: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body: {} }),
+  // { note } only when sending it again after it was sent back: to whoever sent it back
+  submit: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body }),
   approve: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/approve`, { method: "POST", body }),
   reject: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/reject`, { method: "POST", body }),
+  // the Sales head reminds the maker of a quote sent back ({ note } optional)
+  remind: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/remind`, { method: "POST", body }),
   won: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/won`, { method: "POST", body: {} }),
   lost: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/lost`, { method: "POST", body }),
   pdf: (ref) => apiDownload(`/api/sales/quotes/${encodeURIComponent(ref)}/pdf`),
@@ -548,8 +564,41 @@ export function setProcurementBase(licensed) {
   procurementBase = licensed ? "/api/v1/procurement" : MES;
 }
 const seg = encodeURIComponent;
+
+// Projects (customer contracts): the record, its team, cost and margin, graph, progress, alerts, expenses and products.
+const PRJ = "/api/projects";
+export const projects = {
+  list: (qs) => api(`${PRJ}${qs || ""}`),
+  get: (ref) => api(`${PRJ}/${seg(ref)}`),
+  create: (body) => api(PRJ, { method: "POST", body }),
+  update: (ref, body) => api(`${PRJ}/${seg(ref)}`, { method: "PATCH", body }),
+  setMembers: (ref, userIds) => api(`${PRJ}/${seg(ref)}/members`, { method: "PUT", body: { user_ids: userIds } }),
+  // the people a manager and team are chosen from (for those who may change a team)
+  people: (q = "") => api(`${PRJ}/people${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  // the people on projects (managers and team members), for the list's filter
+  teamMembers: () => api(`${PRJ}/team-members`),
+  // the customers that have projects, for the list's filter
+  customers: () => api(`${PRJ}/customers`),
+  move: (ref, to, reason) => api(`${PRJ}/${seg(ref)}/${to}`, { method: "POST", body: { reason } }),
+  cost: (ref) => api(`${PRJ}/${seg(ref)}/cost`),
+  costCsvPath: (ref) => `${PRJ}/${seg(ref)}/cost.csv`,
+  costCsv: (ref) => apiDownload(`${PRJ}/${seg(ref)}/cost.csv`),
+  graph: (ref) => api(`${PRJ}/${seg(ref)}/graph`),
+  progress: (ref) => api(`${PRJ}/${seg(ref)}/progress`),
+  alerts: (ref) => api(`${PRJ}/${seg(ref)}/alerts`),
+  expenses: (ref) => api(`${PRJ}/${seg(ref)}/expenses`),
+  addExpense: (ref, body) => api(`${PRJ}/${seg(ref)}/expenses`, { method: "POST", body }),
+  removeExpense: (ref, id) => api(`${PRJ}/${seg(ref)}/expenses/${seg(id)}`, { method: "DELETE" }),
+  products: (ref) => api(`${PRJ}/${seg(ref)}/products`),
+  useProduct: (ref, item) => api(`${PRJ}/${seg(ref)}/products`, { method: "POST", body: { item } }),
+  copyProduct: (ref, item, itemNumber) => api(`${PRJ}/${seg(ref)}/products/copy`, { method: "POST", body: { item, ...(itemNumber ? { item_number: itemNumber } : {}) } }),
+};
 export const mes = {
   myWork: () => api(`${MES}/my-work`),
+  // supervisors assign jobs to operators: the board, assign (again = move), take off
+  assignments: () => api(`${MES}/assignments`),
+  assignOperator: (wo, op, operator) => api(`${MES}/work-orders/${encodeURIComponent(wo)}/operations/${encodeURIComponent(op)}/operator`, { method: "POST", body: { operator } }),
+  unassignOperator: (wo, op) => api(`${MES}/work-orders/${encodeURIComponent(wo)}/operations/${encodeURIComponent(op)}/operator`, { method: "DELETE" }),
   start: (workOrder, operation, body = {}) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions`, { method: "POST", body }),
   record: (workOrder, operation, body) => api(`${MES}/work-orders/${seg(workOrder)}/operations/${seg(operation)}/executions/record`, { method: "POST", body }),
   end: (id, body) => api(`${MES}/executions/${seg(id)}/end`, { method: "POST", body }),

@@ -400,6 +400,7 @@ class Database {
   }
 
   close() {
+    this.__closed = true; // work scheduled after the start-up (deferred set-ups) checks this and does not open a new pool
     const ending = this.__asyncPool
       ? this.__asyncPool.end().catch(() => {
           /* pool teardown is best effort */

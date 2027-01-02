@@ -159,7 +159,7 @@ export default function JobTypesPage() {
         <div className="panel">
           <div className="panel-head">
             <h3>Registered types</h3>
-            <input placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input aria-label="Search job types" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <table>
             <thead><tr><th>Code</th><th>Module</th><th>Priority</th><th>Active</th><th /></tr></thead>
