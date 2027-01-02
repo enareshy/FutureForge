@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { Badge, Button, WORDS } from "../ui/index.ts";
 import { Helper } from "./Helper.tsx";
-import { sentBackWords, type PlaceView } from "./placesModel.ts";
+import { sentBackWords, waitingWords, type PlaceView } from "./placesModel.ts";
 
 const TONE: Record<string, "good" | "attention" | "alert"> = { ok: "good", attention: "attention", alert: "alert" };
 export const HELPER_LINE = "Helpers suggest; nothing changes until you say yes. Every move is saved in the digital thread.";
@@ -49,6 +49,7 @@ export function PlaceCard({ place, onQuick, plainHelpers = false, busy = false }
         </div>
       </div>
       {place.sent_back ? <Link to="/quotes?view=sent-back-to-me" className="font-semibold text-danger" data-sent-back={place.sent_back}>{sentBackWords(place.sent_back)}</Link> : null}
+      {place.sent_back_waiting ? <Link to="/quotes?view=Rejected" className="font-semibold text-muted" data-sent-back-waiting={place.sent_back_waiting}>{waitingWords(place.sent_back_waiting)}</Link> : null}
       <blockquote className="rounded-ui border border-border bg-surface-2 p-3" data-helper-says>
         <span className="text-sm font-semibold text-muted">{place.helper.name} says</span>
         <p className="mt-1">“{place.say}”</p>

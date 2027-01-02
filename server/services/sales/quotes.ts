@@ -114,6 +114,17 @@ export async function quotesSentBackTo(db: Db, tenantId: number, actor: any, lim
   return rows.map((q: any) => ({ id: Number(q.id), number: q.number, customer: q.customer, decided_at: q.decided_at ?? null, sent_back: sentBackOf(q, names) }));
 }
 
+/**
+ * How many quotes are sent back: to this person (to_me: theirs to change), and, for the Sales head (the approval right), every quote sent back and still
+ * waiting for changes (waiting; null for anyone else). A rejected quote stops waiting once it is sent again or marked lost.
+ */
+export async function sentBackCounts(db: Db, tenantId: number, actor: any): Promise<{ to_me: number; waiting: number | null }> {
+  const tenant = Number(tenantId);
+  const toMe = actor?.id ? num((await queryOneAsync(db, `SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND ${SENT_BACK_TO}`, [tenant, Number(actor.id)])).n) : 0;
+  const waiting = actor?.id && (await mayApprove(db, actor)) ? num((await queryOneAsync(db, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status = 'REJECTED'", [tenant])).n) : null;
+  return { to_me: toMe, waiting };
+}
+
 /** The maker's messages that the quote was sent back are read once it is sent again or marked lost: nothing keeps saying it waits. */
 async function readSentBackMessages(db: Db, tenant: number, q: any) {
   if (q.status !== "REJECTED" || q.created_by == null) return;

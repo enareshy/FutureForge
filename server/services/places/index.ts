@@ -47,7 +47,7 @@ export interface Place {
   key: string; name: string; restricted: boolean;
   outline: Outline | null; outline_from: "area" | "derived" | null;
   light: PlaceLight; light_word: string; why: string;
-  quest_count: number; sent_back: number; top_quest: Pick<Quest, "key" | "kind" | "title" | "impact" | "actions" | "source" | "reward" | "thread_ref"> | null;
+  quest_count: number; sent_back: number; sent_back_waiting?: number; top_quest: Pick<Quest, "key" | "kind" | "title" | "impact" | "actions" | "source" | "reward" | "thread_ref"> | null;
   helper: { name: string; color: string }; route: string; say: string;
 }
 
@@ -80,6 +80,10 @@ export async function placesFor(db: Db, tenantId: number, actor: { id: number; [
   const readable = new Map<string, boolean>();
   for (const def of PLACES) if (!def.tower && def.resource) readable.set(def.key, Boolean(await hasAnyAccess(db, actor, { tenantId: tenant, resource: def.resource, action: "read" })));
 
+  // for the Sales head: how many quotes are sent back and still waiting for changes (not their quest: the maker's)
+  let waitingQuotes: number | null = null;
+  try { waitingQuotes = (await (await import("../sales/quotes.ts")).sentBackCounts(db, tenant, actor)).waiting; } catch { waitingQuotes = null; }
+
   const byPlace = new Map<string, Quest[]>();
   for (const q of feed.items as Quest[]) byPlace.set(q.place, [...(byPlace.get(q.place) ?? []), q]);
 
@@ -105,7 +109,8 @@ export async function placesFor(db: Db, tenantId: number, actor: { id: number; [
     const say = top && (top.kind === "event" || light !== "ok") ? (impactNew ? `${top.title}. ${impactNew}.` : `${top.title}.`) : why;
     // the quotes sent back to this person that wait here (the Sales office), counted as the Sales menu and the quote list count them
     const sentBack = quests.filter((q) => q.source?.module === "my_work" && q.source?.type === "sales_quote_sent_back").length;
-    return { ...base, restricted: false, light, light_word: LIGHT_WORDS[light], why, quest_count: quests.length, sent_back: sentBack, top_quest: topQuest, say };
+    const waiting = def.key === "sales" && waitingQuotes != null ? { sent_back_waiting: waitingQuotes } : {};
+    return { ...base, restricted: false, light, light_word: LIGHT_WORDS[light], why, quest_count: quests.length, sent_back: sentBack, ...waiting, top_quest: topQuest, say };
   });
 
   return {

@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { sales as salesApi } from "../api.js";
-import { sentBackCount } from "./sentBack.ts";
+import { sentBackCounts, type SentBackCounts } from "./sentBack.ts";
 import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayout } from "../ui/index.ts";
 
 const tone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
@@ -20,13 +20,16 @@ export function QuoteList() {
   const [q, setQ] = React.useState("");
   const [rows, setRows] = React.useState<any[] | null>(null);
   const [error, setError] = React.useState("");
-  const [backCount, setBackCount] = React.useState(0);
+  const [backCounts, setBackCounts] = React.useState<SentBackCounts>({ to_me: 0, waiting: null });
+  const backCount = backCounts.to_me;
+  // the Sales head: every quote sent back and still waiting for changes, counted on the Rejected tab
+  const waiting = backCounts.waiting ?? 0;
 
   // how many of my quotes are sent back, for the tab: the page's one request, shared with the Sales menu; another tab asks again
   const location = useLocation();
   React.useEffect(() => {
     let live = true;
-    sentBackCount(status ? `${location.key}:${status}` : location.key).then((n) => { if (live) setBackCount(n); }).catch(() => {});
+    sentBackCounts(status ? `${location.key}:${status}` : location.key).then((c) => { if (live) setBackCounts(c); }).catch(() => {});
     return () => { live = false; };
   }, [status, location.key]);
 
@@ -45,7 +48,7 @@ export function QuoteList() {
 
   return (
     <Page title={WORDS.quotes} subtitle="Price a configured product for a customer, send it, and record whether it was won." actions={<Button asChild size={touch ? "large" : "default"}><Link to="/quotes/new">{WORDS.newQuote}</Link></Button>}>
-      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, { key: MINE, label: "Sent back to me", count: backCount, countLabel: count(backCount, "quote") }, ...STATUSES.map((s) => ({ key: s, label: s }))]} value={status} onChange={setStatus} />
+      <SavedViews label="Status" views={[{ key: "", label: "All quotes" }, { key: MINE, label: "Sent back to me", count: backCount, countLabel: count(backCount, "quote") }, ...STATUSES.map((s) => (s === "Rejected" ? { key: s, label: s, count: waiting, countLabel: `${waiting} waiting for changes` } : { key: s, label: s }))]} value={status} onChange={setStatus} />
       <Input type="search" aria-label="Search quotes" placeholder="Search by number or customer" value={q} onChange={(e) => setQ(e.target.value)} className={layout === "phone" ? "" : "max-w-md"} />
       {error ? <p role="alert" className="text-danger">{error}</p> : null}
       {rows === null && !error ? <p className="text-muted">{WORDS.loading}</p> : null}
@@ -57,7 +60,7 @@ export function QuoteList() {
               <div>
                 <div className="text-lg font-semibold">{r.number} · {r.customer}</div>
                 <div className="text-sm text-muted">{count(r.lines.length, "line")}{r.promise_date ? ` · ${WORDS.deliveryDate} ${r.promise_date}` : ""}</div>
-                {r.sent_back ? <div className="text-sm text-danger">Rejected by {r.sent_back.by ?? "the approver"}: {r.sent_back.reason}</div> : null}
+                {r.sent_back ? <div className="text-sm text-danger">Rejected by {r.sent_back.by ?? "the approver"}: {r.sent_back.reason}{r.sent_back.to ? ` · with ${r.sent_back.to}` : ""}</div> : null}
               </div>
               <div className="flex items-center gap-3">
                 {r.needs_head_approval && ["Draft", "Sent"].includes(r.status) ? <Badge tone="attention">{WORDS.needsSalesHead}</Badge> : null}

@@ -314,6 +314,16 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(quests.length, 1, JSON.stringify(quests.map((x) => x.key)));
     assert.equal(quests[0].place, "sales");
     assert.equal(quests[0].severity, "look");
+    // the counts: the maker has one sent back to them; the Sales head (the approval right) sees every quote sent back and waiting, the maker no team count
+    const counts = async (token) => (await api(token, "GET", "/quotes/sent-back/counts")).body;
+    const waitingNow = queryOne(db, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status = 'REJECTED'", [tenant]).n;
+    assert.deepEqual(await counts(sales), { to_me: Number(queryOne(db, "SELECT count(*) AS n FROM sales_quotes WHERE tenant_id = ? AND status = 'REJECTED' AND created_by = ?", [tenant, queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id]).n), waiting: null });
+    const headCounts = await counts(head);
+    assert.equal(headCounts.waiting, Number(waitingNow));
+    assert.ok(headCounts.waiting >= 1);
+    const headOffice = (await at(head, "/api/places")).body.places.find((p) => p.key === "sales");
+    assert.equal(headOffice.sent_back_waiting, Number(waitingNow), "the Sales head's Sales office counts what waits");
+    assert.equal(headOffice.sent_back, 0, "nothing is sent back to the Sales head");
     // the Sales office counts it and needs a look
     const office = (await at(sales, "/api/places")).body.places.find((p) => p.key === "sales");
     assert.ok(office.sent_back >= 1, JSON.stringify(office));
@@ -321,6 +331,7 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.notEqual(office.light, "ok");
     // sent again: gone from My work, the quests and the count, and the message about it is read
     await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal((await counts(head)).waiting, Number(waitingNow) - 1, "sent again: one fewer waits");
     assert.equal(mine(await at(sales, "/api/my-work?pageSize=100")).length, 0);
     assert.equal((await at(sales, "/api/quests")).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id)).length, 0);
     const makerId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id;

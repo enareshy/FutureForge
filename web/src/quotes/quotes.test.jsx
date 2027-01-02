@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api.js", () => ({
-  sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
+  sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), sentBackCounts: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
   projects: { list: vi.fn() },
 }));
 import { projects, sales } from "../api.js";
@@ -32,6 +32,7 @@ const at = (path = "/quotes/new") => render(<MemoryRouter initialEntries={[path]
 beforeEach(() => {
   vi.clearAllMocks();
   forgetSentBackCount();
+  sales.sentBackCounts.mockResolvedValue({ to_me: 0, waiting: null });
   window.innerWidth = 1366;
   sales.models.mockResolvedValue(models);
   sales.preview.mockResolvedValue(preview());
@@ -255,7 +256,7 @@ describe("the quote list", () => {
     ] });
     at("/quotes");
     const rejected = (await screen.findByText(/Q-00003 · Harbour Water Works/)).closest("a");
-    expect(within(rejected).getByText("Rejected by sample.sales-head: Raise the price")).toBeInTheDocument();
+    expect(within(rejected).getByText("Rejected by sample.sales-head: Raise the price · with sample.sales")).toBeInTheDocument();
     expect(within(screen.getByText(/Q-00004 · Small Farm/).closest("a")).queryByText(/Rejected by/)).toBeNull();
   });
 
@@ -268,19 +269,36 @@ describe("the quote list", () => {
   });
 
   it("counts the quotes sent back to me on their tab", async () => {
-    sales.list.mockImplementation(async (p) => (p.sent_back_to === "me" ? { items: [], total: 2 } : { items: [], total: 0 }));
+    sales.list.mockResolvedValue({ items: [], total: 0 });
+    sales.sentBackCounts.mockResolvedValue({ to_me: 2, waiting: null });
     at("/quotes");
     const tab = await screen.findByRole("tab", { name: /Sent back to me/ });
     await waitFor(() => expect(within(tab).getByText("2")).toBeInTheDocument());
     expect(tab).toHaveAccessibleName("Sent back to me, 2 quotes");
-    expect(sales.list).toHaveBeenCalledWith(expect.objectContaining({ sent_back_to: "me", page_size: 1 }));
+    expect(sales.sentBackCounts).toHaveBeenCalled();
+    // no team count for someone without the approval right
+    expect(screen.getByRole("tab", { name: "Rejected" })).toHaveTextContent(/^Rejected$/);
+  });
+
+  it("shows the Sales head the quotes sent back and waiting on the Rejected tab, and whom each waits with", async () => {
+    sales.list.mockResolvedValue({ items: [
+      { number: "Q-00005", customer: "Harbour", status: "Rejected", currency: "USD", total_price: 1200, needs_head_approval: false, promise_date: null, lines: [{}],
+        sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-02T10:00:00Z" } },
+    ] });
+    sales.sentBackCounts.mockResolvedValue({ to_me: 0, waiting: 3 });
+    at("/quotes");
+    const rejected = await screen.findByRole("tab", { name: /^Rejected/ });
+    await waitFor(() => expect(rejected).toHaveAccessibleName("Rejected, 3 waiting for changes"));
+    expect(within(rejected).getByText("3")).toBeInTheDocument();
+    const row = (await screen.findByText(/Q-00005 · Harbour/)).closest("a");
+    expect(within(row).getByText("Rejected by sample.sales-head: Raise the price · with sample.sales")).toBeInTheDocument();
   });
 
   it("shows no count when nothing is sent back", async () => {
     sales.list.mockResolvedValue({ items: [], total: 0 });
     at("/quotes");
     const tab = await screen.findByRole("tab", { name: "Sent back to me" });
-    await waitFor(() => expect(sales.list).toHaveBeenCalledWith(expect.objectContaining({ sent_back_to: "me", page_size: 1 })));
+    await waitFor(() => expect(sales.sentBackCounts).toHaveBeenCalled());
     expect(tab).toHaveTextContent(/^Sent back to me$/);
   });
 

@@ -343,6 +343,8 @@ export const sales = {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
     return api(`/api/sales/quotes${q.toString() ? `?${q}` : ""}`);
   },
+  // { to_me, waiting }: quotes sent back to me, and for the Sales head all still waiting for changes (null for others)
+  sentBackCounts: () => api("/api/sales/quotes/sent-back/counts"),
   get: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`),
   create: (body) => api("/api/sales/quotes", { method: "POST", body }),
   update: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`, { method: "PATCH", body }),

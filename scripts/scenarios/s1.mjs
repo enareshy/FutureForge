@@ -61,6 +61,12 @@ await step("6a", async () => {
   must((await work()).length === 1, "the quote is not in My work");
   const office = async () => ((await get("sample.sales", "/api/places")).body?.places ?? []).find((x) => x.key === "sales");
   const o1 = await office(); must(o1?.sent_back === 1 && o1.light !== "ok", `the Sales office: ${JSON.stringify({ sent_back: o1?.sent_back, light: o1?.light })}`);
+  // the Sales head sees it waiting for changes (the menu, the Rejected tab and the Sales office); the maker has no team count
+  const headWaits = async () => (await get("sample.sales-head", "/api/sales/quotes/sent-back/counts")).body?.waiting;
+  must((await headWaits()) === 1, `the Sales head's waiting count is ${await headWaits()}`);
+  must((await get("sample.sales", "/api/sales/quotes/sent-back/counts")).body?.waiting === null, "sales sees a team count");
+  const headOffice = ((await get("sample.sales-head", "/api/places")).body?.places ?? []).find((x) => x.key === "sales");
+  must(headOffice?.sent_back_waiting === 1, `the Sales head's Sales office counts ${headOffice?.sent_back_waiting}`);
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
@@ -68,9 +74,10 @@ await step("6a", async () => {
   const after = await waiting(); must(after === 0, `after sending again the tab still counts ${after}`);
   must((await work()).length === 0, "still in My work after sending again");
   must(((await office())?.sent_back ?? 0) === 0, "the Sales office still counts it");
+  must((await headWaits()) === 0, "the Sales head still sees it waiting");
   const stillUnread = items((await get("sample.sales", "/api/notifications?page_size=20")).body).filter((n) => String(n.subject ?? n.title ?? "").includes(S.q.number) && !n.read_at && !n.is_read);
   must(stillUnread.length === 0, "the sent-back message is still unread after sending again");
-  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1, then 0 once changed and sent again; the message is read`;
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1 (the Sales head: 1 waiting), then 0 once changed and sent again; the message is read`;
 });
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for

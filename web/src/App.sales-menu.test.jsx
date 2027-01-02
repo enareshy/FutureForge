@@ -18,7 +18,7 @@ vi.mock("./api.js", () => {
     },
     notifications: { unreadCount: () => Promise.resolve({ unread: 0 }), inbox: empty, markRead: vi.fn() },
     deployment: { capabilities: vi.fn(), meta: vi.fn(), features: vi.fn() },
-    sales: { list: vi.fn() },
+    sales: { list: vi.fn(), sentBackCounts: vi.fn() },
     objects: { list: vi.fn() },
     myWork: { get: vi.fn() },
   };
@@ -44,35 +44,36 @@ const renderAt = (path) => render(<MemoryRouter initialEntries={[path]}><App /><
 beforeEach(() => {
   vi.clearAllMocks();
   forgetSentBackCount();
+  sales.sentBackCounts.mockResolvedValue({ to_me: 0, waiting: null });
   Element.prototype.scrollTo = () => {};
 });
 
 describe("the Sales menu", () => {
   it("counts the quotes sent back to me on Quotes and on the Sales heading", async () => {
     iam.me.mockResolvedValue(me());
-    sales.list.mockImplementation(async (p) => (p?.sent_back_to === "me" ? { items: [], total: 3 } : { items: [], total: 0 }));
+    sales.sentBackCounts.mockResolvedValue({ to_me: 3, waiting: null });
     renderAt("/projects");
     const quotes = await screen.findByRole("link", { name: /^Quotes/ });
     await waitFor(() => expect(quotes).toHaveAccessibleName("Quotes, 3 quotes sent back to you"));
     expect(within(quotes).getByText("3")).toBeInTheDocument();
     const heading = screen.getByRole("button", { name: /^Sales/ });
     expect(heading).toHaveAccessibleName("Sales, 3 quotes sent back to you");
-    expect(sales.list).toHaveBeenCalledWith({ sent_back_to: "me", page_size: 1 });
+    expect(sales.sentBackCounts).toHaveBeenCalled();
   });
 
   it("shows no number when nothing is sent back", async () => {
     iam.me.mockResolvedValue(me());
-    sales.list.mockResolvedValue({ items: [], total: 0 });
     renderAt("/projects");
     const quotes = await screen.findByRole("link", { name: "Quotes" });
-    await waitFor(() => expect(sales.list).toHaveBeenCalledWith({ sent_back_to: "me", page_size: 1 }));
+    await waitFor(() => expect(sales.sentBackCounts).toHaveBeenCalled());
     expect(quotes).toHaveTextContent(/^Quotes$/);
   });
 
   it("asks once per page, even when React runs its effects twice, and shares the answer with the quote list's tab", async () => {
     iam.me.mockResolvedValue(me());
-    sales.list.mockImplementation(async (p) => (p?.sent_back_to === "me" ? { items: [], total: 1 } : { items: [], total: 0 }));
-    const asked = () => sales.list.mock.calls.filter(([p]) => p?.sent_back_to === "me").length;
+    sales.list.mockResolvedValue({ items: [], total: 0 });
+    sales.sentBackCounts.mockResolvedValue({ to_me: 1, waiting: null });
+    const asked = () => sales.sentBackCounts.mock.calls.length;
     render(<React.StrictMode><MemoryRouter initialEntries={["/projects"]}><App /></MemoryRouter></React.StrictMode>);
     await waitFor(() => expect(screen.getByRole("link", { name: "Quotes, 1 quote sent back to you" })).toBeInTheDocument());
     await new Promise((r) => setTimeout(r, 300));
@@ -86,10 +87,20 @@ describe("the Sales menu", () => {
 
   it("does not ask when quotes are switched off", async () => {
     iam.me.mockResolvedValue(me({ sales: false }));
-    sales.list.mockResolvedValue({ items: [], total: 2 });
+    sales.sentBackCounts.mockResolvedValue({ to_me: 2, waiting: null });
     renderAt("/projects");
     expect(await screen.findByRole("heading", { name: "Projects page" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Quotes/ })).toBeNull();
-    expect(sales.list).not.toHaveBeenCalled();
+    expect(sales.sentBackCounts).not.toHaveBeenCalled();
+  });
+
+  it("shows the Sales head how many quotes are sent back and still waiting for changes", async () => {
+    iam.me.mockResolvedValue(me());
+    sales.sentBackCounts.mockResolvedValue({ to_me: 0, waiting: 3 });
+    renderAt("/projects");
+    const quotes = await screen.findByRole("link", { name: /^Quotes/ });
+    await waitFor(() => expect(quotes).toHaveAccessibleName("Quotes, 3 quotes sent back, waiting for changes"));
+    expect(within(quotes).getByText("3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Sales/ })).toHaveAccessibleName("Sales, 3 quotes sent back, waiting for changes");
   });
 });

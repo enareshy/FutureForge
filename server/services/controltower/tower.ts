@@ -48,7 +48,7 @@ export const DEPARTMENTS: Dept[] = [
   { key: "sales", label: "Sales", card: "quotes_open", route: "/quotes", light: async (c, v) => {
       const age = daysSince(await oldestOf(c, "SELECT MIN(COALESCE(submitted_at, created_at)) AS oldest FROM sales_quotes WHERE tenant_id = ? AND status IN ('DRAFT','SENT')"), c.now);
       const light = agedLight(v, age, c.s);
-      return { light, why: v ? `${plural(v, "quote")} in progress; the oldest has waited ${waited(age)}.` : "No quote is waiting." };
+      return { light, why: v ? `${plural(v, "quote")} in progress; the oldest has waited ${waited(age)}.` : "No quote is in progress." };
     } },
   { key: "planning", label: "Planning", card: "planned_orders_proposed", route: "/planning/workbench", light: async (c, v) => {
       const age = daysSince(await oldestOf(c, "SELECT MIN(created_at) AS oldest FROM ap_planned_orders WHERE tenant_id = ? AND status IN ('PROPOSED','FIRM')"), c.now);

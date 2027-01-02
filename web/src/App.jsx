@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
-import { sentBackCount } from "./quotes/sentBack.ts";
+import { menuCount, sentBackCounts } from "./quotes/sentBack.ts";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -535,14 +535,14 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
     let live = true;
     // a count that cannot be had (no answer, no right) shows nothing
     // one request per page visit, shared with the quote list's tab (quotes/sentBack.ts)
-    sentBackCount(location.key).then((n) => live && setNavCounts({ quotesSentBack: n })).catch(() => {});
+    sentBackCounts(location.key).then((c) => live && setNavCounts({ quotesSentBack: menuCount(c) })).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askSentBack, location.key, me?.id]);
-  const COUNT_WORDS = { quotesSentBack: (n) => `${n} ${n === 1 ? "quote" : "quotes"} sent back to you` };
-  const countOf = (item) => (item.count ? navCounts[item.count] || 0 : 0);
+  // each count says itself (menuCount: the Sales head sees what waits for changes, others what is sent back to them)
+  const countOf = (item) => (item.count ? navCounts[item.count]?.n || 0 : 0);
   const countLabel = (label, items) => {
-    const parts = items.filter((i) => countOf(i) > 0).map((i) => COUNT_WORDS[i.count](countOf(i)));
+    const parts = items.filter((i) => countOf(i) > 0).map((i) => navCounts[i.count].words);
     return parts.length ? `${label}, ${parts.join(", ")}` : undefined;
   };
   const navLink = (item) => (

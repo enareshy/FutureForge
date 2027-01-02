@@ -32,6 +32,12 @@ describe("the Sales office and quotes sent back", () => {
     expect(screen.queryByText(/sent back to you/)).toBeNull();
   });
 
+  it("tells the Sales head how many wait for changes, without making it their quest", () => {
+    inRouter(<PlaceCard place={office({ sent_back: 0, sent_back_waiting: 3, quest_count: 0, top_quest: null, light: "ok", light_word: "All good" })} />);
+    expect(screen.getByRole("link", { name: "3 quotes sent back, waiting for changes" })).toHaveAttribute("href", "/quotes?view=Rejected");
+    expect(placeLabel(office({ sent_back: 0, sent_back_waiting: 3, quest_count: 0, light_word: "All good" }))).toBe("Sales office: All good, 3 quotes sent back, waiting for changes");
+  });
+
   it("the place's spoken name includes them, on the map too", () => {
     expect(placeLabel(office())).toBe("Sales office: Needs a look, 3 quests, 2 quotes sent back to you");
     expect(placeLabel(office({ sent_back: 1, quest_count: 1 }))).toBe("Sales office: Needs a look, 1 quest, 1 quote sent back to you");

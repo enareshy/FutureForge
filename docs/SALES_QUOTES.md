@@ -37,6 +37,10 @@ Until they do, it waits for them everywhere by one rule (rejected, made by me): 
 `/quotes?view=sent-back-to-me`) and the Sales menu show how many; My work lists it ("Quotes sent back"); in the Factory view it is a
 quest at the Sales office, whose card says "N quotes sent back to you" and whose light needs a look. Sending it again or marking it
 lost takes it off all of them and marks the sent-back message read.
+The Sales head (the quote-approval right) sees the team's side: how many quotes are sent back and still waiting for changes, on the
+Sales menu, the quote list's Rejected tab (each row says who it waits with) and the Sales office card. It is not their quest: the
+Sales office light does not change for it. `GET /api/sales/quotes/sent-back/counts` gives both numbers: `{ to_me, waiting }`, with
+`waiting` null for anyone without the approval right.
 
 ## Settings (all editable per customer in the settings screen)
 
