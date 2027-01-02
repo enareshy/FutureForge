@@ -103,6 +103,27 @@ async function mayApproveQuote(db: Db, tenant: number, q: any, actor: any, setti
   return s.self_approval || q.created_by == null || Number(q.created_by) !== Number(actor.id);
 }
 
+/** "Sent back to me": a rejected quote the person made. The one rule the quote list, the Sales menu, My work and the Sales office count by. */
+const SENT_BACK_TO = "status = 'REJECTED' AND created_by = ?";
+
+/** The quotes sent back to this person, newest first, with who sent each back and why (My work's source). */
+export async function quotesSentBackTo(db: Db, tenantId: number, actor: any, limit = 100) {
+  if (!actor?.id) return [];
+  const rows = await queryAllAsync(db, `SELECT * FROM sales_quotes WHERE tenant_id = ? AND ${SENT_BACK_TO} ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT ?`, [Number(tenantId), Number(actor.id), Number(limit)]);
+  const names = await usernames(db, rows);
+  return rows.map((q: any) => ({ id: Number(q.id), number: q.number, customer: q.customer, decided_at: q.decided_at ?? null, sent_back: sentBackOf(q, names) }));
+}
+
+/** The maker's messages that the quote was sent back are read once it is sent again or marked lost: nothing keeps saying it waits. */
+async function readSentBackMessages(db: Db, tenant: number, q: any) {
+  if (q.status !== "REJECTED" || q.created_by == null) return;
+  try {
+    const { markReadAsync } = await import("../notifications/inbox.js");
+    const open = await queryAllAsync(db, "SELECT id FROM notifications WHERE tenant_id = ? AND recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL AND deleted_at IS NULL", [tenant, Number(q.created_by), String(q.id)]);
+    for (const n of open) await markReadAsync(db, Number(n.id), Number(q.created_by), tenant);
+  } catch { /* the quote's change stands even when an inbox cannot be written */ }
+}
+
 /** Who rejected a quote and sent it back to whom, and why; null unless it is rejected. */
 const sentBackOf = (q: any, names: Map<number, string>) => q.status === "REJECTED"
   ? { by: names.get(Number(q.decided_by)) ?? null, to: names.get(Number(q.created_by)) ?? null, reason: q.decision_note ?? "", at: q.decided_at ?? null }
@@ -126,7 +147,7 @@ export async function listQuotes(db: Db, tenantId: number, { status, q, customer
   // "sent back to me": the rejected quotes the person asking made (nobody's without a signed-in person)
   if (sentBackTo !== undefined && sentBackTo !== "") {
     if (String(sentBackTo).toLowerCase() !== "me") throw bad("sent_back_to can only be me");
-    clauses.push("status = 'REJECTED'", "created_by = ?"); params.push(actor?.id ?? -1);
+    clauses.push(SENT_BACK_TO); params.push(actor?.id ?? -1);
   }
   if (status) { if (!STATUSES.includes(upper(status))) throw bad(`status must be one of ${STATUSES.map(label).join(", ")}`); clauses.push("status = ?"); params.push(upper(status)); }
   if (customer) { clauses.push("lower(customer) = lower(?)"); params.push(String(customer)); }
@@ -250,6 +271,7 @@ export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor:
   });
   const out = await getQuote(db, tenant, Number(q.id));
   await writeAuditAsync(db, { actor, action: "sales.quote.submit", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number } });
+  await readSentBackMessages(db, tenant, q);
   await advanceProject(db, tenant, q.project_id, "QUOTED", actor);
   await publishSalesEvent(db, { eventType: "QuoteSubmitted", id: Number(q.id), tenantId: tenant, payload: { event: "quote.sent", number: out.number, customer: out.customer, total_price: out.total_price, needs_head_approval: out.needs_head_approval } }, actor);
   return out;
@@ -339,6 +361,7 @@ export async function closeQuote(db: Db, tenantId: number, ref: unknown, outcome
   const note = String(body.note ?? "").trim();
   if (outcome === "LOST" && !note) throw bad("Say why the quote was lost");
   await runAsync(db, "UPDATE sales_quotes SET status = ?, decision_note = CASE WHEN ? <> '' THEN ? ELSE decision_note END, updated_at = now() WHERE id = ?", [outcome, note, note.slice(0, 2000), Number(q.id)]);
+  await readSentBackMessages(db, tenant, q);
   await writeAuditAsync(db, { actor, action: `sales.quote.${outcome.toLowerCase()}`, resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, note } });
   if (outcome === "LOST") await publishSalesEvent(db, { eventType: "QuoteLost", id: Number(q.id), tenantId: tenant, payload: { event: "quote.lost", number: q.number, note } }, actor);
   return getQuote(db, tenant, Number(q.id));

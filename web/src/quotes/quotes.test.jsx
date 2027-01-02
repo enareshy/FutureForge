@@ -284,6 +284,14 @@ describe("the quote list", () => {
     expect(tab).toHaveTextContent(/^Sent back to me$/);
   });
 
+  it("opens on Sent back to me from a link (the Sales office and My work link there)", async () => {
+    sales.list.mockResolvedValue({ items: [], total: 0 });
+    at("/quotes?view=sent-back-to-me");
+    const tab = await screen.findByRole("tab", { name: "Sent back to me" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(sales.list).toHaveBeenCalledWith(expect.objectContaining({ sent_back_to: "me", status: "" })));
+  });
+
   it("says so when there are none", async () => {
     sales.list.mockResolvedValue({ items: [] });
     at("/quotes");

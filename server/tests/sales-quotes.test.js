@@ -295,6 +295,45 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(lost.body.status, "Lost");
   });
 
+  test("a sent-back quote waits in My work and at the Sales office for its maker until it is sent again or lost", async () => {
+    const at = (token, path) => request(port, "GET", path, { token });
+    const q = (await api(sales, "POST", "/quotes", { customer: "Waiting Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the delivery date" })).status, 200);
+    const mine = (r) => (r.body.items ?? []).filter((i) => i.source === "sales_quote_sent_back" && i.title.includes(q.number));
+    // My work: one item for the maker, linking to the quote, with the reason; none for the Sales head
+    const work = await at(sales, "/api/my-work?pageSize=100");
+    assert.equal(work.status, 200, JSON.stringify(work.body));
+    assert.equal(mine(work).length, 1, JSON.stringify(work.body.items?.map((i) => i.title)));
+    assert.equal(mine(work)[0].link, `/quotes/${q.number}`);
+    assert.match(mine(work)[0].description, /Check the delivery date/);
+    assert.equal(work.body.sources.sales_quote_sent_back?.status, "ok");
+    assert.equal(mine(await at(head, "/api/my-work?pageSize=100")).length, 0, "not the Sales head's work");
+    // a quest at the Sales office, once (the unread message about the same quote is not a second quest)
+    const quests = (await at(sales, "/api/quests")).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id));
+    assert.equal(quests.length, 1, JSON.stringify(quests.map((x) => x.key)));
+    assert.equal(quests[0].place, "sales");
+    assert.equal(quests[0].severity, "look");
+    // the Sales office counts it and needs a look
+    const office = (await at(sales, "/api/places")).body.places.find((p) => p.key === "sales");
+    assert.ok(office.sent_back >= 1, JSON.stringify(office));
+    assert.ok(office.quest_count >= 1);
+    assert.notEqual(office.light, "ok");
+    // sent again: gone from My work, the quests and the count, and the message about it is read
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal(mine(await at(sales, "/api/my-work?pageSize=100")).length, 0);
+    assert.equal((await at(sales, "/api/quests")).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id)).length, 0);
+    const makerId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id;
+    const unread = () => queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(q.id)]);
+    assert.equal(unread().length, 0, "the sent-back message is read once the quote is sent again");
+    // marked lost after a rejection: the message is read too
+    const other = (await api(sales, "POST", "/quotes", { customer: "Waiting Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Too late" });
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(other.id)]).length, 1);
+    await api(sales, "POST", `/quotes/${other.number}/lost`, { note: "Too late" });
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(other.id)]).length, 0);
+  });
+
   test("a draft can be changed and listed; a lost quote needs a reason", async () => {
     const q = (await api(sales, "POST", "/quotes", { customer: "Listed Co", lines: [{ model: "PX-200", options: {}, quantity: 1 }] })).body;
     const patched = await api(sales, "PATCH", `/quotes/${q.number}`, { notes: "Call back on Monday", lines: [{ model: "PX-200", options: { motor: "M75" }, quantity: 4 }] });

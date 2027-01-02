@@ -56,12 +56,21 @@ await step("6a", async () => {
   must(row?.sent_back?.by === "sample.sales-head", `the quote list does not say who rejected it: ${JSON.stringify(row?.sent_back)}`);
   const waiting = async () => Number((await get("sample.sales", "/api/sales/quotes?sent_back_to=me&page_size=1")).body?.total ?? NaN);
   const before = await waiting(); must(before === 1, `the Sent back to me tab counts ${before}`);
+  // My work and the Sales office say the same
+  const work = () => get("sample.sales", "/api/my-work?pageSize=100").then((r) => (r.body?.items ?? []).filter((i) => i.source === "sales_quote_sent_back" && i.title.includes(S.q.number)));
+  must((await work()).length === 1, "the quote is not in My work");
+  const office = async () => ((await get("sample.sales", "/api/places")).body?.places ?? []).find((x) => x.key === "sales");
+  const o1 = await office(); must(o1?.sent_back === 1 && o1.light !== "ok", `the Sales office: ${JSON.stringify({ sent_back: o1?.sent_back, light: o1?.light })}`);
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
   const again = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(again.ok && again.body.status === "Sent" && again.body.sent_back == null, err(again));
   const after = await waiting(); must(after === 0, `after sending again the tab still counts ${after}`);
-  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me 1, then 0 once changed and sent again`;
+  must((await work()).length === 0, "still in My work after sending again");
+  must(((await office())?.sent_back ?? 0) === 0, "the Sales office still counts it");
+  const stillUnread = items((await get("sample.sales", "/api/notifications?page_size=20")).body).filter((n) => String(n.subject ?? n.title ?? "").includes(S.q.number) && !n.read_at && !n.is_read);
+  must(stillUnread.length === 0, "the sent-back message is still unread after sending again");
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1, then 0 once changed and sent again; the message is read`;
 });
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for

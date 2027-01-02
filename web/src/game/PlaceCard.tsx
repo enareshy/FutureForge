@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { Badge, Button, WORDS } from "../ui/index.ts";
 import { Helper } from "./Helper.tsx";
-import type { PlaceView } from "./placesModel.ts";
+import { sentBackWords, type PlaceView } from "./placesModel.ts";
 
 const TONE: Record<string, "good" | "attention" | "alert"> = { ok: "good", attention: "attention", alert: "alert" };
 export const HELPER_LINE = "Helpers suggest; nothing changes until you say yes. Every move is saved in the digital thread.";
@@ -15,6 +15,8 @@ export function mainTarget(p: PlaceView): { label: string; to: string } {
   const q = p.top_quest;
   // D18: an event is played as the event quest
   if (q?.kind === "event" && q.source?.type === "plan_alert") return { label: "Play this event", to: `/events/${q.source.id}` };
+  // a quote sent back to you: open the quote itself, to change it and send it again
+  if (q?.source?.type === "sales_quote_sent_back" && q.source.link) return { label: "Open the quote", to: q.source.link };
   const screen = (q?.actions ?? []).find((a: any) => (a.method ?? "POST") === "GET" && String(a.path ?? "").startsWith("/") && !String(a.path).startsWith("/api/"));
   if (q && screen) return { label: screen.label, to: screen.path };
   if (q) return { label: "Open the quest", to: `/quests?open=${encodeURIComponent(q.key)}` };
@@ -46,6 +48,7 @@ export function PlaceCard({ place, onQuick, plainHelpers = false, busy = false }
           <div className="flex items-center gap-2"><Badge tone={TONE[place.light]}>{place.light_word}</Badge>{place.quest_count ? <span className="text-sm text-muted">{place.quest_count} quest{place.quest_count === 1 ? "" : "s"}</span> : null}</div>
         </div>
       </div>
+      {place.sent_back ? <Link to="/quotes?view=sent-back-to-me" className="font-semibold text-danger" data-sent-back={place.sent_back}>{sentBackWords(place.sent_back)}</Link> : null}
       <blockquote className="rounded-ui border border-border bg-surface-2 p-3" data-helper-says>
         <span className="text-sm font-semibold text-muted">{place.helper.name} says</span>
         <p className="mt-1">“{place.say}”</p>

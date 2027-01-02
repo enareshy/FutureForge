@@ -1,6 +1,6 @@
 // The quote list (D3): every quote with its status, value and delivery date; a tap opens it, one button starts a new one.
 import * as React from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { sales as salesApi } from "../api.js";
 import { sentBackCount } from "./sentBack.ts";
 import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayout } from "../ui/index.ts";
@@ -8,12 +8,15 @@ import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayo
 const tone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
 const STATUSES = ["Draft", "Sent", "Approved", "Rejected", "Won", "Lost"];
 // the rejected quotes the signed-in person made, waiting for them to change and send again
-const MINE = "sent-back-to-me";
+export const MINE = "sent-back-to-me";
 
 export function QuoteList() {
   const layout = useLayout();
   const touch = layout !== "laptop";
-  const [status, setStatus] = React.useState("");
+  // the tab is kept in the address (?view=…), so the Sales office, My work and the menu can open the list on "Sent back to me"
+  const [params, setParams] = useSearchParams();
+  const status = params.get("view") ?? "";
+  const setStatus = (v: string) => setParams((cur) => { const next = new URLSearchParams(cur); if (v) next.set("view", v); else next.delete("view"); return next; }, { replace: true });
   const [q, setQ] = React.useState("");
   const [rows, setRows] = React.useState<any[] | null>(null);
   const [error, setError] = React.useState("");

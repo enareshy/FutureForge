@@ -4,7 +4,7 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
 import { Html } from "@react-three/drei";
-import { LIGHT_COLOR } from "./placesModel.ts";
+import { LIGHT_COLOR, placeLabel } from "./placesModel.ts";
 
 function Area({ p, selected }) {
   const o = p.outline;
@@ -44,7 +44,7 @@ export default function PlaceLayer({ places, selected, onSelect }) {
             <div className="game-place-tag">
               {p.quest_count > 0 ? <span className="game-quest-mark" aria-hidden data-quest-mark={p.key}>{p.quest_count}</span> : null}
               <button type="button" className={`game-place-label${selected === p.key ? " is-selected" : ""}`} data-light={p.light} data-place={p.key}
-                aria-pressed={selected === p.key} aria-label={`${p.name}: ${p.light_word}${p.quest_count ? `, ${p.quest_count} quest${p.quest_count === 1 ? "" : "s"}` : ""}`}
+                aria-pressed={selected === p.key} aria-label={placeLabel(p)}
                 onClick={() => onSelect(p.key)}>
                 <span className="game-place-dot" style={{ background: LIGHT_COLOR[p.light] }} aria-hidden />
                 <span className="game-place-name">{p.name}</span>

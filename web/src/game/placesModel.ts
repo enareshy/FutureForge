@@ -8,7 +8,16 @@ export const LIGHT_COLOR: Record<PlaceLight, string> = { ok: GAME_TOKENS.ok, att
 export interface PlaceOutline { x0: number; y0: number; x1: number; y1: number }
 export interface PlaceView {
   key: string; name: string; restricted: boolean; outline: PlaceOutline | null; outline_from: "area" | "derived" | null;
-  light: PlaceLight; light_word: string; why: string; quest_count: number; top_quest: any; helper: { name: string; color: string }; route: string; say: string;
+  light: PlaceLight; light_word: string; why: string; quest_count: number; sent_back?: number; top_quest: any; helper: { name: string; color: string }; route: string; say: string;
+}
+
+/** How many quotes are sent back to you, in words ("2 quotes sent back to you"); empty when none. */
+export const sentBackWords = (n: number | undefined) => (n && n > 0 ? `${n} ${n === 1 ? "quote" : "quotes"} sent back to you` : "");
+
+/** A place's spoken name, the same on the 3D floor, the flat map and the list: its light, its quests and the quotes sent back to you. */
+export function placeLabel(p: Pick<PlaceView, "name" | "light_word" | "quest_count" | "sent_back">): string {
+  const parts = [p.quest_count ? `${p.quest_count} quest${p.quest_count === 1 ? "" : "s"}` : "", sentBackWords(p.sent_back)].filter(Boolean);
+  return `${p.name}: ${p.light_word}${parts.length ? `, ${parts.join(", ")}` : ""}`;
 }
 
 /** A place's outline as a layout-like object (centre, size), for the camera's fit. */

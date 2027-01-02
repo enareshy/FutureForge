@@ -47,7 +47,7 @@ export interface Place {
   key: string; name: string; restricted: boolean;
   outline: Outline | null; outline_from: "area" | "derived" | null;
   light: PlaceLight; light_word: string; why: string;
-  quest_count: number; top_quest: Pick<Quest, "key" | "kind" | "title" | "impact" | "actions" | "source" | "reward" | "thread_ref"> | null;
+  quest_count: number; sent_back: number; top_quest: Pick<Quest, "key" | "kind" | "title" | "impact" | "actions" | "source" | "reward" | "thread_ref"> | null;
   helper: { name: string; color: string }; route: string; say: string;
 }
 
@@ -91,7 +91,7 @@ export async function placesFor(db: Db, tenantId: number, actor: { id: number; [
     const at = outlines.get(def.key) ?? { outline: null, from: null };
     const base = { key: def.key, name: p.name, outline: at.outline, outline_from: at.from, helper: { name: p.helper_name, color: p.helper_color }, route: def.route };
     // a department the person may not read: the place is on the map, with no numbers and nothing to do (the tower's rule)
-    if (tile?.restricted || readable.get(def.key) === false) return { ...base, restricted: true, light: "ok", light_word: "Not shared with you", why: "Not shared with you.", quest_count: 0, top_quest: null, say: "This department is not shared with you." };
+    if (tile?.restricted || readable.get(def.key) === false) return { ...base, restricted: true, light: "ok", light_word: "Not shared with you", why: "Not shared with you.", quest_count: 0, sent_back: 0, top_quest: null, say: "This department is not shared with you." };
     // the light: the control tower's for the department, made worse (never better) by what waits there: an event or an urgent quest needs action,
     // something to look at needs a look. A place without a tower department takes its light from its quests alone.
     const fromQuests: PlaceLight = quests.some((q) => q.kind === "event" || q.severity === "act") ? "alert" : quests.some((q) => q.severity === "look") ? "attention" : "ok";
@@ -103,7 +103,9 @@ export async function placesFor(db: Db, tenantId: number, actor: { id: number; [
     // the helper's sentence: the top quest when something needs attention (its impact only when the title does not already say it), else the tower's reason
     const impactNew = top?.impact && !top.title.toLowerCase().includes(top.impact.toLowerCase().replace(/^customer orders? /, "")) ? top.impact : "";
     const say = top && (top.kind === "event" || light !== "ok") ? (impactNew ? `${top.title}. ${impactNew}.` : `${top.title}.`) : why;
-    return { ...base, restricted: false, light, light_word: LIGHT_WORDS[light], why, quest_count: quests.length, top_quest: topQuest, say };
+    // the quotes sent back to this person that wait here (the Sales office), counted as the Sales menu and the quote list count them
+    const sentBack = quests.filter((q) => q.source?.module === "my_work" && q.source?.type === "sales_quote_sent_back").length;
+    return { ...base, restricted: false, light, light_word: LIGHT_WORDS[light], why, quest_count: quests.length, sent_back: sentBack, top_quest: topQuest, say };
   });
 
   return {

@@ -33,6 +33,10 @@ Statuses: Draft, Sent, Approved, Rejected, Won, Lost. Draft -> Sent (prices and 
 created) -> Won (the customer confirmed). Draft/Sent -> Rejected (Sales head) or Lost (with a reason).
 A rejected quote goes back to whoever made it: they get an inbox message with the reason, the quote shows who sent it back and
 why, and they can change it and send it again (the approver then decides afresh) or mark it Lost.
+Until they do, it waits for them everywhere by one rule (rejected, made by me): the quote list's "Sent back to me" tab (also
+`/quotes?view=sent-back-to-me`) and the Sales menu show how many; My work lists it ("Quotes sent back"); in the Factory view it is a
+quest at the Sales office, whose card says "N quotes sent back to you" and whose light needs a look. Sending it again or marking it
+lost takes it off all of them and marks the sent-back message read.
 
 ## Settings (all editable per customer in the settings screen)
 

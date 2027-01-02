@@ -141,3 +141,10 @@ describe("fromAgentApproval", () => {
     expect(item.due_soon).toBe(false);
   });
 });
+
+describe("the source filter", () => {
+  it("offers the quotes sent back to me, as the server names the source", async () => {
+    const { SOURCE_FILTERS } = await import("./model.js");
+    expect(SOURCE_FILTERS).toContainEqual({ id: "sales_quote_sent_back", label: "Quotes sent back" });
+  });
+});
