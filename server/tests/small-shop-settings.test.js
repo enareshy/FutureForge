@@ -89,7 +89,11 @@ describe("small-shop settings", { timeout: 900000 }, () => {
       await sup("POST", `${MES}/work-orders/${second.body.number}/release`, { schedule: false });
       const o = (await sup("GET", `${MES}/work-orders/${second.body.number}`)).body.operations[0];
       const machine = queryOne(db, "SELECT id FROM mes_resources WHERE tenant_id = ? AND node_id = ? AND resource_type = 'MACHINE' LIMIT 1", [tenant, o.node_id]);
-      const placed = await as("sample.admin")("POST", `${MES}/work-orders/${second.body.number}/operations/${o.id}/schedule`, { start: new Date(Date.now() + 86400000).toISOString(), resource_ids: [Number(machine.id), Number(anna.id)], allow_overlap: true });
+      // a time the machine is free: the first work order is booked on it from now, and over a weekend that runs into the next week
+      const busy = queryOne(db, "SELECT MAX(end_at) AS e FROM mes_resource_bookings WHERE tenant_id = ? AND resource_id = ?", [tenant, Number(machine.id)])?.e;
+      const freeFrom = busy ? new Date(String(busy).replace(" ", "T").replace(/(\d)$/, "$1Z")).getTime() + 3600000 : 0;
+      const start = new Date(Math.max(Date.now() + 86400000, freeFrom)).toISOString();
+      const placed = await as("sample.admin")("POST", `${MES}/work-orders/${second.body.number}/operations/${o.id}/schedule`, { start, resource_ids: [Number(machine.id), Number(anna.id)], allow_overlap: true });
       assert.equal(placed.status, 200, JSON.stringify(placed.body));
       const refused = await op("POST", `${MES}/work-orders/${second.body.number}/operations/${o.id}/executions`, {});
       assert.equal(refused.status, 409);
