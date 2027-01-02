@@ -99,6 +99,17 @@ export const DEFAULT_DEFINITIONS = [
     description: "Whoever made a quote may also approve it (within the limit and the lowest margin); off: another person approves it, such as the Sales head",
   },
   {
+    key: "sales.reminder_gap_hours",
+    value_type: "number",
+    default_value: "4",
+    min_value: "0",
+    max_value: "168",
+    scopes: ["system", "tenant"],
+    system_only: 0,
+    feature: "sales",
+    description: "The Sales head may remind the person who made a quote sent back at most once in this many hours (0: no limit)",
+  },
+  {
     key: "sales.approval_limit",
     value_type: "number",
     default_value: "50000",

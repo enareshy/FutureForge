@@ -351,6 +351,8 @@ export const sales = {
   submit: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body: {} }),
   approve: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/approve`, { method: "POST", body }),
   reject: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/reject`, { method: "POST", body }),
+  // the Sales head reminds the maker of a quote sent back ({ note } optional)
+  remind: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/remind`, { method: "POST", body }),
   won: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/won`, { method: "POST", body: {} }),
   lost: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/lost`, { method: "POST", body }),
   pdf: (ref) => apiDownload(`/api/sales/quotes/${encodeURIComponent(ref)}/pdf`),

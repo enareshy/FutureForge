@@ -345,6 +345,62 @@ describe("quotes", { timeout: 1500000 }, () => {
     assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(other.id)]).length, 0);
   });
 
+  test("the Sales head reminds the maker of a quote sent back; not too often, not by sales, and never once it is sent again", async () => {
+    const makerId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales'").id;
+    const q = (await api(sales, "POST", "/quotes", { customer: "Remind Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    // nothing to remind about until it is sent back
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/remind`, {})).status, 409);
+    await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the seal" });
+    assert.equal((await api(head, "GET", `/quotes/${q.number}`)).body.may_remind, true);
+    assert.equal((await api(sales, "GET", `/quotes/${q.number}`)).body.may_remind, false);
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/remind`, {})).status, 403, "reminding is the Sales head's");
+    const sent = await api(head, "POST", `/quotes/${q.number}/remind`, { note: "The customer called again" });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.equal(sent.body.sent_back.reminded.count, 1);
+    assert.equal(sent.body.sent_back.reminded.by, "sample.sales-head");
+    assert.ok(Math.abs(new Date(sent.body.sent_back.reminded.at).getTime() - Date.now()) < 120000, `a time in UTC: ${sent.body.sent_back.reminded.at}`);
+    assert.equal(sent.body.may_remind, false, "not again straight away");
+    assert.ok(sent.body.remind_after, "says when it may be sent again");
+    const note = queryOne(db, "SELECT subject, body, deep_link, priority FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND subject LIKE 'Reminder%' ORDER BY id DESC LIMIT 1", [makerId, String(q.id)]);
+    assert.ok(note, "the maker has the reminder");
+    assert.match(note.subject, new RegExp(`Reminder: quote ${q.number} for Remind Co is waiting for your changes`));
+    assert.match(note.body, /The customer called again/);
+    assert.match(note.body, /Check the seal/);
+    assert.equal(note.deep_link, `/quotes/${q.number}`);
+    assert.equal(note.priority, "high");
+    // too soon: refused, with when it may be sent again
+    const again = await api(head, "POST", `/quotes/${q.number}/remind`, {});
+    assert.equal(again.status, 429, JSON.stringify(again.body));
+    assert.match(again.body.error, /again after/);
+    // the gap is the customer's setting: with none, a second one goes
+    assert.equal((await setConfig("sales.reminder_gap_hours", 0)).status, 200);
+    const second = await api(head, "POST", `/quotes/${q.number}/remind`, {});
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.equal(second.body.sent_back.reminded.count, 2);
+    // My work says it was reminded; still one quest (reminders are messages about the same quote)
+    const item = (await request(port, "GET", "/api/my-work?pageSize=100", { token: sales })).body.items.find((i) => i.source === "sales_quote_sent_back" && i.title.includes(q.number));
+    assert.match(item.description, /reminded 2 times/i);
+    assert.equal((await request(port, "GET", "/api/quests", { token: sales })).body.items.filter((x) => x.thread_ref?.type === "sales_quote" && String(x.thread_ref.id) === String(q.id)).length, 1);
+    // sent again: the reminders are read, the count starts over, and there is nothing to remind about
+    await api(sales, "POST", `/quotes/${q.number}/submit`);
+    assert.equal(queryAll(db, "SELECT id FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL", [makerId, String(q.id)]).length, 0);
+    const resent = (await api(head, "GET", `/quotes/${q.number}`)).body;
+    assert.equal(resent.sent_back, null);
+    assert.equal(resent.may_remind, false);
+    assert.equal(queryOne(db, "SELECT reminder_count FROM sales_quotes WHERE id = ?", [q.id]).reminder_count, 0);
+    // a maker who has left cannot be reminded
+    const gone = (await api(sales, "POST", "/quotes", { customer: "Remind Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${gone.number}/reject`, { note: "Check" });
+    run(db, "UPDATE users SET status = 'inactive' WHERE id = ?", [makerId]);
+    try {
+      const away = await api(head, "POST", `/quotes/${gone.number}/remind`, {});
+      assert.equal(away.status, 409, JSON.stringify(away.body));
+      assert.match(away.body.error, /can no longer be reached/);
+    } finally { run(db, "UPDATE users SET status = 'active' WHERE id = ?", [makerId]); }
+    await setConfig("sales.reminder_gap_hours", 4);
+  });
+
   test("a draft can be changed and listed; a lost quote needs a reason", async () => {
     const q = (await api(sales, "POST", "/quotes", { customer: "Listed Co", lines: [{ model: "PX-200", options: {}, quantity: 1 }] })).body;
     const patched = await api(sales, "PATCH", `/quotes/${q.number}`, { notes: "Call back on Monday", lines: [{ model: "PX-200", options: { motor: "M75" }, quantity: 4 }] });

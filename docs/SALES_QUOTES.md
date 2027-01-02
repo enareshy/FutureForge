@@ -41,6 +41,11 @@ The Sales head (the quote-approval right) sees the team's side: how many quotes 
 Sales menu, the quote list's Rejected tab (each row says who it waits with) and the Sales office card. It is not their quest: the
 Sales office light does not change for it. `GET /api/sales/quotes/sent-back/counts` gives both numbers: `{ to_me, waiting }`, with
 `waiting` null for anyone without the approval right.
+The Sales head can remind the maker of a quote sent back (Send a reminder on the quote, `POST /api/sales/quotes/:ref/remind` with an
+optional `note`): a high-priority inbox message with the note and the reason, opening the quote. At most one every
+`sales.reminder_gap_hours` (default 4; 0 for no limit; too soon is refused with the time it may go again). The quote, its list row and the
+maker's My work say how many reminders went and who sent the last; sending the quote again starts the count over and marks them read.
+A maker whose account is no longer active cannot be reminded: change the quote yourself or mark it lost.
 
 ## Settings (all editable per customer in the settings screen)
 

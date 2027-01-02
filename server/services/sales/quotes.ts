@@ -125,6 +125,48 @@ export async function sentBackCounts(db: Db, tenantId: number, actor: any): Prom
   return { to_me: toMe, waiting };
 }
 
+// a stored time: the database gives UTC text without a zone ("2027-01-02 07:51:00"); read it as UTC, not as the server's local time
+const storedTime = (v: unknown): Date => (v instanceof Date ? v : new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? String(v) : `${String(v).replace(" ", "T")}Z`));
+
+/** May this person remind the maker now, and if a reminder went too recently, from when (ISO)? The Sales head (the approval right), a quote sent back, not their own. */
+async function reminderState(db: Db, tenant: number, q: any, actor: any): Promise<{ may: boolean; after: string | null }> {
+  if (!actor?.id || q.status !== "REJECTED" || q.created_by == null || Number(q.created_by) === Number(actor.id) || !(await mayApprove(db, actor))) return { may: false, after: null };
+  const gap = Math.max(0, num((await getSalesSettings(db, tenant)).reminder_gap_hours));
+  if (!q.last_reminded_at || gap === 0) return { may: true, after: null };
+  const next = new Date(storedTime(q.last_reminded_at).getTime() + gap * 3600000);
+  return next.getTime() <= Date.now() ? { may: true, after: null } : { may: false, after: next.toISOString() };
+}
+
+/**
+ * The Sales head reminds the person who made a quote sent back to change it and send it again: a message in their inbox (with the head's note and the
+ * reason it was sent back) that opens the quote. At most one every sales.reminder_gap_hours; the count starts over when the quote is sent again.
+ */
+export async function remindQuote(db: Db, tenantId: number, ref: unknown, body: any = {}, actor: any = null, ip: string | null = null) {
+  const tenant = Number(tenantId);
+  const q = await requireQuote(db, tenant, ref);
+  if (q.status !== "REJECTED") throw new HttpError(409, "Only a quote sent back can be reminded about");
+  if (actor && Number(q.created_by) === Number(actor.id)) throw new HttpError(409, "You made this quote");
+  const maker = q.created_by == null ? null : await queryOneAsync(db, "SELECT id, username, email, tenant_id FROM users WHERE id = ? AND status = 'active'", [Number(q.created_by)]);
+  if (!maker) throw new HttpError(409, "The person who made this quote can no longer be reached: change it yourself or mark it lost");
+  const state = await reminderState(db, tenant, q, actor);
+  if (!state.may && state.after) throw new HttpError(429, `A reminder went at ${storedTime(q.last_reminded_at).toISOString().slice(0, 16).replace("T", " ")} UTC; send it again after ${state.after.slice(0, 16).replace("T", " ")} UTC`, { remind_after: state.after });
+  const note = String(body.note ?? "").trim().slice(0, 1000);
+  const claimed = await runAsync(db, "UPDATE sales_quotes SET last_reminded_at = now(), last_reminded_by = ?, reminder_count = reminder_count + 1 WHERE id = ? AND status = 'REJECTED'", [actor?.id ?? null, Number(q.id)]);
+  if (!claimed.changes) throw new HttpError(409, "The quote was sent again meanwhile");
+  const count = num(q.reminder_count) + 1;
+  const by = actor?.username ?? "The Sales head";
+  const { deliverDirectAsync } = await import("../notifications/delivery.js");
+  await deliverDirectAsync(db, {
+    user: maker, tenantId: tenant, priority: "high",
+    subject: `Reminder: quote ${q.number} for ${q.customer} is waiting for your changes`,
+    body: `${by}${note ? ` says: ${note}` : " reminds you"}. It was sent back because: ${q.decision_note ?? ""}. Change the quote and send it again, or mark it lost.`,
+    objectType: "sales_quote", objectId: String(q.id), objectName: `${q.number} ${q.customer}`, deepLink: `/quotes/${q.number}`,
+    idempotencyKey: `quote-reminder-${q.id}-${Date.now()}`,
+  });
+  await writeAuditAsync(db, { actor, action: "sales.quote.remind", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, to: maker.username, count, note } });
+  return getQuote(db, tenant, Number(q.id), actor);
+}
+
 /** The maker's messages that the quote was sent back are read once it is sent again or marked lost: nothing keeps saying it waits. */
 async function readSentBackMessages(db: Db, tenant: number, q: any) {
   if (q.status !== "REJECTED" || q.created_by == null) return;
@@ -137,10 +179,14 @@ async function readSentBackMessages(db: Db, tenant: number, q: any) {
 
 /** Who rejected a quote and sent it back to whom, and why; null unless it is rejected. */
 const sentBackOf = (q: any, names: Map<number, string>) => q.status === "REJECTED"
-  ? { by: names.get(Number(q.decided_by)) ?? null, to: names.get(Number(q.created_by)) ?? null, reason: q.decision_note ?? "", at: q.decided_at ?? null }
+  ? {
+    by: names.get(Number(q.decided_by)) ?? null, to: names.get(Number(q.created_by)) ?? null, reason: q.decision_note ?? "", at: q.decided_at ?? null,
+    // the reminders sent since it was sent back (null when none)
+    reminded: num(q.reminder_count) > 0 ? { count: num(q.reminder_count), at: q.last_reminded_at ? storedTime(q.last_reminded_at).toISOString() : null, by: names.get(Number(q.last_reminded_by)) ?? null } : null,
+  }
   : null;
 async function usernames(db: Db, quotes: any[]) {
-  const ids = [...new Set(quotes.filter((q) => q.status === "REJECTED").flatMap((q) => [q.decided_by, q.created_by]).filter((x) => x != null).map(Number))];
+  const ids = [...new Set(quotes.filter((q) => q.status === "REJECTED").flatMap((q) => [q.decided_by, q.created_by, q.last_reminded_by]).filter((x) => x != null).map(Number))];
   const rows = ids.length ? await queryAllAsync(db, `SELECT id, username FROM users WHERE id IN (${ids.map(() => "?").join(",")})`, ids) : [];
   return new Map<number, string>(rows.map((r: any) => [Number(r.id), r.username]));
 }
@@ -149,7 +195,9 @@ export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: an
   const q = await requireQuote(db, Number(tenantId), ref);
   const out = quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
   const shown = { ...out, sent_back: sentBackOf(q, await usernames(db, [q])) };
-  return actor ? { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor) } : shown;
+  if (!actor) return shown;
+  const reminder = await reminderState(db, Number(tenantId), q, actor);
+  return { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor), may_remind: reminder.may, remind_after: reminder.after };
 }
 
 export async function listQuotes(db: Db, tenantId: number, { status, q, customer, project, sentBackTo, page = 1, pageSize = 50 }: any = {}, actor: any = null) {
@@ -278,7 +326,7 @@ export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor:
   await transactionAsync(db, async () => {
     await saveLines(db, tenant, Number(q.id), lines.map((l: any) => ({ model: l.item_number, options: json(l.options_json), quantity: num(l.quantity), unit_price: l.price_overridden === true ? num(l.unit_price) : null })), s, now);
     await totals(db, Number(q.id), s);
-    await runAsync(db, "UPDATE sales_quotes SET status = 'SENT', submitted_by = ?, submitted_at = now(), decided_by = NULL, decided_at = NULL, decision_note = '' WHERE id = ?", [actor?.id ?? null, Number(q.id)]);
+    await runAsync(db, "UPDATE sales_quotes SET status = 'SENT', submitted_by = ?, submitted_at = now(), decided_by = NULL, decided_at = NULL, decision_note = '', last_reminded_at = NULL, last_reminded_by = NULL, reminder_count = 0 WHERE id = ?", [actor?.id ?? null, Number(q.id)]);
   });
   const out = await getQuote(db, tenant, Number(q.id));
   await writeAuditAsync(db, { actor, action: "sales.quote.submit", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number } });

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api.js", () => ({
-  sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), sentBackCounts: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
+  sales: { models: vi.fn(), preview: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), approve: vi.fn(), get: vi.fn(), list: vi.fn(), sentBackCounts: vi.fn(), remind: vi.fn(), reject: vi.fn(), lost: vi.fn(), pdf: vi.fn() },
   projects: { list: vi.fn() },
 }));
 import { projects, sales } from "../api.js";
@@ -155,6 +155,43 @@ describe("the quote builder", () => {
     expect(screen.queryByRole("button", { name: WORDS.reject })).toBeNull();
   });
 
+  const rejectedQuote = (over = {}) => ({ number: "Q-00012", status: "Rejected", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "", may_approve: false,
+    sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-02T10:00:00Z", reminded: null },
+    lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }], ...over });
+
+  it("lets the Sales head send the maker a reminder, with a note", async () => {
+    sales.get.mockResolvedValue(rejectedQuote({ may_remind: true, remind_after: null }));
+    sales.remind.mockResolvedValue(rejectedQuote({ may_remind: false, remind_after: "2027-01-02T16:00:00Z",
+      sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-02T10:00:00Z", reminded: { count: 1, by: "sample.sales-head", at: "2027-01-02T12:00:00Z" } } }));
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("The customer called again");
+    at("/quotes/Q-00012");
+    await userEvent.click(await screen.findByRole("button", { name: "Send a reminder" }));
+    expect(prompt).toHaveBeenCalledWith(expect.stringContaining("sample.sales"), "");
+    await waitFor(() => expect(sales.remind).toHaveBeenCalledWith("Q-00012", { note: "The customer called again" }));
+    expect(await screen.findByText("Reminder sent to sample.sales.")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Sent back" })).toHaveTextContent("Reminded 1 time, last by sample.sales-head");
+    expect(screen.queryByRole("button", { name: "Send a reminder" })).toBeNull();
+    expect(screen.getByText(/You can send another reminder after/)).toBeInTheDocument();
+    prompt.mockRestore();
+  });
+
+  it("does not send a reminder when the note is cancelled, and offers none to the maker", async () => {
+    sales.get.mockResolvedValue(rejectedQuote({ may_remind: true }));
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    at("/quotes/Q-00012");
+    await userEvent.click(await screen.findByRole("button", { name: "Send a reminder" }));
+    expect(sales.remind).not.toHaveBeenCalled();
+    prompt.mockRestore();
+  });
+
+  it("offers no reminder to someone who may not send one", async () => {
+    sales.get.mockResolvedValue(rejectedQuote({ may_remind: false, remind_after: null }));
+    at("/quotes/Q-00012");
+    await screen.findByRole("status", { name: "Sent back" });
+    expect(screen.queryByRole("button", { name: "Send a reminder" })).toBeNull();
+    expect(screen.queryByText(/another reminder/)).toBeNull();
+  });
+
   it("does not offer Approve while a line breaks a rule", async () => {
     sales.get.mockResolvedValue({ number: "Q-00009", status: "Draft", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "",
       lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
@@ -292,6 +329,16 @@ describe("the quote list", () => {
     expect(within(rejected).getByText("3")).toBeInTheDocument();
     const row = (await screen.findByText(/Q-00005 · Harbour/)).closest("a");
     expect(within(row).getByText("Rejected by sample.sales-head: Raise the price · with sample.sales")).toBeInTheDocument();
+  });
+
+  it("says in the row how many reminders went", async () => {
+    sales.list.mockResolvedValue({ items: [
+      { number: "Q-00006", customer: "Harbour", status: "Rejected", currency: "USD", total_price: 1200, needs_head_approval: false, promise_date: null, lines: [{}],
+        sent_back: { by: "sample.sales-head", to: "sample.sales", reason: "Raise the price", at: "2027-01-02T10:00:00Z", reminded: { count: 2, by: "sample.sales-head", at: "2027-01-02T12:00:00Z" } } },
+    ] });
+    at("/quotes");
+    const row = (await screen.findByText(/Q-00006 · Harbour/)).closest("a");
+    expect(within(row).getByText("Rejected by sample.sales-head: Raise the price · with sample.sales · reminded 2 times")).toBeInTheDocument();
   });
 
   it("shows no count when nothing is sent back", async () => {

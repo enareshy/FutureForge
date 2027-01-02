@@ -404,7 +404,7 @@ async function loadSentBackQuotes(ctx) {
     source_id: q.id,
     kind: "task",
     title: `Change and send again: quote ${q.number} for ${q.customer}`,
-    description: `${q.sent_back?.by ?? "The approver"} sent it back: ${q.sent_back?.reason ?? ""}`,
+    description: `${q.sent_back?.by ?? "The approver"} sent it back: ${q.sent_back?.reason ?? ""}${q.sent_back?.reminded ? ` · reminded ${q.sent_back.reminded.count} ${q.sent_back.reminded.count === 1 ? "time" : "times"}, last by ${q.sent_back.reminded.by ?? "the Sales head"}` : ""}`,
     status: "rejected",
     priority: null,
     due_at: null,

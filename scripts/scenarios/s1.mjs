@@ -67,6 +67,11 @@ await step("6a", async () => {
   must((await get("sample.sales", "/api/sales/quotes/sent-back/counts")).body?.waiting === null, "sales sees a team count");
   const headOffice = ((await get("sample.sales-head", "/api/places")).body?.places ?? []).find((x) => x.key === "sales");
   must(headOffice?.sent_back_waiting === 1, `the Sales head's Sales office counts ${headOffice?.sent_back_waiting}`);
+  // the Sales head reminds the maker; a second reminder straight away is refused
+  const rem = await post("sample.sales-head", `/api/sales/quotes/${S.q.number}/remind`, { note: "The customer called again" }); must(rem.ok && rem.body.sent_back?.reminded?.count === 1, err(rem));
+  const soon = await post("sample.sales-head", `/api/sales/quotes/${S.q.number}/remind`, {}); must(soon.status === 429, `a second reminder straight away: ${soon.status}`);
+  const reminder = items((await get("sample.sales", "/api/notifications?page_size=20")).body).find((n) => String(n.subject ?? n.title ?? "").startsWith(`Reminder: quote ${S.q.number}`));
+  must(reminder, "the maker has no reminder");
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
@@ -77,7 +82,7 @@ await step("6a", async () => {
   must((await headWaits()) === 0, "the Sales head still sees it waiting");
   const stillUnread = items((await get("sample.sales", "/api/notifications?page_size=20")).body).filter((n) => String(n.subject ?? n.title ?? "").includes(S.q.number) && !n.read_at && !n.is_read);
   must(stillUnread.length === 0, "the sent-back message is still unread after sending again");
-  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1 (the Sales head: 1 waiting), then 0 once changed and sent again; the message is read`;
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1 (the Sales head: 1 waiting; reminded once, a second refused), then 0 once changed and sent again; the message is read`;
 });
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for

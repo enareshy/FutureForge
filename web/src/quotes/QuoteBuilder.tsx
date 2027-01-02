@@ -122,6 +122,9 @@ export function QuoteBuilder() {
   const sendOut = () => run(async () => { const saved = quote ? await salesApi.update(quote.number, body()) : await salesApi.create(body()); return salesApi.submit(saved.number); }, "The quote is sent.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
   const approve = () => run(() => salesApi.approve(quote.number, openProject && !quote.project ? { create_project: true } : {}), openProject && !quote.project ? "Approved. The project and its customer orders are created." : "Approved. The customer orders are created.");
   const reject = () => { const note = window.prompt("Why is the quote rejected? The reason goes back to whoever made it."); if (note) run(() => salesApi.reject(quote.number, { note }), "The quote is rejected and sent back to whoever made it."); };
+  // the Sales head reminds the maker; a cancelled note sends nothing (an empty one sends the reminder without a note)
+  const remind = () => { const note = window.prompt(`A note for ${quote.sent_back?.to ?? "the person who made it"} (optional)`, ""); if (note !== null) run(() => salesApi.remind(quote.number, note.trim() ? { note: note.trim() } : {}), `Reminder sent to ${quote.sent_back?.to ?? "the person who made it"}.`); };
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const lost = () => { const note = window.prompt("Why was the quote lost?"); if (note) run(() => salesApi.lost(quote.number, { note }), "The quote is marked as lost."); };
   const print = async () => {
     try { const { blob } = await salesApi.pdf(quote.number); window.open(URL.createObjectURL(blob), "_blank"); } catch (e: any) { setMessage({ tone: "error", text: e?.message ?? WORDS.couldNotLoad }); }
@@ -152,7 +155,8 @@ export function QuoteBuilder() {
         {quote ? <Button variant="secondary" size={touch ? "large" : "default"} onClick={print}>{WORDS.printQuote}</Button> : null}
       </>}
     >
-      {quote?.sent_back ? <p role="status" aria-label="Sent back" className="rounded-ui border border-danger px-4 py-3">{quote.sent_back.by} sent this quote back: {quote.sent_back.reason}. Change it and send it again, or mark it lost.</p> : null}
+      {quote?.sent_back ? <p role="status" aria-label="Sent back" className="rounded-ui border border-danger px-4 py-3">{quote.sent_back.by} sent this quote back: {quote.sent_back.reason}. Change it and send it again, or mark it lost.{quote.sent_back.reminded ? ` Reminded ${quote.sent_back.reminded.count} ${quote.sent_back.reminded.count === 1 ? "time" : "times"}, last by ${quote.sent_back.reminded.by ?? "the Sales head"}${quote.sent_back.reminded.at ? ` on ${when(quote.sent_back.reminded.at)}` : ""}.` : ""}</p> : null}
+      {quote?.remind_after ? <p className="text-sm text-muted">You can send another reminder after {when(quote.remind_after)}.</p> : null}
       {message ? <p role={message.tone === "error" ? "alert" : "status"} className={cn("rounded-ui border px-4 py-3", message.tone === "error" ? "border-danger text-danger" : "border-ok text-ok")}>{message.text}</p> : null}
 
       <Card className="grid gap-4 md:grid-cols-2">
@@ -238,6 +242,7 @@ export function QuoteBuilder() {
           {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") && quote.may_approve !== false ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
+          {quote?.may_remind ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy} onClick={remind}>Send a reminder</Button> : null}
           {quote && (quote.status === "Draft" || quote.status === "Sent" || quote.status === "Rejected") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
         </div>
       </Card>

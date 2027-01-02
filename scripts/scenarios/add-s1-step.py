@@ -21,12 +21,12 @@ ROW = [
     "sample.sales-head, then sample.sales",
     "Both",
     "Sales office / Sales > Quotes, open the quote; then the inbox (bell)",
-    "As sample.sales-head open the quote, press Reject and give the reason 'Raise the price a little'; look at the Sales menu, the Rejected tab in Quotes and the Sales office. "
+    "As sample.sales-head open the quote, press Reject and give the reason 'Raise the price a little'; look at the Sales menu, the Rejected tab in Quotes and the Sales office. Open the quote and press Send a reminder with the note 'The customer called again'; press it again. "
     "Then as sample.sales open Quotes > Sent back to me, then open the inbox message 'Quote Q-000xx for TST-NK3 Water Utility was sent back to you' and open the quote from it. "
     "In the Factory view look at the Sales office; in the Classic view open My work. Then change Notes to 'Price checked' and press Send quote.",
-    "For sample.sales-head the Sales menu, the Rejected tab and the Sales office card show '1 quote sent back, waiting for changes', the row saying '· with sample.sales'. "
+    "For sample.sales-head the Sales menu, the Rejected tab and the Sales office card show '1 quote sent back, waiting for changes', the row saying '· with sample.sales'. The reminder goes ('Reminder sent to sample.sales.'; the quote says 'Reminded 1 time'); a second one is not offered until the time shown. "
     "The quote is Rejected and goes back to sample.sales: the Sales menu shows 1 beside Sales and Quotes, the Sent back to me tab shows 1 and lists it, its row saying 'Rejected by sample.sales-head: Raise the price a little'; "
-    "the inbox message gives the reason and opens the quote; the Sales office needs a look and its card says '1 quote sent back to you'; My work lists 'Change and send again: quote Q-000xx'. The quote shows "
+    "the inbox messages (sent back, then the reminder with the note) open the quote; the Sales office needs a look and its card says '1 quote sent back to you'; My work lists 'Change and send again: quote Q-000xx'. The quote shows "
     "'sample.sales-head sent this quote back: Raise the price a little' and can be changed again; Approve is still not offered to sales. "
     "After Send quote it is Sent again, the message on the quote is gone and neither the menu, the tab nor the Sales office shows a number (for sample.sales-head too); it has left My work and the message is marked read.",
 ]

@@ -5,7 +5,7 @@ import { createScopedGuard } from "../access-control/guard.js";
 import { HttpError } from "../../validation.js";
 import { SALES_RESOURCES as R, SOURCE_MODULE } from "./constants.js";
 import { configure, getModel, listCosts, listModels, saveCosts, saveModel } from "./configurator.ts";
-import { approveQuote, closeQuote, createQuote, getQuote, listQuotes, previewLine, rejectQuote, sentBackCounts, submitQuote, updateQuote } from "./quotes.ts";
+import { approveQuote, closeQuote, createQuote, getQuote, listQuotes, previewLine, rejectQuote, remindQuote, sentBackCounts, submitQuote, updateQuote } from "./quotes.ts";
 import { getSalesSettings } from "./settings.ts";
 import { renderQuotePdf } from "./pdf.ts";
 import { brandOf } from "../personas/shell.ts";
@@ -42,6 +42,8 @@ export function createSalesRouter({ express, db, authAsync, wrap }) {
   router.patch("/quotes/:ref", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await updateQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/submit", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await submitQuote(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
   router.post("/quotes/:ref/approve", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await approveQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
+  // the Sales head reminds the maker of a quote sent back (the same right as rejecting)
+  router.post("/quotes/:ref/remind", ...gate(R.approval, "execute"), wrap(async (req, res) => res.json(await remindQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/reject", ...gate(R.approval, "execute"), wrap(async (req, res) => res.json(await rejectQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/won", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await closeQuote(db, tenantOf(req), req.params.ref, "WON", req.body || {}, req.actor, req.ip))));
   router.post("/quotes/:ref/lost", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await closeQuote(db, tenantOf(req), req.params.ref, "LOST", req.body || {}, req.actor, req.ip))));

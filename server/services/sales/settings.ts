@@ -13,6 +13,7 @@ export interface SalesSettings {
   min_margin_percent: number;
   approval_limit: number;
   self_approval: boolean;
+  reminder_gap_hours: number;
   valid_days: number;
   promise_buffer_days: number;
   promise_horizon_days: number;
@@ -20,7 +21,7 @@ export interface SalesSettings {
 }
 export interface QuoteTemplate { title: string; intro: string; terms: string[]; footer: string; show_promise: boolean }
 
-const KEYS = ["currency", "number_prefix", "number_digits", "overhead_percent", "target_margin_percent", "min_margin_percent", "approval_limit", "self_approval", "valid_days", "promise_buffer_days", "promise_horizon_days", "quote_template"] as const;
+const KEYS = ["currency", "number_prefix", "number_digits", "overhead_percent", "target_margin_percent", "min_margin_percent", "approval_limit", "self_approval", "reminder_gap_hours", "valid_days", "promise_buffer_days", "promise_horizon_days", "quote_template"] as const;
 
 export async function getSalesSettings(db: Db, tenantId: number): Promise<SalesSettings> {
   const out: Record<string, any> = {};
@@ -33,7 +34,7 @@ export async function getSalesSettings(db: Db, tenantId: number): Promise<SalesS
     footer: String(t.footer ?? ""),
     show_promise: t.show_promise !== false,
   };
-  for (const k of ["number_digits", "overhead_percent", "target_margin_percent", "min_margin_percent", "approval_limit", "valid_days", "promise_buffer_days", "promise_horizon_days"]) out[k] = Number(out[k]);
+  for (const k of ["number_digits", "overhead_percent", "target_margin_percent", "min_margin_percent", "approval_limit", "reminder_gap_hours", "valid_days", "promise_buffer_days", "promise_horizon_days"]) out[k] = Number(out[k]);
   out.self_approval = [true, 1, "1", "true"].includes(out.self_approval);
   return out as SalesSettings;
 }
