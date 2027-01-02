@@ -42,6 +42,8 @@ export function QuoteBuilder() {
   const [searchParams] = useSearchParams();
   const [projectId, setProjectId] = React.useState<number | null>(null);
   const [openProject, setOpenProject] = React.useState(false);
+  // sending it again after it was sent back: an optional note to whoever sent it back
+  const [resendNote, setResendNote] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [lines, setLines] = React.useState<Line[]>([]);
   const [message, setMessage] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -119,7 +121,9 @@ export function QuoteBuilder() {
     try { const r = await what(); setQuote(r); setMessage({ tone: "ok", text: done }); then?.(r); } catch (e: any) { setMessage({ tone: "error", text: e?.message ?? WORDS.couldNotLoad }); } finally { setBusy(false); }
   };
   const save = () => run(() => (quote ? salesApi.update(quote.number, body()) : salesApi.create(body())), "Saved.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
-  const sendOut = () => run(async () => { const saved = quote ? await salesApi.update(quote.number, body()) : await salesApi.create(body()); return salesApi.submit(saved.number); }, "The quote is sent.", (r) => { if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
+  const resending = quote?.status === "Rejected";
+  const sentBackBy = quote?.sent_back?.by ?? "the Sales head";
+  const sendOut = () => run(async () => { const saved = quote ? await salesApi.update(quote.number, body()) : await salesApi.create(body()); return salesApi.submit(saved.number, resending && resendNote.trim() ? { note: resendNote.trim() } : {}); }, resending ? `The quote is sent again to ${sentBackBy}.` : "The quote is sent.", (r) => { setResendNote(""); if (!quote) navigate(`/quotes/${r.number}`, { replace: true }); });
   const approve = () => run(() => salesApi.approve(quote.number, openProject && !quote.project ? { create_project: true } : {}), openProject && !quote.project ? "Approved. The project and its customer orders are created." : "Approved. The customer orders are created.");
   const reject = () => { const note = window.prompt("Why is the quote rejected? The reason goes back to whoever made it."); if (note) run(() => salesApi.reject(quote.number, { note }), "The quote is rejected and sent back to whoever made it."); };
   // the Sales head reminds the maker; a cancelled note sends nothing (an empty one sends the reminder without a note)
@@ -156,6 +160,7 @@ export function QuoteBuilder() {
       </>}
     >
       {quote?.sent_back ? <p role="status" aria-label="Sent back" className="rounded-ui border border-danger px-4 py-3">{quote.sent_back.by} sent this quote back: {quote.sent_back.reason}. Change it and send it again, or mark it lost.{quote.sent_back.reminded ? ` Reminded ${quote.sent_back.reminded.count} ${quote.sent_back.reminded.count === 1 ? "time" : "times"}, last by ${quote.sent_back.reminded.by ?? "the Sales head"}${quote.sent_back.reminded.at ? ` on ${when(quote.sent_back.reminded.at)}` : ""}.` : ""}</p> : null}
+      {quote?.resent ? <p role="status" aria-label="Sent again" className="rounded-ui border border-border px-4 py-3">{quote.resent.by ?? "The person who made it"} sent this again{quote.resent.note ? `: “${quote.resent.note}”` : " without a note"}. It was sent back for: {quote.resent.rejected_for}.</p> : null}
       {quote?.remind_after ? <p className="text-sm text-muted">You can send another reminder after {when(quote.remind_after)}.</p> : null}
       {message ? <p role={message.tone === "error" ? "alert" : "status"} className={cn("rounded-ui border px-4 py-3", message.tone === "error" ? "border-danger text-danger" : "border-ok text-ok")}>{message.text}</p> : null}
 
@@ -236,14 +241,18 @@ export function QuoteBuilder() {
           {needsHead ? <Badge tone="attention" className="mt-2">{WORDS.needsSalesHead}</Badge> : null}
           {quote?.approval_reason && needsHead ? <p className="mt-1 text-sm text-muted">{quote.approval_reason}</p> : null}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {editable ? <Button size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={save}>{WORDS.save}</Button> : null}
-          {editable ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={sendOut}>{WORDS.sendQuote}</Button> : null}
-          {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") && quote.may_approve !== false ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
-          {quote?.may_remind ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy} onClick={remind}>Send a reminder</Button> : null}
-          {quote && (quote.status === "Draft" || quote.status === "Sent" || quote.status === "Rejected") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
+        <div className="flex flex-col gap-3">
+          {/* sending it again after it was sent back: the note to whoever sent it back, on its own line above the buttons */}
+          {resending ? <Field label={`Note for ${sentBackBy} (optional)`} className="min-w-72"><Textarea value={resendNote} maxLength={1000} onChange={(e) => setResendNote(e.target.value)} placeholder="What changed, or why nothing needed to" /></Field> : null}
+          <div className="flex flex-wrap gap-2">
+            {editable ? <Button size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={save}>{WORDS.save}</Button> : null}
+            {editable ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={!canSave || busy} onClick={sendOut}>{WORDS.sendQuote}</Button> : null}
+            {quote && !quote.project && (quote.status === "Draft" || quote.status === "Sent") ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={openProject} onChange={(e) => setOpenProject(e.target.checked)} />Open a project from this quote</label> : null}
+            {quote && (quote.status === "Draft" || quote.status === "Sent") && quote.may_approve !== false ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={approve}>{WORDS.approve}</Button> : null}
+            {quote && (quote.status === "Draft" || quote.status === "Sent") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy || !linesOk} title={linesOk ? undefined : "Correct the lines first"} onClick={reject}>{WORDS.reject}</Button> : null}
+            {quote?.may_remind ? <Button variant="secondary" size={touch ? "large" : "default"} disabled={busy} onClick={remind}>Send a reminder</Button> : null}
+            {quote && (quote.status === "Draft" || quote.status === "Sent" || quote.status === "Rejected") ? <Button variant="ghost" size={touch ? "large" : "default"} disabled={busy} onClick={lost}>{WORDS.markLost}</Button> : null}
+            </div>
         </div>
       </Card>
 

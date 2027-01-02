@@ -40,7 +40,7 @@ export function createSalesRouter({ express, db, authAsync, wrap }) {
   router.get("/quotes/sent-back/counts", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await sentBackCounts(db, tenantOf(req), req.actor))));
   router.get("/quotes/:ref", ...gate(R.quotes, "read"), wrap(async (req, res) => res.json(await getQuote(db, tenantOf(req), req.params.ref, req.actor))));
   router.patch("/quotes/:ref", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await updateQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
-  router.post("/quotes/:ref/submit", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await submitQuote(db, tenantOf(req), req.params.ref, req.actor, req.ip))));
+  router.post("/quotes/:ref/submit", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await submitQuote(db, tenantOf(req), req.params.ref, req.actor, req.ip, undefined, req.body || {}))));
   router.post("/quotes/:ref/approve", ...gate(R.quotes, "update"), wrap(async (req, res) => res.json(await approveQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));
   // the Sales head reminds the maker of a quote sent back (the same right as rejecting)
   router.post("/quotes/:ref/remind", ...gate(R.approval, "execute"), wrap(async (req, res) => res.json(await remindQuote(db, tenantOf(req), req.params.ref, req.body || {}, req.actor, req.ip))));

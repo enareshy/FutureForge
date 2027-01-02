@@ -192,6 +192,39 @@ describe("the quote builder", () => {
     expect(screen.queryByText(/another reminder/)).toBeNull();
   });
 
+  it("sends a quote back after changes with a note to the Sales head", async () => {
+    sales.get.mockResolvedValue(rejectedQuote());
+    sales.update.mockImplementation(async () => rejectedQuote());
+    sales.submit.mockResolvedValue(rejectedQuote({ status: "Sent", sent_back: null,
+      resent: { note: "Customer confirmed the price", at: "2027-01-02T11:00:00Z", by: "sample.sales", rejected_for: "Raise the price", rejected_by: "sample.sales-head" } }));
+    at("/quotes/Q-00012");
+    const box = await screen.findByLabelText("Note for sample.sales-head (optional)");
+    await userEvent.type(box, "Customer confirmed the price");
+    await userEvent.click(screen.getByRole("button", { name: WORDS.sendQuote }));
+    await waitFor(() => expect(sales.submit).toHaveBeenCalledWith("Q-00012", { note: "Customer confirmed the price" }));
+    expect(await screen.findByText("The quote is sent again to sample.sales-head.")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Sent again" })).toHaveTextContent("sample.sales sent this again: “Customer confirmed the price”. It was sent back for: Raise the price.");
+    expect(screen.queryByLabelText(/Note for/)).toBeNull();
+  });
+
+  it("has no note box on a quote that was never sent back", async () => {
+    sales.get.mockResolvedValue(rejectedQuote({ status: "Draft", sent_back: null }));
+    at("/quotes/Q-00012");
+    await screen.findByRole("button", { name: WORDS.sendQuote });
+    expect(screen.queryByLabelText(/Note for/)).toBeNull();
+  });
+
+  it("sends a quote back without a note when none is written", async () => {
+    sales.get.mockResolvedValue(rejectedQuote());
+    sales.update.mockImplementation(async () => rejectedQuote());
+    sales.submit.mockResolvedValue(rejectedQuote({ status: "Sent", sent_back: null, resent: { note: "", at: "2027-01-02T11:00:00Z", by: "sample.sales", rejected_for: "Raise the price", rejected_by: "sample.sales-head" } }));
+    at("/quotes/Q-00012");
+    await screen.findByLabelText("Note for sample.sales-head (optional)");
+    await userEvent.click(screen.getByRole("button", { name: WORDS.sendQuote }));
+    await waitFor(() => expect(sales.submit).toHaveBeenCalledWith("Q-00012", {}));
+    expect(await screen.findByRole("status", { name: "Sent again" })).toHaveTextContent("sample.sales sent this again without a note. It was sent back for: Raise the price.");
+  });
+
   it("does not offer Approve while a line breaks a rule", async () => {
     sales.get.mockResolvedValue({ number: "Q-00009", status: "Draft", customer: "Harbour", currency: "USD", notes: "", total_price: 1066.67, needs_head_approval: false, approval_reason: "",
       lines: [{ id: 1, line_no: 1, model: "PX-300", model_name: "PX-300 high-flow pump", options: { motor: "M55", seal: "MECH", casing: "CI" }, quantity: 1, unit_price: 1066.67, price_overridden: false, promise_date: "2027-02-01" }] });
@@ -329,6 +362,18 @@ describe("the quote list", () => {
     expect(within(rejected).getByText("3")).toBeInTheDocument();
     const row = (await screen.findByText(/Q-00005 · Harbour/)).closest("a");
     expect(within(row).getByText("Rejected by sample.sales-head: Raise the price · with sample.sales")).toBeInTheDocument();
+  });
+
+  it("says in the row that a quote came back with changes, and its note", async () => {
+    sales.list.mockResolvedValue({ items: [
+      { number: "Q-00007", customer: "Harbour", status: "Sent", currency: "USD", total_price: 1200, needs_head_approval: false, promise_date: null, lines: [{}], sent_back: null,
+        resent: { note: "Customer confirmed the price", at: "2027-01-02T11:00:00Z", by: "sample.sales", rejected_for: "Raise the price", rejected_by: "sample.sales-head" } },
+      { number: "Q-00008", customer: "Small Farm", status: "Sent", currency: "USD", total_price: 900, needs_head_approval: false, promise_date: null, lines: [{}], sent_back: null,
+        resent: { note: "", at: "2027-01-02T11:00:00Z", by: "sample.sales", rejected_for: "Check", rejected_by: "sample.sales-head" } },
+    ] });
+    at("/quotes");
+    expect(within((await screen.findByText(/Q-00007 · Harbour/)).closest("a")).getByText("Sent again by sample.sales: Customer confirmed the price")).toBeInTheDocument();
+    expect(within(screen.getByText(/Q-00008 · Small Farm/).closest("a")).getByText("Sent again by sample.sales after changes")).toBeInTheDocument();
   });
 
   it("says in the row how many reminders went", async () => {

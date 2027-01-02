@@ -348,7 +348,8 @@ export const sales = {
   get: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`),
   create: (body) => api("/api/sales/quotes", { method: "POST", body }),
   update: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}`, { method: "PATCH", body }),
-  submit: (ref) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body: {} }),
+  // { note } only when sending it again after it was sent back: to whoever sent it back
+  submit: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/submit`, { method: "POST", body }),
   approve: (ref, body = {}) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/approve`, { method: "POST", body }),
   reject: (ref, body) => api(`/api/sales/quotes/${encodeURIComponent(ref)}/reject`, { method: "POST", body }),
   // the Sales head reminds the maker of a quote sent back ({ note } optional)

@@ -75,20 +75,27 @@ await step("6a", async () => {
   const shown = (await get("sample.sales", `/api/sales/quotes/${S.q.number}`)).body;
   must(shown.may_approve === false, "the maker is offered Approve on the rejected quote");
   const ch = await patch("sample.sales", `/api/sales/quotes/${S.q.number}`, { notes: "Price checked", lines: [L300()] }); must(ch.ok, err(ch));
-  const again = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, {}); must(again.ok && again.body.status === "Sent" && again.body.sent_back == null, err(again));
+  const again = await post("sample.sales", `/api/sales/quotes/${S.q.number}/submit`, { note: "Customer confirmed the price" }); must(again.ok && again.body.status === "Sent" && again.body.sent_back == null, err(again));
+  must(again.body.resent?.note === "Customer confirmed the price" && again.body.resent?.rejected_for === "Raise the price a little", `the resend note: ${JSON.stringify(again.body.resent)}`);
+  // the Sales head is told it is back with changes, with the note
+  const back = items((await get("sample.sales-head", "/api/notifications?page_size=20")).body).find((n) => String(n.subject ?? n.title ?? "") === `Quote ${S.q.number} for ${T} Water Utility is back with changes`);
+  must(back && String(back.body ?? "").includes("Customer confirmed the price") && !back.read_at && !back.is_read, "the Sales head is not told it is back");
+  S.backMessage = back.id;
   const after = await waiting(); must(after === 0, `after sending again the tab still counts ${after}`);
   must((await work()).length === 0, "still in My work after sending again");
   must(((await office())?.sent_back ?? 0) === 0, "the Sales office still counts it");
   must((await headWaits()) === 0, "the Sales head still sees it waiting");
   const stillUnread = items((await get("sample.sales", "/api/notifications?page_size=20")).body).filter((n) => String(n.subject ?? n.title ?? "").includes(S.q.number) && !n.read_at && !n.is_read);
   must(stillUnread.length === 0, "the sent-back message is still unread after sending again");
-  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1 (the Sales head: 1 waiting; reminded once, a second refused), then 0 once changed and sent again; the message is read`;
+  return `rejected; sample.sales told ("${told.subject ?? told.title}"); Sent back to me, My work and the Sales office 1 (the Sales head: 1 waiting; reminded once, a second refused), then 0 once changed and sent again; sent again with a note, which the Sales head gets; the messages are read`;
 });
 await step(7, async () => {
   // approved with "Open a project from this quote": the customer contract everything after is made for
   const [a, b] = await Promise.all([post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true }), post("sample.sales-head", `/api/sales/quotes/${S.q.number}/approve`, { create_project: true })]);
   const ok = [a, b].filter((x) => x.ok); must(ok.length === 1 && ok[0].body.orders.length === 1, `${a.status}/${b.status}`);
   S.project = ok[0].body.project; must(S.project?.number, "no project was opened");
+  // deciding reads the Sales head's message that it came back
+  if (S.backMessage) { const m = items((await get("sample.sales-head", "/api/notifications?page_size=50")).body).find((n) => n.id === S.backMessage); must(m && (m.read_at || m.is_read), "the Sales head's message is still unread after approving"); }
   return `approved once; order ${ok[0].body.orders[0].demand_number}; project ${S.project.number}`;
 });
 await step(8, async () => {

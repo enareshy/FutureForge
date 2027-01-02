@@ -46,6 +46,10 @@ optional `note`): a high-priority inbox message with the note and the reason, op
 `sales.reminder_gap_hours` (default 4; 0 for no limit; too soon is refused with the time it may go again). The quote, its list row and the
 maker's My work say how many reminders went and who sent the last; sending the quote again starts the count over and marks them read.
 A maker whose account is no longer active cannot be reminded: change the quote yourself or mark it lost.
+Sending a quote again after it was sent back may carry a note to whoever sent it back (Note for … on the quote; `POST
+/api/sales/quotes/:ref/submit` with `note`, up to 1000 characters, refused on a first send). They get "Quote … is back with changes"
+in their inbox, with the note if there is one, and the quote and its list row show the note with what it was sent back for
+(`resent`: note, at, by, rejected_for, rejected_by). Approving or sending it back again reads their messages about it.
 
 ## Settings (all editable per customer in the settings screen)
 

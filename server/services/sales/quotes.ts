@@ -167,6 +167,34 @@ export async function remindQuote(db: Db, tenantId: number, ref: unknown, body: 
   return getQuote(db, tenant, Number(q.id), actor);
 }
 
+/** Whoever sent the quote back is told it is back with changes (with the maker's note, if any), so they can decide again. Not when they made it. */
+async function tellRejecter(db: Db, tenant: number, q: any, note: string, actor: any) {
+  if (q.decided_by == null || (actor && Number(actor.id) === Number(q.decided_by))) return;
+  const head = await queryOneAsync(db, "SELECT id, username, email, tenant_id FROM users WHERE id = ? AND status = 'active'", [Number(q.decided_by)]);
+  if (!head) return;
+  const by = actor?.username ?? "The person who made it";
+  try {
+    const { deliverDirectAsync } = await import("../notifications/delivery.js");
+    await deliverDirectAsync(db, {
+      user: head, tenantId: tenant, priority: "normal",
+      subject: `Quote ${q.number} for ${q.customer} is back with changes`,
+      body: `${by}${note ? ` says: ${note}` : " sent it again"}. You sent it back because: ${q.decision_note ?? ""}. Approve it or send it back again.`,
+      objectType: "sales_quote", objectId: String(q.id), objectName: `${q.number} ${q.customer}`, deepLink: `/quotes/${q.number}`,
+      idempotencyKey: `quote-resent-${q.id}-${Date.now()}`,
+    });
+  } catch { /* the quote is sent either way */ }
+}
+
+/** Someone who decides on a quote has seen it: their unread messages about it are read. */
+async function readMessagesOf(db: Db, tenant: number, userId: unknown, quoteId: unknown) {
+  if (userId == null) return;
+  try {
+    const { markReadAsync } = await import("../notifications/inbox.js");
+    const open = await queryAllAsync(db, "SELECT id FROM notifications WHERE tenant_id = ? AND recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND read_at IS NULL AND deleted_at IS NULL", [tenant, Number(userId), String(quoteId)]);
+    for (const n of open) await markReadAsync(db, Number(n.id), Number(userId), tenant);
+  } catch { /* the decision stands even when an inbox cannot be written */ }
+}
+
 /** The maker's messages that the quote was sent back are read once it is sent again or marked lost: nothing keeps saying it waits. */
 async function readSentBackMessages(db: Db, tenant: number, q: any) {
   if (q.status !== "REJECTED" || q.created_by == null) return;
@@ -185,8 +213,13 @@ const sentBackOf = (q: any, names: Map<number, string>) => q.status === "REJECTE
     reminded: num(q.reminder_count) > 0 ? { count: num(q.reminder_count), at: q.last_reminded_at ? storedTime(q.last_reminded_at).toISOString() : null, by: names.get(Number(q.last_reminded_by)) ?? null } : null,
   }
   : null;
+/** A quote sent again after it was sent back: the maker's note, when and by whom, and what it had been sent back for and by whom. Null while it waits
+ * for changes (it is sent back now) and for a quote never sent back. */
+const resentOf = (q: any, names: Map<number, string>) => (q.status !== "REJECTED" && q.resent_at
+  ? { note: q.resend_note ?? "", at: storedTime(q.resent_at).toISOString(), by: names.get(Number(q.resent_by)) ?? null, rejected_for: q.rejected_for ?? "", rejected_by: names.get(Number(q.rejected_by)) ?? null }
+  : null);
 async function usernames(db: Db, quotes: any[]) {
-  const ids = [...new Set(quotes.filter((q) => q.status === "REJECTED").flatMap((q) => [q.decided_by, q.created_by, q.last_reminded_by]).filter((x) => x != null).map(Number))];
+  const ids = [...new Set(quotes.flatMap((q) => (q.status === "REJECTED" ? [q.decided_by, q.created_by, q.last_reminded_by] : []).concat(q.resent_at ? [q.resent_by, q.rejected_by] : [])).filter((x) => x != null).map(Number))];
   const rows = ids.length ? await queryAllAsync(db, `SELECT id, username FROM users WHERE id IN (${ids.map(() => "?").join(",")})`, ids) : [];
   return new Map<number, string>(rows.map((r: any) => [Number(r.id), r.username]));
 }
@@ -194,7 +227,8 @@ async function usernames(db: Db, quotes: any[]) {
 export async function getQuote(db: Db, tenantId: number, ref: unknown, actor: any = null) {
   const q = await requireQuote(db, Number(tenantId), ref);
   const out = quoteOut(q, await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]), await projectRef(db, q.project_id));
-  const shown = { ...out, sent_back: sentBackOf(q, await usernames(db, [q])) };
+  const names = await usernames(db, [q]);
+  const shown = { ...out, sent_back: sentBackOf(q, names), resent: resentOf(q, names) };
   if (!actor) return shown;
   const reminder = await reminderState(db, Number(tenantId), q, actor);
   return { ...shown, may_approve: await mayApproveQuote(db, Number(tenantId), q, actor), may_remind: reminder.may, remind_after: reminder.after };
@@ -220,7 +254,7 @@ export async function listQuotes(db: Db, tenantId: number, { status, q, customer
   const lines = rows.length ? await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id IN (${rows.map(() => "?").join(",")}) ORDER BY l.line_no`, rows.map((r: any) => Number(r.id))) : [];
   const projects = await projectRefs(db, rows.map((r: any) => r.project_id));
   const names = await usernames(db, rows);
-  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => ({ ...quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)), r.project_id == null ? null : projects.get(Number(r.project_id)) ?? null), sent_back: sentBackOf(r, names) })) };
+  return { total, page: Number(page) || 1, page_size: size, items: rows.map((r: any) => ({ ...quoteOut(r, lines.filter((l: any) => Number(l.quote_id) === Number(r.id)), r.project_id == null ? null : projects.get(Number(r.project_id)) ?? null), sent_back: sentBackOf(r, names), resent: resentOf(r, names) })) };
 }
 
 /** Totals, margin and whether the Sales head must approve, from the saved lines. */
@@ -317,20 +351,27 @@ async function mayApprove(db: Db, actor: any) {
 }
 
 /** Draft -> Sent. The prices and dates are worked out again, so what goes out is what is true today. */
-export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor: any = null, ip: string | null = null, now = new Date()) {
+export async function submitQuote(db: Db, tenantId: number, ref: unknown, actor: any = null, ip: string | null = null, now = new Date(), body: any = {}) {
   const tenant = Number(tenantId);
   const q = await requireQuote(db, tenant, ref);
   if (!["DRAFT", "REJECTED"].includes(q.status)) throw new HttpError(409, `A quote that is ${label(q.status).toLowerCase()} cannot be sent`);
+  // sending it again after it was sent back: an optional note to whoever sent it back
+  const resending = q.status === "REJECTED";
+  const note = String(body?.note ?? "").trim();
+  if (note && !resending) throw bad("A note goes with a quote only when sending it again after it was sent back");
+  if (note.length > 1000) throw bad("Keep the note to 1000 characters");
   const s = await getSalesSettings(db, tenant);
   const lines = await queryAllAsync(db, `${SELECT_LINES} WHERE l.quote_id = ? ORDER BY l.line_no`, [Number(q.id)]);
   await transactionAsync(db, async () => {
     await saveLines(db, tenant, Number(q.id), lines.map((l: any) => ({ model: l.item_number, options: json(l.options_json), quantity: num(l.quantity), unit_price: l.price_overridden === true ? num(l.unit_price) : null })), s, now);
     await totals(db, Number(q.id), s);
     await runAsync(db, "UPDATE sales_quotes SET status = 'SENT', submitted_by = ?, submitted_at = now(), decided_by = NULL, decided_at = NULL, decision_note = '', last_reminded_at = NULL, last_reminded_by = NULL, reminder_count = 0 WHERE id = ?", [actor?.id ?? null, Number(q.id)]);
+    if (resending) await runAsync(db, "UPDATE sales_quotes SET resend_note = ?, resent_at = now(), resent_by = ?, rejected_for = ?, rejected_by = ? WHERE id = ?", [note, actor?.id ?? null, String(q.decision_note ?? ""), q.decided_by ?? null, Number(q.id)]);
   });
   const out = await getQuote(db, tenant, Number(q.id));
   await writeAuditAsync(db, { actor, action: "sales.quote.submit", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number } });
   await readSentBackMessages(db, tenant, q);
+  if (resending) await tellRejecter(db, tenant, q, note, actor);
   await advanceProject(db, tenant, q.project_id, "QUOTED", actor);
   await publishSalesEvent(db, { eventType: "QuoteSubmitted", id: Number(q.id), tenantId: tenant, payload: { event: "quote.sent", number: out.number, customer: out.customer, total_price: out.total_price, needs_head_approval: out.needs_head_approval } }, actor);
   return out;
@@ -380,6 +421,7 @@ export async function approveQuote(db: Db, tenantId: number, ref: unknown, body:
     }
   });
   await writeAuditAsync(db, { actor, action: "sales.quote.approve", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, orders: orders.length } });
+  await readMessagesOf(db, tenant, actor?.id, q.id);
   await advanceProject(db, tenant, projectId, "WON", actor);
   const out = await getQuote(db, tenant, Number(q.id));
   await publishSalesEvent(db, { eventType: "QuoteWon", id: Number(q.id), tenantId: tenant, payload: { event: "quote.won", number: out.number, customer: out.customer, total_price: out.total_price, currency: out.currency, orders } }, actor);
@@ -396,6 +438,7 @@ export async function rejectQuote(db: Db, tenantId: number, ref: unknown, body: 
   await writeAuditAsync(db, { actor, action: "sales.quote.reject", resourceType: "sales_quote", resourceId: Number(q.id), ip, details: { number: q.number, note } });
   await publishSalesEvent(db, { eventType: "QuoteRejected", id: Number(q.id), tenantId: tenant, payload: { event: "quote.rejected", number: q.number, note } }, actor);
   await tellMaker(db, tenant, q, note, actor);
+  await readMessagesOf(db, tenant, actor?.id, q.id);
   return getQuote(db, tenant, Number(q.id));
 }
 

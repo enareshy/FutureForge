@@ -60,6 +60,7 @@ export function QuoteList() {
               <div>
                 <div className="text-lg font-semibold">{r.number} · {r.customer}</div>
                 <div className="text-sm text-muted">{count(r.lines.length, "line")}{r.promise_date ? ` · ${WORDS.deliveryDate} ${r.promise_date}` : ""}</div>
+                {r.resent ? <div className="text-sm text-muted">Sent again by {r.resent.by ?? "its maker"}{r.resent.note ? `: ${r.resent.note}` : " after changes"}</div> : null}
                 {r.sent_back ? <div className="text-sm text-danger">Rejected by {r.sent_back.by ?? "the approver"}: {r.sent_back.reason}{r.sent_back.to ? ` · with ${r.sent_back.to}` : ""}{r.sent_back.reminded ? ` · reminded ${r.sent_back.reminded.count} ${r.sent_back.reminded.count === 1 ? "time" : "times"}` : ""}</div> : null}
               </div>
               <div className="flex items-center gap-3">

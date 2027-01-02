@@ -401,6 +401,52 @@ describe("quotes", { timeout: 1500000 }, () => {
     await setConfig("sales.reminder_gap_hours", 4);
   });
 
+  test("sending a quote back after changes can carry a note to the Sales head, who is told and sees it with the reason it was rejected", async () => {
+    const headId = queryOne(db, "SELECT id FROM users WHERE username = 'sample.sales-head'").id;
+    const toHead = (quoteId) => queryAll(db, "SELECT id, subject, body, deep_link, read_at FROM notifications WHERE recipient_id = ? AND object_type = 'sales_quote' AND object_id = ? AND subject LIKE '%back with changes%' ORDER BY id", [headId, String(quoteId)]);
+    const q = (await api(sales, "POST", "/quotes", { customer: "Resend Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    // a first send carries no note
+    const first = await api(sales, "POST", `/quotes/${q.number}/submit`, { note: "Please be quick" });
+    assert.equal(first.status, 422, JSON.stringify(first.body));
+    assert.match(first.body.error, /only when sending it again/);
+    assert.equal((await api(sales, "POST", `/quotes/${q.number}/submit`, {})).status, 200);
+    await api(head, "POST", `/quotes/${q.number}/reject`, { note: "Check the seal" });
+    const again = await api(sales, "POST", `/quotes/${q.number}/submit`, { note: "Customer confirmed the seal: no change" });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.status, "Sent");
+    assert.deepEqual(
+      { note: again.body.resent?.note, by: again.body.resent?.by, rejected_for: again.body.resent?.rejected_for, rejected_by: again.body.resent?.rejected_by },
+      { note: "Customer confirmed the seal: no change", by: "sample.sales", rejected_for: "Check the seal", rejected_by: "sample.sales-head" });
+    assert.ok(again.body.resent.at);
+    assert.equal((await api(head, "GET", `/quotes/${q.number}`)).body.resent?.note, "Customer confirmed the seal: no change", "the Sales head sees it on the quote");
+    const listed = (await api(head, "GET", `/quotes?q=${q.number}`)).body.items.find((x) => x.number === q.number);
+    assert.equal(listed.resent?.note, "Customer confirmed the seal: no change", "and in the list");
+    // the Sales head is told, with the note, linking to the quote
+    const told = toHead(q.id);
+    assert.equal(told.length, 1);
+    assert.match(told[0].subject, new RegExp(`Quote ${q.number} for Resend Co is back with changes`));
+    assert.match(told[0].body, /Customer confirmed the seal: no change/);
+    assert.match(told[0].body, /Check the seal/);
+    assert.equal(told[0].deep_link, `/quotes/${q.number}`);
+    // deciding reads it
+    assert.equal((await api(head, "POST", `/quotes/${q.number}/approve`, {})).status, 200);
+    assert.ok(toHead(q.id).every((n) => n.read_at), "the Sales head's message is read once they decide");
+    // without a note the Sales head is still told it is back; too long a note is refused
+    const other = (await api(sales, "POST", "/quotes", { customer: "Resend Co", lines: [{ model: "PX-100", options: {}, quantity: 1 }] })).body;
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Check the motor" });
+    assert.equal((await api(sales, "POST", `/quotes/${other.number}/submit`, { note: "x".repeat(1001) })).status, 422);
+    const plain = await api(sales, "POST", `/quotes/${other.number}/submit`, {});
+    assert.equal(plain.status, 200, JSON.stringify(plain.body));
+    assert.equal(plain.body.resent?.note, "");
+    assert.equal(toHead(other.id).length, 1);
+    assert.doesNotMatch(toHead(other.id)[0].body, /says:/);
+    // rejected again: the new reason is what it waits on; the note of the earlier round stays with its round
+    await api(head, "POST", `/quotes/${other.number}/reject`, { note: "Still the motor" });
+    const rejectedAgain = (await api(sales, "GET", `/quotes/${other.number}`)).body;
+    assert.equal(rejectedAgain.sent_back.reason, "Still the motor");
+    assert.equal(rejectedAgain.resent, null, "a quote sent back shows no resend note");
+  });
+
   test("a draft can be changed and listed; a lost quote needs a reason", async () => {
     const q = (await api(sales, "POST", "/quotes", { customer: "Listed Co", lines: [{ model: "PX-200", options: {}, quantity: 1 }] })).body;
     const patched = await api(sales, "PATCH", `/quotes/${q.number}`, { notes: "Call back on Monday", lines: [{ model: "PX-200", options: { motor: "M75" }, quantity: 4 }] });
