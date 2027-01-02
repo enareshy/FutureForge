@@ -1,7 +1,8 @@
 // The quote list (D3): every quote with its status, value and delivery date; a tap opens it, one button starts a new one.
 import * as React from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { sales as salesApi } from "../api.js";
+import { sentBackCount } from "./sentBack.ts";
 import { Badge, Button, Card, Input, Page, SavedViews, WORDS, cn, count, useLayout } from "../ui/index.ts";
 
 const tone = (s: string) => (s === "Approved" || s === "Won" ? "good" : s === "Rejected" || s === "Lost" ? "alert" : s === "Sent" ? "attention" : "neutral");
@@ -18,12 +19,13 @@ export function QuoteList() {
   const [error, setError] = React.useState("");
   const [backCount, setBackCount] = React.useState(0);
 
-  // how many of my quotes are sent back, for the tab: asked again whenever the tab changes
+  // how many of my quotes are sent back, for the tab: the page's one request, shared with the Sales menu; another tab asks again
+  const location = useLocation();
   React.useEffect(() => {
     let live = true;
-    salesApi.list({ sent_back_to: "me", page_size: 1 }).then((r: any) => { if (live) setBackCount(Number(r?.total ?? 0)); }).catch(() => {});
+    sentBackCount(status ? `${location.key}:${status}` : location.key).then((n) => { if (live) setBackCount(n); }).catch(() => {});
     return () => { live = false; };
-  }, [status]);
+  }, [status, location.key]);
 
   React.useEffect(() => {
     let live = true;

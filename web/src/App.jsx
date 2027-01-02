@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { getToken, iam, personas as personasApi, sales as salesApi, setProcurementBase, setToken } from "./api.js";
+import { getToken, iam, personas as personasApi, setProcurementBase, setToken } from "./api.js";
+import { sentBackCount } from "./quotes/sentBack.ts";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import LoginForm from "./components/LoginForm.jsx";
@@ -526,17 +527,18 @@ function Shell({ me, access, tenant, tenants, deployment, brand, sample, readabl
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
 
   // Counts beside menu entries: the quotes sent back to me (the quote list's "Sent back to me" tab), asked only when Quotes is in the menu,
-  // and again on every page change so a quote sent again drops out.
+  // and again on every page visit so a quote sent again drops out.
   const askSentBack = NAV_SECTIONS.some((s) => [...(s.items || []), ...(s.groups || []).flatMap((g) => g.items)].some((i) => i.count === "quotesSentBack" && visible(i)));
   const [navCounts, setNavCounts] = useState({});
   useEffect(() => {
     if (!askSentBack) { setNavCounts({}); return undefined; }
     let live = true;
     // a count that cannot be had (no answer, no right) shows nothing
-    Promise.resolve().then(() => salesApi.list({ sent_back_to: "me", page_size: 1 })).then((r) => live && setNavCounts({ quotesSentBack: Number(r?.total ?? 0) })).catch(() => {});
+    // one request per page visit, shared with the quote list's tab (quotes/sentBack.ts)
+    sentBackCount(location.key).then((n) => live && setNavCounts({ quotesSentBack: n })).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askSentBack, location.pathname, me?.id]);
+  }, [askSentBack, location.key, me?.id]);
   const COUNT_WORDS = { quotesSentBack: (n) => `${n} ${n === 1 ? "quote" : "quotes"} sent back to you` };
   const countOf = (item) => (item.count ? navCounts[item.count] || 0 : 0);
   const countLabel = (label, items) => {

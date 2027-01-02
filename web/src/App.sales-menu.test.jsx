@@ -1,6 +1,7 @@
 // The Sales menu counts the quotes sent back to the signed-in person, as the quote list's "Sent back to me" tab does.
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,6 +30,7 @@ vi.mock("./projects/ProjectList.tsx", () => ({ ProjectList: () => <h1>Projects p
 
 import { iam, sales } from "./api.js";
 import App from "./App.jsx";
+import { forgetSentBackCount } from "./quotes/sentBack.ts";
 
 const me = (features = {}) => ({
   user: { id: 1, username: "sample.sales", display_name: "Sam Sales" },
@@ -41,6 +43,7 @@ const renderAt = (path) => render(<MemoryRouter initialEntries={[path]}><App /><
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetSentBackCount();
   Element.prototype.scrollTo = () => {};
 });
 
@@ -64,6 +67,21 @@ describe("the Sales menu", () => {
     const quotes = await screen.findByRole("link", { name: "Quotes" });
     await waitFor(() => expect(sales.list).toHaveBeenCalledWith({ sent_back_to: "me", page_size: 1 }));
     expect(quotes).toHaveTextContent(/^Quotes$/);
+  });
+
+  it("asks once per page, even when React runs its effects twice, and shares the answer with the quote list's tab", async () => {
+    iam.me.mockResolvedValue(me());
+    sales.list.mockImplementation(async (p) => (p?.sent_back_to === "me" ? { items: [], total: 1 } : { items: [], total: 0 }));
+    const asked = () => sales.list.mock.calls.filter(([p]) => p?.sent_back_to === "me").length;
+    render(<React.StrictMode><MemoryRouter initialEntries={["/projects"]}><App /></MemoryRouter></React.StrictMode>);
+    await waitFor(() => expect(screen.getByRole("link", { name: "Quotes, 1 quote sent back to you" })).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(asked()).toBe(1);
+    // the Quotes page: the menu and the "Sent back to me" tab show the same number from one request
+    await userEvent.click(screen.getByRole("link", { name: "Quotes, 1 quote sent back to you" }));
+    await screen.findByRole("tab", { name: "Sent back to me, 1 quote" }, { timeout: 4000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(asked()).toBe(2);
   });
 
   it("does not ask when quotes are switched off", async () => {

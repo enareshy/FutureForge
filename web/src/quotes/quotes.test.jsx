@@ -11,6 +11,7 @@ vi.mock("../api.js", () => ({
 import { projects, sales } from "../api.js";
 import { QuoteBuilder } from "./QuoteBuilder.tsx";
 import { QuoteList } from "./QuoteList.tsx";
+import { forgetSentBackCount } from "./sentBack.ts";
 import { WORDS, hasJargon } from "../ui/index.ts";
 
 const models = {
@@ -30,6 +31,7 @@ const at = (path = "/quotes/new") => render(<MemoryRouter initialEntries={[path]
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetSentBackCount();
   window.innerWidth = 1366;
   sales.models.mockResolvedValue(models);
   sales.preview.mockResolvedValue(preview());
